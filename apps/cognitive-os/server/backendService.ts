@@ -23,6 +23,9 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type {
   AuditEvent,
+  AgentFeedbackRating,
+  AgentFeedbackRecord,
+  AgentRecommendationProposal,
   AgentRuntimeResearchArtifact,
   Channel,
   ChannelCanvas,
@@ -37,14 +40,19 @@ import type {
   ChannelMessageAttachmentInput,
   ChannelPinnedItem,
   ChannelThread,
+  ChannelWorkflowContextScope,
   ChannelWorkflowStepDetail,
   CognitiveDiff,
+  ContextSignalProjection,
+  ContextSignalSeverity,
+  ContextSnapshotProjection,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
   ExternalScannerResultPacket,
   KnowledgeInteractionRecord,
   Opportunity,
+  PersonalAgentWorkflowDraftSubmissionReceipt,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
@@ -138,7 +146,9 @@ import {
   buildChannelWorkflowFormResponseMessageContent,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
+  buildPersonalAgentWorkflowDraftSave,
   normalizeChannelWorkflowStepDetails,
+  type PersonalAgentWorkflowDraftNode,
   retryChannelWorkflowRun,
   submitChannelWorkflowFormResponse,
 } from '../src/domain/channelWorkflowDrafts';
@@ -1994,6 +2004,83 @@ const loadKnowledgePlatformCallbackSnapshot = async (
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const compactSignalHubContractId = (value: string) =>
+  compactResourceBatchId(value.trim().toLowerCase()).replace(/^-+|-+$/g, '') || 'local-record';
+
+const signalHubLocalReceipt = (localRecordId: string, idempotencyKey: string) => ({
+  id: `receipt-${localRecordId}`,
+  idempotencyKey,
+  localRecordId,
+  status: 'stored' as const,
+});
+
+const toSignalHubStringArray = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()))
+    : [];
+
+const isChannelWorkflowContextScope = (value: unknown): value is ChannelWorkflowContextScope =>
+  isRecord(value) &&
+  typeof value.channelId === 'string' &&
+  toSignalHubStringArray(value.sourceRefs).length > 0 &&
+  toSignalHubStringArray(value.permissionScope).length > 0;
+
+const optionalRecordMetadata = (value: unknown) => (isRecord(value) ? value : undefined);
+
+const signalHubIdempotencyKey = ({
+  body,
+  fallback,
+  request,
+}: {
+  body: Record<string, unknown>;
+  fallback: string;
+  request: Request;
+}) => request.headers.get('idempotency-key')?.trim() || (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '') || fallback;
+
+const signalHubActorName = (snapshot: CognitiveOsSnapshot, actorId: string) =>
+  snapshot.channelMembers.find((member) => member.id === actorId)?.name ?? actorId;
+
+const signalHubLocalAuditEvent = ({
+  action,
+  actor,
+  createdAt,
+  metadata = {},
+  sourceRefs,
+  summary,
+  targetId,
+  targetType,
+}: {
+  action: AuditEvent['action'];
+  actor: string;
+  createdAt: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+  summary: string;
+  targetId: string;
+  targetType: AuditEvent['targetType'];
+}): AuditEvent => ({
+  action,
+  actor,
+  createdAt,
+  id: `audit-${compactSignalHubContractId(action)}-${compactSignalHubContractId(targetId)}`,
+  metadata: {
+    ...metadata,
+    sourceRefs,
+  },
+  summary,
+  targetId,
+  targetType,
+});
+
+const contextSignalSeverities = new Set<ContextSignalSeverity>(['info', 'warning', 'critical']);
+const agentFeedbackRatings = new Set<AgentFeedbackRating>([
+  'useful',
+  'incomplete',
+  'incorrect',
+  'unsafe',
+  'other',
+]);
 
 const workflowOutboxReplayableStatuses = new Set<WorkflowOutboxItem['status']>([
   'failed',
@@ -7367,6 +7454,602 @@ export function createCognitiveOsBackendService(
             502,
           );
         }
+      }
+
+      const contextSignalCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/context\/signals$/);
+      if (contextSignalCreateMatch && request.method === 'POST') {
+        const workspaceId = contextSignalCreateMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'Context signal payload is required.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        const sourceRefs = toSignalHubStringArray(body.sourceRefs);
+        const severity = contextSignalSeverities.has(body.severity as ContextSignalSeverity)
+          ? (body.severity as ContextSignalSeverity)
+          : 'info';
+
+        if (!actorId || !title || !summary || sourceRefs.length === 0) {
+          return jsonResponse({ error: 'actorId, title, summary and sourceRefs are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channelId = typeof body.channelId === 'string' && body.channelId.trim() ? body.channelId.trim() : undefined;
+
+        if (channelId && !snapshot.channels.some((channel) => channel.id === channelId)) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `context-signal:${workspaceId}:${actorId}:${title}`,
+          request,
+        });
+        const existingRecord = snapshot.contextSignals.find((record) => record.idempotencyKey === idempotencyKey);
+
+        if (existingRecord) {
+          return jsonResponse({
+            auditEvent: snapshot.auditEvents.find((event) => event.targetId === existingRecord.id) ??
+              signalHubLocalAuditEvent({
+                action: 'context_signal.received',
+                actor: signalHubActorName(snapshot, actorId),
+                createdAt: existingRecord.createdAt,
+                metadata: { idempotencyKey },
+                sourceRefs: existingRecord.sourceRefs,
+                summary: `${signalHubActorName(snapshot, actorId)} recorded context signal ${existingRecord.title}.`,
+                targetId: existingRecord.id,
+                targetType: 'ContextSignalProjection',
+              }),
+            idempotentReplay: true,
+            receipt: signalHubLocalReceipt(existingRecord.id, idempotencyKey),
+            record: existingRecord,
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const record: ContextSignalProjection = {
+          actorId,
+          ...(channelId ? { channelId } : {}),
+          createdAt: eventTime,
+          id: `context-signal-${compactSignalHubContractId(idempotencyKey)}`,
+          idempotencyKey,
+          ...(optionalRecordMetadata(body.metadata) ? { metadata: optionalRecordMetadata(body.metadata) } : {}),
+          severity,
+          sourceRefs,
+          status: 'received',
+          summary,
+          title,
+        };
+        const auditEvent = signalHubLocalAuditEvent({
+          action: 'context_signal.received',
+          actor: signalHubActorName(snapshot, actorId),
+          createdAt: eventTime,
+          metadata: {
+            ...(channelId ? { channelId } : {}),
+            idempotencyKey,
+            severity,
+          },
+          sourceRefs,
+          summary: `${signalHubActorName(snapshot, actorId)} recorded context signal ${title}.`,
+          targetId: record.id,
+          targetType: 'ContextSignalProjection',
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          contextSignals: [record, ...snapshot.contextSignals.filter((candidate) => candidate.id !== record.id)],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          receipt: signalHubLocalReceipt(record.id, idempotencyKey),
+          record,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const contextSnapshotCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/context\/snapshots$/);
+      if (contextSnapshotCreateMatch && request.method === 'POST') {
+        const workspaceId = contextSnapshotCreateMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'Context snapshot payload is required.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
+        const sourceRefs = toSignalHubStringArray(body.sourceRefs);
+
+        if (!actorId || !title || !summary || sourceRefs.length === 0) {
+          return jsonResponse({ error: 'actorId, title, summary and sourceRefs are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channelId = typeof body.channelId === 'string' && body.channelId.trim() ? body.channelId.trim() : undefined;
+
+        if (channelId && !snapshot.channels.some((channel) => channel.id === channelId)) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `context-snapshot:${workspaceId}:${actorId}:${title}`,
+          request,
+        });
+        const existingRecord = snapshot.contextSnapshots.find((record) => record.idempotencyKey === idempotencyKey);
+
+        if (existingRecord) {
+          return jsonResponse({
+            auditEvent: snapshot.auditEvents.find((event) => event.targetId === existingRecord.id) ??
+              signalHubLocalAuditEvent({
+                action: 'context_snapshot.created',
+                actor: signalHubActorName(snapshot, actorId),
+                createdAt: existingRecord.createdAt,
+                metadata: { idempotencyKey },
+                sourceRefs: existingRecord.sourceRefs,
+                summary: `${signalHubActorName(snapshot, actorId)} created context snapshot ${existingRecord.title}.`,
+                targetId: existingRecord.id,
+                targetType: 'ContextSnapshotProjection',
+              }),
+            idempotentReplay: true,
+            receipt: signalHubLocalReceipt(existingRecord.id, idempotencyKey),
+            record: existingRecord,
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const record: ContextSnapshotProjection = {
+          actorId,
+          ...(channelId ? { channelId } : {}),
+          contextRefs: toSignalHubStringArray(body.contextRefs),
+          createdAt: eventTime,
+          id: `context-snapshot-${compactSignalHubContractId(idempotencyKey)}`,
+          idempotencyKey,
+          ...(optionalRecordMetadata(body.metadata) ? { metadata: optionalRecordMetadata(body.metadata) } : {}),
+          sourceRefs,
+          status: 'created',
+          summary,
+          title,
+        };
+        const auditEvent = signalHubLocalAuditEvent({
+          action: 'context_snapshot.created',
+          actor: signalHubActorName(snapshot, actorId),
+          createdAt: eventTime,
+          metadata: {
+            ...(channelId ? { channelId } : {}),
+            contextRefs: record.contextRefs,
+            idempotencyKey,
+          },
+          sourceRefs,
+          summary: `${signalHubActorName(snapshot, actorId)} created context snapshot ${title}.`,
+          targetId: record.id,
+          targetType: 'ContextSnapshotProjection',
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          contextSnapshots: [record, ...snapshot.contextSnapshots.filter((candidate) => candidate.id !== record.id)],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          receipt: signalHubLocalReceipt(record.id, idempotencyKey),
+          record,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const agentFeedbackCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/agents\/([^/]+)\/feedback$/);
+      if (agentFeedbackCreateMatch && request.method === 'POST') {
+        const [workspaceId, encodedAgentId] = [agentFeedbackCreateMatch[1], agentFeedbackCreateMatch[2]];
+        const agentId = decodeURIComponent(encodedAgentId);
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'Agent feedback payload is required.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+        const outputId = typeof body.outputId === 'string' ? body.outputId.trim() : '';
+        const sourceRefs = toSignalHubStringArray(body.sourceRefs);
+        const rating = body.rating as AgentFeedbackRating;
+
+        if (!actorId || !outputId || !agentFeedbackRatings.has(rating) || sourceRefs.length === 0) {
+          return jsonResponse({ error: 'actorId, outputId, rating and sourceRefs are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `agent-feedback:${workspaceId}:${agentId}:${actorId}:${outputId}`,
+          request,
+        });
+        const existingFeedback = snapshot.agentFeedbackRecords.find((record) => record.idempotencyKey === idempotencyKey);
+
+        if (existingFeedback) {
+          return jsonResponse({
+            auditEvent: snapshot.auditEvents.find((event) => event.targetId === existingFeedback.id) ??
+              signalHubLocalAuditEvent({
+                action: 'agent.output.evaluated',
+                actor: signalHubActorName(snapshot, actorId),
+                createdAt: existingFeedback.submittedAt,
+                metadata: { agentId, idempotencyKey },
+                sourceRefs: existingFeedback.sourceRefs,
+                summary: `${signalHubActorName(snapshot, actorId)} evaluated Agent output ${outputId}.`,
+                targetId: existingFeedback.id,
+                targetType: 'AgentFeedbackRecord',
+              }),
+            feedback: existingFeedback,
+            idempotentReplay: true,
+            receipt: signalHubLocalReceipt(existingFeedback.id, idempotencyKey),
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const feedback: AgentFeedbackRecord = {
+          actorId,
+          agentId,
+          ...(typeof body.critique === 'string' && body.critique.trim() ? { critique: body.critique.trim() } : {}),
+          id: `agent-feedback-${compactSignalHubContractId(idempotencyKey)}`,
+          idempotencyKey,
+          ...(typeof body.improvementSuggestion === 'string' && body.improvementSuggestion.trim()
+            ? { improvementSuggestion: body.improvementSuggestion.trim() }
+            : {}),
+          outputId,
+          rating,
+          ...(typeof body.sessionId === 'string' && body.sessionId.trim() ? { sessionId: body.sessionId.trim() } : {}),
+          sourceRefs,
+          status: 'recorded',
+          submittedAt: eventTime,
+        };
+        const auditEvent = signalHubLocalAuditEvent({
+          action: 'agent.output.evaluated',
+          actor: signalHubActorName(snapshot, actorId),
+          createdAt: eventTime,
+          metadata: {
+            agentId,
+            idempotencyKey,
+            outputId,
+            rating,
+          },
+          sourceRefs,
+          summary: `${signalHubActorName(snapshot, actorId)} evaluated Agent output ${outputId}.`,
+          targetId: feedback.id,
+          targetType: 'AgentFeedbackRecord',
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          agentFeedbackRecords: [
+            feedback,
+            ...snapshot.agentFeedbackRecords.filter((candidate) => candidate.id !== feedback.id),
+          ],
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+        });
+
+        return jsonResponse({
+          auditEvent,
+          feedback,
+          receipt: signalHubLocalReceipt(feedback.id, idempotencyKey),
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const agentRecommendationCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/agents\/([^/]+)\/recommendations$/,
+      );
+      if (agentRecommendationCreateMatch && request.method === 'POST') {
+        const [workspaceId, encodedAgentId] = [
+          agentRecommendationCreateMatch[1],
+          agentRecommendationCreateMatch[2],
+        ];
+        const agentId = decodeURIComponent(encodedAgentId);
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body) || !isRecord(body.targetScope)) {
+          return jsonResponse({ error: 'Agent recommendation payload and targetScope are required.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        const sourceRefs = toSignalHubStringArray(body.sourceRefs);
+        const confidence = typeof body.confidence === 'number' && Number.isFinite(body.confidence) ? body.confidence : NaN;
+        const targetScope = {
+          channelIds: toSignalHubStringArray(body.targetScope.channelIds),
+          ...(toSignalHubStringArray(body.targetScope.roleIds).length > 0
+            ? { roleIds: toSignalHubStringArray(body.targetScope.roleIds) }
+            : {}),
+          topicContext: toSignalHubStringArray(body.targetScope.topicContext),
+        };
+
+        if (!actorId || !reason || sourceRefs.length === 0 || !Number.isFinite(confidence)) {
+          return jsonResponse({ error: 'actorId, reason, confidence and sourceRefs are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `agent-recommendation:${workspaceId}:${agentId}:${actorId}:${reason}`,
+          request,
+        });
+        const existingRecommendation = snapshot.agentRecommendationProposals.find(
+          (record) => record.idempotencyKey === idempotencyKey,
+        );
+
+        if (existingRecommendation) {
+          return jsonResponse({
+            auditEvent: snapshot.auditEvents.find((event) => event.targetId === existingRecommendation.id) ??
+              signalHubLocalAuditEvent({
+                action: 'agent.recommended',
+                actor: signalHubActorName(snapshot, actorId),
+                createdAt: existingRecommendation.createdAt,
+                metadata: { agentId, idempotencyKey },
+                sourceRefs: existingRecommendation.sourceRefs,
+                summary: `${signalHubActorName(snapshot, actorId)} recommended Agent ${agentId}.`,
+                targetId: existingRecommendation.id,
+                targetType: 'AgentRecommendationProposal',
+              }),
+            idempotentReplay: true,
+            receipt: signalHubLocalReceipt(existingRecommendation.id, idempotencyKey),
+            recommendation: existingRecommendation,
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const recommendation: AgentRecommendationProposal = {
+          actorId,
+          agentId,
+          confidence: Math.max(0, Math.min(1, confidence)),
+          createdAt: eventTime,
+          id: `agent-recommendation-${compactSignalHubContractId(idempotencyKey)}`,
+          idempotencyKey,
+          reason,
+          sourceRefs,
+          status: 'candidate',
+          targetScope,
+        };
+        const auditEvent = signalHubLocalAuditEvent({
+          action: 'agent.recommended',
+          actor: signalHubActorName(snapshot, actorId),
+          createdAt: eventTime,
+          metadata: {
+            agentId,
+            confidence: recommendation.confidence,
+            idempotencyKey,
+            targetScope,
+          },
+          sourceRefs,
+          summary: `${signalHubActorName(snapshot, actorId)} recommended Agent ${agentId}.`,
+          targetId: recommendation.id,
+          targetType: 'AgentRecommendationProposal',
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          agentRecommendationProposals: [
+            recommendation,
+            ...snapshot.agentRecommendationProposals.filter((candidate) => candidate.id !== recommendation.id),
+          ],
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+        });
+
+        return jsonResponse({
+          auditEvent,
+          receipt: signalHubLocalReceipt(recommendation.id, idempotencyKey),
+          recommendation,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const personalAgentDraftCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/personal-agent-drafts$/);
+      if (personalAgentDraftCreateMatch && request.method === 'POST') {
+        const workspaceId = personalAgentDraftCreateMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body) || !isChannelWorkflowContextScope(body.contextScope) || !Array.isArray(body.nodes)) {
+          return jsonResponse({ error: 'Personal Agent draft payload requires contextScope and nodes.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+        const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const trigger = typeof body.trigger === 'string' ? body.trigger.trim() : '';
+
+        if (!actorId || !channelId || !title || !trigger) {
+          return jsonResponse({ error: 'actorId, channelId, title and trigger are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `personal-agent-draft:${workspaceId}:${channelId}:${actorId}:${title}`,
+          request,
+        });
+        const existingDraftAudit = snapshot.auditEvents.find(
+          (event) =>
+            event.action === 'personal_agent.draft_created' &&
+            event.metadata?.idempotencyKey === idempotencyKey,
+        );
+        const existingDraft = existingDraftAudit
+          ? snapshot.personalAgentWorkflowDrafts.find((draft) => draft.id === existingDraftAudit.targetId)
+          : undefined;
+
+        if (existingDraft && existingDraftAudit) {
+          return jsonResponse({
+            auditEvent: existingDraftAudit,
+            draft: existingDraft,
+            idempotentReplay: true,
+            receipt: signalHubLocalReceipt(existingDraft.id, idempotencyKey),
+            snapshot,
+            validationErrors: [],
+          });
+        }
+
+        const eventTime = now();
+        const result = buildPersonalAgentWorkflowDraftSave({
+          actor,
+          channel,
+          contextScope: body.contextScope,
+          existingDrafts: snapshot.personalAgentWorkflowDrafts,
+          nodes: body.nodes as PersonalAgentWorkflowDraftNode[],
+          now: eventTime,
+          requestedStatus: body.requestedStatus === 'submitted' ? 'submitted' : 'draft',
+          title,
+          trigger,
+        });
+        const auditEvent: AuditEvent = withAuditSourceRefs(
+          {
+            ...result.auditEvent,
+            metadata: {
+              ...result.auditEvent.metadata,
+              idempotencyKey,
+            },
+          },
+          result.draft.sourceRefs,
+        );
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          personalAgentWorkflowDrafts: [
+            result.draft,
+            ...snapshot.personalAgentWorkflowDrafts.filter((draft) => draft.id !== result.draft.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          draft: result.draft,
+          receipt: signalHubLocalReceipt(result.draft.id, idempotencyKey),
+          snapshot: nextSnapshot,
+          validationErrors: result.validationErrors,
+        });
+      }
+
+      const personalAgentDraftSubmissionMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/personal-agent-drafts\/([^/]+)\/submissions$/,
+      );
+      if (personalAgentDraftSubmissionMatch && request.method === 'POST') {
+        const [workspaceId, encodedDraftId] = [
+          personalAgentDraftSubmissionMatch[1],
+          personalAgentDraftSubmissionMatch[2],
+        ];
+        const draftId = decodeURIComponent(encodedDraftId);
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'Personal Agent draft submission payload is required.' }, 400);
+        }
+
+        const actorId = typeof body.actorId === 'string' ? body.actorId.trim() : '';
+
+        if (!actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const draft = snapshot.personalAgentWorkflowDrafts.find((item) => item.id === draftId);
+
+        if (!draft) {
+          return jsonResponse({ error: `Personal Agent draft ${draftId} was not found.` }, 404);
+        }
+
+        const idempotencyKey = signalHubIdempotencyKey({
+          body,
+          fallback: `personal-agent-submit:${workspaceId}:${draftId}:${actorId}`,
+          request,
+        });
+        const existingReceipt = snapshot.personalAgentSubmissionReceipts.find(
+          (receipt) => receipt.idempotencyKey === idempotencyKey,
+        );
+
+        if (existingReceipt) {
+          return jsonResponse({
+            auditEvent: snapshot.auditEvents.find((event) => event.targetId === existingReceipt.id) ??
+              signalHubLocalAuditEvent({
+                action: 'personal_agent.submitted',
+                actor: signalHubActorName(snapshot, actorId),
+                createdAt: existingReceipt.submittedAt,
+                metadata: {
+                  draftId,
+                  externalSystem: existingReceipt.externalSystem,
+                  idempotencyKey,
+                  status: existingReceipt.status,
+                },
+                sourceRefs: existingReceipt.sourceRefs,
+                summary: `${signalHubActorName(snapshot, actorId)} submitted personal Agent draft ${draft.title}.`,
+                targetId: existingReceipt.id,
+                targetType: 'PersonalAgentWorkflowDraftSubmission',
+              }),
+            idempotentReplay: true,
+            receipt: existingReceipt,
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const receipt: PersonalAgentWorkflowDraftSubmissionReceipt = {
+          actorId,
+          draftId,
+          ...(typeof body.externalRecordId === 'string' && body.externalRecordId.trim()
+            ? { externalRecordId: body.externalRecordId.trim() }
+            : {}),
+          externalSystem: 'agent-management',
+          id: `personal-agent-submission-${compactSignalHubContractId(idempotencyKey)}`,
+          idempotencyKey,
+          ...(typeof body.note === 'string' && body.note.trim() ? { note: body.note.trim() } : {}),
+          receiptId: `personal-agent-submission-${compactSignalHubContractId(idempotencyKey)}`,
+          sourceRefs: uniqueStrings([`personal-agent-draft:${draft.id}`, ...draft.sourceRefs]),
+          status: 'submitted_to_agent_management',
+          submittedAt: eventTime,
+        };
+        const auditEvent = signalHubLocalAuditEvent({
+          action: 'personal_agent.submitted',
+          actor: signalHubActorName(snapshot, actorId),
+          createdAt: eventTime,
+          metadata: {
+            draftId,
+            externalSystem: receipt.externalSystem,
+            idempotencyKey,
+            status: receipt.status,
+          },
+          sourceRefs: receipt.sourceRefs,
+          summary: `${signalHubActorName(snapshot, actorId)} submitted personal Agent draft ${draft.title}.`,
+          targetId: receipt.id,
+          targetType: 'PersonalAgentWorkflowDraftSubmission',
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          personalAgentSubmissionReceipts: [
+            receipt,
+            ...snapshot.personalAgentSubmissionReceipts.filter((candidate) => candidate.id !== receipt.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          receipt,
+          snapshot: nextSnapshot,
+        });
       }
 
       const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);

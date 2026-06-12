@@ -32,9 +32,12 @@ import {
   type AgentModelRoute,
   type AgentModelServiceCredential,
 } from '../domain/agentModelSettings';
+import type { PersonalAgentWorkflowDraft } from '../domain/channelWorkflowDrafts';
 import type {
   ActionItem,
+  AgentFeedbackRecord,
   AgentMemoryRecord,
+  AgentRecommendationProposal,
   AgentRuntimeRun,
   AgentSkillDefinition,
   AuditEvent,
@@ -48,6 +51,8 @@ import type {
   CognitiveDiff,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
+  ContextSignalProjection,
+  ContextSnapshotProjection,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -57,6 +62,7 @@ import type {
   KnowledgeInteractionRecord,
   ManagedAgentDefinition,
   Opportunity,
+  PersonalAgentWorkflowDraftSubmissionReceipt,
   ProductionWorkOrder,
   ProductionWorkOrderStatus,
   ProjectHandoffPayload,
@@ -238,6 +244,20 @@ export function useAppSnapshotState() {
   );
   const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
   const [managedAgents, setManagedAgents] = useState<ManagedAgentDefinition[]>(initialSnapshot.managedAgents);
+  const [contextSignals, setContextSignals] = useState<ContextSignalProjection[]>(initialSnapshot.contextSignals);
+  const [contextSnapshots, setContextSnapshots] = useState<ContextSnapshotProjection[]>(initialSnapshot.contextSnapshots);
+  const [agentFeedbackRecords, setAgentFeedbackRecords] = useState<AgentFeedbackRecord[]>(
+    initialSnapshot.agentFeedbackRecords,
+  );
+  const [agentRecommendationProposals, setAgentRecommendationProposals] = useState<AgentRecommendationProposal[]>(
+    initialSnapshot.agentRecommendationProposals,
+  );
+  const [personalAgentWorkflowDrafts, setPersonalAgentWorkflowDrafts] = useState<PersonalAgentWorkflowDraft[]>(
+    initialSnapshot.personalAgentWorkflowDrafts,
+  );
+  const [personalAgentSubmissionReceipts, setPersonalAgentSubmissionReceipts] = useState<
+    PersonalAgentWorkflowDraftSubmissionReceipt[]
+  >(initialSnapshot.personalAgentSubmissionReceipts);
   const [agentSkills, setAgentSkills] = useState<AgentSkillDefinition[]>(initialSnapshot.agentSkills);
   const [agentMemories, setAgentMemories] = useState<AgentMemoryRecord[]>(initialSnapshot.agentMemories);
   const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
@@ -340,6 +360,12 @@ export function useAppSnapshotState() {
     agentModelProviders,
     agentModelRoutes,
     managedAgents,
+    contextSignals,
+    contextSnapshots,
+    agentFeedbackRecords,
+    agentRecommendationProposals,
+    personalAgentWorkflowDrafts,
+    personalAgentSubmissionReceipts,
     agentSkills,
     agentMemories,
     serviceCredentials,
@@ -357,9 +383,11 @@ export function useAppSnapshotState() {
     activeChannelSmartLink,
     activeChannelTab,
     activeView,
+    agentFeedbackRecords,
     agentMemories,
     agentModelProviders,
     agentModelRoutes,
+    agentRecommendationProposals,
     agentRuntimeRuns,
     agentSkills,
     auditEvents,
@@ -388,6 +416,8 @@ export function useAppSnapshotState() {
     connectorRemediationRecords,
     connectorRequests,
     connectorWorkerRuns,
+    contextSignals,
+    contextSnapshots,
     externalInformationScanRunRows,
     externalInformationSourceRows,
     externalScannerJobRows,
@@ -400,6 +430,8 @@ export function useAppSnapshotState() {
     learningEntryOverrides,
     managedAgents,
     opportunityRows,
+    personalAgentSubmissionReceipts,
+    personalAgentWorkflowDrafts,
     projectStatuses,
     promotedReviewActionIds,
     roleBindings,
@@ -460,6 +492,12 @@ export function useAppSnapshotState() {
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
       setManagedAgents(snapshot.managedAgents);
+      setContextSignals(snapshot.contextSignals);
+      setContextSnapshots(snapshot.contextSnapshots);
+      setAgentFeedbackRecords(snapshot.agentFeedbackRecords);
+      setAgentRecommendationProposals(snapshot.agentRecommendationProposals);
+      setPersonalAgentWorkflowDrafts(snapshot.personalAgentWorkflowDrafts);
+      setPersonalAgentSubmissionReceipts(snapshot.personalAgentSubmissionReceipts);
       setAgentSkills(snapshot.agentSkills);
       setAgentMemories(snapshot.agentMemories);
       setServiceCredentials(snapshot.serviceCredentials);
@@ -617,6 +655,8 @@ export function useAppSnapshotState() {
     managedAgents,
     opportunityRows,
     organizationScope,
+    personalAgentSubmissionReceipts,
+    personalAgentWorkflowDrafts,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusItemId,
     pendingChannelListFocusListId,

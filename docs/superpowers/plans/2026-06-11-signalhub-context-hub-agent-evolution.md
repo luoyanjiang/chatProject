@@ -777,14 +777,18 @@ git commit -m "Add personal agent workflow draft builder"
 
 **Files:**
 - Modify: `apps/cognitive-os/src/domain/backendApiPaths.ts`
+- Modify: `apps/cognitive-os/src/domain/backendApi.ts`
+- Modify: `apps/cognitive-os/src/domain/backendApi.test.ts`
 - Modify: `apps/cognitive-os/src/domain/backendCommandApiClient.ts`
-- Modify: `apps/cognitive-os/src/domain/backendResourceApiClient.ts`
+- Modify: `apps/cognitive-os/src/domain/mockApi.ts`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
+- Modify: `apps/cognitive-os/src/app/useAppSnapshotState.ts`
 - Modify: `apps/cognitive-os/server/apiContract.ts`
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `apps/cognitive-os/server/apiContract.test.ts`
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 
-- [ ] **Step 1: Write failing backend contract tests**
+- [x] **Step 1: Write failing backend contract tests**
 
 Endpoints:
 
@@ -805,7 +809,7 @@ Expected behavior:
 - Submissions return receipts, not canonical external truth.
 - Local backend responses must make external ownership explicit, for example `status=submitted_to_agent_management`, `receiptId`, `externalSystem`, and optional `externalRecordId` only when a mocked external receipt exists.
 
-- [ ] **Step 2: Implement backend path builders and API client methods**
+- [x] **Step 2: Implement backend path builders and API client methods**
 
 Client methods:
 
@@ -818,7 +822,7 @@ savePersonalAgentDraft(workspaceId, payload)
 submitPersonalAgentDraft(workspaceId, draftId, payload)
 ```
 
-- [ ] **Step 3: Implement backend service handlers**
+- [x] **Step 3: Implement backend service handlers**
 
 Handlers must:
 
@@ -829,18 +833,19 @@ Handlers must:
 - Return receipt with local record id.
 - Never mutate OntoCore, DeliveryHub, or external agent truth directly.
 
-- [ ] **Step 4: Run backend tests**
+- [x] **Step 4: Run backend tests**
 
 ```bash
 npm test -- server/apiContract.test.ts server/backendService.test.ts
+npm test -- src/domain/backendApi.test.ts -t "context and agent proposal contracts"
 ```
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
-git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/src/domain/backendResourceApiClient.ts apps/cognitive-os/server/apiContract.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/apiContract.test.ts apps/cognitive-os/server/backendService.test.ts
+git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendApi.ts apps/cognitive-os/src/domain/backendApi.test.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/src/domain/mockApi.ts apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/app/useAppSnapshotState.ts apps/cognitive-os/server/apiContract.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/apiContract.test.ts apps/cognitive-os/server/backendService.test.ts docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Add context and agent proposal backend contracts"
 ```
 

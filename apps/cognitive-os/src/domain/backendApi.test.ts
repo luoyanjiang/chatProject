@@ -1385,6 +1385,199 @@ describe('cognitive os backend api client', () => {
     ).rejects.toThrow('Channel channel-missing was not found.');
   });
 
+  it('posts context and agent proposal contracts through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-context-agent-client',
+      fetchFn: async (input, init) => {
+        const url = String(input);
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({
+          url,
+          method: init?.method ?? 'GET',
+          body,
+        });
+
+        if (url.endsWith('/personal-agent-drafts/personal-draft-budget/submissions')) {
+          return jsonResponse({
+            auditEvent: {
+              action: 'personal_agent.submitted',
+              actor: 'member-sales-owner',
+              createdAt: '2026-06-12T10:05:00.000Z',
+              id: 'audit-personal-agent-submitted',
+              summary: '个人智能体草稿已提交到 Agent 管理系统。',
+              targetId: 'personal-agent-submission-personal-draft-budget',
+              targetType: 'PersonalAgentWorkflowDraftSubmission',
+            },
+            receipt: {
+              draftId: 'personal-draft-budget',
+              externalSystem: 'agent-management',
+              id: 'personal-agent-submission-personal-draft-budget',
+              receiptId: 'personal-agent-submission-personal-draft-budget',
+              status: 'submitted_to_agent_management',
+            },
+            snapshot,
+          });
+        }
+
+        if (url.endsWith('/personal-agent-drafts')) {
+          return jsonResponse({
+            auditEvent: {
+              action: 'personal_agent.draft_created',
+              actor: 'member-sales-owner',
+              createdAt: '2026-06-12T10:04:00.000Z',
+              id: 'audit-personal-agent-draft',
+              summary: '个人智能体草稿已保存。',
+              targetId: 'personal-draft-budget',
+              targetType: 'PersonalAgentWorkflowDraft',
+            },
+            draft: {
+              actorId: 'member-sales-owner',
+              channelId: 'channel-sales',
+              contextScope: {
+                channelId: 'channel-sales',
+                permissionScope: ['channel:channel-sales'],
+                sourceRefs: ['channel:channel-sales'],
+              },
+              createdAt: '2026-06-12T10:04:00.000Z',
+              externalSubmissionStatus: 'draft',
+              id: 'personal-draft-budget',
+              nodes: [],
+              sourceRefs: ['channel:channel-sales'],
+              status: 'draft',
+              title: '预算 ROI 草稿',
+              trigger: '预算审批阻塞',
+              updatedAt: '2026-06-12T10:04:00.000Z',
+            },
+            snapshot,
+            validationErrors: [],
+          });
+        }
+
+        const targetId = url.split('/').pop() ?? 'local-record';
+        return jsonResponse({
+          auditEvent: {
+            action: url.includes('/recommendations')
+              ? 'agent.recommended'
+              : url.includes('/feedback')
+                ? 'agent.output.evaluated'
+                : url.includes('/snapshots')
+                  ? 'context_snapshot.created'
+                  : 'context_signal.received',
+            actor: 'member-sales-owner',
+            createdAt: '2026-06-12T10:00:00.000Z',
+            id: `audit-${targetId}`,
+            summary: 'SignalHub 本地契约记录。',
+            targetId,
+            targetType: 'SignalHubLocalProjection',
+          },
+          record: {
+            id: targetId,
+            sourceRefs: ['channel:channel-sales'],
+          },
+          receipt: {
+            id: `receipt-${targetId}`,
+            localRecordId: targetId,
+            status: 'stored',
+          },
+          snapshot,
+        });
+      },
+    });
+
+    await commandApi.submitContextSignal({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      idempotencyKey: 'context-signal-budget',
+      severity: 'critical',
+      sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+      summary: '预算审批阻塞信号',
+      title: '预算 ROI 信号',
+    });
+    await commandApi.createContextSnapshot({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      contextRefs: ['context-topic:budget'],
+      idempotencyKey: 'context-snapshot-budget',
+      sourceRefs: ['channel:channel-sales'],
+      summary: '预算审批上下文快照',
+      title: '预算上下文',
+    });
+    await commandApi.submitAgentFeedback('agent-market-analyst', {
+      actorId: 'member-sales-owner',
+      critique: '上下文证据不足',
+      idempotencyKey: 'agent-feedback-budget',
+      outputId: 'agent-output-budget',
+      rating: 'incomplete',
+      sourceRefs: ['agent-output:agent-output-budget'],
+    });
+    await commandApi.submitAgentRecommendation('agent-market-analyst', {
+      actorId: 'member-sales-owner',
+      confidence: 0.82,
+      idempotencyKey: 'agent-recommendation-budget',
+      reason: '预算审批场景高频复用',
+      sourceRefs: ['channel:channel-sales'],
+      targetScope: {
+        channelIds: ['channel-sales'],
+        topicContext: ['预算审批'],
+      },
+    });
+    await commandApi.savePersonalAgentDraft({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      contextScope: {
+        channelId: 'channel-sales',
+        permissionScope: ['channel:channel-sales'],
+        sourceRefs: ['channel:channel-sales'],
+      },
+      idempotencyKey: 'personal-agent-draft-budget',
+      nodes: [],
+      title: '预算 ROI 草稿',
+      trigger: '预算审批阻塞',
+    });
+    const submission = await commandApi.submitPersonalAgentDraft('personal-draft-budget', {
+      actorId: 'member-sales-owner',
+      idempotencyKey: 'personal-agent-submit-budget',
+      note: '提交前已人工确认。',
+    });
+
+    expect(submission.receipt.status).toBe('submitted_to_agent_management');
+    expect(submission.receipt.externalSystem).toBe('agent-management');
+    expect(requests.map((request) => ({ url: request.url, method: request.method }))).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/context/signals',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/context/snapshots',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/agents/agent-market-analyst/feedback',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/agents/agent-market-analyst/recommendations',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/personal-agent-drafts',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-context-agent-client/personal-agent-drafts/personal-draft-budget/submissions',
+        method: 'POST',
+      },
+    ]);
+    expect(requests[5].body).toMatchObject({
+      actorId: 'member-sales-owner',
+      idempotencyKey: 'personal-agent-submit-budget',
+      note: '提交前已人工确认。',
+    });
+  });
+
   it('exposes workflow Agent evaluation replay state through the backend command client', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const workflowRun = {

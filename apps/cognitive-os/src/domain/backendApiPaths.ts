@@ -90,6 +90,28 @@ export const documentAgentDraftPath = (baseUrl: string, workspaceId: string) =>
     workspaceId,
   )}/agent-chatgpt/document-draft`;
 
+export const contextSignalPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/context/signals`;
+
+export const contextSnapshotPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/context/snapshots`;
+
+export const agentFeedbackPath = (baseUrl: string, workspaceId: string, agentId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(
+    agentId,
+  )}/feedback`;
+
+export const agentRecommendationPath = (baseUrl: string, workspaceId: string, agentId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(
+    agentId,
+  )}/recommendations`;
+
+export const personalAgentDraftPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/personal-agent-drafts`;
+
+export const personalAgentDraftSubmissionPath = (baseUrl: string, workspaceId: string, draftId: string) =>
+  `${personalAgentDraftPath(baseUrl, workspaceId)}/${encodeURIComponent(draftId)}/submissions`;
+
 export const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
     workspaceId,
