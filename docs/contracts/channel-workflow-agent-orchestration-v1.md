@@ -42,6 +42,7 @@ Existing nodes remain supported:
 | `update_list_item` | Draft support for List writes | Must require a target List and source refs before backend execution |
 | `write_canvas` | Draft support for Canvas writes | Must require user-visible preview before writing |
 | `request_approval` | Draft support for human approval | Becomes the simple form of `human_checkpoint` |
+| `condition_branch` | Slack-style Utilities / Add a branch step | Evaluates `Only continue if` variables during run creation and marks inactive branch labels `skipped` |
 
 New Agent orchestration nodes:
 
@@ -218,6 +219,12 @@ Connector step rule:
 
 - A standalone `external_action_request` step with `targetSystem=connector` and no external output route is treated as a Slack-style connector action. Creating a run queues a SignalHub-local `external_action` outbox item, marks the matching step `waiting_external_receipt`, and keeps the local run `in_progress` until the connector receipt endpoint records `accepted`, `rejected`, or `needs_changes`.
 - The outbox payload carries `workflowDraftId`, `workflowRunId`, `workflowStepId`, `workflowStepLabel`, `operation`, `payloadSchemaRef`, `receiptSchemaRef`, and source refs. SignalHub does not create or update the external Jira/project record directly.
+
+Conditional branch rule:
+
+- A `condition_branch` step stores `conditionBranch.condition.variableRef`, `operator`, optional `value`, `thenStepLabels`, and optional `elseStepLabels`.
+- Run creation accepts `inputVariables`. If the condition does not match, SignalHub marks the `thenStepLabels` as `skipped`; if it matches, SignalHub marks the `elseStepLabels` as `skipped`. The branch decision and input variable refs are recorded in the run audit metadata.
+- This v1 contract supports equals, not-equals, contains, exists, not-exists, greater-than, and less-than operators. It does not yet model arbitrary nested branch graphs; branch labels are the compatibility boundary for the current linear run record.
 
 ## 9. Runtime State
 

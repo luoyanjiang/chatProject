@@ -313,6 +313,117 @@ describe('App Slack workflow builder and huddle integration', () => {
     });
   }, 10000);
 
+  it('saves Workflow Builder conditional branch steps through the backend draft boundary', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-conditional-branch');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-conditional-branch/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-conditional-branch/channels/channel-sales/workflow-drafts') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-conditional-draft',
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: 'workflow-draft-channel-sales-conditional',
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人保存 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-12T10:05:00.000Z',
+          },
+          draft: {
+            id: 'workflow-draft-channel-sales-conditional',
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-12T10:05:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'draft',
+            steps: ['筛选频道消息', '写入审批队列', '判断高优先级', '判断高优先级：命中', '判断高优先级：否则'],
+            title: 'B2C业务 工作流程草稿',
+            trigger: 'Webhook 传入',
+            updatedAt: '2026-06-12T10:05:00.000Z',
+          },
+          snapshot,
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '选择事件' }));
+    const triggerPicker = await screen.findByRole('dialog', { name: '如何开始' });
+    await userEvent.click(within(triggerPicker).getByRole('button', { name: /从 webhook/ }));
+    const webhookConfig = await screen.findByRole('dialog', { name: '从 webhook' });
+    await userEvent.click(within(webhookConfig).getByRole('button', { name: '继续' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    expect(within(stepPicker).getByRole('button', { name: '工具' })).toBeTruthy();
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /添加分支/ }));
+    const branchConfig = await screen.findByRole('dialog', { name: '添加分支' });
+    expect(within(branchConfig).getByText('Only continue if')).toBeTruthy();
+    await userEvent.clear(within(branchConfig).getByRole('textbox', { name: '条件值' }));
+    await userEvent.type(within(branchConfig).getByRole('textbox', { name: '条件值' }), 'P0');
+    await userEvent.click(within(branchConfig).getByRole('button', { name: '保存分支' }));
+    expect(within(builderWorkspace).getByText('判断高优先级')).toBeTruthy();
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              conditionBranch: {
+                condition: {
+                  operator: 'equals',
+                  value: 'P0',
+                  variableRef: 'trigger.priority',
+                },
+                elseStepLabels: ['判断高优先级：否则'],
+                thenStepLabels: ['判断高优先级：命中'],
+              },
+              sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],
+            },
+            label: '判断高优先级',
+            type: 'condition_branch',
+          },
+        ],
+        steps: ['筛选频道消息', '写入审批队列', '判断高优先级', '判断高优先级：命中', '判断高优先级：否则'],
+        trigger: 'Webhook 传入',
+      });
+    });
+  }, 10000);
+
   it('submits Workflow Builder publish review through the backend draft boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-publish-review');

@@ -47,6 +47,7 @@ type WorkflowBuilderModal =
   | 'step-picker'
   | 'send-message-step'
   | 'form-step'
+  | 'branch-step'
   | 'agent-step'
   | 'publish-review'
   | 'form-response'
@@ -164,6 +165,12 @@ const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
     label: '请求审批',
     description: '生成决策草案并等待负责人确认。',
     icon: MessageSquare,
+  },
+  {
+    category: '工具',
+    label: '添加分支',
+    description: '像 Slack Workflow Builder 一样配置 Only continue if 条件分支。',
+    icon: Workflow,
   },
   {
     category: '连接器',
@@ -352,6 +359,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [sendMessageButtonValue, setSendMessageButtonValue] = useState('');
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
+  const [workflowBranchConditionValue, setWorkflowBranchConditionValue] = useState('P0');
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
   const [selectedWorkflowEvaluationRunId, setSelectedWorkflowEvaluationRunId] = useState<string | null>(null);
@@ -610,6 +618,12 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
+    if (step.label === '添加分支') {
+      setWorkflowBranchConditionValue('P0');
+      setActiveWorkflowBuilderModal('branch-step');
+      return;
+    }
+
     if (step.connectorStepType) {
       addWorkflowBuilderStep(step.label, buildWorkflowConnectorStepDetail(step));
       setActiveWorkflowBuilderModal(null);
@@ -623,6 +637,35 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     addWorkflowBuilderStep(step.label);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleSaveBranchStep = () => {
+    const channelRef = `channel:${channelId}`;
+    const branchLabel = '判断高优先级';
+    const thenLabel = `${branchLabel}：命中`;
+    const elseLabel = `${branchLabel}：否则`;
+    const detail: ChannelWorkflowStepDetail = {
+      config: {
+        conditionBranch: {
+          condition: {
+            operator: 'equals',
+            value: workflowBranchConditionValue.trim() || 'P0',
+            variableRef: 'trigger.priority',
+          },
+          elseStepLabels: [elseLabel],
+          thenStepLabels: [thenLabel],
+        },
+        permissionScope: [channelRef],
+        sourceRefs: [channelRef, 'workflow-variable:trigger.priority'],
+      },
+      id: `step-condition-branch-${workflowBuilderStepDetails.length + 1}`,
+      label: branchLabel,
+      type: 'condition_branch',
+    };
+
+    setWorkflowBuilderSteps((current) => [...current, branchLabel, thenLabel, elseLabel]);
+    setWorkflowBuilderStepDetails((current) => [...current, detail]);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -1442,6 +1485,7 @@ export function SlackWorkflowBuilderWorkspace({
                 <button type="button">消息</button>
                 <button type="button">SignalHub</button>
                 <button type="button">Agent</button>
+                <button type="button">工具</button>
                 <button type="button">连接器</button>
                 <button type="button">审批</button>
               </aside>
@@ -1992,6 +2036,76 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button className="primary-action compact" onClick={handleSaveSendMessageStep} type="button">
                 保存
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'branch-step') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="添加分支"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>工具</span>
+                <h2>添加分支</h2>
+              </div>
+              <button
+                aria-label="关闭分支配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>Only continue if</span>
+                <p>当前 v1 使用 Webhook 或调度输入里的优先级变量，后端会在运行时跳过未命中的分支路径。</p>
+                <label className="slack-workflow-form-field">
+                  <span>条件变量</span>
+                  <input aria-label="条件变量" readOnly value="trigger.priority" />
+                </label>
+                <label className="slack-workflow-form-field">
+                  <span>条件值</span>
+                  <input
+                    aria-label="条件值"
+                    onChange={(event) => setWorkflowBranchConditionValue(event.target.value)}
+                    value={workflowBranchConditionValue}
+                  />
+                </label>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>分支路径</span>
+                <p>保存后会在画布上插入命中和否则两个路径占位，后续步骤可以拖入对应路径。</p>
+                <div className="slack-workflow-question-preview">
+                  <strong>判断高优先级：命中</strong>
+                  <small>当 trigger.priority 等于条件值时继续。</small>
+                </div>
+                <div className="slack-workflow-question-preview">
+                  <strong>判断高优先级：否则</strong>
+                  <small>条件不满足时继续。</small>
+                </div>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button className="primary-action compact" onClick={handleSaveBranchStep} type="button">
+                保存分支
               </button>
             </footer>
           </section>
