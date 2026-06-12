@@ -10500,19 +10500,61 @@ export function createCognitiveOsBackendService(
           targetId: run.id,
           targetType: 'ChannelWorkflowRun',
         };
+        const nextWorkflowOutboxItems = [
+          transitionedOutboxItem,
+          ...snapshot.workflowOutboxItems.filter((item) => item.id !== transitionedOutboxItem.id),
+        ];
+        const hasOpenStep = run.stepResults.some(
+          (stepResult) => stepResult.status !== 'complete' && stepResult.status !== 'skipped',
+        );
+        const hasUnresolvedExternalReceipt = nextWorkflowOutboxItems.some(
+          (item) =>
+            item.kind === 'external_action' &&
+            item.sourceType === 'ChannelWorkflowRun' &&
+            item.sourceId === run.id &&
+            item.status !== 'succeeded',
+        );
+        const receiptFailureReason =
+          errorMessage || resultSummary || `agent-management receipt ${receiptStatus}`;
+        const workflowRun =
+          receiptStatus === 'accepted'
+            ? {
+                ...run,
+                completedAt: hasOpenStep || hasUnresolvedExternalReceipt ? undefined : eventTime,
+                failureReason: undefined,
+                retryAvailable: false,
+                status: hasOpenStep || hasUnresolvedExternalReceipt ? ('in_progress' as const) : ('complete' as const),
+              }
+            : receiptStatus === 'rejected'
+              ? {
+                  ...run,
+                  completedAt: eventTime,
+                  failureReason: receiptFailureReason,
+                  retryAvailable: false,
+                  status: 'workflow_error' as const,
+                }
+              : {
+                  ...run,
+                  completedAt: undefined,
+                  failureReason: receiptFailureReason,
+                  retryAvailable: false,
+                  status: 'awaiting_user_action' as const,
+                };
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: [auditEvent, ...snapshot.auditEvents],
-          workflowOutboxItems: [
-            transitionedOutboxItem,
-            ...snapshot.workflowOutboxItems.filter((item) => item.id !== transitionedOutboxItem.id),
+          channelWorkflowRuns: [
+            workflowRun,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
           ],
+          workflowOutboxItems: nextWorkflowOutboxItems,
         });
 
         return jsonResponse({
           auditEvent,
           outboxItem: transitionedOutboxItem,
           snapshot: nextSnapshot,
+          workflowRun,
         });
       }
 

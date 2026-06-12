@@ -368,6 +368,8 @@ Rules:
 - The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
 - The target system must be `agent-management`; SignalHub only records the receipt and never claims canonical agent lifecycle truth.
 - `accepted` transitions the outbox item to `succeeded`, `rejected` transitions it to `failed`, and `needs_changes` transitions it to `blocked`.
+- After an `accepted` receipt, SignalHub completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or Agent proposal.
 
 ## 11. Idempotency
 

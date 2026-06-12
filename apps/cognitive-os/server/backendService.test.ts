@@ -12897,8 +12897,18 @@ describe('cognitive os backend service', () => {
             label: '调用 Agent',
             type: 'agent_caller',
           },
+          {
+            config: {
+              permissionScope: ['channel:channel-sales'],
+              prompt: '请评价 Agent 输出质量，并给出是否推荐到 Agent 管理系统。',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-evaluation',
+            label: '收集 Agent 评价',
+            type: 'evaluation_collector',
+          },
         ],
-        steps: ['调用 Agent：市场分析 Agent'],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
         trigger: '从链接启动',
       }),
     );
@@ -12996,8 +13006,22 @@ describe('cognitive os backend service', () => {
     });
     expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.outboxItem);
     expect(payload.snapshot.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(payload.snapshot.channelWorkflowRuns[0]).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: runPayload.run.id,
+      status: 'complete',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:10:00.000Z',
+          status: 'complete',
+          step: '收集 Agent 评价',
+        }),
+      ],
+    });
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.outboxItem);
     expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
   });
 
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
