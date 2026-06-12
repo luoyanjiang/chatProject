@@ -96,6 +96,33 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T12:10:00.000Z')).toBe(false);
   });
 
+  it('matches hourly scheduled Workflow Builder ticks by interval and minute', () => {
+    const schedule = {
+      frequency: 'hourly' as const,
+      interval: 2,
+      startAt: '2026-06-12T10:15:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T10:15:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:15:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T12:15:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T12:20:00.000Z')).toBe(false);
+  });
+
+  it('matches annual scheduled Workflow Builder ticks by month, day, time and interval', () => {
+    const schedule = {
+      frequency: 'annual' as const,
+      interval: 1,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-12T12:10:00.000Z')).toBe(false);
+  });
+
   it('marks a Workflow Builder draft as published through publish review without leaving the draft boundary', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

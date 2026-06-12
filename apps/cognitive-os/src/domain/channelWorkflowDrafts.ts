@@ -73,7 +73,13 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
   'agent_management_submission',
 ]);
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
-const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = ['once', 'daily', 'weekly'];
+const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = [
+  'once',
+  'hourly',
+  'daily',
+  'weekly',
+  'annual',
+];
 
 export type PersonalAgentDraftNodeType =
   | 'context_injector'
@@ -199,8 +205,10 @@ const parseValidDate = (value: string) => {
 
 const startOfUtcDay = (date: Date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 
-const hasSameUtcMinute = (left: Date, right: Date) =>
+const hasSameUtcTimeOfDay = (left: Date, right: Date) =>
   left.getUTCHours() === right.getUTCHours() && left.getUTCMinutes() === right.getUTCMinutes();
+
+const hasSameUtcMinuteOfHour = (left: Date, right: Date) => left.getUTCMinutes() === right.getUTCMinutes();
 
 const normalizeScheduleInterval = (value: unknown) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -269,16 +277,37 @@ export const isChannelWorkflowScheduleDue = (
     return false;
   }
 
-  if (!hasSameUtcMinute(startAt, scheduledAt)) {
-    return false;
-  }
-
   if (schedule.frequency === 'once') {
     return startAt.getTime() === scheduledAt.getTime();
   }
 
-  const dayDiff = Math.floor((startOfUtcDay(scheduledAt) - startOfUtcDay(startAt)) / 86400000);
   const interval = Math.max(1, schedule.interval);
+
+  if (schedule.frequency === 'hourly') {
+    if (!hasSameUtcMinuteOfHour(startAt, scheduledAt)) {
+      return false;
+    }
+
+    const hourDiff = Math.floor((scheduledAt.getTime() - startAt.getTime()) / 3600000);
+
+    return hourDiff % interval === 0;
+  }
+
+  if (!hasSameUtcTimeOfDay(startAt, scheduledAt)) {
+    return false;
+  }
+
+  if (schedule.frequency === 'annual') {
+    const yearDiff = scheduledAt.getUTCFullYear() - startAt.getUTCFullYear();
+
+    return (
+      scheduledAt.getUTCMonth() === startAt.getUTCMonth() &&
+      scheduledAt.getUTCDate() === startAt.getUTCDate() &&
+      yearDiff % interval === 0
+    );
+  }
+
+  const dayDiff = Math.floor((startOfUtcDay(scheduledAt) - startOfUtcDay(startAt)) / 86400000);
 
   if (schedule.frequency === 'daily') {
     return dayDiff % interval === 0;
