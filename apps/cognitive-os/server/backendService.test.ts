@@ -4633,6 +4633,97 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs published member-joined Workflow Builder triggers after invitation acceptance', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T09:00:00.000Z');
+    let currentTime = '2026-06-13T09:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-member-joined-workflow-event': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-member-joined-workflow-event/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '欢迎新成员：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-member-joined-alert',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['成员加入频道', '向频道发送消息'],
+        trigger: '成员加入频道',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-13T09:10:00.000Z';
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-member-joined-workflow-event/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const invitedPayload = await readJson<{ member: { id: string } }>(invited);
+
+    currentTime = '2026-06-13T09:12:00.000Z';
+    const accepted = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-member-joined-workflow-event/channels/channel-sales/invitations/${invitedPayload.member.id}/decision`,
+        {
+          actorId: invitedPayload.member.id,
+          decision: 'accept',
+        },
+      ),
+    );
+    const acceptedPayload = await readJson<{
+      member: { id: string; invitationStatus: string };
+      workflowEvent?: {
+        createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(accepted);
+    const persisted = await store.getSnapshot('ws-channel-member-joined-workflow-event');
+
+    expect(accepted.status).toBe(200);
+    expect(acceptedPayload.member).toMatchObject({
+      id: invitedPayload.member.id,
+      invitationStatus: 'accepted',
+    });
+    expect(acceptedPayload.workflowEvent?.runs).toHaveLength(1);
+    expect(acceptedPayload.workflowEvent?.createdMessages).toHaveLength(1);
+    expect(acceptedPayload.workflowEvent?.runs[0]).toMatchObject({
+      actorId: invitedPayload.member.id,
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: '成员加入频道',
+    });
+    expect(acceptedPayload.workflowEvent?.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:member:${invitedPayload.member.id}:joined`,
+        `channel-member:${invitedPayload.member.id}`,
+      ]),
+    );
+    expect(acceptedPayload.workflowEvent?.createdMessages[0]).toMatchObject({
+      authorName: '运营负责人',
+      content: '欢迎新成员：B2C / 运营负责人',
+    });
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('persists channel messages through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

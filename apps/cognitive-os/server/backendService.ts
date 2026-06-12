@@ -14664,13 +14664,49 @@ export function createCognitiveOsBackendService(
             result,
             workspaceId,
           });
-
-          return jsonResponse({
-            auditEvent: result.auditEvent,
-            member: result.member,
-            message: result.message,
-            receipt,
-            snapshot: {
+          const snapshotAfterDecision = await store.getSnapshot(workspaceId);
+          const memberJoinedEventSnapshot = {
+            ...snapshotAfterDecision,
+            channelMembers: [
+              result.member,
+              ...snapshotAfterDecision.channelMembers.filter((member) => member.id !== result.member.id),
+            ],
+            channelMessages: [
+              result.message,
+              ...snapshotAfterDecision.channelMessages.filter((message) => message.id !== result.message.id),
+            ],
+            channels: snapshot.channels,
+          };
+          const hasMemberJoinedWorkflow =
+            body.decision === 'accept' &&
+            memberJoinedEventSnapshot.channelWorkflowDrafts.some(
+              (draft) => draft.status === 'published' && draft.channelId === channelId && draft.trigger === '成员加入频道',
+            );
+          const workflowEvent = hasMemberJoinedWorkflow
+            ? await runChannelWorkflowEventTriggers({
+                actorId: result.member.id,
+                actorName: result.member.name,
+                channelId,
+                eventId: `member:${result.member.id}:joined`,
+                eventSourceRefs: [
+                  `channel:${channelId}`,
+                  `channel-member:${result.member.id}`,
+                  `channel-invitation:${result.member.id}`,
+                ],
+                inputVariables: {
+                  'event.channel_id': channelId,
+                  'event.member_id': result.member.id,
+                  'event.member_role': result.member.role,
+                },
+                now,
+                snapshot: memberJoinedEventSnapshot,
+                store,
+                trigger: '成员加入频道',
+                workspaceId,
+              })
+            : undefined;
+          const responseSnapshot =
+            workflowEvent?.snapshot ?? {
               ...snapshot,
               auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
               channelMembers: [
@@ -14681,7 +14717,15 @@ export function createCognitiveOsBackendService(
                 result.message,
                 ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
               ],
-            },
+            };
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            member: result.member,
+            message: result.message,
+            receipt,
+            snapshot: responseSnapshot,
+            ...(workflowEvent ? { workflowEvent } : {}),
           });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
