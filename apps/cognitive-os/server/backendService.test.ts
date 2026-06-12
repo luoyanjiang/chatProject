@@ -13030,6 +13030,32 @@ describe('cognitive os backend service', () => {
       persistedAfterReplay.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
     ).toHaveLength(1);
     expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '这次评价改成了完全不同的反馈。',
+          improvementSuggestion: '改为先进入人工复盘。',
+          rating: 'needs_work',
+          recommendation: 'do_not_recommend',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      persistedAfterConflict.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
   });
 
   it('records agent-management receipts for workflow Agent evaluation proposals', async () => {

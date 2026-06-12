@@ -10256,6 +10256,27 @@ export function createCognitiveOsBackendService(
 
         if (existingEvaluationAuditEvent) {
           const metadata = isRecord(existingEvaluationAuditEvent.metadata) ? existingEvaluationAuditEvent.metadata : {};
+          const normalizedExistingEvaluationValue = (value: unknown) =>
+            typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+          const normalizedRequestedEvaluationValue = (value: string | undefined) =>
+            value && value.length > 0 ? value : undefined;
+          const hasConflictingEvaluation =
+            normalizedExistingEvaluationValue(metadata.rating) !== normalizedRequestedEvaluationValue(rating) ||
+            normalizedExistingEvaluationValue(metadata.critique) !== normalizedRequestedEvaluationValue(critique) ||
+            normalizedExistingEvaluationValue(metadata.recommendation) !==
+              normalizedRequestedEvaluationValue(recommendation) ||
+            normalizedExistingEvaluationValue(metadata.improvementSuggestion) !==
+              normalizedRequestedEvaluationValue(improvementSuggestion);
+
+          if (hasConflictingEvaluation) {
+            return jsonResponse(
+              {
+                error: `Workflow Agent evaluation for run ${run.id} and Agent run ${agentRun.id} was already recorded.`,
+              },
+              409,
+            );
+          }
+
           const externalReceiptIds = Array.isArray(metadata.externalReceiptIds)
             ? metadata.externalReceiptIds.filter((value): value is string => typeof value === 'string')
             : [];
