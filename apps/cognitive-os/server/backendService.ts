@@ -10184,6 +10184,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           actorId?: string;
           failureReason?: string;
+          inputVariables?: Record<string, unknown>;
           status?: string;
         }>(request);
         const allowedStatuses = ['complete', 'in_progress', 'workflow_error', 'canceled', 'awaiting_user_action'];
@@ -10260,6 +10261,7 @@ export function createCognitiveOsBackendService(
           draft,
           existingRuns: snapshot.channelWorkflowRuns,
           failureReason: body.failureReason,
+          inputVariables: body.inputVariables,
           now: eventTime,
           status: runStatus,
         });

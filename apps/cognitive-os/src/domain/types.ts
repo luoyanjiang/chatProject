@@ -302,7 +302,8 @@ export type ChannelWorkflowBaseStepType =
   | 'collect_form'
   | 'update_list_item'
   | 'write_canvas'
-  | 'request_approval';
+  | 'request_approval'
+  | 'condition_branch';
 
 export type ChannelWorkflowAgentStepType =
   | 'context_injector'
@@ -373,6 +374,27 @@ export interface ChannelWorkflowExternalActionConfig {
   targetSystem: string;
 }
 
+export type ChannelWorkflowConditionOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'contains'
+  | 'exists'
+  | 'not_exists'
+  | 'greater_than'
+  | 'less_than';
+
+export interface ChannelWorkflowConditionRule {
+  operator: ChannelWorkflowConditionOperator;
+  value?: string;
+  variableRef: string;
+}
+
+export interface ChannelWorkflowConditionBranchConfig {
+  condition: ChannelWorkflowConditionRule;
+  elseStepLabels?: string[];
+  thenStepLabels: string[];
+}
+
 export interface ChannelWorkflowEvaluationConfig {
   agentRunRef?: string;
   proposalTarget?: 'agent_management' | 'channel_recommendation' | 'workflow_template';
@@ -383,6 +405,7 @@ export interface ChannelWorkflowStepConfig {
   agent?: ChannelWorkflowAgentCallConfig;
   buttons?: ChannelWorkflowStepButton[];
   checkpoint?: ChannelWorkflowCheckpointConfig;
+  conditionBranch?: ChannelWorkflowConditionBranchConfig;
   contextScope?: ChannelWorkflowContextScope;
   evaluation?: ChannelWorkflowEvaluationConfig;
   externalAction?: ChannelWorkflowExternalActionConfig;

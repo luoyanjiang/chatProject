@@ -28,6 +28,7 @@ const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
   'update_list_item',
   'write_canvas',
   'request_approval',
+  'condition_branch',
   'context_injector',
   'agent_caller',
   'human_checkpoint',
@@ -37,6 +38,15 @@ const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
 ];
 
 const workflowFormQuestionTypes = ['short_text', 'long_text', 'single_select', 'multi_select'] as const;
+const workflowConditionOperators = [
+  'equals',
+  'not_equals',
+  'contains',
+  'exists',
+  'not_exists',
+  'greater_than',
+  'less_than',
+] as const;
 const workflowRiskLevels: RiskLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4'];
 const highRiskWorkflowLevels = new Set<RiskLevel>(['L2', 'L3', 'L4']);
 const workflowAgentStepDetailTypes = new Set<ChannelWorkflowStepDetail['type']>([
@@ -158,6 +168,9 @@ const isWorkflowAgentSource = (value: unknown): value is (typeof workflowAgentSo
 const isWorkflowCheckpointDecision = (value: unknown): value is (typeof workflowCheckpointDecisions)[number] =>
   typeof value === 'string' &&
   workflowCheckpointDecisions.includes(value as (typeof workflowCheckpointDecisions)[number]);
+
+const isWorkflowConditionOperator = (value: unknown): value is (typeof workflowConditionOperators)[number] =>
+  typeof value === 'string' && workflowConditionOperators.includes(value as (typeof workflowConditionOperators)[number]);
 
 const isWorkflowOutputRouteTarget = (value: unknown): value is (typeof workflowOutputRouteTargets)[number] =>
   typeof value === 'string' &&
@@ -451,6 +464,39 @@ const normalizeWorkflowExternalActionConfig = (
     : undefined;
 };
 
+const normalizeWorkflowConditionBranchConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['conditionBranch'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const conditionCandidate =
+    candidate.condition && typeof candidate.condition === 'object'
+      ? (candidate.condition as Record<string, unknown>)
+      : {};
+  const variableRef = toTrimmedString(conditionCandidate.variableRef);
+  const thenStepLabels = toStringArray(candidate.thenStepLabels);
+  const elseStepLabels = toStringArray(candidate.elseStepLabels);
+
+  if (!variableRef || !isWorkflowConditionOperator(conditionCandidate.operator) || thenStepLabels.length === 0) {
+    return undefined;
+  }
+
+  const valueRef = toTrimmedString(conditionCandidate.value);
+
+  return {
+    condition: {
+      operator: conditionCandidate.operator,
+      ...(valueRef ? { value: valueRef } : {}),
+      variableRef,
+    },
+    ...(elseStepLabels.length > 0 ? { elseStepLabels } : {}),
+    thenStepLabels,
+  };
+};
+
 const normalizeWorkflowEvaluationConfig = (
   value: unknown,
 ): ChannelWorkflowStepDetail['config']['evaluation'] => {
@@ -690,6 +736,7 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
     const contextScope = normalizeWorkflowContextScope(configCandidate.contextScope);
     const agent = normalizeWorkflowAgentConfig(configCandidate.agent);
     const checkpoint = normalizeWorkflowCheckpointConfig(configCandidate.checkpoint);
+    const conditionBranch = normalizeWorkflowConditionBranchConfig(configCandidate.conditionBranch);
     const routes = normalizeWorkflowOutputRoutes(configCandidate.routes, riskLevel);
     const externalAction = normalizeWorkflowExternalActionConfig(configCandidate.externalAction);
     const evaluation = normalizeWorkflowEvaluationConfig(configCandidate.evaluation);
@@ -714,6 +761,18 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     if (form) {
       config.form = form;
+    }
+
+    if (candidate.type === 'condition_branch' && conditionBranch) {
+      config.conditionBranch = conditionBranch;
+
+      if (sourceRefs.length > 0) {
+        config.sourceRefs = sourceRefs;
+      }
+
+      if (permissionScope.length > 0) {
+        config.permissionScope = permissionScope;
+      }
     }
 
     if (isAgentStep) {
@@ -936,11 +995,110 @@ export function buildPersonalAgentWorkflowDraftSave({
 
 const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'workflow_error', 'canceled']);
 
+type ChannelWorkflowInputVariables = Record<string, unknown>;
+
+interface ChannelWorkflowConditionBranchDecision {
+  matched: boolean;
+  skippedStepLabels: string[];
+  stepId: string;
+  stepLabel: string;
+  variableRef: string;
+}
+
 const getCollectFormStepDetails = (draft: ChannelWorkflowDraft) =>
   (draft.stepDetails ?? []).filter((step) => step.type === 'collect_form' && step.config.form);
 
 const getWorkflowStepIndexForDetail = (steps: string[], detail: ChannelWorkflowStepDetail) =>
   steps.findIndex((step) => step === detail.label || step.startsWith(`${detail.label}：`));
+
+const workflowStepLabelMatches = (stepLabel: string, resultLabel: string) =>
+  resultLabel === stepLabel || resultLabel.startsWith(`${stepLabel}：`);
+
+const inputVariableToComparableString = (value: unknown) => {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  return '';
+};
+
+const evaluateWorkflowCondition = (
+  condition: NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>['condition'],
+  inputVariables: ChannelWorkflowInputVariables,
+) => {
+  const rawValue = inputVariables[condition.variableRef];
+  const actual = inputVariableToComparableString(rawValue);
+  const expected = condition.value?.trim() ?? '';
+
+  switch (condition.operator) {
+    case 'exists':
+      return actual.length > 0;
+    case 'not_exists':
+      return actual.length === 0;
+    case 'contains':
+      return actual.includes(expected);
+    case 'not_equals':
+      return actual !== expected;
+    case 'greater_than':
+      return Number(actual) > Number(expected);
+    case 'less_than':
+      return Number(actual) < Number(expected);
+    case 'equals':
+    default:
+      return actual === expected;
+  }
+};
+
+const getWorkflowConditionBranchDecisions = (
+  draft: ChannelWorkflowDraft,
+  inputVariables: ChannelWorkflowInputVariables,
+): ChannelWorkflowConditionBranchDecision[] =>
+  (draft.stepDetails ?? []).flatMap((step) => {
+    const branch = step.config.conditionBranch;
+
+    if (step.type !== 'condition_branch' || !branch) {
+      return [];
+    }
+
+    const matched = evaluateWorkflowCondition(branch.condition, inputVariables);
+    const skippedStepLabels = matched ? branch.elseStepLabels ?? [] : branch.thenStepLabels;
+
+    return [
+      {
+        matched,
+        skippedStepLabels,
+        stepId: step.id,
+        stepLabel: step.label,
+        variableRef: branch.condition.variableRef,
+      },
+    ];
+  });
+
+const applyWorkflowConditionBranchDecisions = (
+  stepResults: ChannelWorkflowRunStep[],
+  decisions: ChannelWorkflowConditionBranchDecision[],
+): ChannelWorkflowRunStep[] => {
+  if (decisions.length === 0) {
+    return stepResults;
+  }
+
+  const skippedStepLabels = uniqueStrings(decisions.flatMap((decision) => decision.skippedStepLabels));
+
+  return stepResults.map((stepResult) => {
+    if (!skippedStepLabels.some((stepLabel) => workflowStepLabelMatches(stepLabel, stepResult.step))) {
+      return stepResult;
+    }
+
+    return {
+      status: 'skipped',
+      step: stepResult.step,
+    };
+  });
+};
 
 const buildStepResults = ({
   awaitingStepIndex,
@@ -1000,6 +1158,7 @@ export function buildChannelWorkflowRunRecord({
   draft,
   existingRuns,
   failureReason,
+  inputVariables = {},
   now = new Date(0).toISOString(),
   status = 'complete',
 }: {
@@ -1007,6 +1166,7 @@ export function buildChannelWorkflowRunRecord({
   draft: ChannelWorkflowDraft;
   existingRuns: ChannelWorkflowRun[];
   failureReason?: string;
+  inputVariables?: ChannelWorkflowInputVariables;
   now?: string;
   status?: ChannelWorkflowRunStatus;
 }): { auditEvent: AuditEvent; run: ChannelWorkflowRun } {
@@ -1022,8 +1182,21 @@ export function buildChannelWorkflowRunRecord({
     ? getWorkflowStepIndexForDetail(draft.steps, awaitingFormStep)
     : undefined;
   const stepTypes = uniqueStrings((draft.stepDetails ?? []).map((step) => step.type));
+  const conditionBranchDecisions =
+    normalizedStatus === 'complete' ? getWorkflowConditionBranchDecisions(draft, inputVariables) : [];
+  const inputVariableRefs = uniqueStrings(conditionBranchDecisions.map((decision) => decision.variableRef));
   const formTitles = uniqueStrings(
     collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
+  );
+  const stepResults = applyWorkflowConditionBranchDecisions(
+    buildStepResults({
+      awaitingStepIndex,
+      failureReason: normalizedFailureReason,
+      now,
+      status: normalizedStatus,
+      steps: draft.steps,
+    }),
+    conditionBranchDecisions,
   );
   const run: ChannelWorkflowRun = {
     id: `workflow-run-${draft.id}-${existingRuns.length + 1}-${compactAuditIdPart(now)}`,
@@ -1037,13 +1210,7 @@ export function buildChannelWorkflowRunRecord({
     sourceRefs,
     startedAt: now,
     status: normalizedStatus,
-    stepResults: buildStepResults({
-      awaitingStepIndex,
-      failureReason: normalizedFailureReason,
-      now,
-      status: normalizedStatus,
-      steps: draft.steps,
-    }),
+    stepResults,
     title: draft.title,
     trigger: draft.trigger,
   };
@@ -1054,8 +1221,10 @@ export function buildChannelWorkflowRunRecord({
     createdAt: now,
     metadata: {
       ...(awaitingFormStep ? { awaitingFormStepIds: [awaitingFormStep.id] } : {}),
+      ...(conditionBranchDecisions.length > 0 ? { conditionBranchDecisions } : {}),
       failureReason: normalizedFailureReason,
       ...(formTitles.length > 0 ? { formTitles } : {}),
+      ...(inputVariableRefs.length > 0 ? { inputVariableRefs } : {}),
       ...(requestedStatus !== normalizedStatus ? { requestedStatus } : {}),
       sourceRefs,
       status: normalizedStatus,
@@ -1118,6 +1287,15 @@ export function buildChannelWorkflowSendMessageEffects({
     }
 
     if (step.type !== 'send_message') {
+      return [];
+    }
+
+    if (
+      run.stepResults.some(
+        (stepResult) =>
+          workflowStepLabelMatches(step.label, stepResult.step) && stepResult.status === 'skipped',
+      )
+    ) {
       return [];
     }
 
