@@ -1385,6 +1385,105 @@ describe('cognitive os backend api client', () => {
     ).rejects.toThrow('Channel channel-missing was not found.');
   });
 
+  it('exposes workflow agent-management receipt replay state through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T10:12:00.000Z',
+      draftId: 'workflow-draft-agent-management-receipt',
+      id: 'workflow-run-agent-management-receipt-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'complete',
+      stepResults: [{ completedAt: '2026-06-11T10:10:00.000Z', status: 'complete', step: '收集 Agent 评价' }],
+      title: 'Agent 评价回执',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-agent-receipt-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.agent_management_receipt_received',
+            actor: 'agent-management-service',
+            createdAt: '2026-06-11T10:12:00.000Z',
+            id: 'audit-channel-workflow-agent-management-receipt',
+            summary: 'agent-management 回执已重放。',
+            targetId: workflowRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          idempotentReplay: true,
+          outboxItem: {
+            attempts: 1,
+            completedAt: '2026-06-11T10:12:00.000Z',
+            createdAt: '2026-06-11T10:10:00.000Z',
+            id: 'workflow-agent-management-proposal-1',
+            idempotencyKey: 'channel-workflow-agent-management-proposal:workflow-run-agent-management-receipt-1',
+            kind: 'external_action',
+            maxAttempts: 3,
+            payload: {
+              agentManagementReceipt: {
+                receivedAt: '2026-06-11T10:12:00.000Z',
+                status: 'accepted',
+              },
+            },
+            sourceId: workflowRun.id,
+            sourceType: 'ChannelWorkflowRun',
+            status: 'succeeded',
+            summary: 'Workflow Agent 评价与改进建议等待 agent-management 回执。',
+            targetSystem: 'agent-management',
+            updatedAt: '2026-06-11T10:12:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
+        });
+      },
+    });
+
+    const response = await commandApi.recordChannelWorkflowAgentManagementReceipt(
+      'channel-sales',
+      workflowRun.id,
+      'workflow-agent-management-proposal-1',
+      {
+        actorId: 'agent-management-service',
+        externalProposalId: 'agent-proposal-789',
+        resultSummary: 'Agent 管理系统已接收频道推荐。',
+        status: 'accepted',
+      },
+    );
+
+    expect(response.idempotentReplay).toBe(true);
+    expect(response.workflowRun.id).toBe(workflowRun.id);
+    expect(response.workflowRun.status).toBe('complete');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-agent-receipt-client/channels/channel-sales/workflow-runs/workflow-run-agent-management-receipt-1/agent-management-receipts/workflow-agent-management-proposal-1',
+        method: 'POST',
+        body: {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐。',
+          status: 'accepted',
+        },
+      },
+    ]);
+  });
+
   it('decides governance approval requests through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];

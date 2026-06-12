@@ -394,7 +394,9 @@ export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
 export interface CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
   outboxItem: WorkflowOutboxItem;
+  workflowRun: ChannelWorkflowRun;
 }
 
 export interface CognitiveOsBackendChannelHuddleListItemsResponse {
