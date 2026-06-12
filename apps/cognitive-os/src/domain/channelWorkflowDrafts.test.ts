@@ -62,6 +62,7 @@ describe('channel workflow drafts', () => {
         frequency: 'monthly',
         interval: 1,
         occurrenceCount: 3,
+        skipDates: ['2026-07-03'],
         startAt: '2026-06-05T11:10:00.000Z',
         timezone: 'Asia/Shanghai',
         weekOfMonth: 1,
@@ -77,6 +78,7 @@ describe('channel workflow drafts', () => {
       frequency: 'monthly',
       interval: 1,
       occurrenceCount: 3,
+      skipDates: ['2026-07-03'],
       startAt: '2026-06-05T11:10:00.000Z',
       timezone: 'Asia/Shanghai',
       weekOfMonth: 1,
@@ -85,6 +87,7 @@ describe('channel workflow drafts', () => {
       scheduleEndAt: '2026-06-14T11:10:00.000Z',
       scheduleFrequency: 'monthly',
       scheduleOccurrenceCount: 3,
+      scheduleSkipDates: ['2026-07-03'],
       scheduleStartAt: '2026-06-05T11:10:00.000Z',
       scheduleTimezone: 'Asia/Shanghai',
       scheduleWeekOfMonth: 1,
@@ -128,6 +131,20 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
     expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-13T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
+  });
+
+  it('skips scheduled Workflow Builder ticks on configured exception dates', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      interval: 1,
+      skipDates: ['2026-06-13'],
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-14T11:10:00.000Z')).toBe(true);
   });
 
   it('matches hourly scheduled Workflow Builder ticks by interval and minute', () => {

@@ -384,6 +384,8 @@ export function SlackWorkflowBuilderWorkspace({
     useState<WorkflowBuilderScheduleFrequency>('daily');
   const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
   const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
+  const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState('');
+  const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>([]);
   const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
   const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
   const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
@@ -631,6 +633,21 @@ export function SlackWorkflowBuilderWorkspace({
     );
   };
 
+  const addWorkflowScheduleSkipDate = () => {
+    if (!workflowScheduleSkipDate) {
+      return;
+    }
+
+    setWorkflowScheduleSkipDates((current) =>
+      current.includes(workflowScheduleSkipDate) ? current : [...current, workflowScheduleSkipDate].sort(),
+    );
+    setWorkflowScheduleSkipDate('');
+  };
+
+  const removeWorkflowScheduleSkipDate = (date: string) => {
+    setWorkflowScheduleSkipDates((current) => current.filter((item) => item !== date));
+  };
+
   const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
     const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
     const scheduleTime = workflowScheduleTime || '09:00';
@@ -669,6 +686,7 @@ export function SlackWorkflowBuilderWorkspace({
       frequency: workflowScheduleFrequency,
       interval: 1,
       ...(occurrenceCount ? { occurrenceCount } : {}),
+      ...(workflowScheduleSkipDates.length > 0 ? { skipDates: workflowScheduleSkipDates } : {}),
       startAt,
       timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
       ...(workflowScheduleFrequency === 'monthly' ? { weekOfMonth } : {}),
@@ -698,6 +716,7 @@ export function SlackWorkflowBuilderWorkspace({
       ...(schedule.frequency === 'monthly' && schedule.weekOfMonth ? [`第 ${schedule.weekOfMonth} 周`] : []),
       ...(endDate ? [`至 ${endDate}`] : []),
       ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
+      ...(schedule.skipDates && schedule.skipDates.length > 0 ? [`跳过 ${schedule.skipDates.length} 天`] : []),
     ];
 
     return scheduleParts.join(' · ');
@@ -1718,6 +1737,39 @@ export function SlackWorkflowBuilderWorkspace({
                       value={workflowScheduleOccurrenceCount}
                     />
                   </label>
+                  <fieldset className="slack-workflow-schedule-fieldset">
+                    <legend>跳过日期</legend>
+                    <div className="slack-workflow-schedule-skip-row">
+                      <input
+                        aria-label="跳过日期"
+                        onChange={(event) => setWorkflowScheduleSkipDate(event.target.value)}
+                        type="date"
+                        value={workflowScheduleSkipDate}
+                      />
+                      <button
+                        className="secondary-action compact"
+                        onClick={addWorkflowScheduleSkipDate}
+                        type="button"
+                      >
+                        添加跳过日期
+                      </button>
+                    </div>
+                    {workflowScheduleSkipDates.length > 0 ? (
+                      <div className="slack-workflow-schedule-skip-list" aria-label="已跳过日期">
+                        {workflowScheduleSkipDates.map((date) => (
+                          <button
+                            className="slack-workflow-schedule-skip-chip"
+                            key={date}
+                            onClick={() => removeWorkflowScheduleSkipDate(date)}
+                            type="button"
+                          >
+                            {date}
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </fieldset>
                 </div>
               </section>
               <section className="slack-workflow-detail-card">

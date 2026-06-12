@@ -255,6 +255,21 @@ const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
       ).map((item) => Number(item))
     : undefined;
 
+const normalizeWorkflowScheduleSkipDates = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(
+        value.flatMap((item) => {
+          if (typeof item !== 'string') {
+            return [];
+          }
+
+          const date = parseValidDate(item.trim());
+
+          return date ? [date.toISOString().slice(0, 10)] : [];
+        }),
+      )
+    : undefined;
+
 export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelWorkflowScheduleConfig | undefined => {
   if (!value || typeof value !== 'object') {
     return undefined;
@@ -266,6 +281,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     frequency?: unknown;
     interval?: unknown;
     occurrenceCount?: unknown;
+    skipDates?: unknown;
     startAt?: unknown;
     timezone?: unknown;
     weekOfMonth?: unknown;
@@ -284,6 +300,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
   const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
   const occurrenceCount = normalizeScheduleOccurrenceCount(candidate.occurrenceCount);
+  const skipDates = normalizeWorkflowScheduleSkipDates(candidate.skipDates);
   const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
 
   return {
@@ -292,6 +309,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     frequency,
     interval: normalizeScheduleInterval(candidate.interval),
     ...(occurrenceCount ? { occurrenceCount } : {}),
+    ...(skipDates && skipDates.length > 0 ? { skipDates } : {}),
     startAt: startAt.toISOString(),
     timezone: typeof candidate.timezone === 'string' && candidate.timezone.trim() ? candidate.timezone.trim() : 'UTC',
     ...(weekOfMonth && frequency === 'monthly' ? { weekOfMonth } : {}),
@@ -315,6 +333,10 @@ export const isChannelWorkflowScheduleDue = (
   }
 
   if (endAt && scheduledAt.getTime() > endAt.getTime()) {
+    return false;
+  }
+
+  if (schedule.skipDates?.includes(scheduledAt.toISOString().slice(0, 10))) {
     return false;
   }
 
@@ -1094,6 +1116,7 @@ export function buildChannelWorkflowDraftSave({
             ...(normalizedSchedule.occurrenceCount
               ? { scheduleOccurrenceCount: normalizedSchedule.occurrenceCount }
               : {}),
+            ...(normalizedSchedule.skipDates ? { scheduleSkipDates: normalizedSchedule.skipDates } : {}),
             scheduleStartAt: normalizedSchedule.startAt,
             scheduleTimezone: normalizedSchedule.timezone,
             ...(normalizedSchedule.weekOfMonth ? { scheduleWeekOfMonth: normalizedSchedule.weekOfMonth } : {}),

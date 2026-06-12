@@ -261,6 +261,7 @@ describe('App Slack workflow builder and huddle integration', () => {
               frequency: 'monthly',
               interval: 1,
               occurrenceCount: 3,
+              skipDates: ['2026-07-03'],
               startAt: '2026-06-12T11:10:00.000Z',
               timezone: 'Asia/Shanghai',
               weekOfMonth: 1,
@@ -311,10 +312,12 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(scheduleDialog).getByLabelText('结束日期'), '2026-09-14');
     await userEvent.clear(within(scheduleDialog).getByLabelText('最多运行次数'));
     await userEvent.type(within(scheduleDialog).getByLabelText('最多运行次数'), '3');
+    await userEvent.type(within(scheduleDialog).getByLabelText('跳过日期'), '2026-07-03');
+    await userEvent.click(within(scheduleDialog).getByRole('button', { name: '添加跳过日期' }));
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(
       within(builderWorkspace).getByText(
-        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次',
+        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 1 天',
       ),
     ).toBeTruthy();
 
@@ -335,6 +338,7 @@ describe('App Slack workflow builder and huddle integration', () => {
           frequency: 'monthly',
           interval: 1,
           occurrenceCount: 3,
+          skipDates: ['2026-07-03'],
           startAt: '2026-06-12T11:10:00.000Z',
           timezone: 'Asia/Shanghai',
           weekOfMonth: 1,

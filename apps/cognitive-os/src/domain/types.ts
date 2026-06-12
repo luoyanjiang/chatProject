@@ -271,6 +271,7 @@ export interface ChannelWorkflowScheduleConfig {
   frequency: ChannelWorkflowScheduleFrequency;
   interval: number;
   occurrenceCount?: number;
+  skipDates?: string[];
   startAt: string;
   timezone: string;
   weekOfMonth?: number;
