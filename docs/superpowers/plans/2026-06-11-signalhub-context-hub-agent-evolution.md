@@ -598,7 +598,7 @@ git commit -m "Add agent output evaluation and recommendation surface"
 - Modify: `apps/cognitive-os/src/domain/workspaceNavigation.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Write failing UI test**
+- [x] **Step 1: Write failing UI test**
 
 Test name:
 
@@ -619,7 +619,7 @@ expect(screen.getByRole('button', { name: /接入外部 Agent/ })).toBeTruthy();
 expect(screen.getByRole('button', { name: /创建个人智能体/ })).toBeTruthy();
 ```
 
-- [ ] **Step 2: Implement marketplace UI**
+- [x] **Step 2: Implement marketplace UI**
 
 Sections:
 
@@ -653,11 +653,11 @@ Avoid labels:
 全局下线
 ```
 
-- [ ] **Step 3: Update `AgentManagementView` copy and actions**
+- [x] **Step 3: Update `AgentManagementView` copy and actions**
 
 Change the product semantics from canonical `Agent 管理` to SignalHub-facing `Agent 使用与接入`. Keep existing prototype controls only as local draft/import surfaces.
 
-- [ ] **Step 4: Run UI tests**
+- [x] **Step 4: Run UI tests**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "Agent marketplace"
@@ -665,7 +665,7 @@ npm test -- src/App.channelSuite.test.tsx -t "Agent marketplace"
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cognitive-os/src/components/AgentMarketplaceView.tsx apps/cognitive-os/src/components/AgentManagementView.tsx apps/cognitive-os/src/app/AppSignalHubRoutes.tsx apps/cognitive-os/src/domain/workspaceNavigation.ts apps/cognitive-os/src/App.channelSuite.test.tsx

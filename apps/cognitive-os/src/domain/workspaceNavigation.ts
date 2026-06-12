@@ -273,7 +273,7 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
   {
     key: 'agents',
     label: 'Agent',
-    description: '创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。',
+    description: '发现、试用、评价和接入 Agent，创建个人智能体草稿并保留外部生命周期边界。',
   },
   {
     key: 'settings',

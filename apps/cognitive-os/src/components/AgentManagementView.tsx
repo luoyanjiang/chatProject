@@ -14,6 +14,7 @@ import type {
   ChannelMessage,
   ManagedAgentDefinition,
 } from '../domain/types';
+import { AgentMarketplaceView } from './AgentMarketplaceView';
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 
 const defaultPromptTemplate = '你是 SignalHub 本地 Agent，请基于可见上下文、技能和中长期记忆给出可审阅输出。';
@@ -269,20 +270,30 @@ export function AgentManagementView({
   };
 
   return (
-    <section className="agent-management-workspace" aria-label="Agent 管理工作台">
+    <section className="agent-management-workspace" aria-label="Agent 使用与接入工作台">
       <div className="panel wide agent-management-hero">
-        <PanelHeader icon={Bot} title="Agent 管理" detail="创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。" />
+        <PanelHeader
+          icon={Bot}
+          title="Agent 使用与接入"
+          detail="发现、试用、创建个人智能体草稿，并把外部 Agent 接入频道和文档协作。"
+        />
         <div className="agent-management-summary">
           <span>角色模板 {agentRoleTemplates.length}</span>
-          <span>模型路由 {configuredRouteCount}/{agentModelRoutes.length}</span>
+          <span>本地调用路由 {configuredRouteCount}/{agentModelRoutes.length}</span>
           <span>已创建 {managedAgents.length}</span>
           <span>外部 Agent {externalManagedAgents}</span>
           <span>运行中 {activeManagedAgents}</span>
         </div>
       </div>
 
-      <form className="panel agent-management-form" aria-label="创建 Agent" onSubmit={createManagedAgent}>
-        <PanelHeader icon={Plus} title="创建 Agent" detail="从内置角色模板创建可邀请的协作 Agent" />
+      <AgentMarketplaceView
+        agentRoleTemplates={agentRoleTemplates}
+        channels={channels}
+        managedAgents={managedAgents}
+      />
+
+      <form className="panel agent-management-form" aria-label="创建个人智能体草稿" onSubmit={createManagedAgent}>
+        <PanelHeader icon={Plus} title="创建个人智能体草稿" detail="从内置角色模板创建可邀请的协作 Agent 草稿" />
         <label className="channel-create-field">
           <span>Agent 名称</span>
           <input
@@ -380,13 +391,13 @@ export function AgentManagementView({
           <span>{selectedTemplate?.responsibility ?? '选择模板后显示职责说明'}</span>
         </div>
         <button className="primary-action" disabled={!canCreateAgent} type="submit">
-          创建 Agent
+          创建个人智能体草稿
           <Bot size={16} aria-hidden="true" />
         </button>
       </form>
 
-      <form className="panel agent-management-form" aria-label="引入外部 Agent" onSubmit={importExternalAgent}>
-        <PanelHeader icon={Network} title="引入外部 Agent" detail="接入外部 Agent Endpoint，作为可邀请协作者" />
+      <form className="panel agent-management-form" aria-label="接入外部 Agent" onSubmit={importExternalAgent}>
+        <PanelHeader icon={Network} title="接入外部 Agent" detail="提交外部 Agent Endpoint 接入申请，作为可邀请协作者" />
         <label className="channel-create-field">
           <span>外部 Agent 名称</span>
           <input
@@ -424,7 +435,7 @@ export function AgentManagementView({
           />
         </label>
         <button className="secondary-action" disabled={!canImportExternalAgent} type="submit">
-          引入外部 Agent
+          接入外部 Agent
           <ArrowRight size={16} aria-hidden="true" />
         </button>
       </form>
@@ -537,8 +548,8 @@ export function AgentManagementView({
         )}
       </section>
 
-      <section className="panel wide" aria-label="Agent 目录">
-        <PanelHeader icon={Users} title="Agent 目录" detail="内置模板、已创建 Agent 与外部 Agent" />
+      <section className="panel wide" aria-label="可用 Agent 目录">
+        <PanelHeader icon={Users} title="可用 Agent 目录" detail="内置模板、个人草稿与外部接入 Agent" />
         <div className="agent-directory-grid">
           {agentRoleTemplates.map((template) => (
             <article className="agent-directory-card template" key={template.id}>
@@ -602,8 +613,8 @@ export function AgentManagementView({
         </div>
       </section>
 
-      <section className="panel wide" aria-label="Agent 模型路由">
-        <PanelHeader icon={Cog} title="Agent 模型路由" detail="不同 Agent 工作负载绑定不同模型与数据外发策略" />
+      <section className="panel wide" aria-label="Agent 本地调用路由">
+        <PanelHeader icon={Cog} title="Agent 本地调用路由" detail="SignalHub 本地穿透测试使用的模型调用与数据外发策略概览" />
         <div className="agent-route-management-grid">
           {agentModelRoutes.map((route) => {
             const provider = providerById.get(route.providerId);
