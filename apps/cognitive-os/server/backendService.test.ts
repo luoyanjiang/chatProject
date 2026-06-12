@@ -13625,6 +13625,93 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.run);
   });
 
+  it('records published scheduled Workflow Builder runs idempotently from a scheduler tick', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T11:00:00.000Z');
+    let currentTime = '2026-06-12T11:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-scheduled-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        steps: ['筛选频道消息', '写入审批队列'],
+        trigger: '按时间表',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T11:10:00.000Z';
+    const scheduleResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-runner/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        scheduledAt: '2026-06-12T11:10:00.000Z',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(scheduleResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-scheduled-runner');
+
+    expect(scheduleResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.runs[0]).toMatchObject({
+      actorId: 'workflow-scheduler',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: '按时间表',
+    });
+    expect(payload.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-schedule:${draftPayload.draft.id}:2026-06-12T11:10:00.000Z`,
+      ]),
+    );
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.scheduled_batch_recorded',
+      metadata: {
+        dueDraftIds: [draftPayload.draft.id],
+        scheduledAt: '2026-06-12T11:10:00.000Z',
+        scheduledRunIds: [payload.runs[0].id],
+      },
+      targetType: 'ChannelWorkflowSchedule',
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.runs[0]);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.runs[0]);
+
+    currentTime = '2026-06-12T11:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-runner/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        scheduledAt: '2026-06-12T11:10:00.000Z',
+      }),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: AuditEvent;
+      idempotentReplay?: boolean;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-scheduled-runner');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.runs).toEqual(payload.runs);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.snapshot.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+    expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';
