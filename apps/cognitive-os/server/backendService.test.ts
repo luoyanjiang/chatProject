@@ -12791,6 +12791,7 @@ describe('cognitive os backend service', () => {
     const payload = await readJson<{
       auditEvent: {
         action: string;
+        id: string;
         metadata?: {
           agentRunId?: string;
           critique?: string;
@@ -12801,6 +12802,7 @@ describe('cognitive os backend service', () => {
         };
       };
       externalReceipts?: WorkflowOutboxItem[];
+      idempotentReplay?: boolean;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const persisted = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
@@ -12856,6 +12858,46 @@ describe('cognitive os backend service', () => {
     });
     expect(payload.snapshot.channelWorkflowRuns[0].completedAt).toBeUndefined();
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '结论可用，但缺少预算委员会反方证据。',
+          improvementSuggestion: '增加反证检索步骤。',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: {
+        action: string;
+        id: string;
+        metadata?: Record<string, unknown>;
+      };
+      externalReceipts?: WorkflowOutboxItem[];
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.externalReceipts).toEqual(payload.externalReceipts);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      replayPayload.snapshot.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      persistedAfterReplay.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
   });
 
   it('records agent-management receipts for workflow Agent evaluation proposals', async () => {

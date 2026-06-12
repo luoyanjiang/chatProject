@@ -344,6 +344,7 @@ Rules:
 
 - Submitting feedback completes the matching `evaluation_collector` run step.
 - If the feedback queues an `agent-management` proposal receipt, the workflow run remains `in_progress` until that external receipt is recorded.
+- Replaying the same actor/run/Agent evaluation is idempotent: SignalHub returns the existing evaluation audit event, external receipts, and `idempotentReplay: true` without writing duplicate activity or outbox records.
 - SignalHub stores the rating and proposal as local workflow facts and outbox intent; canonical Agent evaluation and lifecycle truth remains outside SignalHub.
 
 ### Record Agent Management Receipt

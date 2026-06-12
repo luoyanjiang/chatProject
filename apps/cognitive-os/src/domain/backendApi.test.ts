@@ -1385,6 +1385,84 @@ describe('cognitive os backend api client', () => {
     ).rejects.toThrow('Channel channel-missing was not found.');
   });
 
+  it('exposes workflow Agent evaluation replay state through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-agent-evaluation-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.agent_evaluation_collected',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T10:10:00.000Z',
+            id: 'audit-channel-workflow-agent-evaluation',
+            summary: '评价 Agent 输出。',
+            targetId: 'workflow-run-agent-evaluation-1',
+            targetType: 'ChannelWorkflowRun',
+          },
+          externalReceipts: [
+            {
+              attempts: 0,
+              createdAt: '2026-06-11T10:10:00.000Z',
+              id: 'workflow-agent-management-proposal-1',
+              idempotencyKey: 'channel-workflow-agent-management-proposal:workflow-run-agent-evaluation-1',
+              kind: 'external_action',
+              maxAttempts: 3,
+              payload: {
+                agentRunId: 'agent-run-workflow-1',
+                proposalTarget: 'agent_management',
+                workflowRunId: 'workflow-run-agent-evaluation-1',
+              },
+              sourceId: 'workflow-run-agent-evaluation-1',
+              sourceType: 'ChannelWorkflowRun',
+              status: 'queued',
+              summary: 'Workflow Agent 评价与改进建议等待 agent-management 回执。',
+              targetSystem: 'agent-management',
+              updatedAt: '2026-06-11T10:10:00.000Z',
+            },
+          ],
+          idempotentReplay: true,
+          snapshot,
+        });
+      },
+    });
+
+    const response = await commandApi.collectChannelWorkflowAgentEvaluation(
+      'channel-sales',
+      'workflow-run-agent-evaluation-1',
+      {
+        actorId: 'member-sales-owner',
+        agentRunId: 'agent-run-workflow-1',
+        rating: 'useful',
+        recommendation: 'recommend_to_channel',
+      },
+    );
+
+    expect(response.idempotentReplay).toBe(true);
+    expect(response.externalReceipts?.[0].targetSystem).toBe('agent-management');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-agent-evaluation-client/channels/channel-sales/workflow-runs/workflow-run-agent-evaluation-1/agent-evaluations',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          agentRunId: 'agent-run-workflow-1',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      },
+    ]);
+  });
+
   it('exposes workflow agent-management receipt replay state through the backend command client', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const workflowRun = {

@@ -389,6 +389,7 @@ export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   externalReceipts?: WorkflowOutboxItem[];
+  idempotentReplay?: boolean;
 }
 
 export interface CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse {

@@ -10242,6 +10242,43 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const existingEvaluationAuditEvent = snapshot.auditEvents.find((event) => {
+          const metadata = isRecord(event.metadata) ? event.metadata : {};
+
+          return (
+            event.action === 'channel_workflow.agent_evaluation_collected' &&
+            event.targetId === run.id &&
+            metadata.actorId === actor.id &&
+            metadata.agentRunId === agentRun.id &&
+            metadata.workflowRunId === run.id
+          );
+        });
+
+        if (existingEvaluationAuditEvent) {
+          const metadata = isRecord(existingEvaluationAuditEvent.metadata) ? existingEvaluationAuditEvent.metadata : {};
+          const externalReceiptIds = Array.isArray(metadata.externalReceiptIds)
+            ? metadata.externalReceiptIds.filter((value): value is string => typeof value === 'string')
+            : [];
+          const externalReceipts = snapshot.workflowOutboxItems.filter((item) => {
+            const payload = isRecord(item.payload) ? item.payload : {};
+
+            return externalReceiptIds.length > 0
+              ? externalReceiptIds.includes(item.id)
+              : item.kind === 'external_action' &&
+                  item.sourceType === 'ChannelWorkflowRun' &&
+                  item.sourceId === run.id &&
+                  item.targetSystem === 'agent-management' &&
+                  payload.agentRunId === agentRun.id;
+          });
+
+          return jsonResponse({
+            auditEvent: existingEvaluationAuditEvent,
+            externalReceipts,
+            idempotentReplay: true,
+            snapshot,
+          });
+        }
+
         const eventTime = now();
         const externalReceipts: WorkflowOutboxItem[] =
           rating || critique || recommendation || improvementSuggestion
