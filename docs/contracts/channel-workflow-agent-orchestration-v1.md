@@ -282,12 +282,14 @@ Schedule config persisted on `ChannelWorkflowDraft`:
 {
   "trigger": "按时间表",
   "schedule": {
+    "daysOfWeek": [5],
     "endAt": "2026-06-14T11:10:00.000Z",
-    "frequency": "daily",
+    "frequency": "monthly",
     "interval": 1,
     "occurrenceCount": 3,
     "startAt": "2026-06-12T11:10:00.000Z",
-    "timezone": "Asia/Shanghai"
+    "timezone": "Asia/Shanghai",
+    "weekOfMonth": 1
   }
 }
 ```
@@ -296,7 +298,7 @@ Rules:
 
 - The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表` and whose persisted `schedule` is due for the incoming `scheduledAt` tick.
 - A draft without schedule config is not due. This keeps the worker boundary deterministic and prevents legacy time-based labels from running accidentally.
-- v1 supports Slack-aligned lightweight scheduled trigger cadences: `once`, `hourly`, `daily`, `weekly`, `monthly`, and `yearly` with `interval`, ISO `startAt`, optional `endAt`, optional `occurrenceCount`, and optional `daysOfWeek` for weekly schedules. `endAt` and `occurrenceCount` are SignalHub's camelCase projection of Slack's scheduled trigger stop boundaries. `timezone` is stored for UI and external scheduler coordination; the due check compares the saved ISO minute for hourly runs and the saved ISO time of day for daily, weekly, monthly, and yearly runs.
+- v1 supports Slack-aligned lightweight scheduled trigger cadences: `once`, `hourly`, `daily`, `weekly`, `monthly`, and `yearly` with `interval`, ISO `startAt`, optional `endAt`, optional `occurrenceCount`, optional `daysOfWeek` for weekly/monthly day selection, and optional `weekOfMonth` for monthly rules. `daysOfWeek` and `weekOfMonth` are SignalHub's numeric projection of Slack's `on_days` and `on_week_num`. `endAt` and `occurrenceCount` are SignalHub's camelCase projection of Slack's scheduled trigger stop boundaries. `timezone` is stored for UI and external scheduler coordination; the due check compares the saved ISO minute for hourly runs and the saved ISO time of day for daily, weekly, monthly, and yearly runs.
 - Due scheduled runs execute the same supported step effects as manual run creation: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
 - Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
 - Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.

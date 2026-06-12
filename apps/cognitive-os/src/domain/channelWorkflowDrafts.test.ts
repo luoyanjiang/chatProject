@@ -57,12 +57,14 @@ describe('channel workflow drafts', () => {
       existingDrafts: [],
       now: '2026-06-12T09:05:00.000Z',
       schedule: {
+        daysOfWeek: [5],
         endAt: '2026-06-14T11:10:00.000Z',
-        frequency: 'daily',
+        frequency: 'monthly',
         interval: 1,
         occurrenceCount: 3,
-        startAt: '2026-06-12T11:10:00.000Z',
+        startAt: '2026-06-05T11:10:00.000Z',
         timezone: 'Asia/Shanghai',
+        weekOfMonth: 1,
       },
       status: 'published',
       steps: ['筛选频道消息', '写入审批队列'],
@@ -70,20 +72,22 @@ describe('channel workflow drafts', () => {
     });
 
     expect(result.draft.schedule).toMatchObject({
+      daysOfWeek: [5],
       endAt: '2026-06-14T11:10:00.000Z',
-      frequency: 'daily',
+      frequency: 'monthly',
       interval: 1,
       occurrenceCount: 3,
-      startAt: '2026-06-12T11:10:00.000Z',
+      startAt: '2026-06-05T11:10:00.000Z',
       timezone: 'Asia/Shanghai',
+      weekOfMonth: 1,
     });
-    expect(result.draft.schedule?.daysOfWeek).toBeUndefined();
     expect(result.auditEvent.metadata).toMatchObject({
       scheduleEndAt: '2026-06-14T11:10:00.000Z',
-      scheduleFrequency: 'daily',
+      scheduleFrequency: 'monthly',
       scheduleOccurrenceCount: 3,
-      scheduleStartAt: '2026-06-12T11:10:00.000Z',
+      scheduleStartAt: '2026-06-05T11:10:00.000Z',
       scheduleTimezone: 'Asia/Shanghai',
+      scheduleWeekOfMonth: 1,
       trigger: '按时间表',
     });
   });
@@ -152,6 +156,22 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-08-13T11:10:00.000Z')).toBe(false);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T12:10:00.000Z')).toBe(false);
+  });
+
+  it('matches monthly scheduled Workflow Builder ticks by selected weekday and week number', () => {
+    const schedule = {
+      daysOfWeek: [5],
+      frequency: 'monthly' as const,
+      interval: 1,
+      startAt: '2026-06-05T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+      weekOfMonth: 1,
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-05T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-03T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-10T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-03T12:10:00.000Z')).toBe(false);
   });
 
   it('matches yearly scheduled Workflow Builder ticks by month, day, time and interval', () => {

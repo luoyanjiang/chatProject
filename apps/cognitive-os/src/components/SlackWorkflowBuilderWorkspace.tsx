@@ -95,6 +95,16 @@ const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFreq
   yearly: '每年',
 };
 
+const workflowBuilderScheduleWeekdays = [
+  { label: '周日', value: 0 },
+  { label: '周一', value: 1 },
+  { label: '周二', value: 2 },
+  { label: '周三', value: 3 },
+  { label: '周四', value: 4 },
+  { label: '周五', value: 5 },
+  { label: '周六', value: 6 },
+] as const;
+
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
 
 const workflowBuilderTriggerRows = [
@@ -373,6 +383,8 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
     useState<WorkflowBuilderScheduleFrequency>('daily');
   const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
+  const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
+  const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
   const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
   const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
   const [sendMessageBody, setSendMessageBody] = useState('');
@@ -613,6 +625,12 @@ export function SlackWorkflowBuilderWorkspace({
     }
   };
 
+  const toggleWorkflowScheduleDay = (value: string) => {
+    setWorkflowScheduleDaysOfWeek((current) =>
+      current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
+    );
+  };
+
   const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
     const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
     const scheduleTime = workflowScheduleTime || '09:00';
@@ -632,15 +650,28 @@ export function SlackWorkflowBuilderWorkspace({
       Number.isFinite(occurrenceCountValue) && occurrenceCountValue > 0
         ? Math.floor(occurrenceCountValue)
         : undefined;
+    const selectedDaysOfWeek = workflowScheduleDaysOfWeek
+      .map((value) => Number.parseInt(value, 10))
+      .filter((value) => Number.isFinite(value) && value >= 0 && value <= 6);
+    const scheduleDaysOfWeek =
+      selectedDaysOfWeek.length > 0 ? selectedDaysOfWeek : [new Date(startAt).getUTCDay()];
+    const weekOfMonthValue = Number.parseInt(workflowScheduleWeekOfMonth, 10);
+    const weekOfMonth =
+      Number.isFinite(weekOfMonthValue) && weekOfMonthValue >= 1 && weekOfMonthValue <= 5
+        ? weekOfMonthValue
+        : 1;
 
     return {
-      ...(workflowScheduleFrequency === 'weekly' ? { daysOfWeek: [new Date(startAt).getUTCDay()] } : {}),
+      ...(workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly'
+        ? { daysOfWeek: scheduleDaysOfWeek }
+        : {}),
       ...(endAt ? { endAt } : {}),
       frequency: workflowScheduleFrequency,
       interval: 1,
       ...(occurrenceCount ? { occurrenceCount } : {}),
       startAt,
       timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
+      ...(workflowScheduleFrequency === 'monthly' ? { weekOfMonth } : {}),
     };
   };
 
@@ -655,8 +686,16 @@ export function SlackWorkflowBuilderWorkspace({
       : scheduledAt.toISOString().slice(11, 16);
     const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
     const endDate = endAt && !Number.isNaN(endAt.getTime()) ? endAt.toISOString().slice(0, 10) : '';
+    const weekdaySummary =
+      schedule.daysOfWeek && schedule.daysOfWeek.length > 0
+        ? schedule.daysOfWeek
+            .flatMap((day) => workflowBuilderScheduleWeekdays.find((weekday) => weekday.value === day)?.label ?? [])
+            .join('、')
+        : '';
     const scheduleParts = [
       `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`,
+      ...(weekdaySummary ? [weekdaySummary] : []),
+      ...(schedule.frequency === 'monthly' && schedule.weekOfMonth ? [`第 ${schedule.weekOfMonth} 周`] : []),
       ...(endDate ? [`至 ${endDate}`] : []),
       ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
     ];
@@ -1621,6 +1660,44 @@ export function SlackWorkflowBuilderWorkspace({
                       value={workflowScheduleTimezone}
                     />
                   </label>
+                  {workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly' ? (
+                    <fieldset className="slack-workflow-schedule-fieldset">
+                      <legend>运行星期</legend>
+                      <div className="slack-workflow-schedule-weekdays">
+                        {workflowBuilderScheduleWeekdays.map((weekday) => {
+                          const value = String(weekday.value);
+
+                          return (
+                            <label key={weekday.value}>
+                              <input
+                                aria-label={weekday.label}
+                                checked={workflowScheduleDaysOfWeek.includes(value)}
+                                onChange={() => toggleWorkflowScheduleDay(value)}
+                                type="checkbox"
+                              />
+                              <span>{weekday.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  ) : null}
+                  {workflowScheduleFrequency === 'monthly' ? (
+                    <label>
+                      <span>第几周</span>
+                      <select
+                        aria-label="第几周"
+                        onChange={(event) => setWorkflowScheduleWeekOfMonth(event.target.value)}
+                        value={workflowScheduleWeekOfMonth}
+                      >
+                        <option value="1">第 1 周</option>
+                        <option value="2">第 2 周</option>
+                        <option value="3">第 3 周</option>
+                        <option value="4">第 4 周</option>
+                        <option value="5">第 5 周</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <label>
                     <span>结束日期</span>
                     <input

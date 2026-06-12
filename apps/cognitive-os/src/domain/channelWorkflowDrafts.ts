@@ -227,11 +227,23 @@ const normalizeScheduleOccurrenceCount = (value: unknown) => {
   return Math.max(1, Math.floor(value));
 };
 
+const normalizeScheduleWeekOfMonth = (value: unknown) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+
+  const normalized = Math.floor(value);
+
+  return normalized >= 1 && normalized <= 5 ? normalized : undefined;
+};
+
 const isWithinScheduleOccurrenceCount = (schedule: ChannelWorkflowScheduleConfig, occurrenceIndex: number) => {
   const occurrenceCount = normalizeScheduleOccurrenceCount(schedule.occurrenceCount);
 
   return occurrenceCount === undefined || occurrenceIndex < occurrenceCount;
 };
+
+const getUtcWeekOfMonth = (date: Date) => Math.floor((date.getUTCDate() - 1) / 7) + 1;
 
 const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
   Array.isArray(value)
@@ -256,6 +268,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     occurrenceCount?: unknown;
     startAt?: unknown;
     timezone?: unknown;
+    weekOfMonth?: unknown;
   };
   const frequency = workflowScheduleFrequencies.includes(
     candidate.frequency as ChannelWorkflowScheduleConfig['frequency'],
@@ -271,6 +284,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
   const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
   const occurrenceCount = normalizeScheduleOccurrenceCount(candidate.occurrenceCount);
+  const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
 
   return {
     ...(daysOfWeek && daysOfWeek.length > 0 ? { daysOfWeek } : {}),
@@ -280,6 +294,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     ...(occurrenceCount ? { occurrenceCount } : {}),
     startAt: startAt.toISOString(),
     timezone: typeof candidate.timezone === 'string' && candidate.timezone.trim() ? candidate.timezone.trim() : 'UTC',
+    ...(weekOfMonth && frequency === 'monthly' ? { weekOfMonth } : {}),
   };
 };
 
@@ -327,6 +342,18 @@ export const isChannelWorkflowScheduleDue = (
     const monthDiff =
       (scheduledAt.getUTCFullYear() - startAt.getUTCFullYear()) * 12 +
       (scheduledAt.getUTCMonth() - startAt.getUTCMonth());
+    const allowedDays = schedule.daysOfWeek && schedule.daysOfWeek.length > 0 ? schedule.daysOfWeek : undefined;
+
+    if (allowedDays || schedule.weekOfMonth) {
+      const weekOfMonth = schedule.weekOfMonth ?? getUtcWeekOfMonth(startAt);
+
+      return (
+        (!allowedDays || allowedDays.includes(scheduledAt.getUTCDay())) &&
+        getUtcWeekOfMonth(scheduledAt) === weekOfMonth &&
+        monthDiff % interval === 0 &&
+        isWithinScheduleOccurrenceCount(schedule, monthDiff / interval)
+      );
+    }
 
     return (
       scheduledAt.getUTCDate() === startAt.getUTCDate() &&
@@ -1061,6 +1088,7 @@ export function buildChannelWorkflowDraftSave({
       ...(normalizedStatus === 'published' ? { publishReview: 'submitted' } : {}),
       ...(normalizedSchedule
         ? {
+            ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),
             ...(normalizedSchedule.endAt ? { scheduleEndAt: normalizedSchedule.endAt } : {}),
             scheduleFrequency: normalizedSchedule.frequency,
             ...(normalizedSchedule.occurrenceCount
@@ -1068,6 +1096,7 @@ export function buildChannelWorkflowDraftSave({
               : {}),
             scheduleStartAt: normalizedSchedule.startAt,
             scheduleTimezone: normalizedSchedule.timezone,
+            ...(normalizedSchedule.weekOfMonth ? { scheduleWeekOfMonth: normalizedSchedule.weekOfMonth } : {}),
           }
         : {}),
       status: normalizedStatus,

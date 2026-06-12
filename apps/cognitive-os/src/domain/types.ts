@@ -273,6 +273,7 @@ export interface ChannelWorkflowScheduleConfig {
   occurrenceCount?: number;
   startAt: string;
   timezone: string;
+  weekOfMonth?: number;
 }
 
 export interface ChannelWorkflowDraft {
