@@ -15,17 +15,22 @@ NexaOS
 
 SignalHub helps teams move from weak signals and tacit discussion to reviewed signal candidates, opportunity workspaces, decision drafts, project handoff intent, and post-launch learning feedback.
 
+SignalHub also serves as the AI-native organizational context hub for NexaOS. It connects scattered system data, conversations, documents, lists, scanner outputs, delivery feedback, and external tool records by topic, domain, opportunity, and workflow context. Users should be able to use internal or external AI agents in this context, evaluate them through group interaction, propose improvements, recommend useful agents to others, and create personal agent workflows through a user-friendly SignalHub surface. Canonical agent registry, runtime governance, evaluation truth, and lifecycle management remain outside SignalHub, primarily in OntoCore or the dedicated agent management system.
+
 The core loop is:
 
 1. Create domain or project channels.
 2. Discuss through IM-style channel conversations, shared posts, and AI expert collaborators.
-3. Aggregate internal channel signals and external scan results into SignalCandidates and daily insight.
+3. Aggregate internal channel signals, external scan results, cross-system context records, and agent outputs into SignalCandidates and daily insight.
 4. Review, cluster, and promote candidates into OntoCore-managed Signals and Opportunities.
 5. Use SignalHub workspaces to frame opportunities, draft arguments, prepare business cases, and draft decisions against OntoCore refs.
-6. Send approved decision and handoff intent through OntoCore policy/action contracts toward DeliveryHub or external project systems.
-7. Receive delivery and production callbacks, evaluate outcomes, run retrospectives, and send learning proposals back to OntoCore.
+6. Use AI agents against the shared context to draft, review, critique, summarize, and propose next actions, with human confirmation for writes.
+7. Send approved decision and handoff intent through OntoCore policy/action contracts toward DeliveryHub or external project systems.
+8. Receive delivery and production callbacks, evaluate outcomes, run retrospectives, and send learning proposals, agent feedback, and context improvement proposals back to OntoCore or the relevant management system.
 
 OntoCore is a separate system and is the semantic, decision, action, memory, and governance core. SignalHub stores communication records, evidence references, draft workspaces, intake status, callback state, and operational audit trails. It does not own the stable enterprise ontology, official knowledge, final Decision truth, or company-level action permission model.
+
+Agent management is also outside SignalHub's canonical ownership. SignalHub provides the user-facing agent usage, collaboration, feedback, recommendation, and personal-agent-workflow creation surfaces. Agent registry, policy, runtime credentials, model routing, evaluation records, and lifecycle controls belong to OntoCore or the dedicated agent management system.
 
 DeliveryHub or external project systems own project execution. SignalHub may prepare handoff intent, connector payloads, receipts, and delivery feedback views; it does not own projects, issues, cycles, assignments, due dates, releases, incidents, or execution status truth.
 

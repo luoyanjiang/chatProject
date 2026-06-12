@@ -865,6 +865,32 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/threads/thread-message-sales-1/follow')) {
+          return jsonResponse({
+            snapshot,
+            thread: {
+              id: 'thread-message-sales-1',
+              channelId: 'channel-sales',
+              followerIds: ['member-sales-owner'],
+              rootMessageId: 'message-sales-1',
+            },
+            auditEvent: { id: 'audit-thread-followed', action: 'channel.thread_followed' },
+          });
+        }
+
+        if (String(input).endsWith('/threads/thread-message-sales-1/read')) {
+          return jsonResponse({
+            snapshot,
+            thread: {
+              id: 'thread-message-sales-1',
+              channelId: 'channel-sales',
+              rootMessageId: 'message-sales-1',
+              unreadByUserIds: [],
+            },
+            auditEvent: { id: 'audit-thread-read', action: 'channel.thread_read' },
+          });
+        }
+
         if (String(input).endsWith('/discussions')) {
           return jsonResponse({
             snapshot,
@@ -921,6 +947,138 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/channels/channel-sales/huddle-notes')) {
+          return jsonResponse({
+            snapshot,
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
+              channelId: 'channel-sales',
+              generatedOpportunityIds: [],
+              opportunityLeads: [],
+              sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+              status: 'ready',
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
+              title: '客户 ROI 对齐会',
+            },
+            auditEvent: { id: 'audit-huddle-created', action: 'huddle.notes_created' },
+          });
+        }
+
+        if (
+          String(input).endsWith(
+            '/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/list-items',
+          )
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-huddle-list-items', action: 'huddle.list_item_generated' },
+            items: [
+              {
+                id: 'list-item-list-channel-sales-experiment_tracker-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+                channelId: 'channel-sales',
+                listId: 'list-channel-sales-experiment_tracker',
+                sourceRefs: ['channel:channel-sales', 'huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+                title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
+              },
+            ],
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
+              channelId: 'channel-sales',
+              generatedListItemIds: [
+                'list-item-list-channel-sales-experiment_tracker-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+              ],
+              opportunityLeads: [],
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
+            },
+          });
+        }
+
+        if (
+          String(input).endsWith(
+            '/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/opportunity-drafts',
+          )
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-huddle-opportunities', action: 'huddle.opportunity_draft_created' },
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
+              channelId: 'channel-sales',
+              generatedOpportunityIds: ['opp-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1'],
+              opportunityLeads: ['预算委员会行业案例机会'],
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
+            },
+            opportunities: [
+              {
+                id: 'opp-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+                channelIds: ['channel-sales'],
+                evidenceRefs: ['huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+                title: '预算委员会行业案例机会',
+              },
+            ],
+          });
+        }
+
+        if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/reactions')) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-reaction', action: 'channel.message_reaction_added' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              reactionSummary: [
+                {
+                  key: '🎉',
+                  label: '庆祝',
+                  userIds: ['member-sales-owner'],
+                },
+              ],
+            },
+          });
+        }
+
+        if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/user-flags')) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-saved', action: 'channel.message_saved' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              savedByUserIds: ['member-sales-owner'],
+            },
+          });
+        }
+
+        if (
+          String(input).endsWith('/channels/channel-sales/messages/message-sales-1') &&
+          init?.method === 'PATCH'
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-edited', action: 'channel.message_edited' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              content: '更新后的预算委员会证据消息',
+              editedById: 'member-sales-owner',
+            },
+          });
+        }
+
+        if (
+          String(input).endsWith('/channels/channel-sales/messages/message-sales-1') &&
+          init?.method === 'DELETE'
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-deleted', action: 'channel.message_deleted' },
+            deletedMessageId: 'message-sales-1',
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -939,6 +1097,12 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       rootMessageId: 'message-sales-1',
     });
+    const followedThread = await commandApi.toggleChannelThreadFollow('channel-sales', 'thread-message-sales-1', {
+      actorId: 'member-sales-owner',
+    });
+    const readThread = await commandApi.markChannelThreadRead('channel-sales', 'thread-message-sales-1', {
+      actorId: 'member-sales-owner',
+    });
     const discussion = await commandApi.createChannelDiscussion('channel-sales', {
       actorId: 'member-sales-owner',
       participantIds: ['member-ai-expert'],
@@ -952,6 +1116,35 @@ describe('cognitive os backend api client', () => {
       sourceRef: 'message:message-sales-1',
       label: '预算委员会阻塞证据',
       kind: 'message',
+    });
+    const huddleNote = await commandApi.createChannelHuddleNote('channel-sales', {
+      actorId: 'member-sales-owner',
+    });
+    const huddleListItems = await commandApi.createChannelListItemsFromHuddleNote('channel-sales', huddleNote.note.id, {
+      actorId: 'member-sales-owner',
+    });
+    const huddleOpportunities = await commandApi.createChannelOpportunityDraftsFromHuddleNote(
+      'channel-sales',
+      huddleNote.note.id,
+      {
+        actorId: 'member-sales-owner',
+      },
+    );
+    const reaction = await commandApi.toggleChannelMessageReaction('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      label: '庆祝',
+      reactionKey: '🎉',
+    });
+    const userFlag = await commandApi.toggleChannelMessageUserFlag('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      flag: 'saved',
+    });
+    const edit = await commandApi.editChannelMessage('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      content: '更新后的预算委员会证据消息',
+    });
+    const deletion = await commandApi.deleteChannelMessage('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
     });
     const listItem = await commandApi.createChannelListItemFromMessage('channel-sales', 'list-channel-sales-experiment_tracker', {
       actorId: 'member-sales-owner',
@@ -977,6 +1170,14 @@ describe('cognitive os backend api client', () => {
       id: 'thread-message-sales-1',
       rootMessageId: 'message-sales-1',
     });
+    expect(followedThread.thread).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      id: 'thread-message-sales-1',
+    });
+    expect(readThread.thread).toMatchObject({
+      id: 'thread-message-sales-1',
+      unreadByUserIds: [],
+    });
     expect(discussion.discussion).toMatchObject({
       id: 'discussion-channel-sales-thread-thread-message-sales-1',
       title: '预算委员会 ROI 证明',
@@ -985,6 +1186,48 @@ describe('cognitive os backend api client', () => {
       id: 'pin-channel-sales-message-message-sales-1',
       sourceRef: 'message:message-sales-1',
     });
+    expect(huddleNote.note).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+    });
+    expect(huddleListItems.items[0]).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRefs: [
+        'channel:channel-sales',
+        'huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+      ],
+    });
+    expect(huddleListItems.note.generatedListItemIds).toEqual([
+      huddleListItems.items[0].id,
+    ]);
+    expect(huddleOpportunities.opportunities[0]).toMatchObject({
+      channelIds: ['channel-sales'],
+      evidenceRefs: ['huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+      title: '预算委员会行业案例机会',
+    });
+    expect(huddleOpportunities.note.generatedOpportunityIds).toEqual([
+      huddleOpportunities.opportunities[0].id,
+    ]);
+    expect(reaction.message).toMatchObject({
+      id: 'message-sales-1',
+      reactionSummary: [
+        {
+          key: '🎉',
+          label: '庆祝',
+          userIds: ['member-sales-owner'],
+        },
+      ],
+    });
+    expect(userFlag.message).toMatchObject({
+      id: 'message-sales-1',
+      savedByUserIds: ['member-sales-owner'],
+    });
+    expect(edit.message).toMatchObject({
+      content: '更新后的预算委员会证据消息',
+      editedById: 'member-sales-owner',
+      id: 'message-sales-1',
+    });
+    expect(deletion.deletedMessageId).toBe('message-sales-1');
     expect(listItem.item).toMatchObject({
       id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
       listId: 'list-channel-sales-experiment_tracker',
@@ -1009,6 +1252,20 @@ describe('cognitive os backend api client', () => {
         },
       },
       {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/threads/thread-message-sales-1/follow',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/threads/thread-message-sales-1/read',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/discussions',
         method: 'POST',
         body: {
@@ -1028,6 +1285,59 @@ describe('cognitive os backend api client', () => {
           sourceRef: 'message:message-sales-1',
           label: '预算委员会阻塞证据',
           kind: 'message',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/list-items',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/opportunity-drafts',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1/reactions',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1/user-flags',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          flag: 'saved',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1',
+        method: 'PATCH',
+        body: {
+          actorId: 'member-sales-owner',
+          content: '更新后的预算委员会证据消息',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1',
+        method: 'DELETE',
+        body: {
+          actorId: 'member-sales-owner',
         },
       },
       {
@@ -1073,6 +1383,301 @@ describe('cognitive os backend api client', () => {
         rootMessageId: 'message-sales-1',
       }),
     ).rejects.toThrow('Channel channel-missing was not found.');
+  });
+
+  it('exposes workflow Agent evaluation replay state through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: 'workflow-draft-agent-evaluation',
+      id: 'workflow-run-agent-evaluation-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'in_progress',
+      stepResults: [{ completedAt: '2026-06-11T10:10:00.000Z', status: 'complete', step: '收集 Agent 评价' }],
+      title: 'Agent 评价',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-agent-evaluation-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.agent_evaluation_collected',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T10:10:00.000Z',
+            id: 'audit-channel-workflow-agent-evaluation',
+            summary: '评价 Agent 输出。',
+            targetId: 'workflow-run-agent-evaluation-1',
+            targetType: 'ChannelWorkflowRun',
+          },
+          externalReceipts: [
+            {
+              attempts: 0,
+              createdAt: '2026-06-11T10:10:00.000Z',
+              id: 'workflow-agent-management-proposal-1',
+              idempotencyKey: 'channel-workflow-agent-management-proposal:workflow-run-agent-evaluation-1',
+              kind: 'external_action',
+              maxAttempts: 3,
+              payload: {
+                agentRunId: 'agent-run-workflow-1',
+                proposalTarget: 'agent_management',
+                workflowRunId: 'workflow-run-agent-evaluation-1',
+              },
+              sourceId: 'workflow-run-agent-evaluation-1',
+              sourceType: 'ChannelWorkflowRun',
+              status: 'queued',
+              summary: 'Workflow Agent 评价与改进建议等待 agent-management 回执。',
+              targetSystem: 'agent-management',
+              updatedAt: '2026-06-11T10:10:00.000Z',
+            },
+          ],
+          idempotentReplay: true,
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
+        });
+      },
+    });
+
+    const response = await commandApi.collectChannelWorkflowAgentEvaluation(
+      'channel-sales',
+      'workflow-run-agent-evaluation-1',
+      {
+        actorId: 'member-sales-owner',
+        agentRunId: 'agent-run-workflow-1',
+        rating: 'useful',
+        recommendation: 'recommend_to_channel',
+      },
+    );
+
+    expect(response.idempotentReplay).toBe(true);
+    expect(response.externalReceipts?.[0].targetSystem).toBe('agent-management');
+    expect(response.workflowRun.id).toBe(workflowRun.id);
+    expect(response.workflowRun.status).toBe('in_progress');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-agent-evaluation-client/channels/channel-sales/workflow-runs/workflow-run-agent-evaluation-1/agent-evaluations',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          agentRunId: 'agent-run-workflow-1',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      },
+    ]);
+  });
+
+  it('records generic workflow external receipts through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T10:12:00.000Z',
+      draftId: 'workflow-draft-external-receipt',
+      id: 'workflow-run-external-receipt-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'complete',
+      stepResults: [{ completedAt: '2026-06-11T10:12:00.000Z', status: 'complete', step: '提交 OntoCore 动作意图' }],
+      title: '外部动作回执',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-external-receipt-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.external_receipt_received',
+            actor: 'ontocore-service',
+            createdAt: '2026-06-11T10:12:00.000Z',
+            id: 'audit-channel-workflow-external-receipt',
+            summary: 'OntoCore 回执已记录。',
+            targetId: workflowRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          outboxItem: {
+            attempts: 1,
+            completedAt: '2026-06-11T10:12:00.000Z',
+            createdAt: '2026-06-11T10:09:00.000Z',
+            id: 'workflow-external-receipt-1',
+            idempotencyKey: 'route:ontocore:market-analysis',
+            kind: 'external_action',
+            maxAttempts: 3,
+            payload: {
+              externalReceipt: {
+                externalRecordId: 'ontocore-action-intent-789',
+                receivedAt: '2026-06-11T10:12:00.000Z',
+                status: 'accepted',
+              },
+            },
+            sourceId: workflowRun.id,
+            sourceType: 'ChannelWorkflowRun',
+            status: 'succeeded',
+            summary: 'Workflow Agent 外部动作意图等待 ontocore 回执。',
+            targetSystem: 'ontocore',
+            updatedAt: '2026-06-11T10:12:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
+        });
+      },
+    });
+
+    const response = await commandApi.recordChannelWorkflowExternalReceipt(
+      'channel-sales',
+      workflowRun.id,
+      'workflow-external-receipt-1',
+      {
+        actorId: 'ontocore-service',
+        externalRecordId: 'ontocore-action-intent-789',
+        resultSummary: 'OntoCore 已接收动作意图。',
+        status: 'accepted',
+      },
+    );
+
+    expect(response.outboxItem.targetSystem).toBe('ontocore');
+    expect(response.workflowRun.status).toBe('complete');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-external-receipt-client/channels/channel-sales/workflow-runs/workflow-run-external-receipt-1/external-receipts/workflow-external-receipt-1',
+        method: 'POST',
+        body: {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图。',
+          status: 'accepted',
+        },
+      },
+    ]);
+  });
+
+  it('exposes workflow agent-management receipt replay state through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T10:12:00.000Z',
+      draftId: 'workflow-draft-agent-management-receipt',
+      id: 'workflow-run-agent-management-receipt-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'complete',
+      stepResults: [{ completedAt: '2026-06-11T10:10:00.000Z', status: 'complete', step: '收集 Agent 评价' }],
+      title: 'Agent 评价回执',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-agent-receipt-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.agent_management_receipt_received',
+            actor: 'agent-management-service',
+            createdAt: '2026-06-11T10:12:00.000Z',
+            id: 'audit-channel-workflow-agent-management-receipt',
+            summary: 'agent-management 回执已重放。',
+            targetId: workflowRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          idempotentReplay: true,
+          outboxItem: {
+            attempts: 1,
+            completedAt: '2026-06-11T10:12:00.000Z',
+            createdAt: '2026-06-11T10:10:00.000Z',
+            id: 'workflow-agent-management-proposal-1',
+            idempotencyKey: 'channel-workflow-agent-management-proposal:workflow-run-agent-management-receipt-1',
+            kind: 'external_action',
+            maxAttempts: 3,
+            payload: {
+              agentManagementReceipt: {
+                receivedAt: '2026-06-11T10:12:00.000Z',
+                status: 'accepted',
+              },
+            },
+            sourceId: workflowRun.id,
+            sourceType: 'ChannelWorkflowRun',
+            status: 'succeeded',
+            summary: 'Workflow Agent 评价与改进建议等待 agent-management 回执。',
+            targetSystem: 'agent-management',
+            updatedAt: '2026-06-11T10:12:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
+        });
+      },
+    });
+
+    const response = await commandApi.recordChannelWorkflowAgentManagementReceipt(
+      'channel-sales',
+      workflowRun.id,
+      'workflow-agent-management-proposal-1',
+      {
+        actorId: 'agent-management-service',
+        externalProposalId: 'agent-proposal-789',
+        resultSummary: 'Agent 管理系统已接收频道推荐。',
+        status: 'accepted',
+      },
+    );
+
+    expect(response.idempotentReplay).toBe(true);
+    expect(response.workflowRun.id).toBe(workflowRun.id);
+    expect(response.workflowRun.status).toBe('complete');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-agent-receipt-client/channels/channel-sales/workflow-runs/workflow-run-agent-management-receipt-1/agent-management-receipts/workflow-agent-management-proposal-1',
+        method: 'POST',
+        body: {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐。',
+          status: 'accepted',
+        },
+      },
+    ]);
   });
 
   it('decides governance approval requests through the backend command boundary', async () => {

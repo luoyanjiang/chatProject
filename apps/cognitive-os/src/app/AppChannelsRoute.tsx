@@ -3,6 +3,7 @@ import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilde
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
+import type { ChannelWorkflowStepDetail } from '../domain/types';
 import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
@@ -116,14 +117,151 @@ export function AppChannelsRoute({
     handleUpdateChannelListItem,
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
+  const commandApi = cognitiveOsCommandApi;
+  const workflowDraftActor = channelActor;
+  const workflowDrafts = snapshotState.channelWorkflowDrafts.filter(
+    (draft) => draft.channelId === channelWorkspace.channel.id,
+  );
+  const workflowRuns = snapshotState.channelWorkflowRuns.filter(
+    (run) => run.channelId === channelWorkspace.channel.id,
+  );
+  const handleSaveWorkflowDraft =
+    commandApi && workflowDraftActor
+      ? async (draft: { stepDetails?: ChannelWorkflowStepDetail[]; steps: string[]; trigger: string }) => {
+          const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
+            actorId: workflowDraftActor.id,
+            stepDetails: draft.stepDetails,
+            steps: draft.steps,
+            trigger: draft.trigger,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleRecordWorkflowRun =
+    commandApi && workflowDraftActor
+      ? async (draftId: string) => {
+          const response = await commandApi.recordChannelWorkflowRun(channelWorkspace.channel.id, draftId, {
+            actorId: workflowDraftActor.id,
+            status: 'complete',
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleRetryWorkflowRun =
+    commandApi && workflowDraftActor
+      ? async (runId: string) => {
+          const response = await commandApi.retryChannelWorkflowRun(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleRunWorkflowAgentStep =
+    commandApi && workflowDraftActor
+      ? async (runId: string, stepId: string) => {
+          const response = await commandApi.runChannelWorkflowAgentStep(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+            kind: 'discussion_intervention',
+            stepId,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleDecideWorkflowCheckpoint =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          checkpointId: string,
+          input: {
+            comment?: string;
+            decision: 'approved' | 'needs_changes' | 'rejected';
+            editedPayloadRefs?: string[];
+            selectedActionSuggestionIds?: string[];
+          },
+        ) => {
+          const response = await commandApi.decideChannelWorkflowCheckpoint(
+            channelWorkspace.channel.id,
+            runId,
+            checkpointId,
+            {
+              actorId: workflowDraftActor.id,
+              comment: input.comment,
+              decision: input.decision,
+              editedPayloadRefs: input.editedPayloadRefs,
+              selectedActionSuggestionIds: input.selectedActionSuggestionIds,
+            },
+          );
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleCollectWorkflowAgentEvaluation =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          input: {
+            agentRunId: string;
+            critique?: string;
+            improvementSuggestion?: string;
+            rating?: string;
+            recommendation?: string;
+          },
+        ) => {
+          const response = await commandApi.collectChannelWorkflowAgentEvaluation(
+            channelWorkspace.channel.id,
+            runId,
+            {
+              actorId: workflowDraftActor.id,
+              agentRunId: input.agentRunId,
+              critique: input.critique,
+              improvementSuggestion: input.improvementSuggestion,
+              rating: input.rating,
+              recommendation: input.recommendation,
+            },
+          );
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleSubmitWorkflowFormResponse =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          input: {
+            answers: Array<{
+              questionId: string;
+              value: string;
+            }>;
+            stepId?: string;
+          },
+        ) => {
+          const response = await commandApi.submitChannelWorkflowFormResponse(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+            answers: input.answers,
+            stepId: input.stepId,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
 
   if (activeChannelToolDraft === 'workflow') {
     return (
       <SlackWorkflowBuilderWorkspace
         activeCanvasCount={channelWorkspace.canvases.length}
         activeListCount={channelWorkspace.lists.length}
+        agentRuntimeRuns={snapshotState.agentRuntimeRuns}
+        auditEvents={snapshotState.auditEvents}
+        channelId={channelWorkspace.channel.id}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
+        workflowOutboxItems={snapshotState.workflowOutboxItems}
+        workflowDrafts={workflowDrafts}
+        workflowRuns={workflowRuns}
         onClose={onCloseChannelToolDraft}
+        onCollectAgentEvaluation={handleCollectWorkflowAgentEvaluation}
+        onDecideCheckpoint={handleDecideWorkflowCheckpoint}
+        onRecordRun={handleRecordWorkflowRun}
+        onRetryRun={handleRetryWorkflowRun}
+        onRunAgentStep={handleRunWorkflowAgentStep}
+        onSubmitFormResponse={handleSubmitWorkflowFormResponse}
+        onSaveDraft={handleSaveWorkflowDraft}
       />
     );
   }

@@ -4,6 +4,8 @@ import type {
   CognitiveOsBackendResourceApi,
 } from '../domain/backendApi';
 import type {
+  AgentMemoryRecord,
+  AgentSkillDefinition,
   AuditEvent,
   ManagedAgentDefinition,
 } from '../domain/types';
@@ -14,6 +16,8 @@ interface CreateManagedAgentActionsOptions {
   apiMode: CognitiveOsApiMode;
   managedAgents: ManagedAgentDefinition[];
   resourceApi?: CognitiveOsBackendResourceApi;
+  setAgentMemories: (updater: (current: AgentMemoryRecord[]) => AgentMemoryRecord[]) => void;
+  setAgentSkills: (updater: (current: AgentSkillDefinition[]) => AgentSkillDefinition[]) => void;
   setManagedAgents: (updater: (current: ManagedAgentDefinition[]) => ManagedAgentDefinition[]) => void;
 }
 
@@ -25,6 +29,8 @@ export function createManagedAgentActions({
   apiMode,
   managedAgents,
   resourceApi,
+  setAgentMemories,
+  setAgentSkills,
   setManagedAgents,
 }: CreateManagedAgentActionsOptions) {
   const upsertManagedAgentResource = (agent: ManagedAgentDefinition, operation: string) => {
@@ -41,6 +47,46 @@ export function createManagedAgentActions({
           operation,
           resourceId: agent.id,
           resourceTable: 'managed_agents',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const upsertAgentSkillResource = (skill: AgentSkillDefinition, operation: string) => {
+    if (!resourceApi || apiMode.mode !== 'backend') {
+      return;
+    }
+
+    void resourceApi.upsertResource('agent_skills', skill, skill.id).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation,
+          resourceId: skill.id,
+          resourceTable: 'agent_skills',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const upsertAgentMemoryResource = (memory: AgentMemoryRecord, operation: string) => {
+    if (!resourceApi || apiMode.mode !== 'backend') {
+      return;
+    }
+
+    void resourceApi.upsertResource('agent_memories', memory, memory.id).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation,
+          resourceId: memory.id,
+          resourceTable: 'agent_memories',
         }),
         { openPanel: true },
       );
@@ -77,6 +123,18 @@ export function createManagedAgentActions({
     upsertManagedAgentResource(createdAgent, '创建托管 Agent');
   };
 
+  const handleCreateConfiguredManagedAgent = (
+    agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
+    skills: AgentSkillDefinition[] = [],
+  ) => {
+    setAgentSkills((current) => [
+      ...skills,
+      ...current.filter((skill) => !skills.some((nextSkill) => nextSkill.id === skill.id)),
+    ]);
+    skills.forEach((skill) => upsertAgentSkillResource(skill, '创建本地 Agent Skill'));
+    handleCreateManagedAgent(agent);
+  };
+
   const handleToggleManagedAgentStatus = (agentId: string) => {
     const currentAgent = managedAgents.find((agent) => agent.id === agentId);
     if (!currentAgent) {
@@ -96,8 +154,25 @@ export function createManagedAgentActions({
     deleteManagedAgentResource(agentId);
   };
 
+  const handleCreateAgentMemory = (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => {
+    const now = new Date().toISOString();
+    const createdMemory: AgentMemoryRecord = {
+      ...memory,
+      id: `agent-memory-${memory.agentId}-${memory.horizon}-${createUiTemporalIdPart()}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setAgentMemories((current) => [
+      createdMemory,
+      ...current.filter((item) => item.id !== createdMemory.id),
+    ]);
+    upsertAgentMemoryResource(createdMemory, '写入本地 Agent 记忆');
+  };
+
   return {
-    handleCreateManagedAgent,
+    handleCreateAgentMemory,
+    handleCreateManagedAgent: handleCreateConfiguredManagedAgent,
     handleRemoveManagedAgent,
     handleToggleManagedAgentStatus,
   };

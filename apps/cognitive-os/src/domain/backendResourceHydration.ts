@@ -29,7 +29,9 @@ import type {
   ChannelThread,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -75,6 +77,8 @@ export interface BackendResourceHydrationInput {
   opportunities?: Opportunity[];
   productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
+  agentSkills?: AgentSkillDefinition[];
+  agentMemories?: AgentMemoryRecord[];
   agentRuntimeRuns?: AgentRuntimeRun[];
   connectorWorkerRuns?: ConnectorWorkerRun[];
   agentModelProviders?: AgentModelProviderCatalogItem[];
@@ -120,6 +124,8 @@ const resourceStartupTables = [
   'connector_remediation_records',
   'agent_model_providers',
   'agent_model_routes',
+  'agent_skills',
+  'agent_memories',
   'managed_agents',
   'service_credentials',
   'role_bindings',
@@ -206,6 +212,8 @@ export async function loadBackendResourceHydrationInput(
     connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
+    agentSkills,
+    agentMemories,
     managedAgents,
     serviceCredentials,
     roleBindings,
@@ -238,6 +246,8 @@ export async function loadBackendResourceHydrationInput(
     ConnectorRemediationRecord[],
     AgentModelProviderCatalogItem[],
     AgentModelRoute[],
+    AgentSkillDefinition[],
+    AgentMemoryRecord[],
     ManagedAgentDefinition[],
     AgentModelServiceCredential[],
     EnterpriseRoleBinding[],
@@ -264,6 +274,8 @@ export async function loadBackendResourceHydrationInput(
     connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
+    agentSkills,
+    agentMemories,
     managedAgents,
     serviceCredentials,
     roleBindings,
@@ -313,6 +325,8 @@ export function hydrateSnapshotWithBackendResources(
       snapshot.connectorRemediationRecords,
     agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
+    agentSkills: resources.agentSkills ?? snapshot.agentSkills,
+    agentMemories: resources.agentMemories ?? snapshot.agentMemories,
     managedAgents: resources.managedAgents ?? snapshot.managedAgents,
     serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
     roleBindings: resources.roleBindings ?? snapshot.roleBindings,

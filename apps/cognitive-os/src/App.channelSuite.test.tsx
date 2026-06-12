@@ -219,6 +219,17 @@ describe('App channel collaboration suite', () => {
     );
   });
 
+  it('renders the channel plus menu as a floating overlay so the workflow entry is not clipped by the tab strip', async () => {
+    await renderChannelSuiteShell();
+
+    const channelTabs = screen.getByLabelText('频道工作区导航');
+    await userEvent.click(within(channelTabs).getByRole('button', { name: '添加工具' }));
+
+    const addMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    expect(channelTabs.contains(addMenu)).toBe(false);
+    expect(within(addMenu).getByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
+  });
+
   it('opens functional Slack-style folder and workflow builder drafts from the channel plus menu', async () => {
     await renderChannelSuiteShell();
 
@@ -241,6 +252,7 @@ describe('App channel collaboration suite', () => {
     const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
     expect(within(workflowBuilder).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '工作流程构建器草稿' })).toBeNull();
+    expect(within(workflowBuilder).getByText('已选择触发器：从链接启动')).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '选择事件' })).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '增加步骤' })).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
@@ -450,14 +462,27 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
+    );
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      '优先识别预算委员会、ROI、反证和下一步验证动作。',
+    );
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
-    expect(await within(agentWorkspace).findByText('预算分析 Agent')).toBeTruthy();
+    expect((await within(agentWorkspace).findAllByText('预算分析 Agent')).length).toBeGreaterThan(0);
+    expect(within(agentWorkspace).getByText('ROI 证据链分析')).toBeTruthy();
+    expect(within(agentWorkspace).getAllByText('中期 + 长期').length).toBeGreaterThan(1);
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
-    expect(await within(agentWorkspace).findByText('外部客服洞察 Agent')).toBeTruthy();
+    expect((await within(agentWorkspace).findAllByText('外部客服洞察 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('https://agent.example.com/hook')).toBeTruthy();
   });
 
@@ -469,7 +494,30 @@ describe('App channel collaboration suite', () => {
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
+    );
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      '优先识别预算委员会、ROI、反证和下一步验证动作。',
+    );
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
+
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆所属 Agent' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆期限' }), 'long');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '记忆摘要' }),
+      '预算委员会长期要求 ROI 证明链路和反证材料。',
+    );
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '记忆来源引用' }),
+      'channel-message:message-sales-1',
+    );
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '写入 Agent 记忆' }));
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
@@ -477,11 +525,36 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        managedAgents?: Array<{ endpoint?: string; name?: string; source?: string }>;
+        agentMemories?: Array<{ agentId?: string; horizon?: string; sourceRefs?: string[]; summary?: string }>;
+        agentSkills?: Array<{ allowedTaskKinds?: string[]; name?: string; promptSnippet?: string }>;
+        managedAgents?: Array<{
+          endpoint?: string;
+          id?: string;
+          memoryPolicy?: { writeHorizon?: string };
+          name?: string;
+          promptTemplate?: string;
+          skillIds?: string[];
+          source?: string;
+        }>;
       };
       expect(saved.managedAgents?.map((agent) => agent.name)).toEqual(
         expect.arrayContaining(['预算分析 Agent', '外部客服洞察 Agent']),
       );
+      const budgetAgent = saved.managedAgents?.find((agent) => agent.name === '预算分析 Agent');
+      expect(budgetAgent).toMatchObject({
+        memoryPolicy: { writeHorizon: 'both' },
+        promptTemplate: expect.stringContaining('中长期记忆'),
+      });
+      expect(budgetAgent?.skillIds?.length).toBe(1);
+      expect(saved.agentSkills?.find((skill) => skill.name === 'ROI 证据链分析')).toMatchObject({
+        allowedTaskKinds: ['discussion_intervention'],
+        promptSnippet: expect.stringContaining('预算委员会'),
+      });
+      expect(saved.agentMemories?.find((memory) => memory.summary?.includes('ROI 证明链路'))).toMatchObject({
+        agentId: budgetAgent?.id,
+        horizon: 'long',
+        sourceRefs: ['channel-message:message-sales-1'],
+      });
       expect(saved.managedAgents?.find((agent) => agent.name === '外部客服洞察 Agent')).toMatchObject({
         endpoint: 'https://agent.example.com/hook',
         source: 'external',
@@ -499,6 +572,76 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '预算分析 Agent' }));
     expect(within(documentDiscussion).getByText('预算分析 Agent')).toBeTruthy();
+  });
+
+  it('previews local agent penetration context with skills, memory, and channel messages', async () => {
+    await renderChannelSuiteShell({
+      agentMemories: [
+        {
+          id: 'agent-memory-market-roi-long',
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          horizon: 'long',
+          importance: 0.92,
+          sourceRefs: ['channel-message:message-sales-1'],
+          summary: '预算委员会长期要求 ROI 证明链路和反证材料。',
+          updatedAt: '2026-05-23T08:00:00.000Z',
+        },
+      ],
+      agentSkills: [
+        {
+          id: 'skill-roi-evidence',
+          allowedTaskKinds: ['discussion_intervention'],
+          description: '抽取 ROI 证明链路和反证缺口。',
+          name: 'ROI 证据链分析',
+          promptSnippet: '优先识别预算委员会、ROI、反证和下一步验证动作。',
+          sourceRefs: ['skill:roi-evidence'],
+        },
+      ],
+      managedAgents: [
+        {
+          id: 'agent-market-analyst',
+          contextPolicy: {
+            includeChannelMessages: true,
+            includeMemories: true,
+            maxMessages: 3,
+            memoryHorizons: ['medium', 'long'],
+            sourceRefs: ['agent-template:market-analyst'],
+          },
+          memoryPolicy: {
+            enabled: true,
+            longTermImportanceThreshold: 0.85,
+            maxRecords: 4,
+            writeHorizon: 'both',
+          },
+          mode: '协作',
+          name: '市场分析 Agent',
+          promptTemplate: '你是市场分析 Agent，请基于频道上下文、技能和记忆输出判断。',
+          responsibility: '识别销售讨论中的市场机会和证据缺口',
+          scope: 'channel:channel-sales',
+          skillIds: ['skill-roi-evidence'],
+          source: 'internal',
+          status: 'active',
+          templateName: '市场分析',
+        },
+      ],
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试 Agent' }), '市场分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试频道' }), 'channel-sales');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '生成穿透测试包' }));
+
+    const preview = await within(agentWorkspace).findByRole('region', { name: 'Agent 穿透测试结果' });
+    expect(within(preview).getByText('市场分析 Agent')).toBeTruthy();
+    expect(within(preview).getByText('ROI 证据链分析')).toBeTruthy();
+    expect(within(preview).getByText('预算委员会长期要求 ROI 证明链路和反证材料。')).toBeTruthy();
+    expect(preview.textContent).toContain('客户内部需要一页能直接转述的 ROI 材料');
+    expect(preview.textContent).toContain('skill:roi-evidence');
+    expect(preview.textContent).toContain('channel:channel-sales');
   });
 
   it('shows discussion groups in the right rail with default and invited role AI', async () => {
@@ -837,7 +980,7 @@ describe('App channel collaboration suite', () => {
     expect(await screen.findByRole('button', { name: '打开工作流程构建器' })).toBeTruthy();
   });
 
-  it('creates Huddle meeting notes and turns outcomes into List items and opportunity drafts', async () => {
+  it('creates Huddle meeting notes and turns confirmed actions into List items without default opportunity drafts', async () => {
     await renderChannelSuiteApp();
 
     expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
@@ -850,12 +993,16 @@ describe('App channel collaboration suite', () => {
 
     expect(within(huddleRegion).getByRole('heading', { name: '客户 ROI 对齐会' })).toBeTruthy();
     expect(within(huddleRegion).getByText('参会人：销售负责人、客户成功、通用 AI')).toBeTruthy();
+    expect(
+      within(huddleRegion).getByText('AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。'),
+    ).toBeTruthy();
+    expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据，并标注负责人和截止时间。')).toBeTruthy();
     expect(within(huddleRegion).getByText('明确 ROI 材料的目标听众和审批阻塞点。')).toBeTruthy();
     expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据')).toBeTruthy();
     expect(within(huddleRegion).getByText('预算委员会可能需要行业同类案例。')).toBeTruthy();
+    expect(within(huddleRegion).queryByRole('button', { name: '确认生成机会草稿' })).toBeNull();
 
-    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把待办生成 List 项' }));
-    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把机会线索生成机会草稿' }));
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把行动建议生成 List 项' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -870,19 +1017,14 @@ describe('App channel collaboration suite', () => {
       };
       const note = saved.channelHuddleNotes?.find((item) => item.title === '客户 ROI 对齐会');
       expect(note?.generatedListItemIds?.length).toBeGreaterThan(0);
-      expect(note?.generatedOpportunityIds?.length).toBeGreaterThan(0);
-      expect(saved.channelListItems?.some((item) => item.title === '补充 ROI 决策人反对证据')).toBe(true);
-      expect(saved.opportunities?.some((opportunity) => opportunity.title === '预算委员会行业案例机会')).toBe(true);
-      expect(
-        saved.opportunities?.some((opportunity) =>
-          opportunity.sourceRefs?.some(
-            (sourceRef) => sourceRef.type === 'manual' && sourceRef.id?.startsWith('huddle-note-'),
-          ),
-        ),
-      ).toBe(true);
+      expect(note?.generatedOpportunityIds?.length).toBe(0);
+      expect(saved.channelListItems?.some((item) => item.title === '补充 ROI 决策人反对证据，并标注负责人和截止时间。')).toBe(
+        true,
+      );
+      expect(saved.opportunities?.some((opportunity) => opportunity.title === '预算委员会行业案例机会')).not.toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.notes_created')).toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.list_item_generated')).toBe(true);
-      expect(saved.auditEvents?.some((event) => event.action === 'huddle.opportunity_draft_created')).toBe(true);
+      expect(saved.auditEvents?.some((event) => event.action === 'huddle.opportunity_draft_created')).not.toBe(true);
     });
   });
 
@@ -1253,6 +1395,35 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('saves inline message edits with Ctrl+Enter while Enter stays in the editor', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+    const updatedContent = '编辑第一行<br>编辑第二行';
+    const updatedAccessibleText = '编辑第一行编辑第二行';
+
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑' }));
+    const editor = within(messageBubble).getByRole('textbox', {
+      name: `编辑消息：${suiteMessage.content}`,
+    });
+    const saveButton = within(messageBubble).getByRole('button', { name: '保存编辑' });
+
+    editor.innerHTML = updatedContent;
+    fireEvent.input(editor);
+    await waitFor(() => {
+      expect(saveButton.hasAttribute('disabled')).toBe(false);
+    });
+
+    fireEvent.keyDown(editor, { code: 'Enter', key: 'Enter' });
+
+    expect(screen.queryByRole('article', { name: `频道消息：${updatedAccessibleText}` })).toBeNull();
+    expect(within(messageBubble).getByRole('button', { name: '保存编辑' })).toBeTruthy();
+
+    fireEvent.keyDown(editor, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+
+    expect(await screen.findByRole('article', { name: `频道消息：${updatedAccessibleText}` })).toBeTruthy();
+    expect(within(messageBubble).getByText('已编辑')).toBeTruthy();
+  });
+
   it('deletes a user-owned channel message only after confirmation', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
@@ -1459,6 +1630,91 @@ describe('App channel collaboration suite', () => {
       expect(savedThread?.replyCount).toBe(2);
       expect(savedThread?.unreadByUserIds ?? []).not.toContain('member-sales-owner');
     });
+  });
+
+  it('lets users compose rich text thread replies without exposing markup', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 0,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:11:00.000Z',
+    };
+    const messageBubble = await renderChannelSuiteApp({
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(editor.textContent).not.toContain('<strong>');
+
+    editor.innerHTML = '<strong>线程证据</strong> 已补充 <u>审批链</u>';
+    fireEvent.input(editor);
+    await userEvent.click(within(threadDrawer).getByRole('button', { name: '发送线程回复' }));
+
+    const reply = await within(threadDrawer).findByRole('article', { name: '线程回复：线程证据 已补充 审批链' });
+    expect(within(reply).getByText('线程证据').tagName).toBe('STRONG');
+    expect(within(reply).getByText('审批链').tagName).toBe('U');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ content: string; replyToMessageId?: string }>;
+      };
+      const savedReply = saved.channelMessages?.find((message) => message.replyToMessageId === suiteMessage.id);
+      expect(savedReply?.content).toContain('<strong>线程证据</strong>');
+      expect(savedReply?.content).toContain('<u>审批链</u>');
+      expect(savedReply?.content).not.toContain('&lt;strong');
+    });
+  });
+
+  it('sends thread replies with Ctrl+Enter while Enter stays in the editor', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 0,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:11:00.000Z',
+    };
+    const messageBubble = await renderChannelSuiteApp({
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
+
+    await userEvent.type(editor, '线程第一行');
+    fireEvent.keyDown(editor, { code: 'Enter', key: 'Enter' });
+
+    expect(within(threadDrawer).queryByRole('article', { name: '线程回复：线程第一行' })).toBeNull();
+    expect(editor.textContent).toContain('线程第一行');
+
+    editor.innerHTML = '线程第一行<br>线程第二行';
+    fireEvent.input(editor);
+    fireEvent.keyDown(editor, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+
+    expect(
+      await within(threadDrawer).findByRole('article', { name: '线程回复：线程第一行线程第二行' }),
+    ).toBeTruthy();
   });
 
   it('filters unread thread inbox items and lets users follow threads from the drawer', async () => {

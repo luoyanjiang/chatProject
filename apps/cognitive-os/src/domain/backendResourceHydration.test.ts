@@ -311,6 +311,7 @@ describe('backend resource hydration', () => {
     snapshot.channelHuddleNotes = [
       {
         id: 'huddle-note-channel-sales-roi-sync',
+        actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
         agenda: ['确认 ROI 材料口径'],
         attendeeNames: ['销售负责人', '产品经理'],
         channelId: 'channel-sales',
@@ -323,6 +324,7 @@ describe('backend resource hydration', () => {
         risks: ['缺少可复述材料'],
         sourceRefs: ['channel:channel-sales'],
         status: 'ready' as const,
+        summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
         title: '客户 ROI 对齐会',
         todos: ['补充 champion 复述材料'],
         updatedAt: '2026-05-24T08:30:00.000Z',
@@ -440,6 +442,8 @@ describe('backend resource hydration', () => {
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
     expect(resources.agentModelProviders).toEqual(snapshot.agentModelProviders);
     expect(resources.agentModelRoutes).toEqual(snapshot.agentModelRoutes);
+    expect(resources.agentSkills).toEqual(snapshot.agentSkills);
+    expect(resources.agentMemories).toEqual(snapshot.agentMemories);
     expect(resources.managedAgents).toEqual(snapshot.managedAgents);
     expect(resources.serviceCredentials).toEqual(snapshot.serviceCredentials);
     expect(
@@ -478,6 +482,8 @@ describe('backend resource hydration', () => {
       'connector_remediation_records',
       'agent_model_providers',
       'agent_model_routes',
+      'agent_skills',
+      'agent_memories',
       'managed_agents',
       'service_credentials',
       'role_bindings',

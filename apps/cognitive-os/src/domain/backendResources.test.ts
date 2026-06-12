@@ -203,6 +203,7 @@ describe('backend resource boundary', () => {
     snapshot.channelHuddleNotes = [
       {
         id: 'huddle-note-channel-sales-roi-sync',
+        actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
         agenda: ['确认 ROI 材料口径'],
         attendeeNames: ['销售负责人', '产品经理'],
         channelId: 'channel-sales',
@@ -215,6 +216,7 @@ describe('backend resource boundary', () => {
         risks: ['缺少可复述材料'],
         sourceRefs: ['channel:channel-sales'],
         status: 'ready',
+        summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
         title: '客户 ROI 对齐会',
         todos: ['补充 champion 复述材料'],
         updatedAt: '2026-05-24T08:30:00.000Z',
@@ -261,7 +263,9 @@ describe('backend resource boundary', () => {
     });
     expect(resources.channel_list_items.order).toEqual([]);
     expect(resources.channel_huddle_notes.rows['huddle-note-channel-sales-roi-sync']).toMatchObject({
+      actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
       channelId: 'channel-sales',
+      summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
       title: '客户 ROI 对齐会',
       todos: ['补充 champion 复述材料'],
     });
@@ -318,6 +322,7 @@ describe('backend resource boundary', () => {
     snapshot.channelHuddleNotes = [
       {
         id: 'huddle-note-channel-sales-roi-sync',
+        actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
         agenda: ['确认 ROI 材料口径'],
         attendeeNames: ['销售负责人', '产品经理'],
         channelId: 'channel-sales',
@@ -330,6 +335,7 @@ describe('backend resource boundary', () => {
         risks: ['缺少可复述材料'],
         sourceRefs: ['channel:channel-sales'],
         status: 'ready',
+        summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
         title: '客户 ROI 对齐会',
         todos: ['补充 champion 复述材料'],
         updatedAt: '2026-05-24T08:30:00.000Z',
@@ -524,6 +530,16 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('agent_skills')).toMatchObject({
+      aggregateRoot: 'AgentSkillDefinition',
+      collectionName: 'agent_skills',
+      writeModel: 'command_controlled',
+    });
+    expect(byKey.get('agent_memories')).toMatchObject({
+      aggregateRoot: 'AgentMemoryRecord',
+      collectionName: 'agent_memories',
+      writeModel: 'append_only_audit',
+    });
     expect(byKey.get('agent_traces')).toMatchObject({
       aggregateRoot: 'AgentTrace',
       collectionName: 'agent_traces',
@@ -573,6 +589,9 @@ describe('backend resource boundary', () => {
             'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
             'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
             'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/list-items',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/opportunity-drafts',
             'GET /api/workspaces/:workspaceId/resources/channel_canvases',
             'PATCH /api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
             'GET /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
@@ -630,11 +649,21 @@ describe('backend resource boundary', () => {
         }),
         expect.objectContaining({
           capability: 'agent-runtime',
-          resources: ['agent_runtime_runs', 'agent_traces', 'channel_messages', 'audit_events'],
+          resources: [
+            'agent_runtime_runs',
+            'agent_traces',
+            'agent_skills',
+            'agent_memories',
+            'managed_agents',
+            'channel_messages',
+            'audit_events',
+          ],
           endpoints: expect.arrayContaining([
             'POST /api/workspaces/:workspaceId/agent-runtime/run',
             'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
             'GET /api/workspaces/:workspaceId/resources/agent_traces',
+            'GET /api/workspaces/:workspaceId/resources/agent_skills',
+            'GET /api/workspaces/:workspaceId/resources/agent_memories',
           ]),
         }),
         expect.objectContaining({

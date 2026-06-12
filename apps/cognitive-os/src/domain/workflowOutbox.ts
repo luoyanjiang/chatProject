@@ -12,10 +12,20 @@ import type {
 import type { ResearchPlaybookTask } from './researchPlaybooks';
 import type { GovernanceEnforcementDecision } from './governanceEnforcement';
 
-export type WorkflowOutboxKind = 'knowledge_sync' | 'project_handoff' | 'agent_run' | 'human_approval';
+export type WorkflowOutboxKind =
+  | 'knowledge_sync'
+  | 'project_handoff'
+  | 'agent_run'
+  | 'human_approval'
+  | 'external_action';
 export type WorkflowOutboxStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'dead_letter';
 export type WorkflowOutboxTargetSystem =
+  | 'agent-management'
+  | 'connector'
+  | 'deliveryhub'
   | 'external-knowledge-base'
+  | 'external-action'
+  | 'ontocore'
   | 'project-management-system'
   | 'agent-runtime'
   | 'human-approval';
@@ -44,6 +54,7 @@ export interface WorkflowOutboxItem {
     | 'ProductionWorkOrder'
     | 'WorkOrderLearningEntry'
     | 'ActionItem'
+    | 'ChannelWorkflowRun'
     | 'GovernanceDecision'
     | 'KnowledgeInteractionRecord';
   targetSystem: WorkflowOutboxTargetSystem;

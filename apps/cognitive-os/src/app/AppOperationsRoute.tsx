@@ -24,6 +24,8 @@ export function AppOperationsRoute({
 }: AppOperationsRouteProps) {
   const {
     activeView,
+    agentMemories,
+    agentSkills,
     agentModelDryRunResults,
     agentModelProviders,
     agentModelRoutes,
@@ -37,6 +39,7 @@ export function AppOperationsRoute({
     backendWorkerCycles,
     channelCanvases,
     channelLists,
+    channelMessageRows,
     channelRows,
     connectorConfigs,
     connectorJobStatusFilter,
@@ -71,6 +74,7 @@ export function AppOperationsRoute({
     projectDeliveryActions;
   const {
     handleAddExternalScannerRoleBinding,
+    handleCreateAgentMemory,
     handleAgentModelRouteChange,
     handleAgentModelRouteDryRun,
     handleAuditExport,
@@ -96,6 +100,8 @@ export function AppOperationsRoute({
   return (
     <OperationsAdminViews
       activeView={activeView}
+      agentMemories={agentMemories}
+      agentSkills={agentSkills}
       agentModelDryRunResults={agentModelDryRunResults}
       agentModelProviders={agentModelProviders}
       agentModelRoutes={agentModelRoutes}
@@ -112,6 +118,7 @@ export function AppOperationsRoute({
       backendWorkerCycles={backendWorkerCycles}
       channelCanvases={channelCanvases}
       channelLists={channelLists}
+      channelMessages={channelMessageRows}
       channels={channelRows}
       configs={connectorConfigs}
       connectorDefinitions={connectorDefinitions}
@@ -138,6 +145,7 @@ export function AppOperationsRoute({
       onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
       onAuditExport={handleAuditExport}
       onConnectorRemediationAction={handleConnectorRemediationAction}
+      onCreateAgentMemory={handleCreateAgentMemory}
       onCreateManagedAgent={handleCreateManagedAgent}
       onCreateRoleBinding={handleCreateRoleBinding}
       onDecideGovernanceApproval={handleGovernanceApprovalDecision}

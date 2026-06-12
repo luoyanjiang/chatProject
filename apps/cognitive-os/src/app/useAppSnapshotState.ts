@@ -34,7 +34,9 @@ import {
 } from '../domain/agentModelSettings';
 import type {
   ActionItem,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -128,6 +130,12 @@ export function useAppSnapshotState() {
   );
   const [channelHuddleNotes, setChannelHuddleNotes] = useState<CognitiveOsSnapshot['channelHuddleNotes']>(
     initialSnapshot.channelHuddleNotes,
+  );
+  const [channelWorkflowDrafts, setChannelWorkflowDrafts] = useState<CognitiveOsSnapshot['channelWorkflowDrafts']>(
+    initialSnapshot.channelWorkflowDrafts,
+  );
+  const [channelWorkflowRuns, setChannelWorkflowRuns] = useState<CognitiveOsSnapshot['channelWorkflowRuns']>(
+    initialSnapshot.channelWorkflowRuns,
   );
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
@@ -230,6 +238,8 @@ export function useAppSnapshotState() {
   );
   const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
   const [managedAgents, setManagedAgents] = useState<ManagedAgentDefinition[]>(initialSnapshot.managedAgents);
+  const [agentSkills, setAgentSkills] = useState<AgentSkillDefinition[]>(initialSnapshot.agentSkills);
+  const [agentMemories, setAgentMemories] = useState<AgentMemoryRecord[]>(initialSnapshot.agentMemories);
   const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
     initialSnapshot.serviceCredentials,
   );
@@ -298,6 +308,8 @@ export function useAppSnapshotState() {
     channelLists,
     channelListItems,
     channelHuddleNotes,
+    channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,
@@ -328,6 +340,8 @@ export function useAppSnapshotState() {
     agentModelProviders,
     agentModelRoutes,
     managedAgents,
+    agentSkills,
+    agentMemories,
     serviceCredentials,
     roleBindings,
     backendWorkerCycles,
@@ -343,9 +357,11 @@ export function useAppSnapshotState() {
     activeChannelSmartLink,
     activeChannelTab,
     activeView,
+    agentMemories,
     agentModelProviders,
     agentModelRoutes,
     agentRuntimeRuns,
+    agentSkills,
     auditEvents,
     backendResourceMutationReceipts,
     backendWorkerCycles,
@@ -353,6 +369,8 @@ export function useAppSnapshotState() {
     channelCanvases,
     channelDiscussions,
     channelHuddleNotes,
+    channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -408,6 +426,8 @@ export function useAppSnapshotState() {
       setChannelLists(snapshot.channelLists);
       setChannelListItems(snapshot.channelListItems);
       setChannelHuddleNotes(snapshot.channelHuddleNotes);
+      setChannelWorkflowDrafts(snapshot.channelWorkflowDrafts);
+      setChannelWorkflowRuns(snapshot.channelWorkflowRuns);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -440,6 +460,8 @@ export function useAppSnapshotState() {
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
       setManagedAgents(snapshot.managedAgents);
+      setAgentSkills(snapshot.agentSkills);
+      setAgentMemories(snapshot.agentMemories);
       setServiceCredentials(snapshot.serviceCredentials);
       setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
@@ -535,9 +557,11 @@ export function useAppSnapshotState() {
     activeChannelTab,
     activeView,
     agentModelDryRunResults,
+    agentMemories,
     agentModelProviders,
     agentModelRoutes,
     agentRuntimeRuns,
+    agentSkills,
     applySnapshotToState,
     auditEvents,
     auditExportStatus,
@@ -554,6 +578,8 @@ export function useAppSnapshotState() {
     channelCanvases,
     channelDiscussions,
     channelHuddleNotes,
+    channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -613,9 +639,11 @@ export function useAppSnapshotState() {
     setActiveChannelTab,
     setActiveView,
     setAgentModelDryRunResults,
+    setAgentMemories,
     setAgentModelProviders,
     setAgentModelRoutes,
     setAgentRuntimeRuns,
+    setAgentSkills,
     setAuditEvents,
     setAuditExportStatus,
     setBackendInnovationOperations,
@@ -627,6 +655,7 @@ export function useAppSnapshotState() {
     setChannelCanvases,
     setChannelDiscussions,
     setChannelHuddleNotes,
+    setChannelWorkflowRuns,
     setChannelIdeaCandidateFeedbackCounts,
     setChannelIdeaCandidateStatuses,
     setChannelKnowledgePacketStatuses,

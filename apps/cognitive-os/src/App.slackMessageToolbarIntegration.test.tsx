@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelMessage } from './domain/types';
@@ -72,6 +72,75 @@ describe('App Slack message toolbar integration', () => {
     expect(moreMenu.className).toContain('slack-toolbar-popover-surface');
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '复制链接' }));
     expect(await within(messageBubble).findAllByText('已复制消息链接')).toHaveLength(2);
+  }, 10000);
+
+  it('edits rich text messages as WYSIWYG content instead of raw markup', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:00:00.000Z');
+    const richContent = '<strong>预算材料</strong> 已同步';
+    const richText = '预算材料 已同步';
+    const updatedContent = '<strong>预算材料</strong> 已同步并补充 <u>审批链</u>';
+    const updatedText = '预算材料 已同步并补充 审批链';
+    const richMessage: ChannelMessage = {
+      id: 'message-sales-rich-edit',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: richContent,
+      createdAt: '2026-06-09T11:02:00.000Z',
+      kind: 'message',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelMessages: [...snapshot.channelMessages, richMessage],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'discussion',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const messageBubble = await screen.findByRole('article', { name: `频道消息：${richText}` });
+    const toolbar = within(messageBubble).getByRole('toolbar', { name: `Slack 式消息工具：${richText}` });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '打开消息更多操作' }));
+    const moreMenu = await within(toolbar).findByRole('menu', { name: `消息更多操作：${richText}` });
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑' }));
+
+    const editor = within(messageBubble).getByRole('textbox', { name: `编辑消息：${richText}` });
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(editor.textContent).toBe(richText);
+    expect(editor.textContent).not.toContain('<strong>');
+    expect(editor.innerHTML).toContain('<strong>预算材料</strong>');
+
+    editor.innerHTML = updatedContent;
+    fireEvent.input(editor);
+    const saveButton = within(messageBubble).getByRole('button', { name: '保存编辑' });
+    await waitFor(() => {
+      expect(saveButton.hasAttribute('disabled')).toBe(false);
+    });
+    await userEvent.click(saveButton);
+
+    const updatedBubble = await screen.findByRole('article', { name: `频道消息：${updatedText}` });
+    expect(within(updatedBubble).getByText('预算材料').tagName).toBe('STRONG');
+    expect(within(updatedBubble).getByText('审批链').tagName).toBe('U');
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ content: string; editedAt?: string; id: string }>;
+      };
+      const savedMessage = saved.channelMessages?.find((message) => message.id === richMessage.id);
+      expect(savedMessage?.content).toContain('<strong>预算材料</strong>');
+      expect(savedMessage?.content).toContain('<u>审批链</u>');
+      expect(savedMessage?.content).not.toContain('&lt;strong');
+      expect(savedMessage?.editedAt).toBeTruthy();
+    });
   }, 10000);
 
   it('supports keyboard navigation and focus return in the Slack-style toolbar more menu', async () => {

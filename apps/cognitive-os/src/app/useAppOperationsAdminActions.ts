@@ -43,6 +43,8 @@ export function useAppOperationsAdminActions({
     serviceCredentials,
     setAgentModelDryRunResults,
     setAgentModelRoutes,
+    setAgentMemories,
+    setAgentSkills,
     setAuditExportStatus,
     setBackendInnovationOperations,
     setBackendWorkerCycles,
@@ -88,6 +90,8 @@ export function useAppOperationsAdminActions({
     apiMode: cognitiveOsApiMode,
     managedAgents,
     resourceApi: cognitiveOsResourceApi,
+    setAgentMemories,
+    setAgentSkills,
     setManagedAgents,
   });
 

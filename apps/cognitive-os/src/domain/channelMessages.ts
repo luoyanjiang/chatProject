@@ -6,8 +6,10 @@ import type {
   ChannelMessageAttachmentInput,
   ChannelMessageKind,
   ChannelSharedPost,
+  ChannelWorkflowStepButton,
 } from './types';
 import { normalizeChannelMessageAttachments } from './channelMessageAttachments';
+import { uniqueStrings } from './workflowCommandTypes';
 
 export interface ComposeBackendChannelMessageInput {
   actor: ChannelMember;
@@ -15,12 +17,66 @@ export interface ComposeBackendChannelMessageInput {
   content: string;
   attachments?: ChannelMessageAttachmentInput[];
   kind?: ChannelMessageKind;
+  messageId?: string;
   now: string;
   replyToMessage?: ChannelMessage;
   sharedPost?: ChannelSharedPost;
+  sourceRefs?: string[];
+  workflowActions?: ChannelWorkflowStepButton[];
+}
+
+export interface ToggleChannelMessageReactionInput {
+  actorId: string;
+  label?: string;
+  message: ChannelMessage;
+  reactionKey: string;
+}
+
+export type ChannelMessageReactionToggleStatus = 'added' | 'removed';
+export type ChannelMessageUserFlag = 'later' | 'saved';
+export type ChannelMessageUserFlagField = 'laterByUserIds' | 'savedByUserIds';
+export type ChannelMessageUserFlagToggleStatus = 'added' | 'removed';
+
+export interface ToggleChannelMessageUserFlagInput {
+  actorId: string;
+  flag: ChannelMessageUserFlag;
+  message: ChannelMessage;
+}
+
+export interface EditChannelMessageInput {
+  actorId: string;
+  content: string;
+  message: ChannelMessage;
+  now: string;
+}
+
+export interface DeleteChannelMessageInput {
+  actorId: string;
+  message: ChannelMessage;
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const channelMessageReactionLabelByKey: Record<string, string> = {
+  agree: '同意',
+  eyes: '已看',
+  idea: '好点子',
+  like: '赞',
+  question: '疑问',
+  risk: '风险',
+  '🎉': '庆祝',
+  '👏': '鼓掌',
+  '🚀': '推进',
+  '📌': '标记',
+};
+
+export const resolveChannelMessageReactionLabel = (reactionKey: string, label?: string) =>
+  label?.trim() || channelMessageReactionLabelByKey[reactionKey] || reactionKey;
+
+export const channelMessageUserFlagFieldByFlag: Record<ChannelMessageUserFlag, ChannelMessageUserFlagField> = {
+  later: 'laterByUserIds',
+  saved: 'savedByUserIds',
+};
 
 export function createBackendChannelMessage({
   actor,
@@ -28,9 +84,12 @@ export function createBackendChannelMessage({
   channel,
   content,
   kind = 'message',
+  messageId: providedMessageId,
   now,
   replyToMessage,
   sharedPost,
+  sourceRefs,
+  workflowActions,
 }: ComposeBackendChannelMessageInput): { auditEvent: AuditEvent; message: ChannelMessage } {
   const normalizedContent = content.trim();
   const normalizedSharedPost = sharedPost?.title.trim()
@@ -52,13 +111,26 @@ export function createBackendChannelMessage({
     throw new Error('Message content is required.');
   }
 
-  const messageId = `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`;
+  const messageId = providedMessageId?.trim() || `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`;
   const normalizedAttachments = normalizeChannelMessageAttachments({
     actor,
     attachments,
     messageId,
     now,
   });
+  const normalizedSourceRefs = uniqueStrings(sourceRefs?.map((ref) => ref.trim()) ?? []);
+  const normalizedWorkflowActions = (workflowActions ?? [])
+    .map((action) => ({
+      label: action.label.trim(),
+      value: action.value.trim(),
+    }))
+    .filter((action) => action.label && action.value);
+  const auditMetadata = {
+    ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
+    ...(normalizedWorkflowActions.length > 0
+      ? { workflowActionCount: normalizedWorkflowActions.length }
+      : {}),
+  };
 
   const message: ChannelMessage = {
     id: messageId,
@@ -72,6 +144,8 @@ export function createBackendChannelMessage({
     kind: normalizedSharedPost ? 'shared_post' : kind,
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+    ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
+    ...(normalizedWorkflowActions.length > 0 ? { workflowActions: normalizedWorkflowActions } : {}),
     ...replyContext,
   };
   const replySummary = replyToMessage ? `，引用 ${replyToMessage.authorName} 的消息` : '';
@@ -84,9 +158,138 @@ export function createBackendChannelMessage({
       actor: actor.name,
       targetId: message.id,
       targetType: 'ChannelMessage',
+      ...(Object.keys(auditMetadata).length > 0 ? { metadata: auditMetadata } : {}),
       summary: `${actor.name} 在 ${channel.name} 发送频道消息${replySummary}${sharedPostSummary}`,
       createdAt: now,
     },
     message,
   };
+}
+
+export function toggleChannelMessageReaction({
+  actorId,
+  label,
+  message,
+  reactionKey,
+}: ToggleChannelMessageReactionInput): {
+  message: ChannelMessage;
+  status: ChannelMessageReactionToggleStatus;
+} {
+  const normalizedActorId = actorId.trim();
+  const normalizedReactionKey = reactionKey.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Reaction actor is required.');
+  }
+
+  if (!normalizedReactionKey) {
+    throw new Error('Reaction key is required.');
+  }
+
+  const reactionSummary = message.reactionSummary ?? [];
+  const existingReaction = reactionSummary.find((reaction) => reaction.key === normalizedReactionKey);
+  const actorAlreadyReacted = existingReaction?.userIds.includes(normalizedActorId) ?? false;
+  const nextReaction = existingReaction
+    ? {
+        ...existingReaction,
+        label: existingReaction.label || resolveChannelMessageReactionLabel(normalizedReactionKey, label),
+        userIds: actorAlreadyReacted
+          ? existingReaction.userIds.filter((userId) => userId !== normalizedActorId)
+          : [...existingReaction.userIds, normalizedActorId],
+      }
+    : {
+        key: normalizedReactionKey,
+        label: resolveChannelMessageReactionLabel(normalizedReactionKey, label),
+        userIds: [normalizedActorId],
+      };
+  const nextReactionSummary = [
+    ...reactionSummary.filter((reaction) => reaction.key !== normalizedReactionKey),
+    nextReaction,
+  ].filter((reaction) => reaction.userIds.length > 0);
+
+  return {
+    message: {
+      ...message,
+      reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
+    },
+    status: actorAlreadyReacted ? 'removed' : 'added',
+  };
+}
+
+export function toggleChannelMessageUserFlag({
+  actorId,
+  flag,
+  message,
+}: ToggleChannelMessageUserFlagInput): {
+  field: ChannelMessageUserFlagField;
+  message: ChannelMessage;
+  status: ChannelMessageUserFlagToggleStatus;
+} {
+  const normalizedActorId = actorId.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('User flag actor is required.');
+  }
+
+  const field = channelMessageUserFlagFieldByFlag[flag];
+  const currentUserIds = message[field] ?? [];
+  const actorAlreadyFlagged = currentUserIds.includes(normalizedActorId);
+  const nextUserIds = actorAlreadyFlagged
+    ? currentUserIds.filter((userId) => userId !== normalizedActorId)
+    : [...currentUserIds, normalizedActorId];
+
+  return {
+    field,
+    message: {
+      ...message,
+      [field]: nextUserIds,
+    },
+    status: actorAlreadyFlagged ? 'removed' : 'added',
+  };
+}
+
+export function editChannelMessage({
+  actorId,
+  content,
+  message,
+  now,
+}: EditChannelMessageInput): ChannelMessage {
+  const normalizedActorId = actorId.trim();
+  const normalizedContent = content.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Message edit actor is required.');
+  }
+
+  if (!normalizedContent) {
+    throw new Error('Message content is required.');
+  }
+
+  if (message.authorId !== normalizedActorId) {
+    throw new Error('Only the message author can edit this message.');
+  }
+
+  return {
+    ...message,
+    content: normalizedContent,
+    editedAt: now,
+    editedById: normalizedActorId,
+  };
+}
+
+export function deleteChannelMessage({
+  actorId,
+  message,
+}: DeleteChannelMessageInput): ChannelMessage {
+  const normalizedActorId = actorId.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Message delete actor is required.');
+  }
+
+  if (message.authorId !== normalizedActorId) {
+    throw new Error('Only the message author can delete this message.');
+  }
+
+  return message;
 }

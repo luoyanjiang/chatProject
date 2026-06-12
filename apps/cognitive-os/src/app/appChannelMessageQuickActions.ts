@@ -1,7 +1,14 @@
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelDiscussion } from '../domain/channelDiscussions';
+import {
+  deleteChannelMessage,
+  editChannelMessage,
+  resolveChannelMessageReactionLabel,
+  toggleChannelMessageReaction,
+  toggleChannelMessageUserFlag,
+} from '../domain/channelMessages';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
-import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
+import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
   createManualSignalFromChannelMessage,
@@ -183,14 +190,22 @@ export function createChannelMessageQuickActions({
 
         didChange = true;
 
-        return {
-          ...thread,
-          unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== channelActor.id),
-        };
+        return markChannelThreadRead(thread, channelActor.id, new Date().toISOString());
       });
 
       return didChange ? nextThreads : current;
     });
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .markChannelThreadRead(selectedChannel.id, threadId, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleChannelThreadFollow = (threadId: string) => {
@@ -206,11 +221,20 @@ export function createChannelMessageQuickActions({
           return thread;
         }
 
-        return thread.followerIds.includes(channelActor.id)
-          ? unfollowChannelThread(thread, channelActor.id, now)
-          : followChannelThread(thread, channelActor.id, now);
+        return toggleChannelThreadFollow(thread, channelActor.id, now).thread;
       }),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelThreadFollow(selectedChannel.id, threadId, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleCreateChannelDiscussion = (message: ChannelMessage) => {
@@ -294,24 +318,31 @@ export function createChannelMessageQuickActions({
     }
 
     const actorId = channelActor.id;
+    const flag = field === 'savedByUserIds' ? 'saved' : 'later';
 
     setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const currentUserIds = candidate[field] ?? [];
-        const nextUserIds = currentUserIds.includes(actorId)
-          ? currentUserIds.filter((userId) => userId !== actorId)
-          : [...currentUserIds, actorId];
-
-        return {
-          ...candidate,
-          [field]: nextUserIds,
-        };
-      }),
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? toggleChannelMessageUserFlag({
+              actorId,
+              flag,
+              message: candidate,
+            }).message
+          : candidate,
+      ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelMessageUserFlag(selectedChannel.id, message.id, {
+          actorId,
+          flag,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleChannelMessageReaction = (message: ChannelMessage, reactionKey: string) => {
@@ -320,48 +351,33 @@ export function createChannelMessageQuickActions({
     }
 
     const actorId = channelActor.id;
-    const reactionLabelByKey: Record<string, string> = {
-      agree: '同意',
-      eyes: '已看',
-      idea: '好点子',
-      like: '赞',
-      question: '疑问',
-      risk: '风险',
-    };
-    const reactionLabel = reactionLabelByKey[reactionKey] ?? reactionKey;
+    const reactionLabel = resolveChannelMessageReactionLabel(reactionKey);
 
     setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const reactionSummary = candidate.reactionSummary ?? [];
-        const existingReaction = reactionSummary.find((reaction) => reaction.key === reactionKey);
-        const nextReaction = existingReaction
-          ? {
-              ...existingReaction,
-              label: existingReaction.label || reactionLabel,
-              userIds: existingReaction.userIds.includes(actorId)
-                ? existingReaction.userIds.filter((userId) => userId !== actorId)
-                : [...existingReaction.userIds, actorId],
-            }
-          : {
-              key: reactionKey,
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? toggleChannelMessageReaction({
+              actorId,
               label: reactionLabel,
-              userIds: [actorId],
-            };
-        const nextReactionSummary = [
-          ...reactionSummary.filter((reaction) => reaction.key !== reactionKey),
-          nextReaction,
-        ].filter((reaction) => reaction.userIds.length > 0);
-
-        return {
-          ...candidate,
-          reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
-        };
-      }),
+              message: candidate,
+              reactionKey,
+            }).message
+          : candidate,
+      ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelMessageReaction(selectedChannel.id, message.id, {
+          actorId,
+          label: reactionLabel,
+          reactionKey,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleEditChannelMessage = (message: ChannelMessage, content: string) => {
@@ -379,15 +395,29 @@ export function createChannelMessageQuickActions({
     setChannelMessageRows((current) =>
       current.map((candidate) =>
         candidate.id === message.id
-          ? {
-              ...candidate,
+          ? editChannelMessage({
+              actorId: channelActor.id,
               content: trimmedContent,
-              editedAt: now,
-              editedById: channelActor.id,
-            }
+              message: candidate,
+              now,
+            })
           : candidate,
       ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .editChannelMessage(selectedChannel.id, message.id, {
+          actorId: channelActor.id,
+          content: trimmedContent,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     addAuditEvent(
       {
         id: `audit-channel-message-edited-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
@@ -408,15 +438,32 @@ export function createChannelMessageQuickActions({
     }
 
     const now = new Date().toISOString();
+    const deletedMessage = deleteChannelMessage({
+      actorId: channelActor.id,
+      message,
+    });
     setChannelMessageRows((current) => current.filter((candidate) => candidate.id !== message.id));
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .deleteChannelMessage(selectedChannel.id, deletedMessage.id, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     addAuditEvent(
       {
-        id: `audit-channel-message-deleted-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        id: `audit-channel-message-deleted-${deletedMessage.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
         action: 'channel.message_deleted',
         actor: channelActor.name,
-        targetId: message.id,
+        targetId: deletedMessage.id,
         targetType: 'ChannelMessage',
-        summary: `${channelActor.name} 删除了频道消息：${message.content.slice(0, 48)}`,
+        summary: `${channelActor.name} 删除了频道消息：${deletedMessage.content.slice(0, 48)}`,
         createdAt: now,
       },
       { openPanel: false },

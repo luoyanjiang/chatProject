@@ -4,6 +4,8 @@
 
 This folder is the product requirements baseline for `SignalHub`, the communication, signal discovery, and opportunity recognition surface in NexaOS.
 
+SignalHub's larger product goal is to become the AI-native organizational context hub. It should connect scattered conversations, documents, Lists, scanner results, OntoCore refs, DeliveryHub callbacks, and external system records by topic, domain, opportunity, and workflow. Users should be able to use internal and external AI agents inside that shared context, evaluate and recommend agents through group interaction, and create personal agent workflows through a friendly SignalHub surface. Canonical agent management remains outside SignalHub.
+
 It supersedes the older `docs/product-modules/*` docs for new planning. Older docs remain useful implementation history, but new product and engineering work should use this folder plus:
 
 - [NexaOS Platform Boundary And Naming](../nexaos-platform-boundary-and-naming.md)
@@ -59,3 +61,6 @@ DeliveryHub or external systems own project, issue, cycle, assignment, due date,
 - Cross-channel reuse must be permission-filtered and manager-approved before raw evidence crosses boundaries.
 - Slack-like tools are interaction surfaces. They must not blur the boundary between SignalHub drafts and OntoCore canonical records.
 - Delivery surfaces are read/intent surfaces. They must not become issue assignment, sprint planning, release approval, or incident ownership systems.
+- Context hub surfaces must connect records by topic, domain, opportunity, person, source, and workflow without claiming canonical ownership of external records.
+- Agent usage surfaces must distinguish three layers: using an agent in SignalHub, collecting group feedback and recommendations in SignalHub, and managing canonical agent lifecycle outside SignalHub.
+- Personal agent creation flows in SignalHub should produce governed agent/workflow proposals, not silently create production-grade agent runtime objects.

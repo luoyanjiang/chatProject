@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DatabaseZap,
   FileText,
@@ -41,6 +42,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
 };
 
 type ChannelAddToolAction = 'canvas' | 'list' | 'folder' | 'workflow';
+const channelAddToolMenuWidth = 300;
 
 const channelAddToolOptions: Array<{
   action: ChannelAddToolAction;
@@ -94,10 +96,31 @@ export function ChannelWorkspaceTabs({
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   const [isAddToolMenuOpen, setIsAddToolMenuOpen] = useState(false);
+  const [addToolMenuPosition, setAddToolMenuPosition] = useState<{ left: number; top: number }>();
+  const addToolButtonRef = useRef<HTMLButtonElement>(null);
+  const addToolMenuRef = useRef<HTMLDivElement>(null);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
     canvas: workspace.canvases.length,
     lists: workspace.lists.length,
+  };
+  const updateAddToolMenuPosition = () => {
+    const triggerRect = addToolButtonRef.current?.getBoundingClientRect();
+
+    if (!triggerRect) {
+      return;
+    }
+
+    const viewportPadding = 12;
+    const left = Math.min(
+      Math.max(viewportPadding, triggerRect.left),
+      window.innerWidth - channelAddToolMenuWidth - viewportPadding,
+    );
+
+    setAddToolMenuPosition({
+      left: Math.round(left),
+      top: Math.round(triggerRect.bottom + 8),
+    });
   };
   const handleAddToolAction = (action: ChannelAddToolAction) => {
     if (action === 'canvas') {
@@ -116,6 +139,88 @@ export function ChannelWorkspaceTabs({
 
     setIsAddToolMenuOpen(false);
   };
+  const handleToggleAddToolMenu = () => {
+    if (isAddToolMenuOpen) {
+      setIsAddToolMenuOpen(false);
+      return;
+    }
+
+    updateAddToolMenuPosition();
+    setIsAddToolMenuOpen(true);
+  };
+  const addToolMenu = (
+    <div
+      aria-label="添加到此频道"
+      className="channel-add-tool-menu"
+      ref={addToolMenuRef}
+      role="menu"
+      style={
+        addToolMenuPosition
+          ? { left: addToolMenuPosition.left, top: addToolMenuPosition.top }
+          : { visibility: 'hidden' }
+      }
+    >
+      <p>添加到此频道</p>
+      {channelAddToolOptions.map((option) => {
+        const Icon = option.icon;
+
+        return (
+          <button
+            aria-label={option.label}
+            key={option.action}
+            onClick={() => handleAddToolAction(option.action)}
+            role="menuitem"
+            type="button"
+          >
+            <span className="channel-add-tool-icon">
+              <Icon size={16} aria-hidden="true" />
+            </span>
+            <span>
+              <strong>{option.label}</strong>
+              <small>{option.description}</small>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  useEffect(() => {
+    if (!isAddToolMenuOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node)) {
+        return;
+      }
+
+      if (addToolButtonRef.current?.contains(target) || addToolMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      setIsAddToolMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsAddToolMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updateAddToolMenuPosition);
+    window.addEventListener('scroll', updateAddToolMenuPosition, true);
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updateAddToolMenuPosition);
+      window.removeEventListener('scroll', updateAddToolMenuPosition, true);
+    };
+  }, [isAddToolMenuOpen]);
 
   return (
     <div className="channel-workspace-navigation compact" aria-label="频道工作区导航">
@@ -158,38 +263,14 @@ export function ChannelWorkspaceTabs({
               aria-haspopup="menu"
               aria-label="添加工具"
               className="channel-tab add-tool"
-              onClick={() => setIsAddToolMenuOpen((isOpen) => !isOpen)}
+              onClick={handleToggleAddToolMenu}
+              ref={addToolButtonRef}
               title="添加文件夹、工作流命令和更多频道工具。"
               type="button"
             >
               <Plus size={16} aria-hidden="true" />
             </button>
-            {isAddToolMenuOpen && (
-              <div aria-label="添加到此频道" className="channel-add-tool-menu" role="menu">
-                <p>添加到此频道</p>
-                {channelAddToolOptions.map((option) => {
-                  const Icon = option.icon;
-
-                  return (
-                    <button
-                      aria-label={option.label}
-                      key={option.action}
-                      onClick={() => handleAddToolAction(option.action)}
-                      role="menuitem"
-                      type="button"
-                    >
-                      <span className="channel-add-tool-icon">
-                        <Icon size={16} aria-hidden="true" />
-                      </span>
-                      <span>
-                        <strong>{option.label}</strong>
-                        <small>{option.description}</small>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {isAddToolMenuOpen && createPortal(addToolMenu, document.body)}
           </div>
         </div>
       </section>

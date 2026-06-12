@@ -1,0 +1,978 @@
+import type {
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelWorkflowDraft,
+  ChannelWorkflowFormAnswer,
+  ChannelWorkflowFormResponse,
+  ChannelWorkflowRun,
+  ChannelWorkflowRunStatus,
+  ChannelWorkflowRunStep,
+  ChannelWorkflowStepDetail,
+  RiskLevel,
+} from './types';
+import { compactAuditIdPart, uniqueStrings } from './workflowCommandTypes';
+
+const compactDraftIdPart = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 96);
+
+const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
+  'send_message',
+  'collect_form',
+  'update_list_item',
+  'write_canvas',
+  'request_approval',
+  'context_injector',
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
+];
+
+const workflowFormQuestionTypes = ['short_text', 'long_text', 'single_select', 'multi_select'] as const;
+const workflowRiskLevels: RiskLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4'];
+const highRiskWorkflowLevels = new Set<RiskLevel>(['L2', 'L3', 'L4']);
+const workflowAgentStepDetailTypes = new Set<ChannelWorkflowStepDetail['type']>([
+  'context_injector',
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
+]);
+const workflowAgentSources = ['internal', 'external'] as const;
+const workflowCheckpointDecisions = ['approved', 'needs_changes', 'rejected'] as const;
+const workflowOutputRouteTargets = [
+  'message',
+  'canvas',
+  'list_item',
+  'opportunity_draft',
+  'action_request',
+  'agent_management_submission',
+] as const;
+const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTargets)[number]>([
+  'action_request',
+  'agent_management_submission',
+]);
+const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
+
+const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepDetail['type'] =>
+  typeof value === 'string' && workflowStepDetailTypes.includes(value as ChannelWorkflowStepDetail['type']);
+
+const isWorkflowFormQuestionType = (value: unknown): value is (typeof workflowFormQuestionTypes)[number] =>
+  typeof value === 'string' && workflowFormQuestionTypes.includes(value as (typeof workflowFormQuestionTypes)[number]);
+
+const isWorkflowRiskLevel = (value: unknown): value is RiskLevel =>
+  typeof value === 'string' && workflowRiskLevels.includes(value as RiskLevel);
+
+const isWorkflowAgentSource = (value: unknown): value is (typeof workflowAgentSources)[number] =>
+  typeof value === 'string' && workflowAgentSources.includes(value as (typeof workflowAgentSources)[number]);
+
+const isWorkflowCheckpointDecision = (value: unknown): value is (typeof workflowCheckpointDecisions)[number] =>
+  typeof value === 'string' &&
+  workflowCheckpointDecisions.includes(value as (typeof workflowCheckpointDecisions)[number]);
+
+const isWorkflowOutputRouteTarget = (value: unknown): value is (typeof workflowOutputRouteTargets)[number] =>
+  typeof value === 'string' &&
+  workflowOutputRouteTargets.includes(value as (typeof workflowOutputRouteTargets)[number]);
+
+const isWorkflowEvaluationProposalTarget = (
+  value: unknown,
+): value is (typeof workflowEvaluationProposalTargets)[number] =>
+  typeof value === 'string' &&
+  workflowEvaluationProposalTargets.includes(value as (typeof workflowEvaluationProposalTargets)[number]);
+
+const toStringArray = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()))
+    : [];
+
+const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const normalizeWorkflowStepButtons = (value: unknown) =>
+  Array.isArray(value)
+    ? value.flatMap((item) => {
+        if (!item || typeof item !== 'object') {
+          return [];
+        }
+
+        const candidate = item as { label?: unknown; value?: unknown };
+        const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
+        const buttonValue = typeof candidate.value === 'string' ? candidate.value.trim() : '';
+
+        return label && buttonValue ? [{ label, value: buttonValue }] : [];
+      })
+    : [];
+
+const normalizeWorkflowFormConfig = (value: unknown): ChannelWorkflowStepDetail['config']['form'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as { questions?: unknown; title?: unknown };
+  const title = typeof candidate.title === 'string' ? candidate.title.trim() : '';
+  const questions = Array.isArray(candidate.questions)
+    ? candidate.questions.flatMap((item, index) => {
+        if (!item || typeof item !== 'object') {
+          return [];
+        }
+
+        const question = item as {
+          id?: unknown;
+          label?: unknown;
+          options?: unknown;
+          required?: unknown;
+          type?: unknown;
+        };
+        const label = typeof question.label === 'string' ? question.label.trim() : '';
+
+        if (!label || !isWorkflowFormQuestionType(question.type)) {
+          return [];
+        }
+
+        const id =
+          typeof question.id === 'string' && question.id.trim()
+            ? question.id.trim()
+            : `question-${index + 1}`;
+        const options = toStringArray(question.options);
+
+        return [
+          {
+            id,
+            label,
+            ...(options.length > 0 ? { options } : {}),
+            ...(typeof question.required === 'boolean' ? { required: question.required } : {}),
+            type: question.type,
+          },
+        ];
+      })
+    : [];
+
+  if (!title && questions.length === 0) {
+    return undefined;
+  }
+
+  return {
+    questions,
+    title: title || '工作流表单',
+  };
+};
+
+const normalizeWorkflowContextScope = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['contextScope'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const channelId = toTrimmedString(candidate.channelId);
+  const sourceRefs = toStringArray(candidate.sourceRefs);
+  const permissionScope = toStringArray(candidate.permissionScope);
+
+  if (!channelId || sourceRefs.length === 0 || permissionScope.length === 0) {
+    return undefined;
+  }
+
+  const contextScope: NonNullable<ChannelWorkflowStepDetail['config']['contextScope']> = {
+    channelId,
+    permissionScope,
+    sourceRefs,
+  };
+  const threadId = toTrimmedString(candidate.threadId);
+  const canvasId = toTrimmedString(candidate.canvasId);
+  const listId = toTrimmedString(candidate.listId);
+  const contextSnapshotId = toTrimmedString(candidate.contextSnapshotId);
+
+  const messageIds = toStringArray(candidate.messageIds);
+  const listItemIds = toStringArray(candidate.listItemIds);
+  const topicRefs = toStringArray(candidate.topicRefs);
+  const opportunityRefs = toStringArray(candidate.opportunityRefs);
+
+  if (threadId) {
+    contextScope.threadId = threadId;
+  }
+
+  if (canvasId) {
+    contextScope.canvasId = canvasId;
+  }
+
+  if (listId) {
+    contextScope.listId = listId;
+  }
+
+  if (contextSnapshotId) {
+    contextScope.contextSnapshotId = contextSnapshotId;
+  }
+
+  if (messageIds.length > 0) {
+    contextScope.messageIds = messageIds;
+  }
+
+  if (listItemIds.length > 0) {
+    contextScope.listItemIds = listItemIds;
+  }
+
+  if (topicRefs.length > 0) {
+    contextScope.topicRefs = topicRefs;
+  }
+
+  if (opportunityRefs.length > 0) {
+    contextScope.opportunityRefs = opportunityRefs;
+  }
+
+  return contextScope;
+};
+
+const normalizeWorkflowAgentConfig = (value: unknown): ChannelWorkflowStepDetail['config']['agent'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const agentId = toTrimmedString(candidate.agentId);
+  const promptTemplate = toTrimmedString(candidate.promptTemplate);
+  const purpose = toTrimmedString(candidate.purpose);
+
+  if (!agentId || !promptTemplate || !purpose) {
+    return undefined;
+  }
+
+  const agentConfig: NonNullable<ChannelWorkflowStepDetail['config']['agent']> = {
+    agentId,
+    allowedActions: toStringArray(candidate.allowedActions),
+    blockedActions: toStringArray(candidate.blockedActions),
+    contextRefs: toStringArray(candidate.contextRefs),
+    promptTemplate,
+    purpose,
+    source: isWorkflowAgentSource(candidate.source) ? candidate.source : 'internal',
+  };
+  const agentVersion = toTrimmedString(candidate.agentVersion);
+  const outputSchemaRef = toTrimmedString(candidate.outputSchemaRef);
+  const registryRef = toTrimmedString(candidate.registryRef);
+
+  if (agentVersion) {
+    agentConfig.agentVersion = agentVersion;
+  }
+
+  if (outputSchemaRef) {
+    agentConfig.outputSchemaRef = outputSchemaRef;
+  }
+
+  if (registryRef) {
+    agentConfig.registryRef = registryRef;
+  }
+
+  return agentConfig;
+};
+
+const normalizeWorkflowCheckpointConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['checkpoint'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const checkpointReason = toTrimmedString(candidate.checkpointReason);
+  const decisionOptions = Array.isArray(candidate.decisionOptions)
+    ? candidate.decisionOptions.filter(isWorkflowCheckpointDecision)
+    : [];
+
+  if (!checkpointReason || decisionOptions.length === 0) {
+    return undefined;
+  }
+
+  const checkpointConfig: NonNullable<ChannelWorkflowStepDetail['config']['checkpoint']> = {
+    checkpointReason,
+    decisionOptions,
+  };
+  const requiredReviewerRole = toTrimmedString(candidate.requiredReviewerRole);
+
+  if (requiredReviewerRole) {
+    checkpointConfig.requiredReviewerRole = requiredReviewerRole;
+  }
+
+  return checkpointConfig;
+};
+
+const normalizeWorkflowOutputRoutes = (
+  value: unknown,
+  riskLevel: RiskLevel,
+): ChannelWorkflowStepDetail['config']['routes'] => {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const routes = value.flatMap((item) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as Record<string, unknown>;
+    const id = toTrimmedString(candidate.id);
+    const idempotencyKey = toTrimmedString(candidate.idempotencyKey);
+    const payloadRef = toTrimmedString(candidate.payloadRef);
+
+    if (!id || !isWorkflowOutputRouteTarget(candidate.target) || !idempotencyKey || !payloadRef) {
+      return [];
+    }
+
+    const requiresCheckpoint =
+      candidate.requiresCheckpoint === true ||
+      highRiskWorkflowLevels.has(riskLevel) ||
+      externalWorkflowOutputRouteTargets.has(candidate.target);
+    const route: NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number] = {
+      id,
+      idempotencyKey,
+      payloadRef,
+      requiresCheckpoint,
+      target: candidate.target,
+    };
+    const targetRef = toTrimmedString(candidate.targetRef);
+
+    if (targetRef) {
+      route.targetRef = targetRef;
+    }
+
+    return [route];
+  });
+
+  return routes.length > 0 ? routes : undefined;
+};
+
+const normalizeWorkflowExternalActionConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['externalAction'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const operation = toTrimmedString(candidate.operation);
+  const payloadSchemaRef = toTrimmedString(candidate.payloadSchemaRef);
+  const receiptSchemaRef = toTrimmedString(candidate.receiptSchemaRef);
+  const targetSystem = toTrimmedString(candidate.targetSystem);
+
+  return operation && payloadSchemaRef && receiptSchemaRef && targetSystem
+    ? {
+        operation,
+        payloadSchemaRef,
+        receiptSchemaRef,
+        targetSystem,
+      }
+    : undefined;
+};
+
+const normalizeWorkflowEvaluationConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['evaluation'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const ratingOptions = toStringArray(candidate.ratingOptions);
+
+  if (ratingOptions.length === 0) {
+    return undefined;
+  }
+
+  const evaluationConfig: NonNullable<ChannelWorkflowStepDetail['config']['evaluation']> = {
+    ratingOptions,
+  };
+  const agentRunRef = toTrimmedString(candidate.agentRunRef);
+
+  if (agentRunRef) {
+    evaluationConfig.agentRunRef = agentRunRef;
+  }
+
+  if (isWorkflowEvaluationProposalTarget(candidate.proposalTarget)) {
+    evaluationConfig.proposalTarget = candidate.proposalTarget;
+  }
+
+  return evaluationConfig;
+};
+
+export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWorkflowStepDetail[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as {
+      config?: unknown;
+      id?: unknown;
+      label?: unknown;
+      type?: unknown;
+    };
+    const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
+
+    if (!label || !isWorkflowStepDetailType(candidate.type)) {
+      return [];
+    }
+
+    const configCandidate =
+      candidate.config && typeof candidate.config === 'object'
+        ? (candidate.config as Record<string, unknown>)
+        : {};
+    const message = typeof configCandidate.message === 'string' ? configCandidate.message.trim() : '';
+    const variables = toStringArray(configCandidate.variables);
+    const buttons = normalizeWorkflowStepButtons(configCandidate.buttons);
+    const form = normalizeWorkflowFormConfig(configCandidate.form);
+    const riskLevel = isWorkflowRiskLevel(configCandidate.riskLevel) ? configCandidate.riskLevel : 'L1';
+    const isAgentStep = workflowAgentStepDetailTypes.has(candidate.type);
+    const sourceRefs = toStringArray(configCandidate.sourceRefs);
+    const permissionScope = toStringArray(configCandidate.permissionScope);
+    const contextScope = normalizeWorkflowContextScope(configCandidate.contextScope);
+    const agent = normalizeWorkflowAgentConfig(configCandidate.agent);
+    const checkpoint = normalizeWorkflowCheckpointConfig(configCandidate.checkpoint);
+    const routes = normalizeWorkflowOutputRoutes(configCandidate.routes, riskLevel);
+    const externalAction = normalizeWorkflowExternalActionConfig(configCandidate.externalAction);
+    const evaluation = normalizeWorkflowEvaluationConfig(configCandidate.evaluation);
+    const requiresWorkflowCheckpoint =
+      highRiskWorkflowLevels.has(riskLevel) ||
+      candidate.type === 'external_action_request' ||
+      Boolean(externalAction) ||
+      Boolean(routes?.some((route) => route.requiresCheckpoint));
+    const config: ChannelWorkflowStepDetail['config'] = {};
+
+    if (message) {
+      config.message = message;
+    }
+
+    if (variables.length > 0) {
+      config.variables = variables;
+    }
+
+    if (buttons.length > 0) {
+      config.buttons = buttons;
+    }
+
+    if (form) {
+      config.form = form;
+    }
+
+    if (isAgentStep) {
+      if (sourceRefs.length > 0) {
+        config.sourceRefs = sourceRefs;
+      }
+
+      if (permissionScope.length > 0) {
+        config.permissionScope = permissionScope;
+      }
+
+      config.riskLevel = riskLevel;
+      config.humanCheckpointRequired =
+        configCandidate.humanCheckpointRequired === true || requiresWorkflowCheckpoint;
+
+      if (contextScope) {
+        config.contextScope = contextScope;
+      }
+
+      if (agent) {
+        config.agent = agent;
+      }
+
+      if (checkpoint) {
+        config.checkpoint = checkpoint;
+      }
+
+      if (routes) {
+        config.routes = routes;
+      }
+
+      if (externalAction) {
+        config.externalAction = externalAction;
+      }
+
+      if (evaluation) {
+        config.evaluation = evaluation;
+      }
+    }
+
+    const id =
+      typeof candidate.id === 'string' && candidate.id.trim()
+        ? candidate.id.trim()
+        : `step-${candidate.type}-${index + 1}`;
+
+    return [
+      {
+        config,
+        id,
+        label,
+        type: candidate.type,
+      },
+    ];
+  });
+}
+
+export function buildChannelWorkflowDraftSave({
+  actor,
+  channel,
+  existingDrafts,
+  now = new Date(0).toISOString(),
+  stepDetails,
+  steps,
+  trigger,
+}: {
+  actor: ChannelMember;
+  channel: Channel;
+  existingDrafts: ChannelWorkflowDraft[];
+  now?: string;
+  stepDetails?: ChannelWorkflowStepDetail[];
+  steps: string[];
+  trigger: string;
+}): { auditEvent: AuditEvent; draft: ChannelWorkflowDraft } {
+  const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
+  const normalizedTrigger = trigger.trim() || '来自快捷方式';
+  const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
+  const formTitles = uniqueStrings(
+    normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
+  );
+  const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
+  const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
+  const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
+  const draft: ChannelWorkflowDraft = {
+    id: draftId,
+    actorId: actor.id,
+    channelId: channel.id,
+    createdAt: existingDraft?.createdAt ?? now,
+    sourceRefs,
+    status: 'draft',
+    stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
+    steps: normalizedSteps,
+    title: `${channel.name} 工作流程草稿`,
+    trigger: normalizedTrigger,
+    updatedAt: now,
+  };
+  const auditEvent: AuditEvent = {
+    id: `audit-channel-workflow-draft-saved-${draft.id}-${compactAuditIdPart(now)}`,
+    action: 'channel_workflow.draft_saved',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      sourceRefs,
+      ...(formTitles.length > 0 ? { formTitles } : {}),
+      stepDetailCount: normalizedStepDetails.length,
+      stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
+      stepCount: normalizedSteps.length,
+      trigger: normalizedTrigger,
+    },
+    summary: `${actor.name}保存 ${channel.name} 工作流程草稿。`,
+    targetId: draft.id,
+    targetType: 'ChannelWorkflowDraft',
+  };
+
+  return { auditEvent, draft };
+}
+
+const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'workflow_error', 'canceled']);
+
+const getCollectFormStepDetails = (draft: ChannelWorkflowDraft) =>
+  (draft.stepDetails ?? []).filter((step) => step.type === 'collect_form' && step.config.form);
+
+const getWorkflowStepIndexForDetail = (steps: string[], detail: ChannelWorkflowStepDetail) =>
+  steps.findIndex((step) => step === detail.label || step.startsWith(`${detail.label}：`));
+
+const buildStepResults = ({
+  awaitingStepIndex,
+  failureReason,
+  now,
+  status,
+  steps,
+}: {
+  awaitingStepIndex?: number;
+  failureReason?: string;
+  now: string;
+  status: ChannelWorkflowRunStatus;
+  steps: string[];
+}): ChannelWorkflowRunStep[] =>
+  steps.map((step, index) => {
+    if (status === 'complete') {
+      return { completedAt: now, status: 'complete', step };
+    }
+
+    if (status === 'workflow_error') {
+      const isFailureStep = index === steps.length - 1;
+
+      return isFailureStep
+        ? { error: failureReason, status: 'workflow_error', step }
+        : { completedAt: now, status: 'complete', step };
+    }
+
+    if (status === 'awaiting_user_action') {
+      if (typeof awaitingStepIndex === 'number' && awaitingStepIndex >= 0) {
+        if (index < awaitingStepIndex) {
+          return { completedAt: now, status: 'complete', step };
+        }
+
+        if (index === awaitingStepIndex) {
+          return { status: 'awaiting_user_action', step };
+        }
+
+        return { status: 'skipped', step };
+      }
+
+      const isActionStep = index === steps.length - 1;
+
+      return isActionStep
+        ? { status: 'awaiting_user_action', step }
+        : { completedAt: now, status: 'complete', step };
+    }
+
+    if (status === 'canceled') {
+      return { status: 'skipped', step };
+    }
+
+    return { status: 'in_progress', step };
+  });
+
+export function buildChannelWorkflowRunRecord({
+  actor,
+  draft,
+  existingRuns,
+  failureReason,
+  now = new Date(0).toISOString(),
+  status = 'complete',
+}: {
+  actor: ChannelMember;
+  draft: ChannelWorkflowDraft;
+  existingRuns: ChannelWorkflowRun[];
+  failureReason?: string;
+  now?: string;
+  status?: ChannelWorkflowRunStatus;
+}): { auditEvent: AuditEvent; run: ChannelWorkflowRun } {
+  const requestedStatus: ChannelWorkflowRunStatus = status;
+  const collectFormSteps = getCollectFormStepDetails(draft);
+  const normalizedStatus: ChannelWorkflowRunStatus =
+    requestedStatus === 'complete' && collectFormSteps.length > 0 ? 'awaiting_user_action' : requestedStatus;
+  const normalizedFailureReason =
+    normalizedStatus === 'workflow_error' ? failureReason?.trim() || '工作流程运行失败。' : undefined;
+  const sourceRefs = [`channel:${draft.channelId}`, `channel-workflow-draft:${draft.id}`];
+  const awaitingFormStep = normalizedStatus === 'awaiting_user_action' ? collectFormSteps[0] : undefined;
+  const awaitingStepIndex = awaitingFormStep
+    ? getWorkflowStepIndexForDetail(draft.steps, awaitingFormStep)
+    : undefined;
+  const stepTypes = uniqueStrings((draft.stepDetails ?? []).map((step) => step.type));
+  const formTitles = uniqueStrings(
+    collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
+  );
+  const run: ChannelWorkflowRun = {
+    id: `workflow-run-${draft.id}-${existingRuns.length + 1}-${compactAuditIdPart(now)}`,
+    actorId: actor.id,
+    channelId: draft.channelId,
+    completedAt: completedRunStatuses.has(normalizedStatus) ? now : undefined,
+    draftId: draft.id,
+    failureReason: normalizedFailureReason,
+    retryAvailable: normalizedStatus === 'workflow_error',
+    retryCount: 0,
+    sourceRefs,
+    startedAt: now,
+    status: normalizedStatus,
+    stepResults: buildStepResults({
+      awaitingStepIndex,
+      failureReason: normalizedFailureReason,
+      now,
+      status: normalizedStatus,
+      steps: draft.steps,
+    }),
+    title: draft.title,
+    trigger: draft.trigger,
+  };
+  const auditEvent: AuditEvent = {
+    id: `audit-channel-workflow-run-recorded-${run.id}`,
+    action: 'channel_workflow.run_recorded',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      ...(awaitingFormStep ? { awaitingFormStepIds: [awaitingFormStep.id] } : {}),
+      failureReason: normalizedFailureReason,
+      ...(formTitles.length > 0 ? { formTitles } : {}),
+      ...(requestedStatus !== normalizedStatus ? { requestedStatus } : {}),
+      sourceRefs,
+      status: normalizedStatus,
+      ...(stepTypes.length > 0 ? { stepTypes } : {}),
+      stepCount: draft.steps.length,
+      trigger: draft.trigger,
+    },
+    summary:
+      normalizedStatus === 'workflow_error'
+        ? `${actor.name}记录 ${draft.title} 运行失败。`
+        : `${actor.name}记录 ${draft.title} 运行状态：${normalizedStatus}。`,
+    targetId: run.id,
+    targetType: 'ChannelWorkflowRun',
+  };
+
+  return { auditEvent, run };
+}
+
+export interface ChannelWorkflowSendMessageEffect {
+  content: string;
+  sourceRefs: string[];
+  stepId: string;
+  workflowActions?: ChannelWorkflowStepDetail['config']['buttons'];
+}
+
+const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_:-]+)\s*\}\}/g;
+
+const buildChannelWorkflowLink = (draft: ChannelWorkflowDraft) =>
+  `signalhub://channels/${draft.channelId}/workflows/${draft.id}`;
+
+export function buildChannelWorkflowSendMessageEffects({
+  afterStepId,
+  actor,
+  channel,
+  draft,
+  formResponse,
+  run,
+}: {
+  afterStepId?: string;
+  actor: ChannelMember;
+  channel: Channel;
+  draft: ChannelWorkflowDraft;
+  formResponse?: ChannelWorkflowFormResponse;
+  run: ChannelWorkflowRun;
+}): ChannelWorkflowSendMessageEffect[] {
+  const stepDetails = draft.stepDetails ?? [];
+  const afterStepIndex = afterStepId ? stepDetails.findIndex((step) => step.id === afterStepId) : -1;
+  const formResponseVariables = formResponse
+    ? {
+        form_response_summary: formResponse.answers.map((answer) => `${answer.label}：${answer.value}`).join('\n'),
+        form_submitter: formResponse.respondentName,
+        form_title: formResponse.formTitle,
+        ...Object.fromEntries(formResponse.answers.map((answer) => [`form:${answer.questionId}`, answer.value])),
+      }
+    : {};
+
+  return stepDetails.flatMap((step, index) => {
+    if (afterStepId && (afterStepIndex < 0 || index <= afterStepIndex)) {
+      return [];
+    }
+
+    if (step.type !== 'send_message') {
+      return [];
+    }
+
+    const messageTemplate = step.config.message?.trim() ?? '';
+    if (!messageTemplate) {
+      return [];
+    }
+
+    const variables: Record<string, string> = {
+      channel_name: channel.name,
+      ...formResponseVariables,
+      trigger_user: actor.name,
+      workflow_link: buildChannelWorkflowLink(draft),
+    };
+    const content = messageTemplate
+      .replace(channelWorkflowVariablePattern, (_match, variableName: string) => variables[variableName] ?? '')
+      .trim();
+
+    if (!content) {
+      return [];
+    }
+
+    return [
+      {
+        content,
+        sourceRefs: uniqueStrings([
+          `channel:${draft.channelId}`,
+          `channel-member:${actor.id}`,
+          `channel-workflow-draft:${draft.id}`,
+          ...(formResponse ? [`channel-workflow-form-response:${formResponse.id}`] : []),
+          `channel-workflow-run:${run.id}`,
+          `channel-workflow-step:${step.id}`,
+        ]),
+        stepId: step.id,
+        workflowActions: step.config.buttons ?? [],
+      },
+    ];
+  });
+}
+
+export interface ChannelWorkflowFormAnswerInput {
+  questionId: string;
+  value: string;
+}
+
+export function buildChannelWorkflowFormResponseMessageContent(response: ChannelWorkflowFormResponse) {
+  const answerLines = response.answers.map((answer) => `${answer.label}：${answer.value}`);
+
+  return [`${response.formTitle} 已提交：`, ...answerLines].join('\n');
+}
+
+export function submitChannelWorkflowFormResponse({
+  actor,
+  answers,
+  draft,
+  generatedMessageId,
+  now = new Date(0).toISOString(),
+  run,
+  stepId,
+}: {
+  actor: ChannelMember;
+  answers: ChannelWorkflowFormAnswerInput[];
+  draft: ChannelWorkflowDraft;
+  generatedMessageId?: string;
+  now?: string;
+  run: ChannelWorkflowRun;
+  stepId?: string;
+}): { auditEvent: AuditEvent; formResponse: ChannelWorkflowFormResponse; run: ChannelWorkflowRun } {
+  if (run.status !== 'awaiting_user_action') {
+    throw new Error('Only workflow runs waiting for user action can receive form responses.');
+  }
+
+  const formStep =
+    getCollectFormStepDetails(draft).find((step) => step.id === stepId) ?? getCollectFormStepDetails(draft)[0];
+
+  if (!formStep?.config.form) {
+    throw new Error('Workflow form step was not found.');
+  }
+
+  const answersByQuestionId = new Map(
+    answers
+      .map((answer) => [answer.questionId.trim(), answer.value.trim()] as const)
+      .filter(([questionId]) => questionId),
+  );
+  const normalizedAnswers = formStep.config.form.questions.flatMap<ChannelWorkflowFormAnswer>((question) => {
+    const value = answersByQuestionId.get(question.id)?.trim() ?? '';
+
+    if (!value) {
+      if (question.required) {
+        throw new Error(`Required form question ${question.id} is missing an answer.`);
+      }
+
+      return [];
+    }
+
+    return [
+      {
+        label: question.label,
+        questionId: question.id,
+        value,
+      },
+    ];
+  });
+  const sourceRefs = uniqueStrings([
+    `channel:${draft.channelId}`,
+    `channel-member:${actor.id}`,
+    `channel-workflow-draft:${draft.id}`,
+    `channel-workflow-run:${run.id}`,
+    `channel-workflow-step:${formStep.id}`,
+  ]);
+  const formResponse: ChannelWorkflowFormResponse = {
+    id: `workflow-form-response-${run.id}-${formStep.id}-${compactAuditIdPart(now)}`,
+    answers: normalizedAnswers,
+    formTitle: formStep.config.form.title,
+    ...(generatedMessageId ? { generatedMessageId } : {}),
+    respondentId: actor.id,
+    respondentName: actor.name,
+    sourceRefs,
+    stepId: formStep.id,
+    submittedAt: now,
+  };
+  const formStepDetailIndex = (draft.stepDetails ?? []).findIndex((step) => step.id === formStep.id);
+  const continuationStepLabels = uniqueStrings(
+    (draft.stepDetails ?? [])
+      .filter((step, index) => formStepDetailIndex >= 0 && index > formStepDetailIndex && step.type === 'send_message')
+      .flatMap((step) => {
+        const matchingStepLabels = draft.steps.filter(
+          (candidate) => candidate === step.label || candidate.startsWith(`${step.label}：`),
+        );
+
+        return matchingStepLabels.length > 0 ? matchingStepLabels : [step.label];
+      }),
+  );
+  const completedRun: ChannelWorkflowRun = {
+    ...run,
+    completedAt: now,
+    failureReason: undefined,
+    formResponses: [formResponse, ...(run.formResponses ?? []).filter((response) => response.id !== formResponse.id)],
+    retryAvailable: false,
+    status: 'complete',
+    stepResults: run.stepResults.map((stepResult) => {
+      if (stepResult.status === 'awaiting_user_action' || continuationStepLabels.includes(stepResult.step)) {
+        return {
+          completedAt: now,
+          status: 'complete',
+          step: stepResult.step,
+        };
+      }
+
+      return stepResult;
+    }),
+  };
+  const auditEvent: AuditEvent = {
+    id: `audit-channel-workflow-form-submitted-${formResponse.id}`,
+    action: 'channel_workflow.form_submitted',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      answerCount: normalizedAnswers.length,
+      formTitle: formResponse.formTitle,
+      ...(generatedMessageId ? { generatedMessageId } : {}),
+      sourceRefs,
+      stepId: formStep.id,
+    },
+    summary: `${actor.name}提交 ${draft.title} 的表单：${formResponse.formTitle}。`,
+    targetId: run.id,
+    targetType: 'ChannelWorkflowRun',
+  };
+
+  return { auditEvent, formResponse, run: completedRun };
+}
+
+export function retryChannelWorkflowRun({
+  actor,
+  now = new Date(0).toISOString(),
+  run,
+}: {
+  actor: ChannelMember;
+  now?: string;
+  run: ChannelWorkflowRun;
+}): { auditEvent: AuditEvent; run: ChannelWorkflowRun } {
+  const retryCount = run.retryCount + 1;
+  const sourceRefs = uniqueStrings([...run.sourceRefs, `channel-workflow-run:${run.id}`]);
+  const retriedRun: ChannelWorkflowRun = {
+    ...run,
+    completedAt: undefined,
+    failureReason: undefined,
+    retryAvailable: false,
+    retryCount,
+    sourceRefs,
+    startedAt: now,
+    status: 'in_progress',
+    stepResults: run.stepResults.map((step) => ({
+      status: 'in_progress',
+      step: step.step,
+    })),
+  };
+  const auditEvent: AuditEvent = {
+    id: `audit-channel-workflow-run-retried-${run.id}-${compactAuditIdPart(now)}`,
+    action: 'channel_workflow.run_retried',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      previousFailureReason: run.failureReason,
+      previousStatus: run.status,
+      retryCount,
+      sourceRefs,
+    },
+    summary: `${actor.name}重试 ${run.title}。`,
+    targetId: run.id,
+    targetType: 'ChannelWorkflowRun',
+  };
+
+  return { auditEvent, run: retriedRun };
+}

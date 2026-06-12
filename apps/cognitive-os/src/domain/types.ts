@@ -247,10 +247,12 @@ export interface ChannelHuddleNote {
   channelId: string;
   title: string;
   status: 'draft' | 'ready' | 'archived';
+  summary: string;
   attendeeNames: string[];
   agenda: string[];
   decisions: string[];
   todos: string[];
+  actionRecommendations: string[];
   risks: string[];
   opportunityLeads: string[];
   sourceRefs: string[];
@@ -259,6 +261,196 @@ export interface ChannelHuddleNote {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ChannelWorkflowDraft {
+  id: string;
+  channelId: string;
+  title: string;
+  trigger: string;
+  steps: string[];
+  stepDetails?: ChannelWorkflowStepDetail[];
+  status: 'draft' | 'published' | 'archived';
+  sourceRefs: string[];
+  actorId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelWorkflowStepButton {
+  label: string;
+  value: string;
+}
+
+export type ChannelWorkflowFormQuestionType = 'short_text' | 'long_text' | 'single_select' | 'multi_select';
+
+export interface ChannelWorkflowFormQuestion {
+  id: string;
+  label: string;
+  type: ChannelWorkflowFormQuestionType;
+  required?: boolean;
+  options?: string[];
+}
+
+export interface ChannelWorkflowFormConfig {
+  title: string;
+  questions: ChannelWorkflowFormQuestion[];
+}
+
+export type ChannelWorkflowBaseStepType =
+  | 'send_message'
+  | 'collect_form'
+  | 'update_list_item'
+  | 'write_canvas'
+  | 'request_approval';
+
+export type ChannelWorkflowAgentStepType =
+  | 'context_injector'
+  | 'agent_caller'
+  | 'human_checkpoint'
+  | 'output_router'
+  | 'external_action_request'
+  | 'evaluation_collector';
+
+export type ChannelWorkflowStepDetailType = ChannelWorkflowBaseStepType | ChannelWorkflowAgentStepType;
+
+export type ChannelWorkflowAgentSource = 'internal' | 'external';
+export type ChannelWorkflowCheckpointDecision = 'approved' | 'needs_changes' | 'rejected';
+export type ChannelWorkflowOutputRouteTarget =
+  | 'message'
+  | 'canvas'
+  | 'list_item'
+  | 'opportunity_draft'
+  | 'action_request'
+  | 'agent_management_submission';
+
+export interface ChannelWorkflowContextScope {
+  channelId: string;
+  threadId?: string;
+  canvasId?: string;
+  listId?: string;
+  messageIds?: string[];
+  listItemIds?: string[];
+  contextSnapshotId?: string;
+  topicRefs?: string[];
+  opportunityRefs?: string[];
+  sourceRefs: string[];
+  permissionScope: string[];
+}
+
+export interface ChannelWorkflowAgentCallConfig {
+  agentId: string;
+  agentVersion?: string;
+  allowedActions: string[];
+  blockedActions: string[];
+  contextRefs: string[];
+  outputSchemaRef?: string;
+  promptTemplate: string;
+  purpose: string;
+  registryRef?: string;
+  source: ChannelWorkflowAgentSource;
+}
+
+export interface ChannelWorkflowCheckpointConfig {
+  checkpointReason: string;
+  decisionOptions: ChannelWorkflowCheckpointDecision[];
+  requiredReviewerRole?: string;
+}
+
+export interface ChannelWorkflowOutputRoute {
+  id: string;
+  idempotencyKey: string;
+  payloadRef: string;
+  requiresCheckpoint: boolean;
+  target: ChannelWorkflowOutputRouteTarget;
+  targetRef?: string;
+}
+
+export interface ChannelWorkflowExternalActionConfig {
+  operation: string;
+  payloadSchemaRef: string;
+  receiptSchemaRef: string;
+  targetSystem: string;
+}
+
+export interface ChannelWorkflowEvaluationConfig {
+  agentRunRef?: string;
+  proposalTarget?: 'agent_management' | 'channel_recommendation' | 'workflow_template';
+  ratingOptions: string[];
+}
+
+export interface ChannelWorkflowStepConfig {
+  agent?: ChannelWorkflowAgentCallConfig;
+  buttons?: ChannelWorkflowStepButton[];
+  checkpoint?: ChannelWorkflowCheckpointConfig;
+  contextScope?: ChannelWorkflowContextScope;
+  evaluation?: ChannelWorkflowEvaluationConfig;
+  externalAction?: ChannelWorkflowExternalActionConfig;
+  form?: ChannelWorkflowFormConfig;
+  humanCheckpointRequired?: boolean;
+  message?: string;
+  permissionScope?: string[];
+  riskLevel?: RiskLevel;
+  routes?: ChannelWorkflowOutputRoute[];
+  sourceRefs?: string[];
+  variables?: string[];
+}
+
+export interface ChannelWorkflowStepDetail {
+  id: string;
+  type: ChannelWorkflowStepDetailType;
+  label: string;
+  config: ChannelWorkflowStepConfig;
+}
+
+export type ChannelWorkflowRunStatus =
+  | 'complete'
+  | 'in_progress'
+  | 'workflow_error'
+  | 'canceled'
+  | 'awaiting_user_action';
+
+export interface ChannelWorkflowRunStep {
+  step: string;
+  status: ChannelWorkflowRunStatus | 'skipped';
+  completedAt?: string;
+  error?: string;
+}
+
+export interface ChannelWorkflowFormAnswer {
+  questionId: string;
+  label: string;
+  value: string;
+}
+
+export interface ChannelWorkflowFormResponse {
+  id: string;
+  stepId: string;
+  formTitle: string;
+  respondentId: string;
+  respondentName: string;
+  submittedAt: string;
+  answers: ChannelWorkflowFormAnswer[];
+  sourceRefs: string[];
+  generatedMessageId?: string;
+}
+
+export interface ChannelWorkflowRun {
+  id: string;
+  channelId: string;
+  draftId: string;
+  title: string;
+  trigger: string;
+  status: ChannelWorkflowRunStatus;
+  stepResults: ChannelWorkflowRunStep[];
+  sourceRefs: string[];
+  actorId: string;
+  startedAt: string;
+  completedAt?: string;
+  failureReason?: string;
+  retryCount: number;
+  retryAvailable: boolean;
+  formResponses?: ChannelWorkflowFormResponse[];
 }
 
 export type ChannelParticipantKind = 'human' | 'ai';
@@ -348,6 +540,8 @@ export interface ChannelMessage {
   reactionSummary?: ChannelMessageReactionSummary[];
   sharedPost?: ChannelSharedPost;
   attachments?: ChannelMessageAttachment[];
+  sourceRefs?: string[];
+  workflowActions?: ChannelWorkflowStepButton[];
 }
 
 export interface ChannelSmartLink {
@@ -1291,6 +1485,15 @@ export interface AuditEvent {
     | 'channel.member_removed'
     | 'channel.message_deleted'
     | 'channel.message_edited'
+    | 'channel.message_later_cleared'
+    | 'channel.message_later_marked'
+    | 'channel.message_reaction_added'
+    | 'channel.message_reaction_removed'
+    | 'channel.message_saved'
+    | 'channel.message_unsaved'
+    | 'channel.thread_followed'
+    | 'channel.thread_read'
+    | 'channel.thread_unfollowed'
     | 'huddle.notes_created'
     | 'huddle.list_item_generated'
     | 'huddle.opportunity_draft_created'
@@ -1339,7 +1542,18 @@ export interface AuditEvent {
     | 'learning.impact_applied'
     | 'learning.action_promoted'
 	    | 'review_knowledge_intake.sync_requested'
-	    | 'workflow_template.intent_queued'
+    | 'workflow_template.intent_queued'
+    | 'channel_workflow.draft_saved'
+    | 'channel_workflow.agent_node_completed'
+    | 'channel_workflow.agent_management_receipt_received'
+    | 'channel_workflow.agent_evaluation_collected'
+    | 'channel_workflow.checkpoint_decided'
+    | 'channel_workflow.external_action_submitted'
+    | 'channel_workflow.external_receipt_received'
+    | 'channel_workflow.form_submitted'
+    | 'channel_workflow.output_routed'
+    | 'channel_workflow.run_recorded'
+    | 'channel_workflow.run_retried'
 	    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
@@ -1360,9 +1574,12 @@ export interface AuditEvent {
     | 'WorkOrderLearningEntry'
     | 'Channel'
     | 'ChannelMessage'
+    | 'ChannelThread'
     | 'ChannelCanvasBlock'
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
+    | 'ChannelWorkflowDraft'
+    | 'ChannelWorkflowRun'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'
@@ -1411,15 +1628,57 @@ export interface AgentRoleTemplate {
 
 export type ManagedAgentSource = 'internal' | 'external';
 export type ManagedAgentStatus = 'active' | 'paused';
+export type AgentMemoryHorizon = 'medium' | 'long';
+
+export interface AgentSkillDefinition {
+  id: string;
+  name: string;
+  description: string;
+  promptSnippet: string;
+  allowedTaskKinds: AgentRuntimeTaskKind[];
+  sourceRefs: string[];
+}
+
+export interface AgentMemoryRecord {
+  id: string;
+  agentId: string;
+  channelId?: string;
+  ideaId?: string;
+  horizon: AgentMemoryHorizon;
+  summary: string;
+  sourceRefs: string[];
+  importance: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManagedAgentContextPolicy {
+  includeChannelMessages: boolean;
+  includeMemories: boolean;
+  maxMessages: number;
+  memoryHorizons: AgentMemoryHorizon[];
+  sourceRefs: string[];
+}
+
+export interface ManagedAgentMemoryPolicy {
+  enabled: boolean;
+  writeHorizon: AgentMemoryHorizon | 'both';
+  longTermImportanceThreshold: number;
+  maxRecords: number;
+}
 
 export interface ManagedAgentDefinition {
   credentialRef?: string;
+  contextPolicy?: ManagedAgentContextPolicy;
   endpoint?: string;
   id: string;
+  memoryPolicy?: ManagedAgentMemoryPolicy;
   mode: AgentRoleParticipationMode;
   name: string;
+  promptTemplate?: string;
   responsibility: string;
   scope: string;
+  skillIds?: string[];
   source: ManagedAgentSource;
   status: ManagedAgentStatus;
   templateName: string;

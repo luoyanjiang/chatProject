@@ -105,6 +105,36 @@ export const channelMessagePath = (baseUrl: string, workspaceId: string, channel
     channelId,
   )}/messages`;
 
+export const channelMessageDetailPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages/${encodeURIComponent(messageId)}`;
+
+export const channelMessageReactionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages/${encodeURIComponent(messageId)}/reactions`;
+
+export const channelMessageUserFlagPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages/${encodeURIComponent(messageId)}/user-flags`;
+
 export const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -115,6 +145,26 @@ export const channelThreadPath = (baseUrl: string, workspaceId: string, channelI
     channelId,
   )}/threads`;
 
+export const channelThreadFollowPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  threadId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads/${encodeURIComponent(threadId)}/follow`;
+
+export const channelThreadReadPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  threadId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads/${encodeURIComponent(threadId)}/read`;
+
 export const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -124,6 +174,112 @@ export const channelPinPath = (baseUrl: string, workspaceId: string, channelId: 
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
   )}/pins`;
+
+export const channelHuddleNotePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/huddle-notes`;
+
+export const channelWorkflowDraftPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-drafts`;
+
+export const channelWorkflowDraftRunPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  draftId: string,
+) => `${channelWorkflowDraftPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(draftId)}/runs`;
+
+export const channelWorkflowRunRetryPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/retry`;
+
+export const channelWorkflowRunFormResponsesPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/form-responses`;
+
+export const channelWorkflowRunAgentRunsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-runs`;
+
+export const channelWorkflowRunCheckpointDecisionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  checkpointId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/checkpoints/${encodeURIComponent(checkpointId)}/decision`;
+
+export const channelWorkflowRunAgentEvaluationsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-evaluations`;
+
+export const channelWorkflowRunAgentManagementReceiptPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  outboxItemId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-management-receipts/${encodeURIComponent(outboxItemId)}`;
+
+export const channelWorkflowRunExternalReceiptPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  outboxItemId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/external-receipts/${encodeURIComponent(outboxItemId)}`;
+
+export const channelHuddleListItemsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  noteId: string,
+) =>
+  `${channelHuddleNotePath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(noteId)}/list-items`;
+
+export const channelHuddleOpportunityDraftsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  noteId: string,
+) =>
+  `${channelHuddleNotePath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(noteId)}/opportunity-drafts`;
 
 export const channelListItemFromMessagePath = (
   baseUrl: string,

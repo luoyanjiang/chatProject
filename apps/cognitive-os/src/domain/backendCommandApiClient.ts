@@ -5,12 +5,29 @@ import {
   channelAiRolePath,
   channelCanvasBlockFromDiscussionPath,
   channelDiscussionPath,
+  channelHuddleListItemsPath,
+  channelHuddleNotePath,
+  channelHuddleOpportunityDraftsPath,
+  channelWorkflowDraftPath,
+  channelWorkflowDraftRunPath,
+  channelWorkflowRunAgentEvaluationsPath,
+  channelWorkflowRunAgentManagementReceiptPath,
+  channelWorkflowRunAgentRunsPath,
+  channelWorkflowRunCheckpointDecisionPath,
+  channelWorkflowRunExternalReceiptPath,
+  channelWorkflowRunFormResponsesPath,
+  channelWorkflowRunRetryPath,
   channelInvitationDecisionPath,
   channelInvitationPath,
   channelListItemFromMessagePath,
+  channelMessageDetailPath,
+  channelMessageReactionPath,
+  channelMessageUserFlagPath,
   channelMemberPath,
   channelPinPath,
+  channelThreadFollowPath,
   channelThreadPath,
+  channelThreadReadPath,
   channelWorkflowCommandPath,
   commandPath,
   connectorJobRunPath,
@@ -27,12 +44,24 @@ import type {
   CognitiveOsBackendApiOptions,
   CognitiveOsBackendChannelCanvasBlockResponse,
   CognitiveOsBackendChannelDiscussionResponse,
+  CognitiveOsBackendChannelHuddleListItemsResponse,
+  CognitiveOsBackendChannelHuddleNoteResponse,
+  CognitiveOsBackendChannelHuddleOpportunityDraftsResponse,
+  CognitiveOsBackendChannelWorkflowDraftResponse,
+  CognitiveOsBackendChannelWorkflowRunResponse,
   CognitiveOsBackendChannelInvitationResponse,
   CognitiveOsBackendChannelListItemResponse,
+  CognitiveOsBackendChannelMessageDeletionResponse,
+  CognitiveOsBackendChannelMessageResponse,
   CognitiveOsBackendChannelPinnedItemResponse,
   CognitiveOsBackendChannelThreadResponse,
   CognitiveOsBackendChannelWorkflowCommandResponse,
+  CognitiveOsBackendChannelWorkflowAgentEvaluationResponse,
+  CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse,
+  CognitiveOsBackendChannelWorkflowAgentRunResponse,
+  CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse,
   CognitiveOsBackendCommandApi,
+  CognitiveOsBackendChannelWorkflowExternalReceiptResponse,
   CognitiveOsBackendConnectorJobRunResponse,
   CognitiveOsBackendConnectorRemediationResponse,
   CognitiveOsBackendDocumentAgentDraftResponse,
@@ -151,6 +180,32 @@ export function createCognitiveOsBackendCommandApi(
         snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
       };
     },
+    toggleChannelThreadFollow: async (channelId, threadId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelThreadFollowPath(options.baseUrl, workspaceId, channelId, threadId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    markChannelThreadRead: async (channelId, threadId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelThreadReadPath(options.baseUrl, workspaceId, channelId, threadId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
     createChannelDiscussion: async (channelId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelDiscussionResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelDiscussionPath(options.baseUrl, workspaceId, channelId), {
@@ -168,6 +223,243 @@ export function createCognitiveOsBackendCommandApi(
       const payload = await readJson<Omit<CognitiveOsBackendChannelPinnedItemResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelPinPath(options.baseUrl, workspaceId, channelId), {
           method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelHuddleNote: async (channelId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelHuddleNoteResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelHuddleNotePath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    saveChannelWorkflowDraft: async (channelId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowDraftResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowDraftPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    recordChannelWorkflowRun: async (channelId, draftId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowDraftRunPath(options.baseUrl, workspaceId, channelId, draftId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    retryChannelWorkflowRun: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunRetryPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    runChannelWorkflowAgentStep: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowAgentRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunAgentRunsPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    decideChannelWorkflowCheckpoint: async (channelId, runId, checkpointId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunCheckpointDecisionPath(options.baseUrl, workspaceId, channelId, runId, checkpointId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    collectChannelWorkflowAgentEvaluation: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowAgentEvaluationResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunAgentEvaluationsPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    recordChannelWorkflowAgentManagementReceipt: async (channelId, runId, outboxItemId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(
+          channelWorkflowRunAgentManagementReceiptPath(options.baseUrl, workspaceId, channelId, runId, outboxItemId),
+          {
+            method: 'POST',
+            ...writeJson(input),
+          },
+        ),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    recordChannelWorkflowExternalReceipt: async (channelId, runId, outboxItemId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowExternalReceiptResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunExternalReceiptPath(options.baseUrl, workspaceId, channelId, runId, outboxItemId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitChannelWorkflowFormResponse: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunFormResponsesPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelListItemsFromHuddleNote: async (channelId, noteId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelHuddleListItemsResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelHuddleListItemsPath(options.baseUrl, workspaceId, channelId, noteId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelOpportunityDraftsFromHuddleNote: async (channelId, noteId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelHuddleOpportunityDraftsResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelHuddleOpportunityDraftsPath(options.baseUrl, workspaceId, channelId, noteId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    toggleChannelMessageReaction: async (channelId, messageId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMessageReactionPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    toggleChannelMessageUserFlag: async (channelId, messageId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMessageUserFlagPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    editChannelMessage: async (channelId, messageId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMessageDetailPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'PATCH',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    deleteChannelMessage: async (channelId, messageId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelMessageDeletionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelMessageDetailPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'DELETE',
           ...writeJson(input),
         }),
       );

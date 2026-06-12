@@ -34,7 +34,9 @@ import {
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -44,6 +46,8 @@ import type {
   ChannelHuddleNote,
   ChannelList,
   ChannelListItem,
+  ChannelWorkflowDraft,
+  ChannelWorkflowRun,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
@@ -125,6 +129,8 @@ export interface CognitiveOsSnapshot {
   channelLists: ChannelList[];
   channelListItems: ChannelListItem[];
   channelHuddleNotes: ChannelHuddleNote[];
+  channelWorkflowDrafts: ChannelWorkflowDraft[];
+  channelWorkflowRuns: ChannelWorkflowRun[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -154,6 +160,8 @@ export interface CognitiveOsSnapshot {
   connectorRemediationRecords: ConnectorRemediationRecord[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
+  agentSkills: AgentSkillDefinition[];
+  agentMemories: AgentMemoryRecord[];
   managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
   roleBindings: EnterpriseRoleBinding[];
@@ -355,6 +363,16 @@ const normalizeChannelList = (list: ChannelList): ChannelList => ({
         : list.title,
 });
 
+const normalizeChannelHuddleNote = (note: ChannelHuddleNote): ChannelHuddleNote => ({
+  ...note,
+  summary: note.summary ?? `AI 总结：${note.title} 已沉淀为会议记录，后续可按行动建议继续推进。`,
+  actionRecommendations:
+    note.actionRecommendations ??
+    (note.todos.length > 0
+      ? note.todos.map((todo) => `${todo}，并确认负责人、截止时间和所需材料。`)
+      : ['确认会议结论的负责人、截止时间和后续同步方式。']),
+});
+
 const normalizeConnectorReceipt = (value: unknown): ProjectManagementConnectorReceipt | undefined => {
   if (!isObjectRecord(value)) {
     return undefined;
@@ -483,6 +501,8 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelLists: initialWorkArtifacts.lists,
     channelListItems: initialWorkArtifacts.listItems,
     channelHuddleNotes: [],
+    channelWorkflowDrafts: [],
+    channelWorkflowRuns: [],
     channelMembers,
     channelMessages,
     topics,
@@ -512,6 +532,8 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorRemediationRecords: [],
     agentModelProviders: buildAgentModelProviderCatalog(),
     agentModelRoutes: buildDefaultAgentModelRoutes(),
+    agentSkills: [],
+    agentMemories: [],
     managedAgents: [],
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
     roleBindings: [],
@@ -545,7 +567,9 @@ export function normalizeCognitiveOsSnapshot(
     channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
-    channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []),
+    channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []).map(normalizeChannelHuddleNote),
+    channelWorkflowDrafts: arrayOr<ChannelWorkflowDraft>(input.channelWorkflowDrafts, []),
+    channelWorkflowRuns: arrayOr<ChannelWorkflowRun>(input.channelWorkflowRuns, []),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),
@@ -605,6 +629,8 @@ export function normalizeCognitiveOsSnapshot(
     ),
     agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
+    agentSkills: arrayOr<AgentSkillDefinition>(input.agentSkills, base.agentSkills),
+    agentMemories: arrayOr<AgentMemoryRecord>(input.agentMemories, base.agentMemories),
     managedAgents: arrayOr<ManagedAgentDefinition>(input.managedAgents, base.managedAgents),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),

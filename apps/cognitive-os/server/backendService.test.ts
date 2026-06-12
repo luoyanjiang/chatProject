@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import { createInitialCognitiveOsSnapshot, type CognitiveOsSnapshot } from '../src/domain/mockApi';
 import {
   buildChannelIdeaCandidate,
   buildChannelKnowledgePacket,
@@ -35,6 +35,8 @@ import type {
   AuditEvent,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelPinnedItem,
@@ -4773,6 +4775,262 @@ describe('cognitive os backend service', () => {
         title: '预算审批场景案例',
       },
     });
+  });
+
+  it('persists channel message reactions through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-reaction-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-reaction-resource/channels/channel-sales/messages/${targetMessage.id}/reactions`,
+        {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list(
+      'ws-channel-message-reaction-resource',
+      'channel_messages',
+    );
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-channel-message-reaction-resource',
+      'audit_events',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.message.id).toBe(targetMessage.id);
+    expect(payload.message.reactionSummary?.find((reaction) => reaction.key === '🎉')).toMatchObject({
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_reaction_added',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-reaction-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)?.reactionSummary).toContainEqual({
+      key: '🎉',
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_reaction_added');
+    expect(payload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)?.reactionSummary).toContainEqual({
+      key: '🎉',
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+  });
+
+  it('persists channel message user flags through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:13:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-user-flag-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:13:00.000Z',
+    });
+
+    const savedResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-user-flag-resource/channels/channel-sales/messages/${targetMessage.id}/user-flags`,
+        {
+          actorId: 'member-sales-owner',
+          flag: 'saved',
+        },
+      ),
+    );
+    const savedPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+    }>(savedResponse);
+    const laterResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-user-flag-resource/channels/channel-sales/messages/${targetMessage.id}/user-flags`,
+        {
+          actorId: 'member-sales-owner',
+          flag: 'later',
+        },
+      ),
+    );
+    const laterPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(laterResponse);
+    const resourceMessages = await resourceRepository.list(
+      'ws-channel-message-user-flag-resource',
+      'channel_messages',
+    );
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-channel-message-user-flag-resource',
+      'audit_events',
+    );
+
+    expect(savedResponse.status).toBe(200);
+    expect(savedPayload.message.savedByUserIds).toEqual(['member-sales-owner']);
+    expect(savedPayload.auditEvent).toMatchObject({
+      action: 'channel.message_saved',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(savedPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-user-flag-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(laterResponse.status).toBe(200);
+    expect(laterPayload.message).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+    expect(laterPayload.auditEvent).toMatchObject({
+      action: 'channel.message_later_marked',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel.message_saved', 'channel.message_later_marked']),
+    );
+    expect(laterPayload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+  });
+
+  it('persists edited channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find(
+      (message) => message.channelId === 'channel-sales' && message.authorId === 'member-sales-owner',
+    )!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:14:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-edit-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:14:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-edit-resource/channels/channel-sales/messages/${targetMessage.id}`,
+        {
+          actorId: 'member-sales-owner',
+          content: '最近三个中型客户不是卡在价格，而是需要 ROI 证明链和预算委员会复述材料。',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-edit-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-edit-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      content: '最近三个中型客户不是卡在价格，而是需要 ROI 证明链和预算委员会复述材料。',
+      editedAt: '2026-05-21T12:14:00.000Z',
+      editedById: 'member-sales-owner',
+      id: targetMessage.id,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_edited',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-edit-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      content: payload.message.content,
+      editedById: 'member-sales-owner',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_edited');
+    expect(payload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      content: payload.message.content,
+      editedAt: '2026-05-21T12:14:00.000Z',
+    });
+  });
+
+  it('persists deleted channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find(
+      (message) => message.channelId === 'channel-sales' && message.authorId === 'member-sales-owner',
+    )!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-delete-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-delete-resource/channels/channel-sales/messages/${targetMessage.id}`,
+        {
+          actorId: 'member-sales-owner',
+        },
+        { method: 'DELETE' },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      deletedMessageId: string;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-delete-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-delete-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.deletedMessageId).toBe(targetMessage.id);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_deleted',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-delete-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.some((message) => message.id === targetMessage.id)).toBe(false);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_deleted');
+    expect(payload.snapshot.channelMessages.some((message) => message.id === targetMessage.id)).toBe(false);
   });
 
   it('enforces enterprise RBAC before channel write and management endpoints', async () => {
@@ -10915,6 +11173,102 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('persists channel thread follow and read state through backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:10:00.000Z');
+    const rootMessage = snapshot.channelMessages.find((message) => message.id === 'message-sales-1')!;
+    const thread: ChannelThread = {
+      id: `thread-${rootMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: rootMessage.id,
+      title: rootMessage.content.slice(0, 48),
+      participantIds: [rootMessage.authorId],
+      followerIds: [],
+      replyCount: 1,
+      unreadByUserIds: ['member-sales-owner'],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-25T14:05:00.000Z',
+      updatedAt: '2026-05-25T14:05:00.000Z',
+    };
+    const workspaceSnapshot = {
+      ...snapshot,
+      channelThreads: [thread],
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-thread-state', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-thread-state': workspaceSnapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+
+    const followResponse = await service.handle(
+      jsonRequest(`/api/workspaces/ws-channel-thread-state/channels/channel-sales/threads/${thread.id}/follow`, {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const followPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      thread: ChannelThread;
+    }>(followResponse);
+    const readResponse = await service.handle(
+      jsonRequest(`/api/workspaces/ws-channel-thread-state/channels/channel-sales/threads/${thread.id}/read`, {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const readPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      thread: ChannelThread;
+    }>(readResponse);
+    const resourceThreads = await resourceRepository.list('ws-channel-thread-state', 'channel_threads');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-thread-state', 'audit_events');
+
+    expect(followResponse.status).toBe(200);
+    expect(followPayload.thread.followerIds).toContain('member-sales-owner');
+    expect(followPayload.auditEvent).toMatchObject({
+      action: 'channel.thread_followed',
+      targetId: thread.id,
+      targetType: 'ChannelThread',
+    });
+    expect(followPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-thread-follow-${thread.id}`,
+      status: 'succeeded',
+    });
+    expect(readResponse.status).toBe(200);
+    expect(readPayload.thread.unreadByUserIds).not.toContain('member-sales-owner');
+    expect(readPayload.auditEvent).toMatchObject({
+      action: 'channel.thread_read',
+      targetId: thread.id,
+      targetType: 'ChannelThread',
+    });
+    expect(readPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-thread-read-${thread.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceThreads.find((item) => item.id === thread.id)).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      unreadByUserIds: [],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel.thread_followed', 'channel.thread_read']),
+    );
+    expect(readPayload.snapshot.channelThreads.find((item) => item.id === thread.id)).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      unreadByUserIds: [],
+    });
+  });
+
   it('creates channel list items from messages through a list command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({
@@ -10985,6 +11339,2438 @@ describe('cognitive os backend service', () => {
     expect(replayPayload.snapshot.channelListItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
     expect(resourceItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
     expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_list.item_created');
+  });
+
+  it('persists channel huddle notes through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T16:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-huddle-note-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-huddle-note-resource': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T16:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-huddle-note-resource/channels/channel-sales/huddle-notes', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; metadata?: { sourceRefs?: string[] }; targetId: string; targetType: string };
+      note: ChannelHuddleNote;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceNotes = await resourceRepository.list('ws-channel-huddle-note-resource', 'channel_huddle_notes');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-huddle-note-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-channel-huddle-note-resource',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.note).toMatchObject({
+      channelId: 'channel-sales',
+      createdBy: 'member-sales-owner',
+      status: 'ready',
+      title: '客户 ROI 对齐会',
+    });
+    expect(payload.note.summary).toContain('AI 总结');
+    expect(payload.note.actionRecommendations).toEqual(['补充 ROI 决策人反对证据，并标注负责人和截止时间。']);
+    expect(payload.note.opportunityLeads).toEqual([]);
+    expect(payload.note.sourceRefs).toContain('channel:channel-sales');
+    expect(payload.note.sourceRefs.some((sourceRef) => sourceRef.startsWith('message:message-sales-'))).toBe(true);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'huddle.notes_created',
+      targetId: payload.note.id,
+      targetType: 'ChannelHuddleNote',
+    });
+    expect(payload.auditEvent.metadata?.sourceRefs).toEqual(expect.arrayContaining(payload.note.sourceRefs));
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-huddle-note-${payload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceNotes).toContainEqual(payload.note);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('huddle.notes_created');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-huddle-note-${payload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === payload.note.id)).toEqual(payload.note);
+  });
+
+  it('persists Workflow Builder drafts through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-draft': snapshot,
+      },
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-draft/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        steps: ['筛选频道消息', '在表单中收集信息', '写入审批队列'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; metadata?: { sourceRefs?: string[] }; targetId: string; targetType: string };
+      draft: { channelId: string; id: string; sourceRefs: string[]; status: string; steps: string[]; trigger: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-draft');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft).toMatchObject({
+      channelId: 'channel-sales',
+      status: 'draft',
+      steps: ['筛选频道消息', '在表单中收集信息', '写入审批队列'],
+      trigger: 'Webhook 传入',
+    });
+    expect(payload.draft.sourceRefs).toEqual(['channel:channel-sales', 'channel-member:member-sales-owner']);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.draft_saved',
+      targetId: payload.draft.id,
+      targetType: 'ChannelWorkflowDraft',
+    });
+    expect(payload.auditEvent.metadata?.sourceRefs).toEqual(payload.draft.sourceRefs);
+    expect(payload.snapshot.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
+  });
+
+  it('persists configured Workflow Builder step details through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-step-details': snapshot,
+      },
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-step-details/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+              message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-message-daily-insight',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '从链接启动',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { stepDetailCount?: number; stepTypes?: string[] } };
+      draft: {
+        stepDetails?: Array<{
+          config: { buttons: Array<{ label: string; value: string }>; message: string; variables: string[] };
+          label: string;
+          type: string;
+        }>;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowDrafts: Array<{
+          stepDetails?: Array<{ config: { message: string; variables: string[] }; label: string; type: string }>;
+        }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-step-details');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.stepDetails).toEqual([
+      {
+        config: {
+          buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+          message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+          variables: ['channel_name', 'trigger_user'],
+        },
+        id: 'step-send-message-daily-insight',
+        label: '向频道发送消息',
+        type: 'send_message',
+      },
+    ]);
+    expect(payload.auditEvent.metadata).toMatchObject({
+      stepDetailCount: 1,
+      stepTypes: ['send_message'],
+    });
+    expect(payload.snapshot.channelWorkflowDrafts[0].stepDetails).toEqual(payload.draft.stepDetails);
+    expect(persisted.channelWorkflowDrafts[0].stepDetails).toEqual(payload.draft.stepDetails);
+  });
+
+  it('executes configured send-message Workflow Builder steps into channel messages', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-send-message-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-send-message-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+              message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-message-daily-insight',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息：每日洞察已生成'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: { id: string };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-send-message-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          generatedMessageIds?: string[];
+          stepTypes?: string[];
+        };
+      };
+      createdMessages?: Array<
+        ChannelMessage & {
+          sourceRefs?: string[];
+          workflowActions?: Array<{ label: string; value: string }>;
+        }
+      >;
+      run: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelMessages: Array<
+          ChannelMessage & {
+            sourceRefs?: string[];
+            workflowActions?: Array<{ label: string; value: string }>;
+          }
+        >;
+      };
+    }>(runResponse);
+    const generatedMessage = payload.createdMessages?.[0];
+    const persisted = await store.getSnapshot('ws-channel-workflow-send-message-run');
+
+    expect(runResponse.status).toBe(200);
+    expect(payload.run.status).toBe('complete');
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(generatedMessage).toMatchObject({
+      authorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      content: '每日洞察已生成：B2C / 销售负责人',
+      kind: 'message',
+      workflowActions: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+    });
+    expect(generatedMessage?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${payload.run.id}`,
+        'channel-workflow-step:step-send-message-daily-insight',
+      ]),
+    );
+    expect(payload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: [generatedMessage?.id],
+      stepTypes: ['send_message'],
+    });
+    expect(payload.snapshot.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(
+      generatedMessage,
+    );
+    expect(persisted.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(generatedMessage);
+  });
+
+  it('persists collect-form Workflow Builder steps and pauses runs for user input', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-collect-form-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-collect-form-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+        ],
+        steps: ['筛选频道消息', '在表单中收集信息：机会收集表单', '写入审批队列'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      auditEvent: { metadata?: { formTitles?: string[]; stepTypes?: string[] } };
+      draft: {
+        id: string;
+        stepDetails?: Array<{
+          config: {
+            form?: {
+              questions: Array<{ id: string; label: string; required?: boolean; type: string }>;
+              title: string;
+            };
+          };
+          id: string;
+          label: string;
+          type: string;
+        }>;
+      };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-collect-form-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          awaitingFormStepIds?: string[];
+          formTitles?: string[];
+          requestedStatus?: string;
+          status?: string;
+          stepTypes?: string[];
+        };
+      };
+      run: {
+        status: string;
+        stepResults: Array<{ status: string; step: string }>;
+      };
+    }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-collect-form-run');
+
+    expect(draftResponse.status).toBe(200);
+    expect(draftPayload.draft.stepDetails?.[0]).toMatchObject({
+      config: {
+        form: {
+          questions: [
+            {
+              id: 'question-opportunity-lead',
+              label: '你想提交什么机会或线索？',
+              required: true,
+              type: 'short_text',
+            },
+          ],
+          title: '机会收集表单',
+        },
+      },
+      id: 'step-collect-form-opportunity',
+      label: '在表单中收集信息',
+      type: 'collect_form',
+    });
+    expect(draftPayload.auditEvent.metadata).toMatchObject({
+      formTitles: ['机会收集表单'],
+      stepTypes: ['collect_form'],
+    });
+    expect(runResponse.status).toBe(200);
+    expect(runPayload.run).toMatchObject({
+      status: 'awaiting_user_action',
+    });
+    expect(runPayload.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({ status: 'awaiting_user_action', step: '在表单中收集信息：机会收集表单' }),
+      expect.objectContaining({ status: 'skipped', step: '写入审批队列' }),
+    ]);
+    expect(runPayload.auditEvent.metadata).toMatchObject({
+      awaitingFormStepIds: ['step-collect-form-opportunity'],
+      formTitles: ['机会收集表单'],
+      requestedStatus: 'complete',
+      status: 'awaiting_user_action',
+      stepTypes: ['collect_form'],
+    });
+    expect(persisted.channelWorkflowRuns[0]).toEqual(runPayload.run);
+  });
+
+  it('submits collect-form Workflow Builder responses and completes the waiting run', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-form-response': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-form-response/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+        ],
+        steps: ['筛选频道消息', '在表单中收集信息：机会收集表单'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-response/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-response/channels/channel-sales/workflow-runs/${runPayload.run.id}/form-responses`,
+        {
+          actorId: 'member-sales-owner',
+          answers: [
+            {
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          stepId: 'step-collect-form-opportunity',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        action: string;
+        metadata?: {
+          formTitle?: string;
+          generatedMessageId?: string;
+          sourceRefs?: string[];
+        };
+      };
+      createdMessages?: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      run: {
+        completedAt?: string;
+        formResponses?: Array<{
+          answers: Array<{ label: string; questionId: string; value: string }>;
+          formTitle: string;
+          respondentId: string;
+          stepId: string;
+          submittedAt: string;
+        }>;
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const createdMessage = payload.createdMessages?.[0];
+    const persisted = await store.getSnapshot('ws-channel-workflow-form-response');
+
+    expect(response.status).toBe(200);
+    expect(payload.run).toMatchObject({
+      completedAt: '2026-06-11T10:08:00.000Z',
+      status: 'complete',
+    });
+    expect(payload.run.formResponses?.[0]).toMatchObject({
+      answers: [
+        {
+          label: '你想提交什么机会或线索？',
+          questionId: 'question-opportunity-lead',
+          value: '预算委员会开始要求 ROI 证明链路。',
+        },
+      ],
+      formTitle: '机会收集表单',
+      respondentId: 'member-sales-owner',
+      stepId: 'step-collect-form-opportunity',
+      submittedAt: '2026-06-11T10:08:00.000Z',
+    });
+    expect(payload.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:08:00.000Z',
+        status: 'complete',
+        step: '在表单中收集信息：机会收集表单',
+      }),
+    ]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.form_submitted',
+      metadata: {
+        formTitle: '机会收集表单',
+        generatedMessageId: createdMessage?.id,
+      },
+    });
+    expect(createdMessage).toMatchObject({
+      channelId: 'channel-sales',
+      content: '机会收集表单 已提交：\n你想提交什么机会或线索？：预算委员会开始要求 ROI 证明链路。',
+      kind: 'message',
+    });
+    expect(createdMessage?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-collect-form-opportunity',
+      ]),
+    );
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.run);
+    expect(persisted.channelMessages.find((message) => message.id === createdMessage?.id)).toEqual(createdMessage);
+  });
+
+  it('continues collect-form Workflow Builder runs into follow-up send-message steps', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-form-continuation': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+          {
+            config: {
+              buttons: [{ label: '查看线索', value: 'open_opportunity_lead' }],
+              message: '新机会：{{form:question-opportunity-lead}} / 提交人：{{form_submitter}}',
+              variables: ['form:question-opportunity-lead', 'form_submitter'],
+            },
+            id: 'step-send-message-opportunity',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['在表单中收集信息：机会收集表单', '向频道发送消息：新机会'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-runs/${runPayload.run.id}/form-responses`,
+        {
+          actorId: 'member-sales-owner',
+          answers: [
+            {
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          stepId: 'step-collect-form-opportunity',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          generatedMessageIds?: string[];
+          stepTypes?: string[];
+        };
+      };
+      createdMessages?: Array<ChannelMessage & { sourceRefs?: string[]; workflowActions?: Array<{ label: string; value: string }> }>;
+      run: {
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const followUpMessage = payload.createdMessages?.find((message) => message.content.startsWith('新机会：'));
+    const persisted = await store.getSnapshot('ws-channel-workflow-form-continuation');
+
+    expect(response.status).toBe(200);
+    expect(payload.createdMessages).toHaveLength(2);
+    expect(followUpMessage).toMatchObject({
+      channelId: 'channel-sales',
+      content: '新机会：预算委员会开始要求 ROI 证明链路。 / 提交人：销售负责人',
+      kind: 'message',
+      workflowActions: [{ label: '查看线索', value: 'open_opportunity_lead' }],
+    });
+    expect(followUpMessage?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-send-message-opportunity',
+      ]),
+    );
+    expect(payload.run.stepResults).toEqual([
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:08:00.000Z',
+        status: 'complete',
+        step: '在表单中收集信息：机会收集表单',
+      }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:08:00.000Z',
+        status: 'complete',
+        step: '向频道发送消息：新机会',
+      }),
+    ]);
+    expect(payload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: expect.arrayContaining(payload.createdMessages?.map((message) => message.id) ?? []),
+      stepTypes: expect.arrayContaining(['collect_form', 'send_message']),
+    });
+    expect(persisted.channelMessages.find((message) => message.id === followUpMessage?.id)).toEqual(followUpMessage);
+  });
+
+  it('runs workflow agent steps through Agent Runtime and updates the workflow run', async () => {
+    const snapshot: CognitiveOsSnapshot = {
+      ...createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z'),
+      agentMemories: [
+        {
+          id: 'agent-memory-workflow-market-medium',
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          createdAt: '2026-06-10T10:00:00.000Z',
+          horizon: 'medium' as const,
+          importance: 0.72,
+          sourceRefs: ['channel-message:message-sales-1'],
+          summary: '频道里反复出现预算委员会 ROI 证明链路。',
+          updatedAt: '2026-06-10T10:00:00.000Z',
+        },
+      ],
+      agentSkills: [
+        {
+          id: 'skill-roi-evidence',
+          allowedTaskKinds: ['discussion_intervention'],
+          description: '抽取 ROI 证明链路和反证缺口。',
+          name: 'ROI 证据链分析',
+          promptSnippet: '优先识别预算委员会、ROI、反证和下一步验证动作。',
+          sourceRefs: ['skill:roi-evidence'],
+        },
+      ],
+      managedAgents: [
+        {
+          id: 'agent-market-analyst',
+          contextPolicy: {
+            includeChannelMessages: true,
+            includeMemories: true,
+            maxMessages: 2,
+            memoryHorizons: ['medium', 'long'],
+            sourceRefs: ['channel:channel-sales'],
+          },
+          memoryPolicy: {
+            enabled: true,
+            longTermImportanceThreshold: 0.85,
+            maxRecords: 4,
+            writeHorizon: 'both',
+          },
+          mode: '协作',
+          name: '市场分析 Agent',
+          promptTemplate: '你是市场分析 Agent，要输出可验证的销售机会判断。',
+          responsibility: '识别销售讨论中的市场机会和证据缺口',
+          scope: 'channel:channel-sales',
+          skillIds: ['skill-roi-evidence'],
+          source: 'internal',
+          status: 'active',
+          templateName: '市场分析',
+        },
+      ],
+    };
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+        ],
+        steps: ['筛选频道消息', '调用 Agent：市场分析 Agent'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      agentRun: { channelId?: string; id: string; inputRefs: string[]; status: string; taskKind: string };
+      auditEvent: { action: string };
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; sourceRefs?: string[]; stepId?: string } };
+      workflowRun: {
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(response.status).toBe(200);
+    expect(payload.agentRun).toMatchObject({
+      channelId: 'channel-sales',
+      inputRefs: expect.arrayContaining([
+        'channel:channel-sales',
+        'skill:roi-evidence',
+        'channel-message:message-sales-1',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-agent-market-analysis',
+      ]),
+      status: 'succeeded',
+      taskKind: 'discussion_intervention',
+    });
+    expect(payload.auditEvent.action).toBe('agent_runtime.discussion_intervention');
+    expect(payload.workflowAuditEvent).toMatchObject({
+      action: 'channel_workflow.agent_node_completed',
+      metadata: {
+        agentRunId: payload.agentRun.id,
+        stepId: 'step-agent-market-analysis',
+      },
+    });
+    expect(payload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({ status: 'in_progress', step: '筛选频道消息' }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:07:00.000Z',
+        status: 'complete',
+        step: '调用 Agent：市场分析 Agent',
+      }),
+    ]);
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorKind: 'ai',
+      content: expect.stringContaining('市场分析 Agent'),
+      channelId: 'channel-sales',
+      kind: 'ai_insight',
+    });
+    expect(payload.createdMessages[0].content).toContain('ROI 证据链分析');
+    expect(payload.createdMessages[0].content).toContain('预算委员会 ROI 证明链路');
+    expect(persisted.agentRuntimeRuns[0]).toEqual(payload.agentRun);
+    expect(persisted.agentMemories).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ agentId: 'agent-market-analyst', horizon: 'medium' }),
+        expect.objectContaining({ agentId: 'agent-market-analyst', horizon: 'long' }),
+      ]),
+    );
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      agentRun: { id: string };
+      auditEvent: { action: string };
+      createdMessages: ChannelMessage[];
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; stepId?: string } };
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.agentRun).toEqual(payload.agentRun);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowAuditEvent).toEqual(payload.workflowAuditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.agentRuntimeRuns).toEqual(persisted.agentRuntimeRuns);
+    expect(persistedAfterReplay.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterReplay.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+
+    currentTime = '2026-06-11T10:09:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'daily_summary',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.agentRuntimeRuns).toEqual(persisted.agentRuntimeRuns);
+    expect(persistedAfterConflict.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterConflict.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
+  });
+
+  it('records workflow checkpoint decisions and closes approved Agent checkpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-checkpoint-decision': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              checkpoint: {
+                checkpointReason: '审阅 Agent 输出后再决定是否路由。',
+                decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                requiredReviewerRole: 'channel_admin',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+            },
+            id: 'step-checkpoint-review',
+            label: '人工确认',
+            type: 'human_checkpoint',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'awaiting_user_action',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:09:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '先写入 SignalHub 本地结果，不提交 OntoCore。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['suggestion-message'],
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        action: string;
+        id: string;
+        metadata?: { checkpointId?: string; decision?: string; sourceRefs?: string[] };
+      };
+      createdMessages: ChannelMessage[];
+      externalReceipts: unknown[];
+      idempotentReplay?: boolean;
+      workflowRun: {
+        completedAt?: string;
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-checkpoint-decision');
+
+    expect(response.status).toBe(200);
+    expect(payload.workflowRun).toMatchObject({
+      completedAt: '2026-06-11T10:09:00.000Z',
+      status: 'complete',
+    });
+    expect(payload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:06:00.000Z',
+        status: 'complete',
+        step: '调用 Agent：市场分析 Agent',
+      }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:09:00.000Z',
+        status: 'complete',
+        step: '人工确认：审阅 Agent 输出',
+      }),
+    ]);
+    expect(payload.createdMessages).toEqual([]);
+    expect(payload.externalReceipts).toEqual([]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.checkpoint_decided',
+      metadata: {
+        checkpointId: 'step-checkpoint-review',
+        decision: 'approved',
+        sourceRefs: expect.arrayContaining([
+          'channel:channel-sales',
+          `channel-workflow-draft:${draftPayload.draft.id}`,
+          `channel-workflow-run:${runPayload.run.id}`,
+          'channel-workflow-step:step-checkpoint-review',
+        ]),
+      },
+    });
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+    expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '先写入 SignalHub 本地结果，不提交 OntoCore。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['suggestion-message'],
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-checkpoint-decision');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
+
+    currentTime = '2026-06-11T10:11:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '改为拒绝。',
+          decision: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-checkpoint-decision');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterConflict.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
+  });
+
+  it('routes approved workflow Agent output into local SignalHub artifacts', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const canvas = snapshot.channelCanvases.find((item) => item.channelId === 'channel-sales') ?? snapshot.channelCanvases[0];
+    const list = snapshot.channelLists.find((item) => item.channelId === 'channel-sales') ?? snapshot.channelLists[0];
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-output-routing': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              checkpoint: {
+                checkpointReason: '审阅 Agent 输出后再决定是否路由。',
+                decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                requiredReviewerRole: 'channel_admin',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+            },
+            id: 'step-checkpoint-review',
+            label: '人工确认',
+            type: 'human_checkpoint',
+          },
+          {
+            config: {
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              routes: [
+                {
+                  id: 'route-message',
+                  idempotencyKey: 'route:message:market-analysis',
+                  payloadRef: 'agent-output:summary',
+                  requiresCheckpoint: true,
+                  target: 'message',
+                },
+                {
+                  id: 'route-canvas',
+                  idempotencyKey: 'route:canvas:market-analysis',
+                  payloadRef: 'agent-output:summary',
+                  requiresCheckpoint: true,
+                  target: 'canvas',
+                  targetRef: canvas.id,
+                },
+                {
+                  id: 'route-list',
+                  idempotencyKey: 'route:list:market-analysis',
+                  payloadRef: 'agent-output:summary',
+                  requiresCheckpoint: true,
+                  target: 'list_item',
+                  targetRef: list.id,
+                },
+                {
+                  id: 'route-opportunity',
+                  idempotencyKey: 'route:opportunity:market-analysis',
+                  payloadRef: 'agent-output:summary',
+                  requiresCheckpoint: true,
+                  target: 'opportunity_draft',
+                },
+              ],
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+            },
+            id: 'step-route-output',
+            label: '路由 Agent 输出',
+            type: 'output_router',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '路由 Agent 输出'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-11T10:09:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '批准写入 SignalHub 本地工件。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['route-message', 'route-canvas', 'route-list', 'route-opportunity'],
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string };
+      createdCanvasBlocks: Array<ChannelCanvasBlock & { sourceRefs: string[] }>;
+      createdListItems: Array<ChannelListItem & { sourceRefs: string[] }>;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      createdOpportunities: Array<Opportunity & { evidenceRefs: string[] }>;
+      idempotentReplay?: boolean;
+      routeAuditEvents: Array<{ action: string; metadata?: { routedTargets?: string[]; sourceRefs?: string[] } }>;
+      workflowRun: {
+        completedAt?: string;
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-output-routing');
+
+    expect(response.status).toBe(200);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.createdCanvasBlocks).toHaveLength(1);
+    expect(payload.createdListItems).toHaveLength(1);
+    expect(payload.createdOpportunities).toHaveLength(1);
+    expect(payload.createdMessages[0].content).toContain('我捕捉到一个可继续验证的关联');
+    expect(payload.createdMessages[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `agent-runtime-run:${agentRunPayload.agentRun.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-route:route-message',
+      ]),
+    );
+    expect(payload.createdCanvasBlocks[0]).toMatchObject({
+      canvasId: canvas.id,
+      sourceRefs: expect.arrayContaining([
+        `agent-runtime-run:${agentRunPayload.agentRun.id}`,
+        'channel-workflow-route:route-canvas',
+      ]),
+    });
+    expect(payload.createdListItems[0]).toMatchObject({
+      listId: list.id,
+      sourceRefs: expect.arrayContaining([
+        `agent-runtime-run:${agentRunPayload.agentRun.id}`,
+        'channel-workflow-route:route-list',
+      ]),
+    });
+    expect(payload.createdOpportunities[0]).toMatchObject({
+      channelIds: ['channel-sales'],
+      evidenceRefs: expect.arrayContaining([
+        `agent-runtime-run:${agentRunPayload.agentRun.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+      ]),
+      status: 'emerging',
+    });
+    expect(payload.routeAuditEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'channel_workflow.output_routed',
+          metadata: expect.objectContaining({
+            routedTargets: expect.arrayContaining(['message', 'canvas', 'list_item', 'opportunity_draft']),
+          }),
+        }),
+      ]),
+    );
+    expect(payload.workflowRun).toMatchObject({
+      completedAt: '2026-06-11T10:09:00.000Z',
+      status: 'complete',
+    });
+    expect(payload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+      expect.objectContaining({ status: 'complete', step: '人工确认：审阅 Agent 输出' }),
+      expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
+    ]);
+    expect(persisted.channelMessages.find((message) => message.id === payload.createdMessages[0].id)).toEqual(
+      payload.createdMessages[0],
+    );
+    expect(persisted.channelCanvasBlocks.find((block) => block.id === payload.createdCanvasBlocks[0].id)).toEqual(
+      payload.createdCanvasBlocks[0],
+    );
+    expect(persisted.channelListItems.find((item) => item.id === payload.createdListItems[0].id)).toEqual(
+      payload.createdListItems[0],
+    );
+    expect(persisted.opportunities.find((opportunity) => opportunity.id === payload.createdOpportunities[0].id)).toEqual(
+      payload.createdOpportunities[0],
+    );
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '批准写入 SignalHub 本地工件。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['route-message', 'route-canvas', 'route-list', 'route-opportunity'],
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string };
+      createdCanvasBlocks: ChannelCanvasBlock[];
+      createdListItems: ChannelListItem[];
+      createdMessages: ChannelMessage[];
+      createdOpportunities: Opportunity[];
+      idempotentReplay?: boolean;
+      routeAuditEvents: Array<{ action: string; metadata?: { routedTargets?: string[] } }>;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-output-routing');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(replayPayload.createdCanvasBlocks).toEqual(payload.createdCanvasBlocks);
+    expect(replayPayload.createdListItems).toEqual(payload.createdListItems);
+    expect(replayPayload.createdOpportunities).toEqual(payload.createdOpportunities);
+    expect(replayPayload.routeAuditEvents).toEqual(payload.routeAuditEvents);
+    expect(persistedAfterReplay.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterReplay.channelCanvasBlocks).toEqual(persisted.channelCanvasBlocks);
+    expect(persistedAfterReplay.channelListItems).toEqual(persisted.channelListItems);
+    expect(persistedAfterReplay.opportunities).toEqual(persisted.opportunities);
+  });
+
+  it('records external workflow Agent action receipts without mutating external truth', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-external-action-receipt': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'submit_action_intent'],
+                blockedActions: ['create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              checkpoint: {
+                checkpointReason: '外部动作必须人工确认。',
+                decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                requiredReviewerRole: 'channel_admin',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+            },
+            id: 'step-checkpoint-review',
+            label: '人工确认',
+            type: 'human_checkpoint',
+          },
+          {
+            config: {
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              routes: [
+                {
+                  id: 'route-ontocore-action',
+                  idempotencyKey: 'route:ontocore:market-analysis',
+                  payloadRef: 'agent-output:action-intent',
+                  requiresCheckpoint: true,
+                  target: 'action_request',
+                  targetRef: 'ontocore',
+                },
+              ],
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+            },
+            id: 'step-route-output',
+            label: '路由 Agent 输出',
+            type: 'output_router',
+          },
+          {
+            config: {
+              externalAction: {
+                operation: 'submit_action_intent',
+                payloadSchemaRef: 'workflow-agent-action-intent.v1',
+                receiptSchemaRef: 'workflow-agent-action-receipt.v1',
+                targetSystem: 'ontocore',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-route-output'],
+            },
+            id: 'step-submit-ontocore',
+            label: '提交 OntoCore 动作意图',
+            type: 'external_action_request',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '路由 Agent 输出', '提交 OntoCore 动作意图'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-11T10:09:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '只提交动作意图，等待 OntoCore receipt。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['route-ontocore-action'],
+        },
+      ),
+    );
+    const payload = await readJson<{
+      externalReceipts: Array<{
+        agentRunId?: string;
+        id: string;
+        idempotencyKey: string;
+        operation: string;
+        routeId: string;
+        status: string;
+        targetSystem: string;
+      }>;
+      routeAuditEvents: Array<{ action: string; metadata?: { externalReceiptIds?: string[]; routedTargets?: string[] } }>;
+      workflowRun: {
+        completedAt?: string;
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(response.status).toBe(200);
+    expect(payload.externalReceipts).toEqual([
+      expect.objectContaining({
+        agentRunId: agentRunPayload.agentRun.id,
+        idempotencyKey: 'route:ontocore:market-analysis',
+        operation: 'submit_action_intent',
+        routeId: 'route-ontocore-action',
+        status: 'queued',
+        targetSystem: 'ontocore',
+      }),
+    ]);
+    expect(payload.routeAuditEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'channel_workflow.external_action_submitted',
+          metadata: expect.objectContaining({
+            externalReceiptIds: [payload.externalReceipts[0].id],
+            routedTargets: ['action_request'],
+          }),
+        }),
+      ]),
+    );
+    expect(payload.workflowRun.status).toBe('in_progress');
+    expect(payload.workflowRun.completedAt).toBeUndefined();
+    expect(payload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+      expect.objectContaining({ status: 'complete', step: '人工确认：审阅 Agent 输出' }),
+      expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
+      expect.objectContaining({ status: 'in_progress', step: '提交 OntoCore 动作意图' }),
+    ]);
+    expect(persisted.workflowOutboxItems[0]).toMatchObject({
+      id: payload.externalReceipts[0].id,
+      kind: 'external_action',
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      targetSystem: 'ontocore',
+    });
+    expect(persisted.opportunities).toEqual(snapshot.opportunities);
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const receiptPayload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(receiptResponse);
+    const persistedAfterReceipt = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(receiptPayload.outboxItem).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: payload.externalReceipts[0].id,
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      targetSystem: 'ontocore',
+    });
+    expect(receiptPayload.outboxItem.payload.externalReceipt).toMatchObject({
+      externalRecordId: 'ontocore-action-intent-789',
+      receivedAt: '2026-06-11T10:12:00.000Z',
+      resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+      status: 'accepted',
+    });
+    expect(receiptPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.external_receipt_received',
+      metadata: expect.objectContaining({
+        externalRecordId: 'ontocore-action-intent-789',
+        outboxItemId: payload.externalReceipts[0].id,
+        receiptStatus: 'accepted',
+        targetSystem: 'ontocore',
+        workflowRunId: runPayload.run.id,
+      }),
+    });
+    expect(receiptPayload.workflowRun).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      status: 'complete',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({ status: 'complete', step: '人工确认：审阅 Agent 输出' }),
+        expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:12:00.000Z',
+          status: 'complete',
+          step: '提交 OntoCore 动作意图',
+        }),
+      ],
+    });
+    expect(receiptPayload.snapshot.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(receiptPayload.snapshot.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+    expect(persistedAfterReceipt.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterReceipt.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+
+    currentTime = '2026-06-11T10:13:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.outboxItem).toEqual(receiptPayload.outboxItem);
+    expect(replayPayload.auditEvent).toEqual(receiptPayload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(receiptPayload.workflowRun);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === receiptPayload.auditEvent.id)).toHaveLength(
+      1,
+    );
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === receiptPayload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+
+    currentTime = '2026-06-11T10:14:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          errorMessage: 'OntoCore later rejected this payload, but accepted receipt was already recorded.',
+          status: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded as accepted');
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+    expect(
+      persistedAfterConflict.auditEvents.filter(
+        (event) => event.action === 'channel_workflow.external_receipt_received',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-evaluation': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: false,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L1',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '结论可用，但缺少预算委员会反方证据。',
+          improvementSuggestion: '增加反证检索步骤。',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        action: string;
+        id: string;
+        metadata?: {
+          agentRunId?: string;
+          critique?: string;
+          improvementSuggestion?: string;
+          rating?: string;
+          recommendation?: string;
+          sourceRefs?: string[];
+        };
+      };
+      externalReceipts?: WorkflowOutboxItem[];
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.agent_evaluation_collected',
+      metadata: {
+        agentRunId: agentRunPayload.agentRun.id,
+        critique: '结论可用，但缺少预算委员会反方证据。',
+        improvementSuggestion: '增加反证检索步骤。',
+        rating: 'useful',
+        recommendation: 'recommend_to_channel',
+        sourceRefs: expect.arrayContaining([
+          'channel:channel-sales',
+          `channel-workflow-draft:${draftPayload.draft.id}`,
+          `channel-workflow-run:${runPayload.run.id}`,
+          `agent-runtime-run:${agentRunPayload.agentRun.id}`,
+        ]),
+      },
+    });
+    expect(payload.snapshot.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(payload.externalReceipts?.[0]).toMatchObject({
+      kind: 'external_action',
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      targetSystem: 'agent-management',
+    });
+    expect(payload.externalReceipts?.[0]?.payload).toMatchObject({
+      agentRunId: agentRunPayload.agentRun.id,
+      critique: '结论可用，但缺少预算委员会反方证据。',
+      improvementSuggestion: '增加反证检索步骤。',
+      proposalTarget: 'agent_management',
+      rating: 'useful',
+      recommendation: 'recommend_to_channel',
+      workflowRunId: runPayload.run.id,
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(payload.snapshot.channelWorkflowRuns[0]).toMatchObject({
+      id: runPayload.run.id,
+      status: 'in_progress',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:10:00.000Z',
+          status: 'complete',
+          step: '收集 Agent 评价',
+        }),
+      ],
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0].completedAt).toBeUndefined();
+    expect(payload.workflowRun).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '结论可用，但缺少预算委员会反方证据。',
+          improvementSuggestion: '增加反证检索步骤。',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: {
+        action: string;
+        id: string;
+        metadata?: Record<string, unknown>;
+      };
+      externalReceipts?: WorkflowOutboxItem[];
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.externalReceipts).toEqual(payload.externalReceipts);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      replayPayload.snapshot.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      persistedAfterReplay.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '这次评价改成了完全不同的反馈。',
+          improvementSuggestion: '改为先进入人工复盘。',
+          rating: 'needs_work',
+          recommendation: 'do_not_recommend',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(
+      persistedAfterConflict.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),
+    ).toHaveLength(1);
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+  });
+
+  it('records agent-management receipts for workflow Agent evaluation proposals', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-management-receipt': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: false,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L1',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              permissionScope: ['channel:channel-sales'],
+              prompt: '请评价 Agent 输出质量，并给出是否推荐到 Agent 管理系统。',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-evaluation',
+            label: '收集 Agent 评价',
+            type: 'evaluation_collector',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const evaluationResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          improvementSuggestion: '增加反证检索步骤。',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      ),
+    );
+    const evaluationPayload = await readJson<{
+      externalReceipts?: WorkflowOutboxItem[];
+    }>(evaluationResponse);
+    const outboxItem = evaluationPayload.externalReceipts?.[0];
+    expect(outboxItem).toBeDefined();
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(receiptResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(payload.outboxItem).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: outboxItem?.id,
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      targetSystem: 'agent-management',
+    });
+    expect(payload.outboxItem.payload.agentManagementReceipt).toMatchObject({
+      externalProposalId: 'agent-proposal-789',
+      receivedAt: '2026-06-11T10:12:00.000Z',
+      resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+      status: 'accepted',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.agent_management_receipt_received',
+      metadata: expect.objectContaining({
+        externalProposalId: 'agent-proposal-789',
+        outboxItemId: outboxItem?.id,
+        receiptStatus: 'accepted',
+        targetSystem: 'agent-management',
+        workflowRunId: runPayload.run.id,
+      }),
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(payload.snapshot.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(payload.snapshot.channelWorkflowRuns[0]).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: runPayload.run.id,
+      status: 'complete',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:10:00.000Z',
+          status: 'complete',
+          step: '收集 Agent 评价',
+        }),
+      ],
+    });
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:13:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.outboxItem).toEqual(payload.outboxItem);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:14:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          errorMessage: 'Agent 管理系统后续改为拒绝，但 accepted 回执已经记录。',
+          status: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded as accepted');
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(
+      persistedAfterConflict.auditEvents.filter(
+        (event) => event.action === 'channel_workflow.agent_management_receipt_received',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-runs': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        steps: ['筛选频道消息', '写入审批队列', '在表单中收集信息'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: { id: string };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          failureReason: 'Webhook 返回 500，未能写入审批队列。',
+          status: 'workflow_error',
+        },
+      ),
+    );
+    const runPayload = await readJson<{
+      auditEvent: { action: string; metadata?: { failureReason?: string; status?: string }; targetType: string };
+      run: {
+        failureReason?: string;
+        id: string;
+        retryAvailable: boolean;
+        retryCount: number;
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowRuns: Array<{ id: string; status: string }>;
+      };
+    }>(runResponse);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const retryResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-runs/${runPayload.run.id}/retry`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const retryPayload = await readJson<{
+      auditEvent: { action: string; metadata?: { previousFailureReason?: string; retryCount?: number } };
+      run: {
+        failureReason?: string;
+        id: string;
+        retryAvailable: boolean;
+        retryCount: number;
+        startedAt: string;
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowRuns: Array<{ id: string; retryCount: number; status: string }>;
+      };
+    }>(retryResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-runs');
+
+    expect(runResponse.status).toBe(200);
+    expect(runPayload.run).toMatchObject({
+      failureReason: 'Webhook 返回 500，未能写入审批队列。',
+      retryAvailable: true,
+      retryCount: 0,
+      status: 'workflow_error',
+    });
+    expect(runPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.run_recorded',
+      targetType: 'ChannelWorkflowRun',
+    });
+    expect(runPayload.auditEvent.metadata).toMatchObject({
+      failureReason: 'Webhook 返回 500，未能写入审批队列。',
+      status: 'workflow_error',
+    });
+    expect(retryResponse.status).toBe(200);
+    expect(retryPayload.run).toMatchObject({
+      id: runPayload.run.id,
+      retryAvailable: false,
+      retryCount: 1,
+      startedAt: '2026-06-11T10:08:00.000Z',
+      status: 'in_progress',
+    });
+    expect(retryPayload.run).not.toHaveProperty('failureReason');
+    expect(retryPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.run_retried',
+      metadata: {
+        previousFailureReason: 'Webhook 返回 500，未能写入审批队列。',
+        retryCount: 1,
+      },
+    });
+    expect(retryPayload.snapshot.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      retryPayload.run,
+    );
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(retryPayload.run);
+    expect(persisted.auditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel_workflow.run_recorded', 'channel_workflow.run_retried']),
+    );
+  });
+
+  it('creates channel list items from huddle notes through a huddle command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:10:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T16:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-huddle-list-items', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-huddle-list-items': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T16:10:00.000Z',
+    });
+
+    const noteResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-huddle-list-items/channels/channel-sales/huddle-notes', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const notePayload = await readJson<{ note: ChannelHuddleNote }>(noteResponse);
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-huddle-list-items/channels/channel-sales/huddle-notes/${notePayload.note.id}/list-items`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string; metadata?: { generatedListItemIds?: string[] }; targetId: string; targetType: string };
+      items: ChannelListItem[];
+      note: ChannelHuddleNote;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceItems = await resourceRepository.list('ws-channel-huddle-list-items', 'channel_list_items');
+    const resourceNotes = await resourceRepository.list('ws-channel-huddle-list-items', 'channel_huddle_notes');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-huddle-list-items', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.items).toHaveLength(1);
+    expect(payload.items[0]).toMatchObject({
+      channelId: 'channel-sales',
+      listId: 'list-channel-sales-experiment_tracker',
+      title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
+    });
+    expect(payload.items[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        'list:list-channel-sales-experiment_tracker',
+        `huddle-note:${notePayload.note.id}`,
+      ]),
+    );
+    expect(payload.note.generatedListItemIds).toEqual([payload.items[0].id]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'huddle.list_item_generated',
+      targetId: notePayload.note.id,
+      targetType: 'ChannelHuddleNote',
+    });
+    expect(payload.auditEvent?.metadata?.generatedListItemIds).toEqual([payload.items[0].id]);
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-huddle-list-items-${notePayload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceItems).toContainEqual(payload.items[0]);
+    expect(resourceNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['huddle.notes_created', 'huddle.list_item_generated']),
+    );
+    expect(payload.snapshot.channelListItems.find((item) => item.id === payload.items[0].id)).toEqual(payload.items[0]);
+    expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+  });
+
+  it('creates opportunity drafts from huddle notes through a huddle command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:20:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-huddle-opportunities', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-huddle-opportunities': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+
+    const noteResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-huddle-opportunities/channels/channel-sales/huddle-notes', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const notePayload = await readJson<{ note: ChannelHuddleNote }>(noteResponse);
+    const confirmedOpportunityNote: ChannelHuddleNote = {
+      ...notePayload.note,
+      opportunityLeads: ['预算委员会行业案例机会'],
+      updatedAt: '2026-05-25T16:20:00.000Z',
+    };
+    await resourceRepository.upsert(
+      'ws-channel-huddle-opportunities',
+      'channel_huddle_notes',
+      confirmedOpportunityNote,
+    );
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-huddle-opportunities/channels/channel-sales/huddle-notes/${notePayload.note.id}/opportunity-drafts`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string; metadata?: { generatedOpportunityIds?: string[] }; targetId: string; targetType: string };
+      note: ChannelHuddleNote;
+      opportunities: Opportunity[];
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceOpportunities = await resourceRepository.list('ws-channel-huddle-opportunities', 'opportunities');
+    const resourceNotes = await resourceRepository.list('ws-channel-huddle-opportunities', 'channel_huddle_notes');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-huddle-opportunities', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.opportunities).toHaveLength(1);
+    expect(payload.opportunities[0]).toMatchObject({
+      channelIds: ['channel-sales'],
+      evidenceRefs: [`huddle-note:${notePayload.note.id}`],
+      status: 'emerging',
+      title: '预算委员会行业案例机会',
+    });
+    expect(payload.note.generatedOpportunityIds).toEqual([payload.opportunities[0].id]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'huddle.opportunity_draft_created',
+      targetId: notePayload.note.id,
+      targetType: 'ChannelHuddleNote',
+    });
+    expect(payload.auditEvent?.metadata?.generatedOpportunityIds).toEqual([payload.opportunities[0].id]);
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-huddle-opportunity-drafts-${notePayload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceOpportunities).toContainEqual(payload.opportunities[0]);
+    expect(resourceNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['huddle.notes_created', 'huddle.opportunity_draft_created']),
+    );
+    expect(payload.snapshot.opportunities.find((opportunity) => opportunity.id === payload.opportunities[0].id)).toEqual(
+      payload.opportunities[0],
+    );
+    expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
   });
 
   it('executes channel workflow slash commands through a unified backend command endpoint', async () => {

@@ -17,6 +17,7 @@ import { Badge } from './commonUi';
 import {
   formatChannelMessageRichTextBody,
   isChannelMessageRichTextBody,
+  sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
 import type { ChannelMember, ChannelMessage } from '../domain/types';
@@ -159,6 +160,8 @@ export function ChannelMessageBubble({
   const [reactionSearchQuery, setReactionSearchQuery] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
   const messageRef = useRef<HTMLElement | null>(null);
+  const editFormRef = useRef<HTMLFormElement | null>(null);
+  const editInputRef = useRef<HTMLDivElement | null>(null);
   const reactionButtonRef = useRef<HTMLButtonElement | null>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const slackReactionButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -167,6 +170,9 @@ export function ChannelMessageBubble({
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const messageAccessibleText = stripChannelMessageHtmlToText(message.content) || message.content;
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const normalizedEditDraft = formatChannelMessageRichTextBody(editDraft);
+  const normalizedMessageContent = formatChannelMessageRichTextBody(message.content);
+  const editDraftText = stripChannelMessageHtmlToText(normalizedEditDraft);
   const reactionsByKey = new Map((message.reactionSummary ?? []).map((reaction) => [reaction.key, reaction]));
   const likeReactionCount = reactionsByKey.get('like')?.userIds.length ?? 0;
   const normalizedReactionSearchQuery = reactionSearchQuery.trim().toLowerCase();
@@ -188,7 +194,7 @@ export function ChannelMessageBubble({
       label: reaction.label,
       count: reaction.userIds.length,
     }));
-  const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
+  const canSaveEdit = editDraftText.trim().length > 0 && normalizedEditDraft !== normalizedMessageContent;
   const hasThread = typeof threadFollowerCount === 'number';
   const hasSecondaryActions =
     Boolean(onCopyLink) ||
@@ -414,6 +420,16 @@ export function ChannelMessageBubble({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isMoreActionsOpen, isReactionPickerOpen, isSlackMoreActionsOpen, isSlackReactionPickerOpen]);
 
+  useEffect(() => {
+    if (!isEditing || !editInputRef.current) {
+      return;
+    }
+
+    const nextDraft = formatChannelMessageRichTextBody(message.content);
+    editInputRef.current.innerHTML = nextDraft;
+    setEditDraft((currentDraft) => (currentDraft === nextDraft ? currentDraft : nextDraft));
+  }, [isEditing, message.content]);
+
   return (
     <article
       aria-label={`频道消息：${messageAccessibleText}`}
@@ -526,8 +542,9 @@ export function ChannelMessageBubble({
                       <button
                         onClick={() =>
                           handleSlackToolbarMenuAction('正在编辑消息', () => {
-                            setEditDraft(message.content);
+                            setEditDraft(formatChannelMessageRichTextBody(message.content));
                             setIsEditing(true);
+                            requestAnimationFrame(() => editInputRef.current?.focus());
                           })
                         }
                         role="menuitem"
@@ -608,15 +625,45 @@ export function ChannelMessageBubble({
                 return;
               }
 
-              onEdit?.(editDraft);
+              onEdit?.(normalizedEditDraft);
               setIsEditing(false);
             }}
+            ref={editFormRef}
           >
-            <textarea
+            <div
               aria-label={`编辑消息：${messageAccessibleText}`}
-              onChange={(event) => setEditDraft(event.target.value)}
-              rows={3}
-              value={editDraft}
+              aria-multiline="true"
+              className="message-edit-rich-input"
+              contentEditable
+              data-placeholder="编辑消息"
+              onInput={(event) => {
+                const nextDraft = sanitizeChannelMessageRichTextHtml(event.currentTarget.innerHTML);
+                if (nextDraft !== event.currentTarget.innerHTML) {
+                  event.currentTarget.innerHTML = nextDraft;
+                }
+                setEditDraft(nextDraft);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || !event.ctrlKey) {
+                  return;
+                }
+
+                event.preventDefault();
+                const editForm = editFormRef.current;
+                if (!editForm) {
+                  return;
+                }
+
+                if (typeof editForm.requestSubmit === 'function') {
+                  editForm.requestSubmit();
+                  return;
+                }
+
+                editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+              }}
+              ref={editInputRef}
+              role="textbox"
+              suppressContentEditableWarning
             />
             <div className="message-edit-actions message-edit-footer-actions" role="group" aria-label="消息编辑操作">
               <button
@@ -629,7 +676,7 @@ export function ChannelMessageBubble({
               <button
                 className="ghost-action compact-action"
                 onClick={() => {
-                  setEditDraft(message.content);
+                  setEditDraft(formatChannelMessageRichTextBody(message.content));
                   setIsEditing(false);
                 }}
                 type="button"
@@ -640,6 +687,15 @@ export function ChannelMessageBubble({
           </form>
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
+        )}
+        {message.workflowActions && message.workflowActions.length > 0 && (
+          <div className="message-workflow-actions" role="group" aria-label="工作流消息动作">
+            {message.workflowActions.map((action) => (
+              <button key={`${action.label}-${action.value}`} type="button">
+                {action.label}
+              </button>
+            ))}
+          </div>
         )}
         {message.attachments && message.attachments.length > 0 && (
           <div className="message-attachments">

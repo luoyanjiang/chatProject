@@ -58,7 +58,7 @@ describe('App Slack message emoji picker integration', () => {
     await userEvent.click(within(reactionMenu).getByRole('menuitem', { name: '庆祝 🎉' }));
 
     expect(await within(messageBubble).findByText('已切换庆祝反应')).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '消息反应 🎉，当前 1' })).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '消息反应 庆祝，当前 1' })).toBeTruthy();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -68,9 +68,10 @@ describe('App Slack message emoji picker integration', () => {
         }>;
       };
       const savedMessage = saved.channelMessages?.find((message) => message.id === targetMessage.id);
-      expect(savedMessage?.reactionSummary?.find((reaction) => reaction.key === '🎉')?.userIds).toContain(
-        'member-sales-owner',
-      );
+      expect(savedMessage?.reactionSummary?.find((reaction) => reaction.key === '🎉')).toMatchObject({
+        label: '庆祝',
+        userIds: ['member-sales-owner'],
+      });
     });
   }, 10000);
 });

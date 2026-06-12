@@ -3643,9 +3643,31 @@
   font-weight: 800;
 }
 
+.huddle-note-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid #d6eee8;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
+
+.huddle-note-summary span {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.huddle-note-summary p {
+  margin: 0;
+  color: #1f2937;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .huddle-note-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
 }
 
@@ -3893,11 +3915,11 @@
 }
 
 .channel-add-tool-menu {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  left: 0;
+  position: fixed;
+  z-index: 5000;
   width: min(300px, calc(100vw - 48px));
+  max-height: min(420px, calc(100vh - 24px));
+  overflow-y: auto;
   display: grid;
   gap: 4px;
   padding: 8px;
@@ -4262,6 +4284,227 @@
   font-size: 16px;
 }
 
+.slack-workflow-activity-card {
+  max-width: 980px;
+}
+
+.slack-workflow-activity-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.slack-workflow-activity-summary > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.slack-workflow-activity-summary strong {
+  color: var(--text-strong);
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+.slack-workflow-activity-summary span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-workflow-activity-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-activity-toolbar button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-workflow-activity-toolbar button:hover,
+.slack-workflow-activity-toolbar button:focus-visible,
+.slack-workflow-activity-toolbar button.active {
+  border-color: #12a594;
+  background: #edfdf8;
+  color: #0f766e;
+  outline: none;
+}
+
+.slack-workflow-activity-list {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-workflow-activity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.slack-workflow-activity-row-main {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.slack-workflow-activity-row h3,
+.slack-workflow-activity-row p {
+  margin: 0;
+}
+
+.slack-workflow-activity-row h3 {
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.slack-workflow-activity-row p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.slack-workflow-run-status {
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 820;
+  line-height: 1.2;
+}
+
+.slack-workflow-run-status.complete {
+  background: #e8f7ef;
+  color: #047857;
+}
+
+.slack-workflow-run-status.in_progress,
+.slack-workflow-run-status.awaiting_user_action {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.slack-workflow-run-status.workflow_error,
+.slack-workflow-run-status.canceled {
+  background: #fff1f2;
+  color: #be123c;
+}
+
+.slack-workflow-run-error {
+  padding: 8px 10px;
+  border: 1px solid #fecdd3;
+  border-radius: 7px;
+  background: #fff7f7;
+  color: #9f1239 !important;
+}
+
+.slack-workflow-run-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-workflow-run-steps span {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.slack-workflow-agent-activity {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.slack-workflow-agent-card {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid #cfe8e3;
+  border-radius: 7px;
+  background: #f7fffd;
+}
+
+.slack-workflow-agent-card span {
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 820;
+  line-height: 1.25;
+}
+
+.slack-workflow-agent-card strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.slack-workflow-agent-card small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.slack-workflow-agent-card p {
+  color: var(--text) !important;
+  font-size: 12px;
+}
+
+.slack-workflow-activity-row-side {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-workflow-activity-empty {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 18px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.slack-workflow-activity-empty strong {
+  color: var(--text-strong);
+}
+
 .slack-workflow-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -4489,6 +4732,85 @@
   font-size: 12px;
 }
 
+.slack-workflow-route-options {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.slack-workflow-route-option {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid #dbe4ec;
+  border-radius: 7px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.slack-workflow-route-option:hover,
+.slack-workflow-route-option:focus-within {
+  border-color: #5bbdb4;
+  background: #f0fdfa;
+}
+
+.slack-workflow-route-option input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #0f766e;
+}
+
+.slack-workflow-route-option strong,
+.slack-workflow-route-option small {
+  display: block;
+}
+
+.slack-workflow-route-option strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.slack-workflow-route-option small {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.slack-workflow-evaluation-options {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-evaluation-options button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-workflow-evaluation-options button:hover,
+.slack-workflow-evaluation-options button:focus-visible,
+.slack-workflow-evaluation-options button.active {
+  border-color: #12a594;
+  background: #edfdf8;
+  color: #0f766e;
+  outline: none;
+}
+
 .slack-workflow-variable-row {
   min-width: 0;
   display: flex;
@@ -4545,7 +4867,8 @@
   gap: 7px;
 }
 
-.slack-workflow-form-field input {
+.slack-workflow-form-field input,
+.slack-workflow-form-field textarea {
   min-height: 38px;
   padding: 0 11px;
   border: 1px solid #cbd5e1;
@@ -4556,9 +4879,28 @@
   font-size: 13px;
 }
 
-.slack-workflow-form-field input:focus-visible {
+.slack-workflow-form-field textarea {
+  min-height: 92px;
+  padding: 10px 11px;
+  resize: vertical;
+}
+
+.slack-workflow-form-field input:focus-visible,
+.slack-workflow-form-field textarea:focus-visible {
   border-color: #0f766e;
   outline: 3px solid rgb(15 118 110 / 0.14);
+}
+
+.slack-workflow-variable-actions,
+.slack-workflow-button-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-button-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .slack-workflow-question-preview {
@@ -4881,6 +5223,154 @@
   color: #0f766e;
   font-size: 12px;
   font-weight: 780;
+}
+
+.agent-output-card {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.agent-output-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-output-card-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.agent-output-card-identity div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.agent-output-card-identity strong,
+.agent-output-card-section h3,
+.agent-output-action strong,
+.agent-output-section-title strong {
+  color: var(--text-strong);
+}
+
+.agent-output-card-identity span,
+.agent-output-card-section p,
+.agent-output-action p,
+.agent-output-improvement-field span {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-output-card-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #edf8f6;
+  color: #0f766e;
+  flex: 0 0 auto;
+}
+
+.agent-output-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.agent-output-card-section {
+  display: grid;
+  gap: 10px;
+}
+
+.agent-output-card-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.agent-output-section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f766e;
+  font-size: 13px;
+}
+
+.agent-output-context-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.agent-output-context-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.agent-output-context-grid strong {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.agent-output-token-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-output-token-list span {
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.agent-output-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.agent-output-action {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.agent-output-evaluation-actions {
+  flex-wrap: wrap;
+  margin-top: 0;
+}
+
+.agent-output-improvement-field {
+  display: grid;
+  gap: 6px;
+}
+
+.agent-output-improvement-field textarea {
+  width: 100%;
+  resize: vertical;
 }
 
 .agent-management-form {
@@ -10736,19 +11226,25 @@
   color: var(--text-muted);
 }
 
-.composer-rich-input:empty::before {
+.composer-rich-input:empty::before,
+.message-edit-rich-input:empty::before,
+.thread-reply-rich-input:empty::before {
   color: var(--text-muted);
   content: attr(data-placeholder);
   pointer-events: none;
 }
 
-.composer-rich-input:focus {
+.composer-rich-input:focus,
+.message-edit-rich-input:focus,
+.thread-reply-rich-input:focus {
   border-color: #5eead4;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
   outline: none;
 }
 
 .composer-rich-input a,
+.message-edit-rich-input a,
+.thread-reply-rich-input a,
 .message-rich-content a {
   color: #047b74;
   text-decoration: underline;
@@ -10756,6 +11252,8 @@
 }
 
 .composer-rich-input blockquote,
+.message-edit-rich-input blockquote,
+.thread-reply-rich-input blockquote,
 .message-rich-content blockquote {
   margin: 2px 0;
   padding-left: 10px;
@@ -10764,6 +11262,8 @@
 }
 
 .composer-rich-input code,
+.message-edit-rich-input code,
+.thread-reply-rich-input code,
 .message-rich-content code {
   padding: 1px 4px;
   border: 1px solid #dbe3df;
@@ -10776,6 +11276,10 @@
 
 .composer-rich-input ul,
 .composer-rich-input ol,
+.message-edit-rich-input ul,
+.message-edit-rich-input ol,
+.thread-reply-rich-input ul,
+.thread-reply-rich-input ol,
 .message-rich-content ul,
 .message-rich-content ol {
   margin: 2px 0 2px 18px;
@@ -10783,6 +11287,8 @@
 }
 
 .composer-rich-input li,
+.message-edit-rich-input li,
+.thread-reply-rich-input li,
 .message-rich-content li {
   margin: 1px 0;
 }
@@ -10842,6 +11348,53 @@
   background: #edf8f6;
   color: var(--text-strong);
   outline: none;
+}
+
+.composer-link-dialog {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: min(520px, 100%);
+  padding: 10px;
+  border: 1px solid #b7e4dd;
+  border-radius: 8px;
+  background: #f8fffd;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+
+.composer-link-dialog label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.composer-link-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.composer-link-dialog input:focus {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.composer-link-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .composer-shortcut-anchor {
@@ -13801,6 +14354,25 @@
   overflow-wrap: anywhere;
 }
 
+.message-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.message-workflow-actions button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #0f8f82;
+  border-radius: 6px;
+  background: #ecfdf8;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .message-rich-content {
   display: block;
 }
@@ -13906,10 +14478,11 @@
   background: #ffffff;
 }
 
-.message-edit-panel textarea {
+.message-edit-rich-input {
   width: 100%;
   min-height: 76px;
-  resize: vertical;
+  max-height: 220px;
+  overflow-y: auto;
   border: 0;
   border-radius: 6px;
   padding: 7px 8px;
@@ -13919,10 +14492,7 @@
   font-size: 13px;
   line-height: 1.45;
   outline: 0;
-}
-
-.message-edit-panel textarea:focus {
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+  white-space: pre-wrap;
 }
 
 .message-edit-actions {
@@ -14386,8 +14956,7 @@
   font-size: 13px;
 }
 
-.channel-thread-root p,
-.channel-thread-reply p {
+.channel-thread-message-content {
   margin: 0;
   color: var(--text);
   font-size: 13px;
@@ -14604,10 +15173,11 @@
   gap: 8px;
 }
 
-.channel-thread-composer textarea {
+.thread-reply-rich-input {
   min-height: 42px;
+  max-height: 150px;
+  overflow-y: auto;
   flex: 1;
-  resize: vertical;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 10px;
@@ -14615,6 +15185,7 @@
   font: inherit;
   font-size: 13px;
   line-height: 1.45;
+  white-space: pre-wrap;
 }
 
 .idea-discussion-message-row {

@@ -1,0 +1,486 @@
+# Channel Workflow Agent Orchestration Contract v1
+
+Status: design contract for the next Slack parity implementation slices.
+
+Contract version: `channel-workflow.agent-orchestration.v1`
+
+Owner surface: SignalHub Workflow Builder and channel collaboration UI.
+
+Slack reference:
+
+- [Guide to Slack Workflow Builder](https://slack.com/help/articles/360035692513-Guide-to-Slack-Workflow-Builder)
+- [Guide to Slack AI features](https://slack.com/help/articles/25076892548883-Guide-to-AI-features-in-Slack)
+
+## 1. Goal
+
+Finish the Slack-like Workflow Builder transformation while making Agent orchestration a first-class, auditable workflow capability.
+
+SignalHub should feel like Slack where Slack is the reference: Workflow Builder is a standalone workspace, workflow starts from channel shortcuts, runs show an activity log, user-input steps pause the run, and risky actions wait for a human. SignalHub adds NexaOS-specific Agent orchestration, but it must stay contract driven so Agent registry, runtime, model routing, memory permissions, evaluation truth, OntoCore actions, and DeliveryHub execution do not drift into SignalHub.
+
+## 2. System Boundary
+
+| Area | SignalHub owns | External owner |
+| --- | --- | --- |
+| Workflow draft | Trigger, steps, visual builder config, source refs, channel scope, author, activity log | none |
+| Workflow run | Run state, step state, form responses, checkpoint decisions, output routing receipts, audit refs | none |
+| Context selection | Visible channel/thread/document/List/message refs, permission preview, context snapshot ref | OntoCore owns semantic truth and durable memory |
+| Agent call surface | Agent picker, invocation draft, selected context, output card, action suggestions, feedback UI | Agent management/OntoCore owns canonical registry, runtime policy, credentials, model route, evaluation truth |
+| External writes | Action intent, human confirmation, receipt display, retry/dead-letter visibility | OntoCore/DeliveryHub/connectors own accepted writes and external state |
+
+Non-negotiable boundary: a workflow Agent node can recommend, draft, summarize, route, or submit an intent. It cannot silently create canonical Opportunities, Decisions, official knowledge, production Agents, projects, tasks, releases, incidents, or external records.
+
+Temporary local Agent facade: before the external Agent Platform exists, SignalHub supports lightweight local Agents for penetration tests. `managed_agents` may carry local `promptTemplate`, `skillIds`, `contextPolicy`, and `memoryPolicy`; `agent_skills` stores prompt snippets; `agent_memories` stores medium/long local memory records. This is replaceable infrastructure and must not become canonical Agent lifecycle, registry, policy, or durable memory ownership.
+
+## 3. Node Types
+
+Existing nodes remain supported:
+
+| Node type | Current role | v1 rule |
+| --- | --- | --- |
+| `send_message` | Posts a workflow message into the channel | Can interpolate variables from trigger, form, agent output, checkpoint decision, and external receipt |
+| `collect_form` | Pauses for a user form response | Continues after response and exposes answer variables |
+| `update_list_item` | Draft support for List writes | Must require a target List and source refs before backend execution |
+| `write_canvas` | Draft support for Canvas writes | Must require user-visible preview before writing |
+| `request_approval` | Draft support for human approval | Becomes the simple form of `human_checkpoint` |
+
+New Agent orchestration nodes:
+
+| Node type | Purpose | Required config |
+| --- | --- | --- |
+| `context_injector` | Select and freeze the visible context refs available to later Agent nodes | `contextScope`, `permissionScope`, `sourceRefs`, optional `contextSnapshotId` |
+| `agent_caller` | Request an Agent run through the governed runtime/outbox path | `agentRef`, `purpose`, `promptTemplate`, `contextRefs`, `allowedActions`, `riskLevel`, `outputSchemaRef` |
+| `human_checkpoint` | Pause the run for approval, rejection, edits, or action selection | `checkpointReason`, `decisionOptions`, `requiredReviewerRole`, `riskLevel` |
+| `output_router` | Route approved output into SignalHub-local artifacts or external action intents | `routes`, `requiresCheckpoint`, `idempotencyKeyTemplate` |
+| `external_action_request` | Submit an OntoCore, DeliveryHub, connector, or agent-management intent and wait for a receipt | `targetSystem`, `operation`, `payloadSchemaRef`, `receiptSchemaRef`, `requiresCheckpoint` |
+| `evaluation_collector` | Capture user feedback on the Agent run and optionally submit an improvement/recommendation proposal | `agentRunRef`, `ratingOptions`, `proposalTarget` |
+
+## 4. Draft Step Detail Contract
+
+`ChannelWorkflowDraft.stepDetails[]` remains the builder source of truth. v1 extends step details without changing the current shape for existing nodes.
+
+```ts
+type ChannelWorkflowAgentStepType =
+  | 'context_injector'
+  | 'agent_caller'
+  | 'human_checkpoint'
+  | 'output_router'
+  | 'external_action_request'
+  | 'evaluation_collector';
+
+interface ChannelWorkflowAgentStepDetail {
+  id: string;
+  type: ChannelWorkflowAgentStepType;
+  label: string;
+  config: ChannelWorkflowAgentStepConfig;
+}
+```
+
+Common fields required by every Agent orchestration node:
+
+```ts
+type RiskLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+
+interface ChannelWorkflowAgentStepBaseConfig {
+  sourceRefs: string[];
+  permissionScope: string[];
+  riskLevel: RiskLevel;
+  humanCheckpointRequired: boolean;
+}
+```
+
+SignalHub uses the existing `RiskLevel` scale. `L2`, `L3`, and `L4` are treated as high-risk workflow levels and must require a human checkpoint before output routing or external submission.
+
+## 5. Context Injector
+
+Context is passed by reference, not copied as hidden truth.
+
+```ts
+interface WorkflowContextScope {
+  channelId: string;
+  threadId?: string;
+  canvasId?: string;
+  listId?: string;
+  messageIds?: string[];
+  listItemIds?: string[];
+  contextSnapshotId?: string;
+  topicRefs?: string[];
+  opportunityRefs?: string[];
+  sourceRefs: string[];
+  permissionScope: string[];
+}
+```
+
+Rules:
+
+- The context preview must show source system, object label, permission scope, and inclusion reason.
+- The backend must reject refs outside the target workspace/channel permission boundary.
+- Agent prompts receive context summaries plus refs; full source data is loaded only by the governed runtime/worker path.
+
+## 6. Agent Caller
+
+Agent calls go through the existing `AgentRuntimeRun` boundary and future workflow-specific task kind.
+
+```ts
+interface WorkflowAgentCallRequest {
+  actorId: string;
+  workflowDraftId: string;
+  workflowRunId: string;
+  stepId: string;
+  agentRef: {
+    agentId: string;
+    agentVersion?: string;
+    registryRef?: string;
+    source: 'internal' | 'external';
+  };
+  purpose: string;
+  promptTemplate: string;
+  contextRefs: string[];
+  allowedActions: string[];
+  blockedActions: string[];
+  riskLevel: RiskLevel;
+  outputSchemaRef: string;
+  idempotencyKey: string;
+}
+```
+
+Required runtime result:
+
+```ts
+interface WorkflowAgentOutput {
+  agentRunId: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+  outputSummary: string;
+  outputRefs: string[];
+  sourceRefs: string[];
+  confidence?: number;
+  riskLevel: RiskLevel;
+  actionSuggestions: Array<{
+    id: string;
+    label: string;
+    target: 'message' | 'canvas' | 'list_item' | 'opportunity_draft' | 'action_request' | 'agent_management_submission';
+    payloadRef: string;
+    requiresHumanConfirmation: boolean;
+  }>;
+}
+```
+
+Rules:
+
+- `agent_caller` must write or queue an append-only Agent runtime fact.
+- High and critical risk outputs must create a `human_checkpoint` before any write or external submission.
+- Agent output cards must show source refs, run id, risk, confidence when available, and action suggestions.
+
+## 7. Human Checkpoint
+
+Checkpoint decisions pause the workflow without replacing the current UI surface. The UI should use a floating modal or side panel over the current workspace.
+
+```ts
+interface WorkflowCheckpointDecisionRequest {
+  actorId: string;
+  workflowRunId: string;
+  checkpointId: string;
+  decision: 'approved' | 'rejected' | 'needs_changes';
+  comment?: string;
+  selectedActionSuggestionIds?: string[];
+  editedPayloadRefs?: string[];
+}
+```
+
+Rules:
+
+- A rejected checkpoint completes the step as blocked and stops downstream writes.
+- `needs_changes` keeps the run in `awaiting_user_action`.
+- Approved actions must be routed through `output_router` or `external_action_request`; the checkpoint itself does not write external state.
+
+## 8. Output Router
+
+Output routes are explicit so the same Agent output can become a channel message, Canvas block, List item, opportunity draft, or external action intent only after permission checks.
+
+```ts
+interface WorkflowOutputRoute {
+  id: string;
+  target: 'message' | 'canvas' | 'list_item' | 'opportunity_draft' | 'action_request' | 'agent_management_submission';
+  targetRef?: string;
+  payloadRef: string;
+  requiresCheckpoint: boolean;
+  idempotencyKey: string;
+}
+```
+
+Routing rules:
+
+- `message`, `canvas`, `list_item`, and `opportunity_draft` remain SignalHub-local writes.
+- `action_request` submits an OntoCore intent.
+- `agent_management_submission` submits an agent draft, evaluation, recommendation, or improvement proposal to the canonical Agent management path.
+- Every route writes source refs and an audit event.
+
+## 9. Runtime State
+
+Current top-level `ChannelWorkflowRun.status` remains compatible:
+
+```text
+complete
+in_progress
+workflow_error
+canceled
+awaiting_user_action
+```
+
+The Agent orchestration slice should add step-level detail without breaking current runs:
+
+```text
+pending
+in_progress
+awaiting_user_action
+waiting_external_receipt
+blocked
+complete
+workflow_error
+skipped
+canceled
+```
+
+Mapping rule: if any step is `awaiting_user_action`, the run is `awaiting_user_action`. If any step is `waiting_external_receipt`, the run is `in_progress` unless a human checkpoint is also open. If any required step is `blocked`, downstream write steps are `skipped`.
+
+## 10. Backend Command Surface
+
+The generated API contract should expose these only when implemented. Until then this document is the implementation contract.
+
+### Start or Queue Agent Node
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-product-owner",
+  "stepId": "step-agent-1",
+  "contextSelection": {
+    "sourceRefs": ["channel:channel-b2c", "channel-message:msg-1"],
+    "permissionScope": ["channel:channel-b2c"]
+  },
+  "inputVariables": {
+    "form:customer_segment": "B2C"
+  }
+}
+```
+
+Response:
+
+```json
+{
+  "workflowRun": "ChannelWorkflowRun",
+  "agentRun": "AgentRuntimeRun",
+  "agentOutput": "WorkflowAgentOutput",
+  "auditEvent": "AuditEvent",
+  "snapshot": "CognitiveOsSnapshot"
+}
+```
+
+Rules:
+
+- Replaying the same actor/run/step/kind returns the existing Agent runtime run, runtime audit event, workflow audit event, created messages, workflow run, and `idempotentReplay: true`.
+- Replaying the same actor/run/step with a different Agent task kind returns `409` and leaves the existing Agent runtime run, messages, audit, and workflow run facts unchanged.
+
+### Decide Checkpoint
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-product-owner",
+  "decision": "approved",
+  "comment": "可以先写入频道消息和机会草稿，不提交 OntoCore。",
+  "selectedActionSuggestionIds": ["suggestion-message", "suggestion-opportunity-draft"]
+}
+```
+
+Response:
+
+```json
+{
+  "workflowRun": "ChannelWorkflowRun",
+  "createdMessages": ["ChannelMessage"],
+  "createdCanvasBlocks": [],
+  "createdListItems": [],
+  "createdOpportunities": [],
+  "externalReceipts": [],
+  "routeAuditEvents": ["AuditEvent"],
+  "auditEvent": "AuditEvent",
+  "snapshot": "CognitiveOsSnapshot"
+}
+```
+
+Rules:
+
+- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
+- Replaying the same actor/run/checkpoint decision with different decision content returns `409` and leaves the existing run, audit, local artifacts, and external outbox facts unchanged.
+
+### Collect Agent Evaluation
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-product-owner",
+  "agentRunId": "agent-run-workflow-1",
+  "rating": "useful",
+  "critique": "结论可用，但缺少预算委员会反方证据。",
+  "recommendation": "recommend_to_channel",
+  "improvementSuggestion": "增加反证检索步骤。"
+}
+```
+
+Response includes the SignalHub audit event and any queued `agent-management` external-action receipts:
+
+```json
+{
+  "auditEvent": "AuditEvent",
+  "externalReceipts": ["WorkflowOutboxItem"],
+  "workflowRun": "ChannelWorkflowRun",
+  "snapshot": "CognitiveOsSnapshot"
+}
+```
+
+Rules:
+
+- Submitting feedback completes the matching `evaluation_collector` run step.
+- If the feedback queues an `agent-management` proposal receipt, the workflow run remains `in_progress` until that external receipt is recorded.
+- Replaying the same actor/run/Agent evaluation with the same submitted content is idempotent: SignalHub returns the existing evaluation audit event, external receipts, workflow run, and `idempotentReplay: true` without writing duplicate activity or outbox records.
+- Replaying the same actor/run/Agent evaluation with different rating, critique, recommendation, or improvement suggestion content returns `409` and leaves the existing audit, outbox, and run facts unchanged.
+- SignalHub stores the rating and proposal as local workflow facts and outbox intent; canonical Agent evaluation and lifecycle truth remains outside SignalHub.
+
+### Record External Action Receipt
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/external-receipts/:outboxItemId
+```
+
+Request:
+
+```json
+{
+  "actorId": "ontocore-service",
+  "status": "accepted",
+  "externalRecordId": "ontocore-action-intent-789",
+  "resultSummary": "OntoCore 已接收动作意图，等待策略评估。"
+}
+```
+
+Rules:
+
+- The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
+- The target system must not be `agent-management`; Agent management proposals use the dedicated receipt endpoint below.
+- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or external action payload.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
+- SignalHub records receipt status, refs, and audit only; the external system remains canonical for accepted records and execution truth.
+
+### Record Agent Management Receipt
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-management-receipts/:outboxItemId
+```
+
+Request:
+
+```json
+{
+  "actorId": "agent-management-service",
+  "status": "accepted",
+  "externalProposalId": "agent-proposal-789",
+  "resultSummary": "Agent 管理系统已接收频道推荐，等待管理员评估。"
+}
+```
+
+Rules:
+
+- The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
+- The target system must be `agent-management`; SignalHub only records the receipt and never claims canonical agent lifecycle truth.
+- `accepted` transitions the outbox item to `succeeded`, `rejected` transitions it to `failed`, and `needs_changes` transitions it to `blocked`.
+- After an `accepted` receipt, SignalHub completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or Agent proposal.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
+
+## 11. Idempotency
+
+Default keys:
+
+```text
+channel-workflow-agent-run:{workspaceId}:{channelId}:{runId}:{stepId}:{actorId}
+channel-workflow-checkpoint:{workspaceId}:{runId}:{checkpointId}:{actorId}:{decision}
+channel-workflow-output-route:{workspaceId}:{runId}:{stepId}:{routeId}
+channel-workflow-agent-evaluation:{workspaceId}:{runId}:{agentRunId}:{actorId}
+channel-workflow-external-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
+channel-workflow-agent-management-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
+```
+
+Duplicate requests return the original receipt or command result instead of writing duplicate messages, Canvas blocks, List items, action intents, or audit events.
+
+## 12. Audit Events
+
+Required actions:
+
+```text
+channel_workflow.agent_node_requested
+channel_workflow.agent_node_queued
+channel_workflow.agent_node_completed
+channel_workflow.agent_node_failed
+channel_workflow.checkpoint_requested
+channel_workflow.checkpoint_decided
+channel_workflow.output_routed
+channel_workflow.external_action_submitted
+channel_workflow.external_receipt_received
+channel_workflow.agent_evaluation_collected
+channel_workflow.agent_management_receipt_received
+```
+
+Every event metadata must include:
+
+```text
+workspaceId
+channelId
+workflowDraftId
+workflowRunId
+stepId
+actorId
+sourceRefs
+permissionScope
+riskLevel where applicable
+agentRunId where applicable
+externalReceiptId where applicable
+```
+
+## 13. Implementation Order
+
+1. Extend workflow domain types and normalization with draft-only Agent node configs.
+2. Add focused tests for agent node normalization, invalid context refs, and high-risk checkpoint requirements.
+3. Add Workflow Builder node picker/config UI for context injector, agent caller, human checkpoint, output router, external action request, and evaluation collector.
+4. Add backend command for workflow Agent runs by wrapping or queuing the existing `agent-runtime/run` boundary.
+5. Add floating checkpoint modal and activity log rows for Agent run, checkpoint, routed output, and receipts.
+6. Add route execution for SignalHub-local message, Canvas, List, and opportunity draft writes.
+7. Add external action intent submission and receipt display.
+8. Add Agent evaluation collection and agent-management proposal receipts.
+
+## 14. Acceptance Criteria
+
+- Workflow Builder can save and reopen Agent orchestration nodes with structured config.
+- Running an Agent workflow node never hides the current channel/workspace UI.
+- Agent output is shown as a workflow activity card with source refs, run id, risk, confidence, and suggested actions.
+- High-risk or external actions stop at a checkpoint until a human approves them.
+- Approved local routes write messages, Canvas blocks, List items, or opportunity drafts with source refs and audit.
+- External actions create intents and receipts; they do not mutate OntoCore, DeliveryHub, external project tools, or Agent management truth directly.
+- Agent evaluations are captured in SignalHub and can be submitted as proposals to the canonical Agent management path.

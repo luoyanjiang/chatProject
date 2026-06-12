@@ -250,6 +250,20 @@ const composerFormatOptions: Array<{
 
 const composerEmojiOptions = ['👍', '✅', '👀', '🙌', '🎉', '📌', '🔥', '💡', '🙏', '🚀', '📝', '⏱️', '🙂', '👏', '❤️', '❓'];
 
+const normalizeComposerLinkUrl = (value: string) => {
+  const trimmedValue = value.trim();
+
+  if (!trimmedValue) {
+    return '';
+  }
+
+  if (/^(https?:\/\/|mailto:)/i.test(trimmedValue)) {
+    return trimmedValue;
+  }
+
+  return `https://${trimmedValue}`;
+};
+
 const screenShareSources: SlackClipScreenSource[] = [
   {
     description: '分享一个浏览器标签页，可选择标签页音频',
@@ -527,6 +541,7 @@ export function ChannelsView({
   };
   const composerInputRef = useRef<HTMLDivElement | null>(null);
   const composerFormRef = useRef<HTMLFormElement | null>(null);
+  const composerLinkRangeRef = useRef<Range | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
   const [composerPopoverLayout, setComposerPopoverLayout] = useState<{
@@ -537,6 +552,9 @@ export function ChannelsView({
     placement: 'above',
   });
   const [activeComposerFormats, setActiveComposerFormats] = useState<ComposerFormatId[]>([]);
+  const [isComposerLinkDialogOpen, setIsComposerLinkDialogOpen] = useState(false);
+  const [composerLinkUrl, setComposerLinkUrl] = useState('');
+  const [composerLinkText, setComposerLinkText] = useState('');
   const [isComposerFormattingVisible, setIsComposerFormattingVisible] = useState(true);
   const [selectedComposerShortcutId, setSelectedComposerShortcutId] = useState<ComposerShortcutId | undefined>();
   const [selectedWorkflowShortcutTemplateId, setSelectedWorkflowShortcutTemplateId] = useState<
@@ -966,6 +984,7 @@ export function ChannelsView({
     !selectedComposerShortcut &&
     (draftMessageText.trimStart().startsWith('/') || draftMessageText.trimStart().startsWith('、'));
   const commandPreview = buildChannelWorkflowCommandPreview(draftMessageText);
+  const threadReplyDraftText = stripChannelMessageHtmlToText(threadReplyDraft);
   const canSend = isWorkflowComposerShortcut
     ? Boolean(selectedWorkflowShortcutTemplate)
     : commandPreview
@@ -973,7 +992,7 @@ export function ChannelsView({
     : Boolean(selectedComposerShortcut) || draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const canScheduleMessage = draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
-  const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
+  const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraftText.trim());
   const isComposerPopoverVisible =
     isSharedPostPanelOpen ||
     Boolean(activeComposerToolPanel && activeComposerToolPanel !== 'video' && activeComposerToolPanel !== 'audio');
@@ -1193,6 +1212,10 @@ export function ChannelsView({
     setDraftMessage('');
     setActiveComposerToolPanel(null);
     setActiveComposerFormats([]);
+    setIsComposerLinkDialogOpen(false);
+    setComposerLinkUrl('');
+    setComposerLinkText('');
+    composerLinkRangeRef.current = null;
     setSelectedComposerShortcutId(undefined);
     setSelectedWorkflowShortcutTemplateId(undefined);
     setReplyToMessageId(undefined);
@@ -1321,12 +1344,23 @@ export function ChannelsView({
     }
 
     const selectedText = window.getSelection()?.toString() || stripChannelMessageHtmlToText(draftMessage) || '文本';
+    if (formatId === 'link') {
+      composerLinkRangeRef.current = window.getSelection()?.rangeCount
+        ? window.getSelection()?.getRangeAt(0).cloneRange() ?? null
+        : null;
+      setComposerLinkText(selectedText);
+      setComposerLinkUrl('');
+      setIsComposerLinkDialogOpen(true);
+      setActiveComposerToolPanel(null);
+      return;
+    }
+
     const escapedSelectedText = escapeChannelMessageRichText(selectedText);
     const fallbackHtmlByFormat: Record<ComposerFormatId, string> = {
       bold: `<strong>${escapedSelectedText}</strong>`,
       code: `<code>${escapedSelectedText}</code>`,
       italic: `<em>${escapedSelectedText}</em>`,
-      link: `<a href="https://example.com">${escapedSelectedText}</a>`,
+      link: escapedSelectedText,
       list: `<ul><li>${escapedSelectedText}</li></ul>`,
       ordered: `<ol><li>${escapedSelectedText}</li></ol>`,
       quote: `<blockquote>${escapedSelectedText}</blockquote>`,
@@ -1343,9 +1377,7 @@ export function ChannelsView({
     const didApplyCommand =
       command && typeof document.execCommand === 'function' ? document.execCommand(command, false) : false;
 
-    if (formatId === 'link' && typeof document.execCommand === 'function') {
-      document.execCommand('createLink', false, 'https://example.com');
-    } else if (formatId === 'quote' && typeof document.execCommand === 'function') {
+    if (formatId === 'quote' && typeof document.execCommand === 'function') {
       document.execCommand('formatBlock', false, 'blockquote');
     } else if (!didApplyCommand) {
       composerInput.innerHTML = sanitizeChannelMessageRichTextHtml(fallbackHtmlByFormat[formatId]);
@@ -1355,6 +1387,65 @@ export function ChannelsView({
     setActiveComposerFormats((current) =>
       current.includes(formatId) ? current.filter((candidate) => candidate !== formatId) : [...current, formatId],
     );
+    requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
+  };
+
+  const handleCancelComposerLink = () => {
+    composerLinkRangeRef.current = null;
+    setComposerLinkText('');
+    setComposerLinkUrl('');
+    setIsComposerLinkDialogOpen(false);
+    requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
+  };
+
+  const handleApplyComposerLink = () => {
+    const composerInput = composerInputRef.current;
+    const normalizedUrl = normalizeComposerLinkUrl(composerLinkUrl);
+
+    if (!composerInput || !normalizedUrl || typeof document === 'undefined') {
+      return;
+    }
+
+    const linkText = composerLinkText || stripChannelMessageHtmlToText(draftMessage) || normalizedUrl;
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', normalizedUrl);
+    anchor.textContent = linkText;
+    const fallbackContainer = document.createElement('div');
+    fallbackContainer.append(anchor.cloneNode(true));
+    const fallbackLinkHtml = sanitizeChannelMessageRichTextHtml(fallbackContainer.innerHTML);
+
+    composerInput.focus();
+    const selection = window.getSelection();
+    const savedRange = composerLinkRangeRef.current;
+    const rangeContainer: Node | null = savedRange ? savedRange.commonAncestorContainer : null;
+    const isSavedRangeInComposer =
+      Boolean(rangeContainer) && (composerInput === rangeContainer || composerInput.contains(rangeContainer));
+    let didApplyLink = false;
+
+    if (savedRange && isSavedRangeInComposer) {
+      selection?.removeAllRanges();
+      selection?.addRange(savedRange);
+      savedRange.deleteContents();
+      savedRange.insertNode(anchor);
+      savedRange.setStartAfter(anchor);
+      savedRange.collapse(true);
+      selection?.removeAllRanges();
+      selection?.addRange(savedRange);
+      didApplyLink = true;
+    }
+
+    if (!didApplyLink || !stripChannelMessageHtmlToText(composerInput.innerHTML).trim()) {
+      composerInput.innerHTML = fallbackLinkHtml;
+    }
+
+    const nextDraft = sanitizeChannelMessageRichTextHtml(composerInput.innerHTML);
+    composerInput.innerHTML = nextDraft;
+    setDraftMessage(nextDraft);
+    setActiveComposerFormats((current) => (current.includes('link') ? current : [...current, 'link']));
+    composerLinkRangeRef.current = null;
+    setComposerLinkText('');
+    setComposerLinkUrl('');
+    setIsComposerLinkDialogOpen(false);
     requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
   };
 
@@ -1419,7 +1510,7 @@ export function ChannelsView({
       return;
     }
 
-    onSendMessage(threadReplyDraft.trim(), activeThreadRootMessage.id);
+    onSendMessage(formatChannelMessageRichTextBody(threadReplyDraft), activeThreadRootMessage.id);
     setThreadReplyDraft('');
     setThreadSummaryRootMessageId(undefined);
   };
@@ -2188,6 +2279,44 @@ export function ChannelsView({
                   })}
                 </div>
               )}
+              {isComposerLinkDialogOpen && (
+                <div
+                  aria-label="插入链接"
+                  className="composer-link-dialog"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      handleApplyComposerLink();
+                    }
+                  }}
+                  role="dialog"
+                >
+                  <label>
+                    <span>链接 URL</span>
+                    <input
+                      aria-label="链接 URL"
+                      autoFocus
+                      onChange={(event) => setComposerLinkUrl(event.target.value)}
+                      placeholder="https://example.com"
+                      type="text"
+                      value={composerLinkUrl}
+                    />
+                  </label>
+                  <div className="composer-link-dialog-actions">
+                    <button
+                      className="primary-action compact-action"
+                      disabled={!composerLinkUrl.trim()}
+                      onClick={handleApplyComposerLink}
+                      type="button"
+                    >
+                      应用链接
+                    </button>
+                    <button className="ghost-action compact-action" onClick={handleCancelComposerLink} type="button">
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="composer-shortcut-anchor">
                 <div
                   ref={composerInputRef}
@@ -2201,7 +2330,7 @@ export function ChannelsView({
                   data-placeholder="输入观点、证据、链接或 @AI 请求协助"
                   onInput={handleComposerInput}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.shiftKey) {
+                    if (event.key === 'Enter' && event.ctrlKey) {
                       event.preventDefault();
                       handleSubmit();
                     }

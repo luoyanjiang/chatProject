@@ -27,8 +27,10 @@ import type {
 } from './agentModelSettings';
 import type {
   AuditEvent,
+  AgentMemoryRecord,
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AgentTrace,
   ActionItem,
   BackendWorkerCycleRun,
@@ -40,6 +42,11 @@ import type {
   ChannelKnowledgePacket,
   ChannelList,
   ChannelListItem,
+  ChannelWorkflowDraft,
+  ChannelWorkflowFormResponse,
+  ChannelWorkflowRun,
+  ChannelWorkflowRunStatus,
+  ChannelWorkflowStepDetail,
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
@@ -272,6 +279,13 @@ export interface CognitiveOsBackendChannelMessageResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelMessageDeletionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  deletedMessageId: string;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendChannelWorkflowCommandRequest {
   actorId: string;
   commandId: ChannelWorkflowCommandId;
@@ -313,6 +327,105 @@ export interface CognitiveOsBackendChannelPinnedItemResponse {
   auditEvent: AuditEvent;
   idempotentReplay?: boolean;
   pinnedItem: ChannelPinnedItem;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelHuddleNoteResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  note: ChannelHuddleNote;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelWorkflowDraftResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  draft: ChannelWorkflowDraft;
+}
+
+export interface CognitiveOsBackendChannelWorkflowRunResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  createdMessages?: ChannelMessage[];
+  formResponse?: ChannelWorkflowFormResponse;
+  run: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelWorkflowAgentRunResponse {
+  snapshot: CognitiveOsSnapshot;
+  agentRun: AgentRuntimeRun;
+  auditEvent: AuditEvent;
+  createdMessages?: ChannelMessage[];
+  receipt?: BackendResourceMutationBatchReceipt;
+  workflowAuditEvent: AuditEvent;
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendWorkflowExternalReceipt {
+  agentRunId?: string;
+  id: string;
+  idempotencyKey: string;
+  operation: string;
+  payloadRef: string;
+  routeId: string;
+  sourceRefs: string[];
+  status: 'queued';
+  submittedAt: string;
+  targetSystem: string;
+  workflowRunId: string;
+}
+
+export interface CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  createdCanvasBlocks?: ChannelCanvasBlock[];
+  createdListItems?: ChannelListItem[];
+  createdMessages?: ChannelMessage[];
+  createdOpportunities?: Opportunity[];
+  externalReceipts?: CognitiveOsBackendWorkflowExternalReceipt[];
+  routeAuditEvents?: AuditEvent[];
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  externalReceipts?: WorkflowOutboxItem[];
+  idempotentReplay?: boolean;
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  outboxItem: WorkflowOutboxItem;
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelWorkflowExternalReceiptResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  outboxItem: WorkflowOutboxItem;
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelHuddleListItemsResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent?: AuditEvent;
+  idempotentReplay?: boolean;
+  items: ChannelListItem[];
+  note: ChannelHuddleNote;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelHuddleOpportunityDraftsResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent?: AuditEvent;
+  idempotentReplay?: boolean;
+  note: ChannelHuddleNote;
+  opportunities: Opportunity[];
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
@@ -530,6 +643,20 @@ export interface CognitiveOsBackendCommandApi {
       rootMessageId: string;
     },
   ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  toggleChannelThreadFollow: (
+    channelId: string,
+    threadId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  markChannelThreadRead: (
+    channelId: string,
+    threadId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelThreadResponse>;
   createChannelDiscussion: (
     channelId: string,
     input: {
@@ -550,6 +677,156 @@ export interface CognitiveOsBackendCommandApi {
       sourceRef: string;
     },
   ) => Promise<CognitiveOsBackendChannelPinnedItemResponse>;
+  createChannelHuddleNote: (
+    channelId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelHuddleNoteResponse>;
+  saveChannelWorkflowDraft: (
+    channelId: string,
+    input: {
+      actorId: string;
+      stepDetails?: ChannelWorkflowStepDetail[];
+      steps: string[];
+      trigger: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowDraftResponse>;
+  recordChannelWorkflowRun: (
+    channelId: string,
+    draftId: string,
+    input: {
+      actorId: string;
+      failureReason?: string;
+      status?: ChannelWorkflowRunStatus;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  retryChannelWorkflowRun: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  runChannelWorkflowAgentStep: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      kind?: AgentRuntimeRun['taskKind'];
+      stepId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowAgentRunResponse>;
+  decideChannelWorkflowCheckpoint: (
+    channelId: string,
+    runId: string,
+    checkpointId: string,
+    input: {
+      actorId: string;
+      comment?: string;
+      decision: 'approved' | 'needs_changes' | 'rejected';
+      editedPayloadRefs?: string[];
+      selectedActionSuggestionIds?: string[];
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse>;
+  collectChannelWorkflowAgentEvaluation: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      agentRunId: string;
+      critique?: string;
+      improvementSuggestion?: string;
+      rating?: string;
+      recommendation?: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowAgentEvaluationResponse>;
+  recordChannelWorkflowAgentManagementReceipt: (
+    channelId: string,
+    runId: string,
+    outboxItemId: string,
+    input: {
+      actorId: string;
+      errorMessage?: string;
+      externalProposalId?: string;
+      externalUrl?: string;
+      metadata?: Record<string, unknown>;
+      resultSummary?: string;
+      status: 'accepted' | 'needs_changes' | 'rejected';
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse>;
+  recordChannelWorkflowExternalReceipt: (
+    channelId: string,
+    runId: string,
+    outboxItemId: string,
+    input: {
+      actorId: string;
+      errorMessage?: string;
+      externalRecordId?: string;
+      externalUrl?: string;
+      metadata?: Record<string, unknown>;
+      resultSummary?: string;
+      status: 'accepted' | 'needs_changes' | 'rejected';
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowExternalReceiptResponse>;
+  submitChannelWorkflowFormResponse: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      answers: Array<{
+        questionId: string;
+        value: string;
+      }>;
+      stepId?: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  createChannelListItemsFromHuddleNote: (
+    channelId: string,
+    noteId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelHuddleListItemsResponse>;
+  createChannelOpportunityDraftsFromHuddleNote: (
+    channelId: string,
+    noteId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelHuddleOpportunityDraftsResponse>;
+  toggleChannelMessageReaction: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      label?: string;
+      reactionKey: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  toggleChannelMessageUserFlag: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      flag: 'later' | 'saved';
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  editChannelMessage: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      content: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  deleteChannelMessage: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageDeletionResponse>;
   createChannelListItemFromMessage: (
     channelId: string,
     listId: string,
@@ -674,6 +951,8 @@ export type CognitiveOsBackendResourceTableName =
   | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
   | 'agent_traces'
+  | 'agent_skills'
+  | 'agent_memories'
   | 'agent_model_providers'
   | 'agent_model_routes'
   | 'managed_agents'
@@ -758,27 +1037,31 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                     ? AgentRuntimeRun
                                                     : TableName extends 'agent_traces'
                                                       ? AgentTrace
-                                                      : TableName extends 'agent_model_providers'
-                                                        ? AgentModelProviderCatalogItem
-                                                        : TableName extends 'agent_model_routes'
-                                                          ? AgentModelRoute
-                                                          : TableName extends 'managed_agents'
-                                                            ? ManagedAgentDefinition
-                                                            : TableName extends 'service_credentials'
-                                                              ? AgentModelServiceCredential
-                                                              : TableName extends 'role_bindings'
-                                                                ? EnterpriseRoleBinding
-                                                                : TableName extends 'connector_configs'
-                                                                  ? ProjectManagementConnectorConfig
-                                                                  : TableName extends 'connector_requests'
-                                                                    ? ProjectManagementConnectorRequest
-                                                                    : TableName extends 'connector_jobs'
-                                                                      ? ProjectManagementConnectorJob
-                                                                      : TableName extends 'connector_remediation_records'
-                                                                        ? ConnectorRemediationRecord
-                                                                        : TableName extends 'audit_events'
-                                                                          ? AuditEvent
-                                                                          : unknown;
+                                                      : TableName extends 'agent_skills'
+                                                        ? AgentSkillDefinition
+                                                        : TableName extends 'agent_memories'
+                                                          ? AgentMemoryRecord
+                                                          : TableName extends 'agent_model_providers'
+                                                            ? AgentModelProviderCatalogItem
+                                                            : TableName extends 'agent_model_routes'
+                                                              ? AgentModelRoute
+                                                              : TableName extends 'managed_agents'
+                                                                ? ManagedAgentDefinition
+                                                                : TableName extends 'service_credentials'
+                                                                  ? AgentModelServiceCredential
+                                                                  : TableName extends 'role_bindings'
+                                                                    ? EnterpriseRoleBinding
+                                                                    : TableName extends 'connector_configs'
+                                                                      ? ProjectManagementConnectorConfig
+                                                                      : TableName extends 'connector_requests'
+                                                                        ? ProjectManagementConnectorRequest
+                                                                        : TableName extends 'connector_jobs'
+                                                                          ? ProjectManagementConnectorJob
+                                                                          : TableName extends 'connector_remediation_records'
+                                                                            ? ConnectorRemediationRecord
+                                                                            : TableName extends 'audit_events'
+                                                                              ? AuditEvent
+                                                                              : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

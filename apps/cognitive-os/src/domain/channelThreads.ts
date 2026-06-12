@@ -33,6 +33,8 @@ export interface BuildChannelThreadSourceRefsInput {
   thread: ChannelThread;
 }
 
+export type ChannelThreadFollowToggleStatus = 'followed' | 'unfollowed';
+
 const normalizeExcerpt = (content: string) => content.trim().replace(/\s+/g, ' ');
 
 const pickThreadFocus = (messages: ChannelMessage[]) => {
@@ -111,6 +113,31 @@ export function unfollowChannelThread(thread: ChannelThread, actorId: string, no
   return {
     ...thread,
     followerIds: thread.followerIds.filter((followerId) => followerId !== actorId),
+    updatedAt: now,
+  };
+}
+
+export function toggleChannelThreadFollow(
+  thread: ChannelThread,
+  actorId: string,
+  now: string,
+): { status: ChannelThreadFollowToggleStatus; thread: ChannelThread } {
+  const isFollowing = thread.followerIds.includes(actorId);
+
+  return {
+    status: isFollowing ? 'unfollowed' : 'followed',
+    thread: isFollowing ? unfollowChannelThread(thread, actorId, now) : followChannelThread(thread, actorId, now),
+  };
+}
+
+export function markChannelThreadRead(thread: ChannelThread, actorId: string, now: string): ChannelThread {
+  if (!thread.unreadByUserIds.includes(actorId)) {
+    return thread;
+  }
+
+  return {
+    ...thread,
+    unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== actorId),
     updatedAt: now,
   };
 }

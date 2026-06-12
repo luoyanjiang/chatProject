@@ -31,14 +31,17 @@ import type {
 } from '../domain/agentModelSettings';
 import type { UserChannelPreference, WorkspaceViewKey } from '../domain/workspaceNavigation';
 import type {
+  AgentMemoryRecord,
   AgentRoleTemplate,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AgentTraceProjection,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
   ChannelCanvas,
   ChannelList,
+  ChannelMessage,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ManagedAgentDefinition,
@@ -52,7 +55,9 @@ import type {
 
 export function OperationsAdminViews({
   activeView,
+  agentMemories,
   agentModelDryRunResults,
+  agentSkills,
   agentModelProviders,
   agentModelRoutes,
   agentRoleTemplates,
@@ -68,6 +73,7 @@ export function OperationsAdminViews({
   backendWorkerCycles,
   channelCanvases,
   channelLists,
+  channelMessages,
   channels,
   configs,
   connectorDefinitions,
@@ -94,6 +100,7 @@ export function OperationsAdminViews({
   onAgentModelRouteDryRun,
   onAuditExport,
   onConnectorRemediationAction,
+  onCreateAgentMemory,
   onCreateManagedAgent,
   onCreateRoleBinding,
   onDecideGovernanceApproval,
@@ -120,7 +127,9 @@ export function OperationsAdminViews({
   onValidatePlaneConnector,
 }: {
   activeView: WorkspaceViewKey;
+  agentMemories: AgentMemoryRecord[];
   agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
+  agentSkills: AgentSkillDefinition[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   agentRoleTemplates: AgentRoleTemplate[];
@@ -136,6 +145,7 @@ export function OperationsAdminViews({
   backendWorkerCycles: BackendWorkerCycleRun[];
   channelCanvases: ChannelCanvas[];
   channelLists: ChannelList[];
+  channelMessages: ChannelMessage[];
   channels: Channel[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
@@ -166,7 +176,11 @@ export function OperationsAdminViews({
     mode: ConnectorRemediationActionOptions['mode'],
     reason?: string,
   ) => void;
-  onCreateManagedAgent: (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => void;
+  onCreateAgentMemory: (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  onCreateManagedAgent: (
+    agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
+    skills?: AgentSkillDefinition[],
+  ) => void;
   onCreateRoleBinding: (binding: EnterpriseRoleBinding) => void;
   onDecideGovernanceApproval: (
     itemId: string,
@@ -201,8 +215,13 @@ export function OperationsAdminViews({
         agentModelProviders={agentModelProviders}
         agentModelRoutes={agentModelRoutes}
         agentRoleTemplates={agentRoleTemplates}
+        agentMemories={agentMemories}
+        agentSkills={agentSkills}
+        channelMessages={channelMessages}
+        channels={channels}
         managedAgents={managedAgents}
         serviceCredentials={serviceCredentials}
+        onCreateAgentMemory={onCreateAgentMemory}
         onCreateManagedAgent={onCreateManagedAgent}
         onRemoveManagedAgent={onRemoveManagedAgent}
         onToggleManagedAgentStatus={onToggleManagedAgentStatus}
