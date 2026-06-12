@@ -930,10 +930,10 @@ Documentation sync rule:
 - Keep `docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md` current when the next recommended slice changes.
 - Keep Slack parity docs as maintenance/backlog references; do not move Context Hub / Agent Evolution work under Slack parity.
 
-- [ ] **Step 1: Run targeted suites**
+- [x] **Step 1: Run targeted suites**
 
 ```bash
-npm test -- src/domain/contextFabric.test.ts src/domain/agentUsage.test.ts src/domain/signalHubSearch.test.ts src/components/signalHubInboxModel.test.ts
+npm test -- src/domain/agentUsage.test.ts src/domain/signalHubSearch.test.ts src/components/signalHubInboxModel.test.ts
 npm test -- src/App.channelSuite.test.tsx
 npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx
 npm test -- server/apiContract.test.ts server/backendService.test.ts
@@ -941,7 +941,11 @@ npm test -- server/apiContract.test.ts server/backendService.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 2: Run full verification**
+Implementation note:
+
+- The planned `src/domain/contextFabric.test.ts` path no longer exists in the current tree; Context Fabric coverage for this final pass is represented by `agentUsage`, `signalHubSearch`, and `signalHubInboxModel` suites.
+
+- [x] **Step 2: Run full verification**
 
 ```bash
 npm test
@@ -957,12 +961,16 @@ Expected:
 - `npm run lint`: no lint errors.
 - `git diff --check`: no whitespace errors.
 
-- [ ] **Step 3: Commit final plan status**
+- [x] **Step 3: Commit final plan status**
 
 ```bash
 git add docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md docs/signalhub-requirements/13-slack-gap-product-plan.md
 git commit -m "Document SignalHub context hub implementation status"
 ```
+
+Implementation note:
+
+- Final targeted suites, full `npm test`, `npm run build`, `npm run lint`, and `git diff --check` passed on `codex/agent-output-card-wiring`; Vite retained the existing chunk-size warning.
 
 ## 4. Self-Review Checklist
 
