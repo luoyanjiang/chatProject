@@ -1483,6 +1483,104 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('records generic workflow external receipts through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T10:12:00.000Z',
+      draftId: 'workflow-draft-external-receipt',
+      id: 'workflow-run-external-receipt-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'complete',
+      stepResults: [{ completedAt: '2026-06-11T10:12:00.000Z', status: 'complete', step: '提交 OntoCore 动作意图' }],
+      title: '外部动作回执',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workflow-external-receipt-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.external_receipt_received',
+            actor: 'ontocore-service',
+            createdAt: '2026-06-11T10:12:00.000Z',
+            id: 'audit-channel-workflow-external-receipt',
+            summary: 'OntoCore 回执已记录。',
+            targetId: workflowRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          outboxItem: {
+            attempts: 1,
+            completedAt: '2026-06-11T10:12:00.000Z',
+            createdAt: '2026-06-11T10:09:00.000Z',
+            id: 'workflow-external-receipt-1',
+            idempotencyKey: 'route:ontocore:market-analysis',
+            kind: 'external_action',
+            maxAttempts: 3,
+            payload: {
+              externalReceipt: {
+                externalRecordId: 'ontocore-action-intent-789',
+                receivedAt: '2026-06-11T10:12:00.000Z',
+                status: 'accepted',
+              },
+            },
+            sourceId: workflowRun.id,
+            sourceType: 'ChannelWorkflowRun',
+            status: 'succeeded',
+            summary: 'Workflow Agent 外部动作意图等待 ontocore 回执。',
+            targetSystem: 'ontocore',
+            updatedAt: '2026-06-11T10:12:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
+        });
+      },
+    });
+
+    const response = await commandApi.recordChannelWorkflowExternalReceipt(
+      'channel-sales',
+      workflowRun.id,
+      'workflow-external-receipt-1',
+      {
+        actorId: 'ontocore-service',
+        externalRecordId: 'ontocore-action-intent-789',
+        resultSummary: 'OntoCore 已接收动作意图。',
+        status: 'accepted',
+      },
+    );
+
+    expect(response.outboxItem.targetSystem).toBe('ontocore');
+    expect(response.workflowRun.status).toBe('complete');
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-external-receipt-client/channels/channel-sales/workflow-runs/workflow-run-external-receipt-1/external-receipts/workflow-external-receipt-1',
+        method: 'POST',
+        body: {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图。',
+          status: 'accepted',
+        },
+      },
+    ]);
+  });
+
   it('exposes workflow agent-management receipt replay state through the backend command client', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const workflowRun = {

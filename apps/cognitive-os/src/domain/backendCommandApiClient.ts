@@ -14,6 +14,7 @@ import {
   channelWorkflowRunAgentManagementReceiptPath,
   channelWorkflowRunAgentRunsPath,
   channelWorkflowRunCheckpointDecisionPath,
+  channelWorkflowRunExternalReceiptPath,
   channelWorkflowRunFormResponsesPath,
   channelWorkflowRunRetryPath,
   channelInvitationDecisionPath,
@@ -60,6 +61,7 @@ import type {
   CognitiveOsBackendChannelWorkflowAgentRunResponse,
   CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse,
   CognitiveOsBackendCommandApi,
+  CognitiveOsBackendChannelWorkflowExternalReceiptResponse,
   CognitiveOsBackendConnectorJobRunResponse,
   CognitiveOsBackendConnectorRemediationResponse,
   CognitiveOsBackendDocumentAgentDraftResponse,
@@ -346,6 +348,21 @@ export function createCognitiveOsBackendCommandApi(
             ...writeJson(input),
           },
         ),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    recordChannelWorkflowExternalReceipt: async (channelId, runId, outboxItemId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowExternalReceiptResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunExternalReceiptPath(options.baseUrl, workspaceId, channelId, runId, outboxItemId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
       );
 
       return {

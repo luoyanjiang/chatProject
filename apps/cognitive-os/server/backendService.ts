@@ -10389,6 +10389,245 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const channelWorkflowExternalReceiptMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/external-receipts\/([^/]+)$/,
+      );
+      if (channelWorkflowExternalReceiptMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          errorMessage?: unknown;
+          externalRecordId?: unknown;
+          externalUrl?: unknown;
+          metadata?: unknown;
+          resultSummary?: unknown;
+          status?: unknown;
+        }>(request);
+
+        if (
+          !body?.actorId ||
+          (body.status !== 'accepted' && body.status !== 'rejected' && body.status !== 'needs_changes')
+        ) {
+          return jsonResponse({ error: 'actorId and a valid external receipt status are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, runId, outboxItemId] = [
+          channelWorkflowExternalReceiptMatch[1],
+          channelWorkflowExternalReceiptMatch[2],
+          decodeURIComponent(channelWorkflowExternalReceiptMatch[3]),
+          decodeURIComponent(channelWorkflowExternalReceiptMatch[4]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const run = snapshot.channelWorkflowRuns.find((item) => item.id === runId && item.channelId === channelId);
+        const draft = run
+          ? snapshot.channelWorkflowDrafts.find((item) => item.id === run.draftId && item.channelId === channelId)
+          : undefined;
+        const outboxItem = snapshot.workflowOutboxItems.find((item) => item.id === outboxItemId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!run) {
+          return jsonResponse({ error: `Workflow run ${runId} was not found.` }, 404);
+        }
+
+        if (!draft) {
+          return jsonResponse({ error: `Workflow draft ${run.draftId} was not found.` }, 404);
+        }
+
+        if (!outboxItem) {
+          return jsonResponse({ error: `Workflow outbox item ${outboxItemId} was not found.` }, 404);
+        }
+
+        if (
+          outboxItem.kind !== 'external_action' ||
+          outboxItem.sourceType !== 'ChannelWorkflowRun' ||
+          outboxItem.sourceId !== run.id ||
+          outboxItem.targetSystem === 'agent-management'
+        ) {
+          return jsonResponse(
+            { error: `Workflow outbox item ${outboxItemId} is not a generic external workflow receipt.` },
+            400,
+          );
+        }
+
+        const sourceRefs = [`channel:${channelId}`, `channel-workflow-run:${run.id}`, `workflow-outbox:${outboxItem.id}`];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'connector.sync_callback',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ??
+            `channel-workflow-external-receipt:${workspaceId}:${run.id}:${outboxItem.id}:${body.status}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: outboxItem.targetSystem,
+            type: 'connector',
+          },
+          sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: `${outboxItem.targetSystem}-service`,
+          options,
+          request,
+        });
+        const receiptStatus = body.status;
+        const resultSummary = typeof body.resultSummary === 'string' ? body.resultSummary.trim() : undefined;
+        const errorMessage = typeof body.errorMessage === 'string' ? body.errorMessage.trim() : undefined;
+        const externalRecordId = typeof body.externalRecordId === 'string' ? body.externalRecordId.trim() : undefined;
+        const externalUrl = typeof body.externalUrl === 'string' ? body.externalUrl.trim() : undefined;
+        const externalMetadata =
+          body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata) ? body.metadata : undefined;
+        const externalReceipt = {
+          ...(errorMessage ? { errorMessage } : {}),
+          ...(externalMetadata ? { metadata: externalMetadata } : {}),
+          ...(externalRecordId ? { externalRecordId } : {}),
+          ...(externalUrl ? { externalUrl } : {}),
+          receivedAt: eventTime,
+          ...(resultSummary ? { resultSummary } : {}),
+          status: receiptStatus,
+        };
+        const transitionedOutboxItem = transitionWorkflowOutboxItem(
+          {
+            ...outboxItem,
+            payload: {
+              ...outboxItem.payload,
+              externalReceipt,
+            },
+          },
+          receiptStatus === 'accepted' ? 'succeed' : receiptStatus === 'rejected' ? 'fail' : 'block',
+          eventTime,
+          errorMessage || resultSummary || `${outboxItem.targetSystem} receipt ${receiptStatus}`,
+          receiptStatus === 'needs_changes' ? 'external_dependency' : undefined,
+        );
+        const externalStepLabels = new Set(
+          (draft.stepDetails ?? [])
+            .filter((step) => step.type === 'external_action_request')
+            .map((step) => step.label),
+        );
+        const matchesExternalStep = (stepLabel: string) =>
+          externalStepLabels.has(stepLabel) ||
+          Array.from(externalStepLabels).some((label) => stepLabel.startsWith(`${label}：`));
+        const nextStepResults =
+          receiptStatus === 'accepted'
+            ? run.stepResults.map((stepResult) =>
+                matchesExternalStep(stepResult.step) &&
+                stepResult.status !== 'complete' &&
+                stepResult.status !== 'skipped'
+                  ? {
+                      completedAt: eventTime,
+                      status: 'complete' as const,
+                      step: stepResult.step,
+                    }
+                  : stepResult,
+              )
+            : run.stepResults;
+        const nextWorkflowOutboxItems = [
+          transitionedOutboxItem,
+          ...snapshot.workflowOutboxItems.filter((item) => item.id !== transitionedOutboxItem.id),
+        ];
+        const hasOpenStep = nextStepResults.some(
+          (stepResult) => stepResult.status !== 'complete' && stepResult.status !== 'skipped',
+        );
+        const hasUnresolvedExternalReceipt = nextWorkflowOutboxItems.some(
+          (item) =>
+            item.kind === 'external_action' &&
+            item.sourceType === 'ChannelWorkflowRun' &&
+            item.sourceId === run.id &&
+            item.status !== 'succeeded',
+        );
+        const receiptFailureReason =
+          errorMessage || resultSummary || `${outboxItem.targetSystem} receipt ${receiptStatus}`;
+        const workflowRun =
+          receiptStatus === 'accepted'
+            ? {
+                ...run,
+                completedAt: hasOpenStep || hasUnresolvedExternalReceipt ? undefined : eventTime,
+                failureReason: undefined,
+                retryAvailable: false,
+                status: hasOpenStep || hasUnresolvedExternalReceipt ? ('in_progress' as const) : ('complete' as const),
+                stepResults: nextStepResults,
+              }
+            : receiptStatus === 'rejected'
+              ? {
+                  ...run,
+                  completedAt: eventTime,
+                  failureReason: receiptFailureReason,
+                  retryAvailable: false,
+                  status: 'workflow_error' as const,
+                  stepResults: nextStepResults,
+                }
+              : {
+                  ...run,
+                  completedAt: undefined,
+                  failureReason: receiptFailureReason,
+                  retryAvailable: false,
+                  status: 'awaiting_user_action' as const,
+                  stepResults: nextStepResults,
+                };
+        const auditEvent: AuditEvent = {
+          action: 'channel_workflow.external_receipt_received',
+          actor,
+          createdAt: eventTime,
+          id: `audit-channel-workflow-external-receipt-${compactResourceBatchId(outboxItem.id)}-${compactResourceBatchId(eventTime)}`,
+          metadata: {
+            actorId: body.actorId,
+            channelId,
+            ...(externalRecordId ? { externalRecordId } : {}),
+            outboxItemId: outboxItem.id,
+            receiptStatus,
+            sourceRefs: uniqueStrings([
+              ...sourceRefs,
+              ...(typeof outboxItem.payload.agentRunId === 'string'
+                ? [`agent-runtime-run:${outboxItem.payload.agentRunId}`]
+                : []),
+            ]),
+            targetSystem: outboxItem.targetSystem,
+            workflowDraftId: draft.id,
+            workflowRunId: run.id,
+            workspaceId,
+          },
+          summary: `${actor}回传 ${run.title} 的外部动作回执：${receiptStatus}。`,
+          targetId: run.id,
+          targetType: 'ChannelWorkflowRun',
+        };
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: [auditEvent, ...snapshot.auditEvents],
+          channelWorkflowRuns: [
+            workflowRun,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
+          ],
+          workflowOutboxItems: nextWorkflowOutboxItems,
+        });
+
+        return jsonResponse({
+          auditEvent,
+          outboxItem: transitionedOutboxItem,
+          snapshot: nextSnapshot,
+          workflowRun,
+        });
+      }
+
       const channelWorkflowAgentManagementReceiptMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/agent-management-receipts\/([^/]+)$/,
       );

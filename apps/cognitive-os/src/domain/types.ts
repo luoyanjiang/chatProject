@@ -1549,6 +1549,7 @@ export interface AuditEvent {
     | 'channel_workflow.agent_evaluation_collected'
     | 'channel_workflow.checkpoint_decided'
     | 'channel_workflow.external_action_submitted'
+    | 'channel_workflow.external_receipt_received'
     | 'channel_workflow.form_submitted'
     | 'channel_workflow.output_routed'
     | 'channel_workflow.run_recorded'

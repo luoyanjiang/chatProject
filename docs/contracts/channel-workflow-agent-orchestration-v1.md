@@ -348,6 +348,31 @@ Rules:
 - Replaying the same actor/run/Agent evaluation is idempotent: SignalHub returns the existing evaluation audit event, external receipts, workflow run, and `idempotentReplay: true` without writing duplicate activity or outbox records.
 - SignalHub stores the rating and proposal as local workflow facts and outbox intent; canonical Agent evaluation and lifecycle truth remains outside SignalHub.
 
+### Record External Action Receipt
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/external-receipts/:outboxItemId
+```
+
+Request:
+
+```json
+{
+  "actorId": "ontocore-service",
+  "status": "accepted",
+  "externalRecordId": "ontocore-action-intent-789",
+  "resultSummary": "OntoCore 已接收动作意图，等待策略评估。"
+}
+```
+
+Rules:
+
+- The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
+- The target system must not be `agent-management`; Agent management proposals use the dedicated receipt endpoint below.
+- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or external action payload.
+- SignalHub records receipt status, refs, and audit only; the external system remains canonical for accepted records and execution truth.
+
 ### Record Agent Management Receipt
 
 ```text
@@ -383,6 +408,7 @@ channel-workflow-agent-run:{workspaceId}:{channelId}:{runId}:{stepId}:{actorId}
 channel-workflow-checkpoint:{workspaceId}:{runId}:{checkpointId}:{actorId}:{decision}
 channel-workflow-output-route:{workspaceId}:{runId}:{stepId}:{routeId}
 channel-workflow-agent-evaluation:{workspaceId}:{runId}:{agentRunId}:{actorId}
+channel-workflow-external-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
 channel-workflow-agent-management-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
 ```
 

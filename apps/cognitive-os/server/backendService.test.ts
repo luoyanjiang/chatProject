@@ -12701,6 +12701,72 @@ describe('cognitive os backend service', () => {
       targetSystem: 'ontocore',
     });
     expect(persisted.opportunities).toEqual(snapshot.opportunities);
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const receiptPayload = await readJson<{
+      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(receiptResponse);
+    const persistedAfterReceipt = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(receiptPayload.outboxItem).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: payload.externalReceipts[0].id,
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      targetSystem: 'ontocore',
+    });
+    expect(receiptPayload.outboxItem.payload.externalReceipt).toMatchObject({
+      externalRecordId: 'ontocore-action-intent-789',
+      receivedAt: '2026-06-11T10:12:00.000Z',
+      resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+      status: 'accepted',
+    });
+    expect(receiptPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.external_receipt_received',
+      metadata: expect.objectContaining({
+        externalRecordId: 'ontocore-action-intent-789',
+        outboxItemId: payload.externalReceipts[0].id,
+        receiptStatus: 'accepted',
+        targetSystem: 'ontocore',
+        workflowRunId: runPayload.run.id,
+      }),
+    });
+    expect(receiptPayload.workflowRun).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      status: 'complete',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({ status: 'complete', step: '人工确认：审阅 Agent 输出' }),
+        expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:12:00.000Z',
+          status: 'complete',
+          step: '提交 OntoCore 动作意图',
+        }),
+      ],
+    });
+    expect(receiptPayload.snapshot.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(receiptPayload.snapshot.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+    expect(persistedAfterReceipt.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterReceipt.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
   });
 
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {

@@ -153,6 +153,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs', summary: 'Run a Workflow Builder Agent step through the governed Agent Runtime boundary.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision', summary: 'Record a human checkpoint decision for a Workflow Builder Agent run.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations', summary: 'Collect SignalHub-local feedback on a Workflow Builder Agent run.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/external-receipts/:outboxItemId', summary: 'Record an external system receipt for a Workflow Builder external action intent.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-management-receipts/:outboxItemId', summary: 'Record an external Agent management receipt for a Workflow Builder Agent proposal.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },

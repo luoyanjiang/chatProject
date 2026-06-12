@@ -401,6 +401,14 @@ export interface CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse
   workflowRun: ChannelWorkflowRun;
 }
 
+export interface CognitiveOsBackendChannelWorkflowExternalReceiptResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  outboxItem: WorkflowOutboxItem;
+  workflowRun: ChannelWorkflowRun;
+}
+
 export interface CognitiveOsBackendChannelHuddleListItemsResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent?: AuditEvent;
@@ -745,6 +753,20 @@ export interface CognitiveOsBackendCommandApi {
       status: 'accepted' | 'needs_changes' | 'rejected';
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse>;
+  recordChannelWorkflowExternalReceipt: (
+    channelId: string,
+    runId: string,
+    outboxItemId: string,
+    input: {
+      actorId: string;
+      errorMessage?: string;
+      externalRecordId?: string;
+      externalUrl?: string;
+      metadata?: Record<string, unknown>;
+      resultSummary?: string;
+      status: 'accepted' | 'needs_changes' | 'rejected';
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowExternalReceiptResponse>;
   submitChannelWorkflowFormResponse: (
     channelId: string,
     runId: string,
