@@ -4691,6 +4691,102 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs published message-posted Workflow Builder triggers after channel message creation', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T14:00:00.000Z');
+    let currentTime = '2026-06-12T14:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-message-workflow-event': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-workflow-event/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '收到新消息：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-new-message-alert',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '消息发布',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T14:10:00.000Z';
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-workflow-event/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '预算委员会需要新的 ROI 证明链路。',
+      }),
+    );
+    const payload = await readJson<{
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowEvent?: {
+        createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+        idempotentReplay?: boolean;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-message-workflow-event');
+
+    expect(response.status).toBe(200);
+    expect(payload.workflowEvent?.runs).toHaveLength(1);
+    expect(payload.workflowEvent?.createdMessages).toHaveLength(1);
+    expect(payload.workflowEvent?.runs[0]).toMatchObject({
+      actorId: 'member-sales-owner',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: '消息发布',
+    });
+    expect(payload.workflowEvent?.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:message:${payload.message.id}:created`,
+        `channel-message:${payload.message.id}`,
+      ]),
+    );
+    expect(payload.workflowEvent?.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      content: '收到新消息：B2C / 销售负责人',
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.workflowEvent?.runs[0]);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.workflowEvent?.runs[0]);
+
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-workflow-event/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '预算委员会需要新的 ROI 证明链路。',
+      }),
+    );
+    const replayPayload = await readJson<{
+      workflowEvent?: {
+        idempotentReplay?: boolean;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-message-workflow-event');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.workflowEvent?.idempotentReplay).toBe(true);
+    expect(replayPayload.workflowEvent?.runs).toEqual(payload.workflowEvent?.runs);
+    expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('persists quoted channel message replies through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const quotedMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
