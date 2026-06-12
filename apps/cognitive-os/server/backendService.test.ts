@@ -12101,6 +12101,8 @@ describe('cognitive os backend service', () => {
       agentRun: { channelId?: string; id: string; inputRefs: string[]; status: string; taskKind: string };
       auditEvent: { action: string };
       createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
       workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; sourceRefs?: string[]; stepId?: string } };
       workflowRun: {
         status: string;
@@ -12144,6 +12146,61 @@ describe('cognitive os backend service', () => {
     });
     expect(persisted.agentRuntimeRuns[0]).toEqual(payload.agentRun);
     expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      agentRun: { id: string };
+      auditEvent: { action: string };
+      createdMessages: ChannelMessage[];
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; stepId?: string } };
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.agentRun).toEqual(payload.agentRun);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowAuditEvent).toEqual(payload.workflowAuditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.agentRuntimeRuns).toEqual(persisted.agentRuntimeRuns);
+    expect(persistedAfterReplay.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterReplay.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+
+    currentTime = '2026-06-11T10:09:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'daily_summary',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.agentRuntimeRuns).toEqual(persisted.agentRuntimeRuns);
+    expect(persistedAfterConflict.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterConflict.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
   });
 
   it('records workflow checkpoint decisions and closes approved Agent checkpoints', async () => {

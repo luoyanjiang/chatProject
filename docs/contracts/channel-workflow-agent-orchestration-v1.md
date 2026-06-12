@@ -278,6 +278,11 @@ Response:
 }
 ```
 
+Rules:
+
+- Replaying the same actor/run/step/kind returns the existing Agent runtime run, runtime audit event, workflow audit event, created messages, workflow run, and `idempotentReplay: true`.
+- Replaying the same actor/run/step with a different Agent task kind returns `409` and leaves the existing Agent runtime run, messages, audit, and workflow run facts unchanged.
+
 ### Decide Checkpoint
 
 ```text

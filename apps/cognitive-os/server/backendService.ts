@@ -9525,6 +9525,55 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const existingWorkflowAgentAuditEvent = snapshot.auditEvents.find((event) => {
+          const metadata = isRecord(event.metadata) ? event.metadata : {};
+
+          return (
+            event.action === 'channel_workflow.agent_node_completed' &&
+            event.targetId === run.id &&
+            metadata.actorId === actor.id &&
+            metadata.stepId === agentStep.id
+          );
+        });
+
+        if (existingWorkflowAgentAuditEvent) {
+          const metadata = isRecord(existingWorkflowAgentAuditEvent.metadata)
+            ? existingWorkflowAgentAuditEvent.metadata
+            : {};
+          const existingRuntimeKind = typeof metadata.runtimeKind === 'string' ? metadata.runtimeKind : undefined;
+
+          if (existingRuntimeKind && existingRuntimeKind !== runtimeKind) {
+            return jsonResponse(
+              {
+                error: `Workflow Agent run for step ${agentStep.id} on run ${run.id} was already recorded.`,
+              },
+              409,
+            );
+          }
+
+          const existingAgentRunId = typeof metadata.agentRunId === 'string' ? metadata.agentRunId : undefined;
+          const existingAgentRun = existingAgentRunId
+            ? snapshot.agentRuntimeRuns.find((item) => item.id === existingAgentRunId)
+            : undefined;
+
+          if (existingAgentRun) {
+            const existingRuntimeAuditEvent = snapshot.auditEvents.find((event) => event.id === existingAgentRun.auditEventId);
+            const existingCreatedMessages = snapshot.channelMessages.filter((message) =>
+              existingAgentRun.outputRefs.includes(message.id),
+            );
+
+            return jsonResponse({
+              agentRun: existingAgentRun,
+              ...(existingRuntimeAuditEvent ? { auditEvent: existingRuntimeAuditEvent } : {}),
+              createdMessages: existingCreatedMessages,
+              idempotentReplay: true,
+              snapshot,
+              workflowAuditEvent: existingWorkflowAgentAuditEvent,
+              workflowRun: run,
+            });
+          }
+        }
+
         const eventTime = now();
 
         try {
@@ -9567,6 +9616,7 @@ export function createCognitiveOsBackendService(
             actor: actor.name,
             createdAt: eventTime,
             metadata: {
+              actorId: actor.id,
               agentRunId: agentRun.id,
               runtimeKind,
               sourceRefs: workflowSourceRefs,
