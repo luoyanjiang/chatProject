@@ -3,7 +3,7 @@ import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilde
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
-import type { ChannelWorkflowStepDetail } from '../domain/types';
+import type { ChannelWorkflowRunStatus, ChannelWorkflowStepDetail } from '../domain/types';
 import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
@@ -142,10 +142,10 @@ export function AppChannelsRoute({
       : undefined;
   const handleRecordWorkflowRun =
     commandApi && workflowDraftActor
-      ? async (draftId: string) => {
+      ? async (draftId: string, status: ChannelWorkflowRunStatus = 'complete') => {
           const response = await commandApi.recordChannelWorkflowRun(channelWorkspace.channel.id, draftId, {
             actorId: workflowDraftActor.id,
-            status: 'complete',
+            status,
           });
           snapshotState.applySnapshotToState(response.snapshot);
         }

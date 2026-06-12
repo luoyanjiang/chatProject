@@ -231,6 +231,17 @@ const workflowAgentEvaluationRatingLabels: Record<string, string> = {
   reusable: '可复用',
 };
 
+const workflowRuntimeStepTypes = new Set<ChannelWorkflowStepDetail['type']>([
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
+]);
+
+const getWorkflowTestRunStatus = (draft: ChannelWorkflowDraft): ChannelWorkflowRunStatus =>
+  draft.stepDetails?.some((step) => workflowRuntimeStepTypes.has(step.type)) ? 'in_progress' : 'complete';
+
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
@@ -787,7 +798,7 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     setWorkflowActivityStatus('正在记录测试运行...');
-    Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, 'complete'))
+    Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, getWorkflowTestRunStatus(latestWorkflowDraft)))
       .then(() => setWorkflowActivityStatus('测试运行已记录'))
       .catch(() => setWorkflowActivityStatus('测试运行记录失败，请稍后重试'));
   };
