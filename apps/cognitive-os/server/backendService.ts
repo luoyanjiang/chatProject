@@ -10491,6 +10491,31 @@ export function createCognitiveOsBackendService(
           request,
         });
         const receiptStatus = body.status;
+        const existingExternalReceipt = isRecord(outboxItem.payload.externalReceipt)
+          ? outboxItem.payload.externalReceipt
+          : undefined;
+
+        if (existingExternalReceipt?.status === receiptStatus) {
+          const existingAuditEvent = snapshot.auditEvents.find((event) => {
+            const metadata = isRecord(event.metadata) ? event.metadata : {};
+
+            return (
+              event.action === 'channel_workflow.external_receipt_received' &&
+              event.targetId === run.id &&
+              metadata.outboxItemId === outboxItem.id &&
+              metadata.receiptStatus === receiptStatus
+            );
+          });
+
+          return jsonResponse({
+            ...(existingAuditEvent ? { auditEvent: existingAuditEvent } : {}),
+            idempotentReplay: true,
+            outboxItem,
+            snapshot,
+            workflowRun: run,
+          });
+        }
+
         const resultSummary = typeof body.resultSummary === 'string' ? body.resultSummary.trim() : undefined;
         const errorMessage = typeof body.errorMessage === 'string' ? body.errorMessage.trim() : undefined;
         const externalRecordId = typeof body.externalRecordId === 'string' ? body.externalRecordId.trim() : undefined;

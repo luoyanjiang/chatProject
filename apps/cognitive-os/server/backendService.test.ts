@@ -12717,7 +12717,8 @@ describe('cognitive os backend service', () => {
       ),
     );
     const receiptPayload = await readJson<{
-      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
       outboxItem: WorkflowOutboxItem;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
       workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
@@ -12767,6 +12768,41 @@ describe('cognitive os backend service', () => {
     expect(receiptPayload.snapshot.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
     expect(persistedAfterReceipt.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
     expect(persistedAfterReceipt.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+
+    currentTime = '2026-06-11T10:13:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'ontocore-action-intent-789',
+          resultSummary: 'OntoCore 已接收动作意图，等待策略评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.outboxItem).toEqual(receiptPayload.outboxItem);
+    expect(replayPayload.auditEvent).toEqual(receiptPayload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(receiptPayload.workflowRun);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === receiptPayload.auditEvent.id)).toHaveLength(
+      1,
+    );
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === receiptPayload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
   });
 
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {

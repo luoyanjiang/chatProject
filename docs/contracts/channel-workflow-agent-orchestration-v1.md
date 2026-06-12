@@ -371,6 +371,7 @@ Rules:
 - The target system must not be `agent-management`; Agent management proposals use the dedicated receipt endpoint below.
 - `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
 - `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or external action payload.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
 - SignalHub records receipt status, refs, and audit only; the external system remains canonical for accepted records and execution truth.
 
 ### Record Agent Management Receipt
