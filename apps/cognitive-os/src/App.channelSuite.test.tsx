@@ -462,8 +462,21 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
+    );
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      '优先识别预算委员会、ROI、反证和下一步验证动作。',
+    );
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
     expect(await within(agentWorkspace).findByText('预算分析 Agent')).toBeTruthy();
+    expect(within(agentWorkspace).getByText('ROI 证据链分析')).toBeTruthy();
+    expect(within(agentWorkspace).getAllByText('中期 + 长期').length).toBeGreaterThan(1);
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
@@ -481,6 +494,17 @@ describe('App channel collaboration suite', () => {
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
+    );
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      '优先识别预算委员会、ROI、反证和下一步验证动作。',
+    );
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
 
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
@@ -489,11 +513,29 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        managedAgents?: Array<{ endpoint?: string; name?: string; source?: string }>;
+        agentSkills?: Array<{ allowedTaskKinds?: string[]; name?: string; promptSnippet?: string }>;
+        managedAgents?: Array<{
+          endpoint?: string;
+          memoryPolicy?: { writeHorizon?: string };
+          name?: string;
+          promptTemplate?: string;
+          skillIds?: string[];
+          source?: string;
+        }>;
       };
       expect(saved.managedAgents?.map((agent) => agent.name)).toEqual(
         expect.arrayContaining(['预算分析 Agent', '外部客服洞察 Agent']),
       );
+      const budgetAgent = saved.managedAgents?.find((agent) => agent.name === '预算分析 Agent');
+      expect(budgetAgent).toMatchObject({
+        memoryPolicy: { writeHorizon: 'both' },
+        promptTemplate: expect.stringContaining('中长期记忆'),
+      });
+      expect(budgetAgent?.skillIds?.length).toBe(1);
+      expect(saved.agentSkills?.find((skill) => skill.name === 'ROI 证据链分析')).toMatchObject({
+        allowedTaskKinds: ['discussion_intervention'],
+        promptSnippet: expect.stringContaining('预算委员会'),
+      });
       expect(saved.managedAgents?.find((agent) => agent.name === '外部客服洞察 Agent')).toMatchObject({
         endpoint: 'https://agent.example.com/hook',
         source: 'external',

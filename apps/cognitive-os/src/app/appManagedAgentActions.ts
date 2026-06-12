@@ -4,6 +4,7 @@ import type {
   CognitiveOsBackendResourceApi,
 } from '../domain/backendApi';
 import type {
+  AgentSkillDefinition,
   AuditEvent,
   ManagedAgentDefinition,
 } from '../domain/types';
@@ -14,6 +15,7 @@ interface CreateManagedAgentActionsOptions {
   apiMode: CognitiveOsApiMode;
   managedAgents: ManagedAgentDefinition[];
   resourceApi?: CognitiveOsBackendResourceApi;
+  setAgentSkills: (updater: (current: AgentSkillDefinition[]) => AgentSkillDefinition[]) => void;
   setManagedAgents: (updater: (current: ManagedAgentDefinition[]) => ManagedAgentDefinition[]) => void;
 }
 
@@ -25,6 +27,7 @@ export function createManagedAgentActions({
   apiMode,
   managedAgents,
   resourceApi,
+  setAgentSkills,
   setManagedAgents,
 }: CreateManagedAgentActionsOptions) {
   const upsertManagedAgentResource = (agent: ManagedAgentDefinition, operation: string) => {
@@ -41,6 +44,26 @@ export function createManagedAgentActions({
           operation,
           resourceId: agent.id,
           resourceTable: 'managed_agents',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const upsertAgentSkillResource = (skill: AgentSkillDefinition, operation: string) => {
+    if (!resourceApi || apiMode.mode !== 'backend') {
+      return;
+    }
+
+    void resourceApi.upsertResource('agent_skills', skill, skill.id).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation,
+          resourceId: skill.id,
+          resourceTable: 'agent_skills',
         }),
         { openPanel: true },
       );
@@ -77,6 +100,18 @@ export function createManagedAgentActions({
     upsertManagedAgentResource(createdAgent, '创建托管 Agent');
   };
 
+  const handleCreateConfiguredManagedAgent = (
+    agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
+    skills: AgentSkillDefinition[] = [],
+  ) => {
+    setAgentSkills((current) => [
+      ...skills,
+      ...current.filter((skill) => !skills.some((nextSkill) => nextSkill.id === skill.id)),
+    ]);
+    skills.forEach((skill) => upsertAgentSkillResource(skill, '创建本地 Agent Skill'));
+    handleCreateManagedAgent(agent);
+  };
+
   const handleToggleManagedAgentStatus = (agentId: string) => {
     const currentAgent = managedAgents.find((agent) => agent.id === agentId);
     if (!currentAgent) {
@@ -97,7 +132,7 @@ export function createManagedAgentActions({
   };
 
   return {
-    handleCreateManagedAgent,
+    handleCreateManagedAgent: handleCreateConfiguredManagedAgent,
     handleRemoveManagedAgent,
     handleToggleManagedAgentStatus,
   };

@@ -5,10 +5,34 @@ import type {
   AgentModelRoute,
   AgentModelServiceCredential,
 } from '../domain/agentModelSettings';
-import type { AgentRoleTemplate, ManagedAgentDefinition } from '../domain/types';
+import type {
+  AgentMemoryHorizon,
+  AgentRoleTemplate,
+  AgentSkillDefinition,
+  ManagedAgentDefinition,
+} from '../domain/types';
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 
+const defaultPromptTemplate = '你是 SignalHub 本地 Agent，请基于可见上下文、技能和中长期记忆给出可审阅输出。';
+
+const localAgentSkillId = (agentName: string, skillName: string) =>
+  `agent-skill-${agentName}-${skillName}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'agent-skill-local';
+
+const memoryWriteHorizonLabel = (horizon: AgentMemoryHorizon | 'both' | undefined) => {
+  if (horizon === 'both') {
+    return '中期 + 长期';
+  }
+  if (horizon === 'long') {
+    return '长期';
+  }
+  return '中期';
+};
+
 export function AgentManagementView({
+  agentSkills,
   agentModelProviders,
   agentModelRoutes,
   agentRoleTemplates,
@@ -18,12 +42,16 @@ export function AgentManagementView({
   onRemoveManagedAgent,
   onToggleManagedAgentStatus,
 }: {
+  agentSkills: AgentSkillDefinition[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   agentRoleTemplates: AgentRoleTemplate[];
   managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
-  onCreateManagedAgent: (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => void;
+  onCreateManagedAgent: (
+    agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
+    skills?: AgentSkillDefinition[],
+  ) => void;
   onRemoveManagedAgent: (agentId: string) => void;
   onToggleManagedAgentStatus: (agentId: string) => void;
 }) {
@@ -32,6 +60,11 @@ export function AgentManagementView({
   const [agentScope, setAgentScope] = useState('当前工作区');
   const [agentTemplateName, setAgentTemplateName] = useState(defaultTemplate?.name ?? '');
   const [agentMode, setAgentMode] = useState<AgentRoleTemplate['defaultMode']>(defaultTemplate?.defaultMode ?? '协作');
+  const [agentPromptTemplate, setAgentPromptTemplate] = useState(defaultPromptTemplate);
+  const [agentSkillName, setAgentSkillName] = useState('');
+  const [agentSkillPromptSnippet, setAgentSkillPromptSnippet] = useState('');
+  const [agentMemoryWriteHorizon, setAgentMemoryWriteHorizon] =
+    useState<AgentMemoryHorizon | 'both'>('medium');
   const [externalAgentName, setExternalAgentName] = useState('');
   const [externalAgentEndpoint, setExternalAgentEndpoint] = useState('');
   const [externalAgentSecretRef, setExternalAgentSecretRef] = useState('');
@@ -56,16 +89,49 @@ export function AgentManagementView({
       return;
     }
 
+    const skillName = agentSkillName.trim();
+    const skillPromptSnippet = agentSkillPromptSnippet.trim();
+    const createdSkill =
+      skillName && skillPromptSnippet
+        ? {
+            id: localAgentSkillId(agentName, skillName),
+            allowedTaskKinds: ['discussion_intervention'],
+            description: `供 ${agentName.trim()} 在频道讨论和工作流 Agent 节点中使用的本地技能。`,
+            name: skillName,
+            promptSnippet: skillPromptSnippet,
+            sourceRefs: [`agent-skill:${localAgentSkillId(agentName, skillName)}`],
+          } satisfies AgentSkillDefinition
+        : undefined;
+
     onCreateManagedAgent({
+      contextPolicy: {
+        includeChannelMessages: true,
+        includeMemories: true,
+        maxMessages: 6,
+        memoryHorizons: ['medium', 'long'],
+        sourceRefs: selectedTemplate ? [`agent-template:${selectedTemplate.id}`] : [],
+      },
+      memoryPolicy: {
+        enabled: true,
+        longTermImportanceThreshold: 0.8,
+        maxRecords: 8,
+        writeHorizon: agentMemoryWriteHorizon,
+      },
       mode: agentMode,
       name: agentName.trim(),
+      promptTemplate: agentPromptTemplate.trim() || defaultPromptTemplate,
       responsibility: selectedTemplate.responsibility,
       scope: agentScope.trim() || '当前工作区',
       source: 'internal',
+      skillIds: createdSkill ? [createdSkill.id] : [],
       templateName: selectedTemplate.name,
-    });
+    }, createdSkill ? [createdSkill] : []);
     setAgentName('');
     setAgentScope('当前工作区');
+    setAgentPromptTemplate(defaultPromptTemplate);
+    setAgentSkillName('');
+    setAgentSkillPromptSnippet('');
+    setAgentMemoryWriteHorizon('medium');
   };
 
   const importExternalAgent = (event: FormEvent<HTMLFormElement>) => {
@@ -156,6 +222,46 @@ export function AgentManagementView({
             value={agentScope}
           />
         </label>
+        <label className="channel-create-field">
+          <span>本地 Agent Prompt</span>
+          <textarea
+            aria-label="本地 Agent Prompt"
+            onChange={(event) => setAgentPromptTemplate(event.target.value)}
+            rows={3}
+            value={agentPromptTemplate}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>本地 Skill 名称</span>
+          <input
+            aria-label="本地 Skill 名称"
+            onChange={(event) => setAgentSkillName(event.target.value)}
+            placeholder="例如：ROI 证据链分析"
+            value={agentSkillName}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>本地 Skill Prompt 片段</span>
+          <textarea
+            aria-label="本地 Skill Prompt 片段"
+            onChange={(event) => setAgentSkillPromptSnippet(event.target.value)}
+            placeholder="例如：优先识别预算委员会、ROI、反证和下一步验证动作。"
+            rows={3}
+            value={agentSkillPromptSnippet}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>记忆写入策略</span>
+          <select
+            aria-label="记忆写入策略"
+            onChange={(event) => setAgentMemoryWriteHorizon(event.target.value as AgentMemoryHorizon | 'both')}
+            value={agentMemoryWriteHorizon}
+          >
+            <option value="medium">中期</option>
+            <option value="long">长期</option>
+            <option value="both">中期 + 长期</option>
+          </select>
+        </label>
         <div className="agent-template-preview">
           <strong>{selectedTemplate?.name ?? '未选择模板'}</strong>
           <span>{selectedTemplate?.responsibility ?? '选择模板后显示职责说明'}</span>
@@ -243,6 +349,9 @@ export function AgentManagementView({
                   ['来源', agent.source === 'external' ? '外部 Agent' : agent.templateName],
                   ['模式', agent.mode],
                   ['范围', agent.scope],
+                  ['Prompt', agent.promptTemplate ?? '继承默认本地 Prompt'],
+                  ['Skill', agent.skillIds?.map((skillId) => agentSkills.find((skill) => skill.id === skillId)?.name ?? skillId).join('、') || '未绑定'],
+                  ['记忆', memoryWriteHorizonLabel(agent.memoryPolicy?.writeHorizon)],
                   ['Endpoint', agent.endpoint ?? '内部模板'],
                   ['Secret', agent.credentialRef ?? '继承模型路由'],
                 ]}

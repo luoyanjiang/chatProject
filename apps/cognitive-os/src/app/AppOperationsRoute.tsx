@@ -24,6 +24,7 @@ export function AppOperationsRoute({
 }: AppOperationsRouteProps) {
   const {
     activeView,
+    agentSkills,
     agentModelDryRunResults,
     agentModelProviders,
     agentModelRoutes,
@@ -96,6 +97,7 @@ export function AppOperationsRoute({
   return (
     <OperationsAdminViews
       activeView={activeView}
+      agentSkills={agentSkills}
       agentModelDryRunResults={agentModelDryRunResults}
       agentModelProviders={agentModelProviders}
       agentModelRoutes={agentModelRoutes}

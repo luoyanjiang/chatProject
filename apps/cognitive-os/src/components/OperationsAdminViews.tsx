@@ -33,6 +33,7 @@ import type { UserChannelPreference, WorkspaceViewKey } from '../domain/workspac
 import type {
   AgentRoleTemplate,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AgentTraceProjection,
   AuditEvent,
   BackendWorkerCycleRun,
@@ -53,6 +54,7 @@ import type {
 export function OperationsAdminViews({
   activeView,
   agentModelDryRunResults,
+  agentSkills,
   agentModelProviders,
   agentModelRoutes,
   agentRoleTemplates,
@@ -121,6 +123,7 @@ export function OperationsAdminViews({
 }: {
   activeView: WorkspaceViewKey;
   agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
+  agentSkills: AgentSkillDefinition[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   agentRoleTemplates: AgentRoleTemplate[];
@@ -166,7 +169,10 @@ export function OperationsAdminViews({
     mode: ConnectorRemediationActionOptions['mode'],
     reason?: string,
   ) => void;
-  onCreateManagedAgent: (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => void;
+  onCreateManagedAgent: (
+    agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
+    skills?: AgentSkillDefinition[],
+  ) => void;
   onCreateRoleBinding: (binding: EnterpriseRoleBinding) => void;
   onDecideGovernanceApproval: (
     itemId: string,
@@ -201,6 +207,7 @@ export function OperationsAdminViews({
         agentModelProviders={agentModelProviders}
         agentModelRoutes={agentModelRoutes}
         agentRoleTemplates={agentRoleTemplates}
+        agentSkills={agentSkills}
         managedAgents={managedAgents}
         serviceCredentials={serviceCredentials}
         onCreateManagedAgent={onCreateManagedAgent}
