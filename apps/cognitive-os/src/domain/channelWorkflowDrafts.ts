@@ -5,6 +5,7 @@ import type {
   ChannelWorkflowDraft,
   ChannelWorkflowFormAnswer,
   ChannelWorkflowFormResponse,
+  ChannelWorkflowContextScope,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
@@ -62,8 +63,88 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
 ]);
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
 
+export type PersonalAgentDraftNodeType =
+  | 'context_injector'
+  | 'agent_caller'
+  | 'output_router'
+  | 'human_in_loop'
+  | 'evaluation_collector'
+  | 'persona_setter';
+
+export type PersonalAgentWorkflowDraftStatus = 'draft' | 'submitted' | 'published' | 'archived';
+export type PersonalAgentWorkflowDraftExternalSubmissionStatus =
+  | 'draft'
+  | 'ready_for_submission'
+  | 'submitted'
+  | 'published';
+
+export interface PersonalAgentWorkflowDraftNodePersona {
+  constraints: string[];
+  role: string;
+}
+
+export interface PersonalAgentWorkflowDraftNodeConfig {
+  agent?: ChannelWorkflowStepDetail['config']['agent'];
+  checkpoint?: ChannelWorkflowStepDetail['config']['checkpoint'];
+  contextScope?: ChannelWorkflowStepDetail['config']['contextScope'];
+  evaluation?: ChannelWorkflowStepDetail['config']['evaluation'];
+  humanCheckpointRequired?: boolean;
+  permissionScope?: string[];
+  persona?: PersonalAgentWorkflowDraftNodePersona;
+  riskLevel?: RiskLevel;
+  routes?: ChannelWorkflowStepDetail['config']['routes'];
+  sourceRefs?: string[];
+}
+
+export interface PersonalAgentWorkflowDraftNode {
+  config: PersonalAgentWorkflowDraftNodeConfig;
+  id: string;
+  label: string;
+  type: PersonalAgentDraftNodeType;
+}
+
+export interface PersonalAgentWorkflowDraft {
+  actorId: string;
+  channelId: string;
+  contextScope: ChannelWorkflowContextScope;
+  createdAt: string;
+  externalSubmissionReceiptId?: string;
+  externalSubmissionStatus: PersonalAgentWorkflowDraftExternalSubmissionStatus;
+  id: string;
+  nodes: PersonalAgentWorkflowDraftNode[];
+  productionAgentId?: string;
+  sourceRefs: string[];
+  status: PersonalAgentWorkflowDraftStatus;
+  title: string;
+  trigger: string;
+  updatedAt: string;
+}
+
+export interface PersonalAgentWorkflowDraftValidationError {
+  code:
+    | 'missing_trigger'
+    | 'missing_context_scope'
+    | 'missing_agent_call'
+    | 'missing_human_checkpoint'
+    | 'missing_output_route'
+    | 'missing_external_published_agent_id';
+  message: string;
+}
+
+const personalAgentDraftNodeTypes: PersonalAgentDraftNodeType[] = [
+  'context_injector',
+  'agent_caller',
+  'output_router',
+  'human_in_loop',
+  'evaluation_collector',
+  'persona_setter',
+];
+
 const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepDetail['type'] =>
   typeof value === 'string' && workflowStepDetailTypes.includes(value as ChannelWorkflowStepDetail['type']);
+
+const isPersonalAgentDraftNodeType = (value: unknown): value is PersonalAgentDraftNodeType =>
+  typeof value === 'string' && personalAgentDraftNodeTypes.includes(value as PersonalAgentDraftNodeType);
 
 const isWorkflowFormQuestionType = (value: unknown): value is (typeof workflowFormQuestionTypes)[number] =>
   typeof value === 'string' && workflowFormQuestionTypes.includes(value as (typeof workflowFormQuestionTypes)[number]);
@@ -400,6 +481,178 @@ const normalizeWorkflowEvaluationConfig = (
   return evaluationConfig;
 };
 
+const normalizePersonalAgentPersonaConfig = (value: unknown): PersonalAgentWorkflowDraftNodePersona | undefined => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const role = toTrimmedString(candidate.role);
+  const constraints = toStringArray(candidate.constraints);
+
+  if (!role && constraints.length === 0) {
+    return undefined;
+  }
+
+  return {
+    constraints,
+    role: role || '个人智能体',
+  };
+};
+
+export function normalizePersonalAgentWorkflowDraftNodes(value: unknown): PersonalAgentWorkflowDraftNode[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as {
+      config?: unknown;
+      id?: unknown;
+      label?: unknown;
+      type?: unknown;
+    };
+    const label = toTrimmedString(candidate.label);
+
+    if (!label || !isPersonalAgentDraftNodeType(candidate.type)) {
+      return [];
+    }
+
+    const configCandidate =
+      candidate.config && typeof candidate.config === 'object'
+        ? (candidate.config as Record<string, unknown>)
+        : {};
+    const riskLevel = isWorkflowRiskLevel(configCandidate.riskLevel) ? configCandidate.riskLevel : 'L1';
+    const config: PersonalAgentWorkflowDraftNodeConfig = {};
+    const contextScope = normalizeWorkflowContextScope(configCandidate.contextScope);
+    const agent = normalizeWorkflowAgentConfig(configCandidate.agent);
+    const checkpoint = normalizeWorkflowCheckpointConfig(configCandidate.checkpoint);
+    const routes = normalizeWorkflowOutputRoutes(configCandidate.routes, riskLevel);
+    const evaluation = normalizeWorkflowEvaluationConfig(configCandidate.evaluation);
+    const persona = normalizePersonalAgentPersonaConfig(configCandidate.persona);
+    const sourceRefs = toStringArray(configCandidate.sourceRefs);
+    const permissionScope = toStringArray(configCandidate.permissionScope);
+
+    if (contextScope) {
+      config.contextScope = contextScope;
+    }
+
+    if (agent) {
+      config.agent = agent;
+    }
+
+    if (checkpoint) {
+      config.checkpoint = checkpoint;
+    }
+
+    if (routes) {
+      config.routes = routes;
+    }
+
+    if (evaluation) {
+      config.evaluation = evaluation;
+    }
+
+    if (persona) {
+      config.persona = persona;
+    }
+
+    if (sourceRefs.length > 0) {
+      config.sourceRefs = sourceRefs;
+    }
+
+    if (permissionScope.length > 0) {
+      config.permissionScope = permissionScope;
+    }
+
+    config.riskLevel = riskLevel;
+    config.humanCheckpointRequired =
+      candidate.type === 'human_in_loop' ||
+      configCandidate.humanCheckpointRequired === true ||
+      Boolean(routes?.some((route) => route.requiresCheckpoint));
+
+    return [
+      {
+        config,
+        id: toTrimmedString(candidate.id) || `personal-agent-node-${candidate.type}-${index + 1}`,
+        label,
+        type: candidate.type,
+      },
+    ];
+  });
+}
+
+const hasValidContextScope = (contextScope?: ChannelWorkflowContextScope) =>
+  Boolean(
+    contextScope?.channelId &&
+      contextScope.sourceRefs.length > 0 &&
+      contextScope.permissionScope.length > 0,
+  );
+
+export function validatePersonalAgentWorkflowDraft(input: {
+  contextScope?: ChannelWorkflowContextScope;
+  externalSubmissionStatus?: PersonalAgentWorkflowDraftExternalSubmissionStatus;
+  nodes?: PersonalAgentWorkflowDraftNode[];
+  productionAgentId?: string;
+  status?: PersonalAgentWorkflowDraftStatus;
+  title?: string;
+  trigger?: string;
+}): { errors: PersonalAgentWorkflowDraftValidationError[]; isValid: boolean } {
+  const nodes = input.nodes ?? [];
+  const errors: PersonalAgentWorkflowDraftValidationError[] = [];
+
+  if (!input.trigger?.trim()) {
+    errors.push({
+      code: 'missing_trigger',
+      message: '个人智能体草稿需要声明触发器。',
+    });
+  }
+
+  if (!hasValidContextScope(input.contextScope)) {
+    errors.push({
+      code: 'missing_context_scope',
+      message: '个人智能体草稿需要声明上下文来源、来源引用和权限范围。',
+    });
+  }
+
+  if (!nodes.some((node) => node.type === 'agent_caller' && node.config.agent)) {
+    errors.push({
+      code: 'missing_agent_call',
+      message: '个人智能体草稿需要至少一个 Agent 调用节点。',
+    });
+  }
+
+  if (!nodes.some((node) => node.type === 'human_in_loop' || node.config.humanCheckpointRequired === true)) {
+    errors.push({
+      code: 'missing_human_checkpoint',
+      message: '个人智能体草稿需要至少一个人工确认节点。',
+    });
+  }
+
+  if (!nodes.some((node) => node.type === 'output_router' && (node.config.routes?.length ?? 0) > 0)) {
+    errors.push({
+      code: 'missing_output_route',
+      message: '个人智能体草稿需要至少一个输出路由节点。',
+    });
+  }
+
+  if (input.status === 'published' && !input.productionAgentId?.trim()) {
+    errors.push({
+      code: 'missing_external_published_agent_id',
+      message: '没有外部 Agent 管理系统返回的生产 Agent ID 时，SignalHub 不能标记为已发布。',
+    });
+  }
+
+  return {
+    errors,
+    isValid: errors.length === 0,
+  };
+}
+
 export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWorkflowStepDetail[] {
   if (!Array.isArray(value)) {
     return [];
@@ -575,6 +828,102 @@ export function buildChannelWorkflowDraftSave({
   };
 
   return { auditEvent, draft };
+}
+
+export function buildPersonalAgentWorkflowDraftSave({
+  actor,
+  channel,
+  contextScope,
+  existingDrafts = [],
+  externalSubmissionReceiptId,
+  nodes,
+  now = new Date(0).toISOString(),
+  productionAgentId,
+  requestedStatus = 'draft',
+  title,
+  trigger,
+}: {
+  actor: ChannelMember;
+  channel: Channel;
+  contextScope: ChannelWorkflowContextScope;
+  existingDrafts?: PersonalAgentWorkflowDraft[];
+  externalSubmissionReceiptId?: string;
+  nodes: PersonalAgentWorkflowDraftNode[];
+  now?: string;
+  productionAgentId?: string;
+  requestedStatus?: PersonalAgentWorkflowDraftStatus;
+  title: string;
+  trigger: string;
+}): {
+  auditEvent: AuditEvent;
+  draft: PersonalAgentWorkflowDraft;
+  validationErrors: PersonalAgentWorkflowDraftValidationError[];
+} {
+  const normalizedTitle = title.trim() || `${channel.name} 个人智能体草稿`;
+  const normalizedTrigger = trigger.trim();
+  const normalizedContextScope = normalizeWorkflowContextScope(contextScope) ?? {
+    channelId: channel.id,
+    permissionScope: [],
+    sourceRefs: [],
+  };
+  const normalizedNodes = normalizePersonalAgentWorkflowDraftNodes(nodes);
+  const normalizedProductionAgentId = productionAgentId?.trim();
+  const canPublish = requestedStatus === 'published' && Boolean(normalizedProductionAgentId);
+  const storedStatus: PersonalAgentWorkflowDraftStatus = canPublish ? 'published' : 'draft';
+  const externalSubmissionStatus: PersonalAgentWorkflowDraftExternalSubmissionStatus =
+    canPublish ? 'published' : externalSubmissionReceiptId ? 'submitted' : 'draft';
+  const sourceRefs = uniqueStrings([
+    `channel:${channel.id}`,
+    `channel-member:${actor.id}`,
+    ...normalizedContextScope.sourceRefs,
+  ]);
+  const draftId = `personal-agent-draft-${channel.id}-${compactDraftIdPart(normalizedTitle)}`;
+  const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
+  const draft: PersonalAgentWorkflowDraft = {
+    actorId: actor.id,
+    channelId: channel.id,
+    contextScope: normalizedContextScope,
+    createdAt: existingDraft?.createdAt ?? now,
+    externalSubmissionReceiptId,
+    externalSubmissionStatus,
+    id: draftId,
+    nodes: normalizedNodes,
+    productionAgentId: normalizedProductionAgentId,
+    sourceRefs,
+    status: storedStatus,
+    title: normalizedTitle,
+    trigger: normalizedTrigger,
+    updatedAt: now,
+  };
+  const validation = validatePersonalAgentWorkflowDraft(draft);
+  const validationErrors = validation.errors.filter(
+    (error) => error.code !== 'missing_external_published_agent_id',
+  );
+  const auditEvent: AuditEvent = {
+    id: `audit-personal-agent-draft-created-${draft.id}-${compactAuditIdPart(now)}`,
+    action: 'personal_agent.draft_created',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      externalSubmissionStatus,
+      nodeCount: normalizedNodes.length,
+      nodeTypes: uniqueStrings(normalizedNodes.map((node) => node.type)),
+      productionAgentId: normalizedProductionAgentId,
+      requestedStatus,
+      sourceRefs,
+      storedStatus,
+      validationErrorCodes: validationErrors.map((error) => error.code),
+    },
+    summary: `${actor.name}保存 ${normalizedTitle}。`,
+    targetId: draft.id,
+    targetType: 'PersonalAgentWorkflowDraft',
+  };
+
+  return {
+    auditEvent,
+    draft,
+    validationErrors,
+  };
 }
 
 const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'workflow_error', 'canceled']);

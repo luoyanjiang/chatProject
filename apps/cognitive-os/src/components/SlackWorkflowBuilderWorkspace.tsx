@@ -28,6 +28,7 @@ import type {
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
+import { PersonalAgentBuilderView } from './PersonalAgentBuilderView';
 
 const workflowBuilderTriggerOptions = [
   '从链接启动',
@@ -2002,42 +2003,43 @@ export function SlackWorkflowBuilderWorkspace({
         </header>
         {activeWorkflowBuilderView === 'activity' ? renderWorkflowActivityLog() : (
           <div className="slack-workflow-builder-canvas">
-          <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
-            <div className="slack-workflow-builder-card-heading">
-              <span>触发器</span>
-              <h2>选择工作流程开始方式</h2>
-            </div>
-            <div className="channel-workflow-trigger-grid">
-              {workflowBuilderTriggerOptions.map((trigger) => (
-                <button
-                  className={selectedWorkflowBuilderTrigger === trigger ? 'active' : undefined}
-                  key={trigger}
-                  onClick={() => setSelectedWorkflowBuilderTrigger(trigger)}
-                  type="button"
-                >
-                  {trigger}
-                </button>
-              ))}
-            </div>
-            <p className="channel-tool-draft-status">已选择触发器：{selectedWorkflowBuilderTrigger}</p>
-          </section>
-          <section className="slack-workflow-builder-card" aria-label="工作流程步骤">
-            <div className="slack-workflow-builder-card-heading">
-              <span>步骤</span>
-              <h2>频道自动化动作</h2>
-            </div>
-            <ol className="channel-workflow-step-list">
-              {workflowBuilderSteps.map((step, index) => (
-                <li key={`${step}-${index}`}>
-                  <span>{index + 1}</span>
-                  <strong>{step}</strong>
-                </li>
-              ))}
-            </ol>
-            {workflowBuilderSaveStatus && (
-              <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
-            )}
-          </section>
+            <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
+              <div className="slack-workflow-builder-card-heading">
+                <span>触发器</span>
+                <h2>选择工作流程开始方式</h2>
+              </div>
+              <div className="channel-workflow-trigger-grid">
+                {workflowBuilderTriggerOptions.map((trigger) => (
+                  <button
+                    className={selectedWorkflowBuilderTrigger === trigger ? 'active' : undefined}
+                    key={trigger}
+                    onClick={() => setSelectedWorkflowBuilderTrigger(trigger)}
+                    type="button"
+                  >
+                    {trigger}
+                  </button>
+                ))}
+              </div>
+              <p className="channel-tool-draft-status">已选择触发器：{selectedWorkflowBuilderTrigger}</p>
+            </section>
+            <section className="slack-workflow-builder-card" aria-label="工作流程步骤">
+              <div className="slack-workflow-builder-card-heading">
+                <span>步骤</span>
+                <h2>频道自动化动作</h2>
+              </div>
+              <ol className="channel-workflow-step-list">
+                {workflowBuilderSteps.map((step, index) => (
+                  <li key={`${step}-${index}`}>
+                    <span>{index + 1}</span>
+                    <strong>{step}</strong>
+                  </li>
+                ))}
+              </ol>
+              {workflowBuilderSaveStatus && (
+                <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
+              )}
+            </section>
+            <PersonalAgentBuilderView fallbackChannel={{ id: channelId, name: channelName }} />
           </div>
         )}
       </section>

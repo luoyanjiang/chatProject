@@ -676,12 +676,14 @@ git commit -m "Add SignalHub agent marketplace surface"
 
 **Files:**
 - Create: `apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx`
+- Modify: `apps/cognitive-os/src/components/AgentManagementView.tsx`
 - Modify: `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx`
 - Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts`
 - Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 
-- [ ] **Step 1: Write failing workflow draft tests**
+- [x] **Step 1: Write failing workflow draft tests**
 
 Tests:
 
@@ -690,7 +692,7 @@ it('stores personal agent workflow drafts without publishing production agents')
 it('validates personal agent drafts require trigger context agent call human checkpoint and output route')
 ```
 
-- [ ] **Step 2: Add draft-only node types**
+- [x] **Step 2: Add draft-only node types**
 
 Add SignalHub-local workflow node types:
 
@@ -713,7 +715,7 @@ Validation rules:
 - A draft can be submitted to external agent management.
 - A draft cannot mark itself as production-published without an external returned agent id.
 
-- [ ] **Step 3: Implement builder UI**
+- [x] **Step 3: Implement builder UI**
 
 Flow:
 
@@ -740,7 +742,7 @@ Buttons:
 
 Do not use `发布生产 Agent` unless external receipt exists.
 
-- [ ] **Step 4: Add sandbox test run state**
+- [x] **Step 4: Add sandbox test run state**
 
 Render sandbox results as:
 
@@ -753,7 +755,7 @@ validation errors
 evaluation collection preview
 ```
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 npm test -- src/domain/channelWorkflowDrafts.test.ts
@@ -762,10 +764,10 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "personal agent"
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
-git add apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/domain/channelWorkflowDrafts.ts apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx
+git add apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx apps/cognitive-os/src/components/AgentManagementView.tsx apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/domain/channelWorkflowDrafts.ts apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Add personal agent workflow draft builder"
 ```
 

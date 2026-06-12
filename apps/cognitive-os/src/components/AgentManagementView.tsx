@@ -15,6 +15,7 @@ import type {
   ManagedAgentDefinition,
 } from '../domain/types';
 import { AgentMarketplaceView } from './AgentMarketplaceView';
+import { PersonalAgentBuilderView } from './PersonalAgentBuilderView';
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 
 const defaultPromptTemplate = '你是 SignalHub 本地 Agent，请基于可见上下文、技能和中长期记忆给出可审阅输出。';
@@ -291,6 +292,8 @@ export function AgentManagementView({
         channels={channels}
         managedAgents={managedAgents}
       />
+
+      <PersonalAgentBuilderView channels={channels} />
 
       <form className="panel agent-management-form" aria-label="创建个人智能体草稿" onSubmit={createManagedAgent}>
         <PanelHeader icon={Plus} title="创建个人智能体草稿" detail="从内置角色模板创建可邀请的协作 Agent 草稿" />
