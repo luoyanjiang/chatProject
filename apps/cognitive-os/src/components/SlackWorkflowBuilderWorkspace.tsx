@@ -87,11 +87,12 @@ const workflowBuilderMessageVariables = [
 ] as const;
 
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
-  annual: '每年',
   daily: '每天',
   hourly: '每小时',
+  monthly: '每月',
   once: '仅一次',
   weekly: '每周',
+  yearly: '每年',
 };
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
@@ -1583,7 +1584,8 @@ export function SlackWorkflowBuilderWorkspace({
                       <option value="hourly">每小时</option>
                       <option value="daily">每天</option>
                       <option value="weekly">每周</option>
-                      <option value="annual">每年</option>
+                      <option value="monthly">每月</option>
+                      <option value="yearly">每年</option>
                     </select>
                   </label>
                   <label>

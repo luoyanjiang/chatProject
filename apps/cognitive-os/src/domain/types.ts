@@ -263,7 +263,7 @@ export interface ChannelHuddleNote {
   updatedAt: string;
 }
 
-export type ChannelWorkflowScheduleFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'annual';
+export type ChannelWorkflowScheduleFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface ChannelWorkflowScheduleConfig {
   daysOfWeek?: number[];

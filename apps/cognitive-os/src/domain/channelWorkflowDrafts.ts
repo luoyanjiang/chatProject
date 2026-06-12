@@ -78,7 +78,8 @@ const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] 
   'hourly',
   'daily',
   'weekly',
-  'annual',
+  'monthly',
+  'yearly',
 ];
 
 export type PersonalAgentDraftNodeType =
@@ -297,7 +298,15 @@ export const isChannelWorkflowScheduleDue = (
     return false;
   }
 
-  if (schedule.frequency === 'annual') {
+  if (schedule.frequency === 'monthly') {
+    const monthDiff =
+      (scheduledAt.getUTCFullYear() - startAt.getUTCFullYear()) * 12 +
+      (scheduledAt.getUTCMonth() - startAt.getUTCMonth());
+
+    return scheduledAt.getUTCDate() === startAt.getUTCDate() && monthDiff % interval === 0;
+  }
+
+  if (schedule.frequency === 'yearly') {
     const yearDiff = scheduledAt.getUTCFullYear() - startAt.getUTCFullYear();
 
     return (

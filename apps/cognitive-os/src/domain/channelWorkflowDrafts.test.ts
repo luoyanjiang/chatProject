@@ -110,9 +110,23 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T12:20:00.000Z')).toBe(false);
   });
 
-  it('matches annual scheduled Workflow Builder ticks by month, day, time and interval', () => {
+  it('matches monthly scheduled Workflow Builder ticks by month interval, day and time', () => {
     const schedule = {
-      frequency: 'annual' as const,
+      frequency: 'monthly' as const,
+      interval: 2,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-12T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T12:10:00.000Z')).toBe(false);
+  });
+
+  it('matches yearly scheduled Workflow Builder ticks by month, day, time and interval', () => {
+    const schedule = {
+      frequency: 'yearly' as const,
       interval: 1,
       startAt: '2026-06-12T11:10:00.000Z',
       timezone: 'Asia/Shanghai',
