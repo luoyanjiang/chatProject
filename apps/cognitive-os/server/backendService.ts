@@ -2088,6 +2088,41 @@ const workflowOutboxReplayableStatuses = new Set<WorkflowOutboxItem['status']>([
   'dead_letter',
 ]);
 
+const buildWorkflowOutboxReplayPayload = (item: WorkflowOutboxItem): WorkflowOutboxItem['payload'] => {
+  if (item.kind !== 'external_action' || item.sourceType !== 'ChannelWorkflowRun') {
+    return item.payload;
+  }
+
+  const { agentManagementReceipt, externalReceipt, ...payload } = item.payload;
+  const replayReceiptHistory = Array.isArray(payload.replayReceiptHistory)
+    ? payload.replayReceiptHistory.filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    : [];
+
+  if (isRecord(externalReceipt)) {
+    replayReceiptHistory.push({
+      recordedAt: typeof externalReceipt.receivedAt === 'string' ? externalReceipt.receivedAt : item.updatedAt,
+      receipt: externalReceipt,
+      type: 'externalReceipt',
+    });
+  }
+
+  if (isRecord(agentManagementReceipt)) {
+    replayReceiptHistory.push({
+      recordedAt:
+        typeof agentManagementReceipt.receivedAt === 'string' ? agentManagementReceipt.receivedAt : item.updatedAt,
+      receipt: agentManagementReceipt,
+      type: 'agentManagementReceipt',
+    });
+  }
+
+  return replayReceiptHistory.length > 0
+    ? {
+        ...payload,
+        replayReceiptHistory,
+      }
+    : payload;
+};
+
 const replayWorkflowOutboxItemForOperations = ({
   actor,
   item,
@@ -2114,6 +2149,7 @@ const replayWorkflowOutboxItemForOperations = ({
     lastErrorMessage: undefined,
     leaseExpiresAt: undefined,
     nextAttemptAt: now,
+    payload: buildWorkflowOutboxReplayPayload(item),
     previousStatus: item.status,
     replayCount: (item.replayCount ?? 0) + 1,
     replayReason: reason,
@@ -2121,6 +2157,65 @@ const replayWorkflowOutboxItemForOperations = ({
     replayedBy: actor,
     status: 'queued',
     updatedAt: now,
+  };
+};
+
+const restoreChannelWorkflowRunForExternalReceiptReplay = ({
+  item,
+  snapshot,
+}: {
+  item: WorkflowOutboxItem;
+  snapshot: CognitiveOsSnapshot;
+}): CognitiveOsSnapshot['channelWorkflowRuns'][number] | undefined => {
+  if (item.kind !== 'external_action' || item.sourceType !== 'ChannelWorkflowRun') {
+    return undefined;
+  }
+
+  const run = snapshot.channelWorkflowRuns.find((candidate) => candidate.id === item.sourceId);
+
+  if (!run) {
+    return undefined;
+  }
+
+  const draft = snapshot.channelWorkflowDrafts.find((candidate) => candidate.id === run.draftId);
+  const payloadStepLabel =
+    typeof item.payload.workflowStepLabel === 'string' && item.payload.workflowStepLabel.trim().length > 0
+      ? item.payload.workflowStepLabel.trim()
+      : undefined;
+  const externalStepLabels = new Set(
+    uniqueStrings([
+      ...(payloadStepLabel ? [payloadStepLabel] : []),
+      ...(draft?.stepDetails ?? []).filter((step) => step.type === 'external_action_request').map((step) => step.label),
+    ]),
+  );
+  const matchesExternalStep = (stepLabel: string) =>
+    externalStepLabels.size > 0
+      ? externalStepLabels.has(stepLabel) ||
+        Array.from(externalStepLabels).some((label) => stepLabel.startsWith(`${label}：`))
+      : run.stepResults.some(
+          (stepResult) =>
+            stepResult.step === stepLabel &&
+            stepResult.status !== 'complete' &&
+            stepResult.status !== 'skipped',
+        );
+
+  const nextStepResults = run.stepResults.map((stepResult) =>
+    matchesExternalStep(stepResult.step)
+      ? {
+          step: stepResult.step,
+          status: 'waiting_external_receipt' as const,
+        }
+      : stepResult,
+  );
+
+  return {
+    ...run,
+    completedAt: undefined,
+    failureReason: undefined,
+    retryAvailable: false,
+    sourceRefs: uniqueStrings([...run.sourceRefs, `workflow-outbox:${item.id}`]),
+    status: 'in_progress',
+    stepResults: nextStepResults,
   };
 };
 
@@ -10770,6 +10865,7 @@ export function createCognitiveOsBackendService(
             routeId: receipt.routeId,
             sourceRefs: receipt.sourceRefs,
             workflowDraftId: draft.id,
+            ...(externalActionStep?.label ? { workflowStepLabel: externalActionStep.label } : {}),
             workflowRunId: run.id,
           },
           sourceId: run.id,
@@ -10786,6 +10882,22 @@ export function createCognitiveOsBackendService(
               ? {
                   completedAt: eventTime,
                   status: 'complete' as const,
+                  step: stepResult.step,
+                }
+              : stepResult,
+          );
+        }
+
+        if (decision === 'approved' && externalReceipts.length > 0 && externalActionStep) {
+          const matchesExternalActionStep = (stepName: string) =>
+            stepName === externalActionStep.label || stepName.startsWith(`${externalActionStep.label}：`);
+
+          nextStepResults = nextStepResults.map((stepResult) =>
+            matchesExternalActionStep(stepResult.step) &&
+            stepResult.status !== 'complete' &&
+            stepResult.status !== 'skipped'
+              ? {
+                  status: 'waiting_external_receipt' as const,
                   step: stepResult.step,
                 }
               : stepResult,
@@ -11405,20 +11517,35 @@ export function createCognitiveOsBackendService(
         const matchesExternalStep = (stepLabel: string) =>
           externalStepLabels.has(stepLabel) ||
           Array.from(externalStepLabels).some((label) => stepLabel.startsWith(`${label}：`));
-        const nextStepResults =
-          receiptStatus === 'accepted'
-            ? run.stepResults.map((stepResult) =>
-                matchesExternalStep(stepResult.step) &&
-                stepResult.status !== 'complete' &&
-                stepResult.status !== 'skipped'
-                  ? {
-                      completedAt: eventTime,
-                      status: 'complete' as const,
-                      step: stepResult.step,
-                    }
-                  : stepResult,
-              )
-            : run.stepResults;
+        const receiptFailureReason =
+          errorMessage || resultSummary || `${outboxItem.targetSystem} receipt ${receiptStatus}`;
+        const nextStepResults = run.stepResults.map((stepResult) => {
+          if (!matchesExternalStep(stepResult.step) || stepResult.status === 'complete' || stepResult.status === 'skipped') {
+            return stepResult;
+          }
+
+          if (receiptStatus === 'accepted') {
+            return {
+              completedAt: eventTime,
+              status: 'complete' as const,
+              step: stepResult.step,
+            };
+          }
+
+          if (receiptStatus === 'rejected') {
+            return {
+              error: receiptFailureReason,
+              status: 'workflow_error' as const,
+              step: stepResult.step,
+            };
+          }
+
+          return {
+            error: receiptFailureReason,
+            status: 'awaiting_user_action' as const,
+            step: stepResult.step,
+          };
+        });
         const nextWorkflowOutboxItems = [
           transitionedOutboxItem,
           ...snapshot.workflowOutboxItems.filter((item) => item.id !== transitionedOutboxItem.id),
@@ -11433,8 +11560,6 @@ export function createCognitiveOsBackendService(
             item.sourceId === run.id &&
             item.status !== 'succeeded',
         );
-        const receiptFailureReason =
-          errorMessage || resultSummary || `${outboxItem.targetSystem} receipt ${receiptStatus}`;
         const workflowRun =
           receiptStatus === 'accepted'
             ? {
@@ -16939,13 +17064,47 @@ export function createCognitiveOsBackendService(
           targetId: itemId,
           targetType: 'operations',
         };
+        const snapshot = await store.getSnapshot(workspaceId);
+        const restoredWorkflowRun = restoreChannelWorkflowRunForExternalReceiptReplay({
+          item: replayedItem,
+          snapshot,
+        });
+        const replayAuditEvent = restoredWorkflowRun
+          ? {
+              ...auditEvent,
+              metadata: {
+                ...auditEvent.metadata,
+                restoredWorkflowRunId: restoredWorkflowRun.id,
+                restoredWorkflowRunStatus: restoredWorkflowRun.status,
+              },
+            }
+          : auditEvent;
+
+        if (restoredWorkflowRun) {
+          await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            auditEvents: [
+              replayAuditEvent,
+              ...snapshot.auditEvents.filter((event) => event.id !== replayAuditEvent.id),
+            ],
+            channelWorkflowRuns: [
+              restoredWorkflowRun,
+              ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== restoredWorkflowRun.id),
+            ],
+            workflowOutboxItems: [
+              replayedItem,
+              ...snapshot.workflowOutboxItems.filter((candidate) => candidate.id !== replayedItem.id),
+            ],
+          });
+        }
 
         await resourceRepository.upsert(workspaceId, 'workflow_outbox_items', replayedItem);
-        await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+        await resourceRepository.upsert(workspaceId, 'audit_events', replayAuditEvent);
 
         return jsonResponse({
-          auditEvent,
+          auditEvent: replayAuditEvent,
           item: replayedItem,
+          ...(restoredWorkflowRun ? { workflowRun: restoredWorkflowRun } : {}),
         });
       }
 

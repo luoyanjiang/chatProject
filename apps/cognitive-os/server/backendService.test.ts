@@ -6900,6 +6900,125 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('replays a failed Channel Workflow external receipt and restores the run to waiting state', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const failedExternalReceipt: WorkflowOutboxItem = {
+      id: 'workflow-external-receipt-replay',
+      attempts: 1,
+      blockedReason: {
+        code: 'external_dependency',
+        message: 'OntoCore rejected payload shape',
+        operatorAction: 'Fix payload mapping and replay the external receipt.',
+      },
+      completedAt: '2026-06-11T10:12:00.000Z',
+      createdAt: '2026-06-11T10:09:00.000Z',
+      idempotencyKey: 'route:ontocore:replay',
+      kind: 'external_action',
+      lastErrorMessage: 'OntoCore rejected payload shape',
+      maxAttempts: 3,
+      payload: {
+        channelId: 'channel-sales',
+        operation: 'submit_action_intent',
+        routeId: 'route-ontocore-action',
+        workflowDraftId: 'draft-channel-workflow-replay',
+        workflowStepLabel: '提交 OntoCore 动作意图',
+        workflowRunId: 'run-channel-workflow-replay',
+      },
+      sourceId: 'run-channel-workflow-replay',
+      sourceType: 'ChannelWorkflowRun',
+      status: 'failed',
+      summary: 'Workflow Agent 外部动作意图等待 ontocore 回执。',
+      targetSystem: 'ontocore',
+      updatedAt: '2026-06-11T10:12:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-external-replay': {
+          ...snapshot,
+          channelWorkflowRuns: [
+            {
+              actorId: 'member-sales-owner',
+              channelId: 'channel-sales',
+              completedAt: '2026-06-11T10:12:00.000Z',
+              draftId: 'draft-channel-workflow-replay',
+              failureReason: 'OntoCore rejected payload shape',
+              id: 'run-channel-workflow-replay',
+              retryAvailable: false,
+              retryCount: 0,
+              sourceRefs: ['channel:channel-sales', 'channel-workflow-run:run-channel-workflow-replay'],
+              startedAt: '2026-06-11T10:06:00.000Z',
+              status: 'workflow_error',
+              stepResults: [
+                {
+                  completedAt: '2026-06-11T10:07:00.000Z',
+                  status: 'complete',
+                  step: '调用 Agent：市场分析 Agent',
+                },
+                {
+                  completedAt: '2026-06-11T10:09:00.000Z',
+                  status: 'complete',
+                  step: '路由 Agent 输出',
+                },
+                {
+                  error: 'OntoCore rejected payload shape',
+                  status: 'workflow_error',
+                  step: '提交 OntoCore 动作意图',
+                },
+              ],
+              title: '外部动作回执重放',
+              trigger: '从链接启动',
+            },
+          ],
+          workflowOutboxItems: [failedExternalReceipt],
+        },
+      },
+      now: () => '2026-06-11T10:20:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workflow-outbox/workflow-external-receipt-replay/retry', {
+        reason: 'OntoCore payload mapping fixed',
+        workspaceId: 'ws-channel-workflow-external-replay',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      item: WorkflowOutboxItem;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-external-replay');
+
+    expect(response.status).toBe(200);
+    expect(payload.item).toMatchObject({
+      id: 'workflow-external-receipt-replay',
+      previousStatus: 'failed',
+      replayCount: 1,
+      replayReason: 'OntoCore payload mapping fixed',
+      status: 'queued',
+    });
+    expect(payload.workflowRun?.completedAt).toBeUndefined();
+    expect(payload.workflowRun?.failureReason).toBeUndefined();
+    expect(payload.workflowRun).toMatchObject({
+      id: 'run-channel-workflow-replay',
+      status: 'in_progress',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
+        expect.objectContaining({ status: 'waiting_external_receipt', step: '提交 OntoCore 动作意图' }),
+      ],
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      restoredWorkflowRunId: 'run-channel-workflow-replay',
+      restoredWorkflowRunStatus: 'in_progress',
+    });
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.item);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.workflowRun);
+  });
+
   it('replays a dead-letter connector job through the operations endpoint and records audit', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const deadLetterJob: ProjectManagementConnectorJob = {
@@ -13179,7 +13298,7 @@ describe('cognitive os backend service', () => {
       expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
       expect.objectContaining({ status: 'complete', step: '人工确认：审阅 Agent 输出' }),
       expect.objectContaining({ status: 'complete', step: '路由 Agent 输出' }),
-      expect.objectContaining({ status: 'in_progress', step: '提交 OntoCore 动作意图' }),
+      expect.objectContaining({ status: 'waiting_external_receipt', step: '提交 OntoCore 动作意图' }),
     ]);
     expect(persisted.workflowOutboxItems[0]).toMatchObject({
       id: payload.externalReceipts[0].id,

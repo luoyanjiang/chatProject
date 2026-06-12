@@ -960,7 +960,7 @@ describe('App Slack workflow builder and huddle integration', () => {
         ),
       ).toBe(true);
     });
-    expect(within(activityLog).getByText('运行中')).toBeTruthy();
+    expect(within(activityLog).getAllByText('运行中').length).toBeGreaterThan(0);
     expect(within(activityLog).getByText('重试 1 次')).toBeTruthy();
   }, 10000);
 
@@ -1048,8 +1048,25 @@ describe('App Slack workflow builder and huddle integration', () => {
           label: '路由 Agent 输出',
           type: 'output_router',
         },
+        {
+          config: {
+            externalAction: {
+              operation: 'submit_action_intent',
+              payloadSchemaRef: 'ontocore-action-intent.v1',
+              receiptSchemaRef: 'ontocore-action-receipt.v1',
+              targetSystem: 'ontocore',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L3',
+            sourceRefs: ['channel:channel-sales'],
+          },
+          id: 'step-submit-ontocore',
+          label: '提交 OntoCore 动作意图',
+          type: 'external_action_request',
+        },
       ],
-      steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '路由 Agent 输出'],
+      steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '路由 Agent 输出', '提交 OntoCore 动作意图'],
       title: 'B2C业务 Agent 路由工作流',
       trigger: '从链接启动',
       updatedAt: '2026-06-11T15:01:00.000Z',
@@ -1068,6 +1085,7 @@ describe('App Slack workflow builder and huddle integration', () => {
         { completedAt: '2026-06-11T15:03:00.000Z', status: 'complete', step: '调用 Agent：市场分析 Agent' },
         { status: 'in_progress', step: '人工确认：审阅 Agent 输出' },
         { status: 'in_progress', step: '路由 Agent 输出' },
+        { status: 'in_progress', step: '提交 OntoCore 动作意图' },
       ],
       title: draft.title,
       trigger: draft.trigger,
@@ -1133,6 +1151,7 @@ describe('App Slack workflow builder and huddle integration', () => {
         { completedAt: '2026-06-11T15:03:00.000Z', status: 'complete', step: '调用 Agent：市场分析 Agent' },
         { completedAt: '2026-06-11T15:05:00.000Z', status: 'complete', step: '人工确认：审阅 Agent 输出' },
         { completedAt: '2026-06-11T15:05:00.000Z', status: 'complete', step: '路由 Agent 输出' },
+        { status: 'waiting_external_receipt', step: '提交 OntoCore 动作意图' },
       ],
     };
     const receipt = {
@@ -1263,6 +1282,7 @@ describe('App Slack workflow builder and huddle integration', () => {
       });
     });
     expect(await within(activityLog).findByText('已路由到 写入频道消息、创建机会草稿、提交 OntoCore 动作意图')).toBeTruthy();
+    expect(within(activityLog).getByText('等待回执')).toBeTruthy();
     expect(within(activityLog).getByText('等待 ontocore 回执')).toBeTruthy();
   }, 10000);
 
@@ -1826,7 +1846,7 @@ describe('App Slack workflow builder and huddle integration', () => {
         stepId: 'step-collect-form-opportunity',
       });
     });
-    expect(within(activityLog).getByText('完成')).toBeTruthy();
+    expect(within(activityLog).getAllByText('完成').length).toBeGreaterThan(0);
   }, 10000);
 
   it('launches channel Huddle from a modal preview without pinning the notes workbench in the message stream', async () => {
