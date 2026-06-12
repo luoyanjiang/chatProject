@@ -11046,6 +11046,57 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const webhookChannelWorkflowRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channel-workflows\/run-webhook$/,
+      );
+      if (webhookChannelWorkflowRunMatch && request.method === 'POST') {
+        const workspaceId = webhookChannelWorkflowRunMatch[1];
+        const body = (await readJsonBody<{
+          actorId?: string;
+          actorName?: string;
+          channelId?: string;
+          eventId?: string;
+          eventSourceRefs?: unknown;
+          inputVariables?: Record<string, unknown>;
+          webhookId?: string;
+        }>(request)) ?? {};
+        const webhookId = body.webhookId?.trim();
+
+        if (!webhookId) {
+          return jsonResponse({ error: 'webhookId is required.' }, 400);
+        }
+
+        const externalEventId = body.eventId?.trim() || compactResourceBatchId(now());
+        const eventSourceRefs = Array.isArray(body.eventSourceRefs)
+          ? uniqueStrings(
+              body.eventSourceRefs
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim()),
+            )
+          : [];
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        return jsonResponse(
+          await runChannelWorkflowEventTriggers({
+            actorId: body.actorId?.trim() || 'workflow-webhook',
+            actorName: body.actorName?.trim() || 'Workflow Webhook',
+            channelId: body.channelId?.trim(),
+            eventId: `webhook:${webhookId}:${externalEventId}`,
+            eventSourceRefs: uniqueStrings([
+              `channel-workflow-webhook:${webhookId}`,
+              ...(body.channelId?.trim() ? [`channel:${body.channelId.trim()}`] : []),
+              ...eventSourceRefs,
+            ]),
+            inputVariables: body.inputVariables,
+            now,
+            snapshot,
+            store,
+            trigger: 'Webhook',
+            workspaceId,
+          }),
+        );
+      }
+
       const eventChannelWorkflowRunMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channel-workflows\/run-event$/,
       );

@@ -14380,6 +14380,113 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
 
+  it('executes published Workflow Builder webhook triggers idempotently from external POST events', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T11:00:00.000Z');
+    let currentTime = '2026-06-13T11:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-webhook-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-webhook-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: 'Webhook 工作流已触发：{{channel_name}} / {{trigger_user}}',
+              sourceRefs: ['channel:channel-sales', 'workflow-template:webhook-intake'],
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-webhook-intake',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['接收外部 Webhook', '向频道发送消息'],
+        trigger: 'Webhook',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-13T11:10:00.000Z';
+    const webhookResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-webhook-runner/channel-workflows/run-webhook', {
+        actorName: 'CRM Webhook',
+        channelId: 'channel-sales',
+        eventId: 'crm-opportunity-risk-001',
+        inputVariables: {
+          'webhook.source': 'crm',
+        },
+        webhookId: 'crm-risk-intake',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(webhookResponse);
+
+    expect(webhookResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.runs[0]).toMatchObject({
+      actorId: 'workflow-webhook',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: 'Webhook',
+    });
+    expect(payload.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:webhook:crm-risk-intake:crm-opportunity-risk-001`,
+        'channel-workflow-webhook:crm-risk-intake',
+      ]),
+    );
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: 'CRM Webhook',
+      content: 'Webhook 工作流已触发：B2C / CRM Webhook',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.event_batch_recorded',
+      metadata: {
+        eventId: 'webhook:crm-risk-intake:crm-opportunity-risk-001',
+        trigger: 'Webhook',
+        triggeredDraftIds: [draftPayload.draft.id],
+      },
+      targetType: 'ChannelWorkflowEvent',
+    });
+
+    currentTime = '2026-06-13T11:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-webhook-runner/channel-workflows/run-webhook', {
+        actorName: 'CRM Webhook',
+        channelId: 'channel-sales',
+        eventId: 'crm-opportunity-risk-001',
+        webhookId: 'crm-risk-intake',
+      }),
+    );
+    const replayPayload = await readJson<{
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-webhook-runner');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.runs).toEqual(payload.runs);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

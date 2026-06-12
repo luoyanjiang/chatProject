@@ -338,6 +338,33 @@ Rules:
 - Channel invitation acceptance calls this same runner for the channel-scoped `成员加入频道` trigger. Rejecting or revoking an invitation updates the member state and audit log but does not start a workflow.
 - Channel List item updates call this same runner for the channel-scoped `List 项更新` trigger through `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId`. The event id includes the request idempotency key, so replaying the same update returns the existing workflow run without duplicating automation output.
 
+### Run Webhook Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channel-workflows/run-webhook
+```
+
+Request:
+
+```json
+{
+  "actorName": "CRM Webhook",
+  "channelId": "channel-sales",
+  "eventId": "crm-opportunity-risk-001",
+  "inputVariables": {
+    "webhook.source": "crm"
+  },
+  "webhookId": "crm-risk-intake"
+}
+```
+
+Rules:
+
+- The webhook runner executes only `published` Workflow Builder drafts whose trigger is `Webhook`.
+- `channelId` scopes the run to one channel. Omitting it allows workspace-level webhook dispatch for all matching published webhook drafts.
+- The generated event id is `webhook:{webhookId}:{eventId}`. External systems should provide stable `eventId` values so retries return the existing workflow run.
+- Source refs include `channel-workflow-webhook:{webhookId}` plus any supplied event source refs.
+
 ### Start or Queue Agent Node
 
 ```text

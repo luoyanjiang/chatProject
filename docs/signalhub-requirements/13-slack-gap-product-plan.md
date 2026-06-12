@@ -265,6 +265,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。
 - 已支持 scheduled runner 执行已实现的步骤效果：到期的 `send_message` 步骤会生成频道消息和审计 source refs，独立连接器步骤会生成 queued 外部回执并等待连接器回执。
 - 已支持后端 event runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-event` 会按 `trigger + eventId` 幂等执行已发布的非时间表工作流草稿，覆盖消息发布、成员加入频道、表情回应和 List 更新这类 Slack 式自动触发入口，并保留事件 source refs。
+- 已支持后端 webhook runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-webhook` 会按 `webhookId + eventId` 幂等执行已发布的 `Webhook` 工作流草稿，外部系统重试不会重复生成工作流输出。
 - 已支持真实频道消息创建后自动穿透频道内已发布的 `消息发布` 工作流，使用 `message:{messageId}:created` 作为事件幂等键，避免同一条消息重放时重复生成工作流输出。
 - 已支持真实频道表情添加后自动穿透频道内已发布的 `当有人使用表情回应` 工作流，移除表情只更新消息和审计，不启动工作流。
 - 已支持频道邀请被接受后自动穿透频道内已发布的 `成员加入频道` 工作流，拒绝或撤销邀请只更新成员状态和审计，不启动工作流。
