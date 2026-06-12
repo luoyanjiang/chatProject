@@ -369,8 +369,10 @@ export function SlackWorkflowBuilderWorkspace({
     useState<WorkflowBuilderModal>(null);
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
   const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
+  const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState('');
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
     useState<WorkflowBuilderScheduleFrequency>('daily');
+  const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
   const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
   const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
   const [sendMessageBody, setSendMessageBody] = useState('');
@@ -618,11 +620,25 @@ export function SlackWorkflowBuilderWorkspace({
     const startAt = Number.isNaN(startAtDate.getTime())
       ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`).toISOString()
       : startAtDate.toISOString();
+    const endAtDate = workflowScheduleEndDate
+      ? new Date(`${workflowScheduleEndDate}T${scheduleTime}:00.000Z`)
+      : undefined;
+    const endAt =
+      endAtDate && !Number.isNaN(endAtDate.getTime()) && endAtDate.getTime() >= new Date(startAt).getTime()
+        ? endAtDate.toISOString()
+        : undefined;
+    const occurrenceCountValue = Number.parseInt(workflowScheduleOccurrenceCount, 10);
+    const occurrenceCount =
+      Number.isFinite(occurrenceCountValue) && occurrenceCountValue > 0
+        ? Math.floor(occurrenceCountValue)
+        : undefined;
 
     return {
       ...(workflowScheduleFrequency === 'weekly' ? { daysOfWeek: [new Date(startAt).getUTCDay()] } : {}),
+      ...(endAt ? { endAt } : {}),
       frequency: workflowScheduleFrequency,
       interval: 1,
+      ...(occurrenceCount ? { occurrenceCount } : {}),
       startAt,
       timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
     };
@@ -637,8 +653,15 @@ export function SlackWorkflowBuilderWorkspace({
     const scheduleTime = Number.isNaN(scheduledAt.getTime())
       ? workflowScheduleTime
       : scheduledAt.toISOString().slice(11, 16);
+    const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
+    const endDate = endAt && !Number.isNaN(endAt.getTime()) ? endAt.toISOString().slice(0, 10) : '';
+    const scheduleParts = [
+      `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`,
+      ...(endDate ? [`至 ${endDate}`] : []),
+      ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
+    ];
 
-    return `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`;
+    return scheduleParts.join(' · ');
   };
 
   const handleSaveScheduleTrigger = () => {
@@ -1596,6 +1619,26 @@ export function SlackWorkflowBuilderWorkspace({
                       placeholder="Asia/Shanghai"
                       type="text"
                       value={workflowScheduleTimezone}
+                    />
+                  </label>
+                  <label>
+                    <span>结束日期</span>
+                    <input
+                      aria-label="结束日期"
+                      onChange={(event) => setWorkflowScheduleEndDate(event.target.value)}
+                      type="date"
+                      value={workflowScheduleEndDate}
+                    />
+                  </label>
+                  <label>
+                    <span>最多运行次数</span>
+                    <input
+                      aria-label="最多运行次数"
+                      min={1}
+                      onChange={(event) => setWorkflowScheduleOccurrenceCount(event.target.value)}
+                      placeholder="不限制"
+                      type="number"
+                      value={workflowScheduleOccurrenceCount}
                     />
                   </label>
                 </div>

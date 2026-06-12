@@ -57,8 +57,10 @@ describe('channel workflow drafts', () => {
       existingDrafts: [],
       now: '2026-06-12T09:05:00.000Z',
       schedule: {
+        endAt: '2026-06-14T11:10:00.000Z',
         frequency: 'daily',
         interval: 1,
+        occurrenceCount: 3,
         startAt: '2026-06-12T11:10:00.000Z',
         timezone: 'Asia/Shanghai',
       },
@@ -68,14 +70,18 @@ describe('channel workflow drafts', () => {
     });
 
     expect(result.draft.schedule).toMatchObject({
+      endAt: '2026-06-14T11:10:00.000Z',
       frequency: 'daily',
       interval: 1,
+      occurrenceCount: 3,
       startAt: '2026-06-12T11:10:00.000Z',
       timezone: 'Asia/Shanghai',
     });
     expect(result.draft.schedule?.daysOfWeek).toBeUndefined();
     expect(result.auditEvent.metadata).toMatchObject({
+      scheduleEndAt: '2026-06-14T11:10:00.000Z',
       scheduleFrequency: 'daily',
+      scheduleOccurrenceCount: 3,
       scheduleStartAt: '2026-06-12T11:10:00.000Z',
       scheduleTimezone: 'Asia/Shanghai',
       trigger: '按时间表',
@@ -94,6 +100,30 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T12:10:00.000Z')).toBe(false);
+  });
+
+  it('stops repeating scheduled Workflow Builder ticks at occurrence count and end time', () => {
+    const occurrenceLimitedSchedule = {
+      frequency: 'daily' as const,
+      interval: 1,
+      occurrenceCount: 2,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+    const endLimitedSchedule = {
+      endAt: '2026-06-13T11:10:00.000Z',
+      frequency: 'daily' as const,
+      interval: 1,
+      occurrenceCount: 5,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-13T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-13T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
   });
 
   it('matches hourly scheduled Workflow Builder ticks by interval and minute', () => {

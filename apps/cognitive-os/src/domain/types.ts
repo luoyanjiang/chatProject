@@ -267,8 +267,10 @@ export type ChannelWorkflowScheduleFrequency = 'once' | 'hourly' | 'daily' | 'we
 
 export interface ChannelWorkflowScheduleConfig {
   daysOfWeek?: number[];
+  endAt?: string;
   frequency: ChannelWorkflowScheduleFrequency;
   interval: number;
+  occurrenceCount?: number;
   startAt: string;
   timezone: string;
 }

@@ -256,8 +256,10 @@ describe('App Slack workflow builder and huddle integration', () => {
             sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
             status: 'draft',
             schedule: {
+              endAt: '2026-06-14T11:10:00.000Z',
               frequency: 'hourly',
               interval: 1,
+              occurrenceCount: 3,
               startAt: '2026-06-12T11:10:00.000Z',
               timezone: 'Asia/Shanghai',
             },
@@ -302,8 +304,13 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'hourly');
     await userEvent.clear(within(scheduleDialog).getByLabelText('时区'));
     await userEvent.type(within(scheduleDialog).getByLabelText('时区'), 'Asia/Shanghai');
+    await userEvent.type(within(scheduleDialog).getByLabelText('结束日期'), '2026-06-14');
+    await userEvent.clear(within(scheduleDialog).getByLabelText('最多运行次数'));
+    await userEvent.type(within(scheduleDialog).getByLabelText('最多运行次数'), '3');
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
-    expect(within(builderWorkspace).getByText('计划：每小时 · 11:10 · Asia/Shanghai')).toBeTruthy();
+    expect(
+      within(builderWorkspace).getByText('计划：每小时 · 11:10 · Asia/Shanghai · 至 2026-06-14 · 最多 3 次'),
+    ).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
@@ -317,8 +324,10 @@ describe('App Slack workflow builder and huddle integration', () => {
       expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
         actorId: 'member-sales-owner',
         schedule: {
+          endAt: '2026-06-14T11:10:00.000Z',
           frequency: 'hourly',
           interval: 1,
+          occurrenceCount: 3,
           startAt: '2026-06-12T11:10:00.000Z',
           timezone: 'Asia/Shanghai',
         },
