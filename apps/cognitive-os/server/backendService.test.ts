@@ -13439,6 +13439,106 @@ describe('cognitive os backend service', () => {
     ).toHaveLength(1);
   });
 
+  it('queues standalone Workflow Builder connector steps as external receipts during run creation', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T09:00:00.000Z');
+    let currentTime = '2026-06-12T09:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-connector-step': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-connector-step/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              externalAction: {
+                operation: 'create_project_issue',
+                payloadSchemaRef: 'workflow-connector-action.v1',
+                receiptSchemaRef: 'workflow-connector-receipt.v1',
+                targetSystem: 'connector',
+              },
+              humanCheckpointRequired: false,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L2',
+              sourceRefs: ['channel:channel-sales', 'connector:jira'],
+            },
+            id: 'step-connector-jira',
+            label: '发送到 Jira',
+            type: 'external_action_request',
+          },
+        ],
+        steps: ['筛选频道消息', '发送到 Jira'],
+        trigger: '按时间表',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T09:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-connector-step/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      externalReceipts?: WorkflowOutboxItem[];
+      run: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-connector-step');
+
+    expect(runResponse.status).toBe(200);
+    expect(payload.externalReceipts).toEqual([
+      expect.objectContaining({
+        idempotencyKey: expect.stringContaining('channel-workflow-external-step'),
+        kind: 'external_action',
+        sourceId: payload.run.id,
+        sourceType: 'ChannelWorkflowRun',
+        status: 'queued',
+        targetSystem: 'connector',
+      }),
+    ]);
+    expect(payload.externalReceipts?.[0]?.payload).toMatchObject({
+      channelId: 'channel-sales',
+      operation: 'create_project_issue',
+      payloadSchemaRef: 'workflow-connector-action.v1',
+      receiptSchemaRef: 'workflow-connector-receipt.v1',
+      workflowDraftId: draftPayload.draft.id,
+      workflowRunId: payload.run.id,
+      workflowStepId: 'step-connector-jira',
+      workflowStepLabel: '发送到 Jira',
+    });
+    expect(payload.run.completedAt).toBeUndefined();
+    expect(payload.run).toMatchObject({
+      status: 'in_progress',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+        expect.objectContaining({ status: 'waiting_external_receipt', step: '发送到 Jira' }),
+      ],
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      externalReceiptIds: [payload.externalReceipts?.[0]?.id],
+      status: 'in_progress',
+      stepTypes: ['external_action_request'],
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.run);
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.run);
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

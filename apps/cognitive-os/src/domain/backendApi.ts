@@ -470,6 +470,7 @@ export interface CognitiveOsBackendChannelWorkflowRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   createdMessages?: ChannelMessage[];
+  externalReceipts?: WorkflowOutboxItem[];
   formResponse?: ChannelWorkflowFormResponse;
   run: ChannelWorkflowRun;
 }

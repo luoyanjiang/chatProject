@@ -876,6 +876,133 @@ const normalizeWorkflowExternalTargetSystem = (
   return 'ontocore';
 };
 
+const normalizeWorkflowExternalStepTargetSystem = (step: ChannelWorkflowStepDetail): WorkflowOutboxTargetSystem => {
+  const target = step.config.externalAction?.targetSystem.trim().toLowerCase();
+
+  if (target === 'agent-management' || target === 'agent_management') {
+    return 'agent-management';
+  }
+
+  if (target === 'deliveryhub' || target === 'delivery-hub') {
+    return 'deliveryhub';
+  }
+
+  if (target === 'connector' || target === 'project-management-system') {
+    return 'connector';
+  }
+
+  if (target === 'external-action') {
+    return 'external-action';
+  }
+
+  return 'ontocore';
+};
+
+const getStandaloneConnectorWorkflowSteps = (draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number]) =>
+  (draft.stepDetails ?? []).filter(
+    (step) =>
+      step.type === 'external_action_request' &&
+      step.config.externalAction &&
+      normalizeWorkflowExternalStepTargetSystem(step) === 'connector' &&
+      !(step.config.routes ?? []).some((route) => isWorkflowExternalRouteTarget(route.target)),
+  );
+
+const workflowStepMatchesLabel = (stepLabel: string, resultLabel: string) =>
+  resultLabel === stepLabel || resultLabel.startsWith(`${stepLabel}：`);
+
+const createWorkflowExternalStepOutboxItems = ({
+  channelId,
+  draft,
+  now,
+  run,
+}: {
+  channelId: string;
+  draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number];
+  now: string;
+  run: CognitiveOsSnapshot['channelWorkflowRuns'][number];
+}): WorkflowOutboxItem[] =>
+  getStandaloneConnectorWorkflowSteps(draft).map((step) => {
+    const externalAction = step.config.externalAction;
+    const targetSystem = normalizeWorkflowExternalStepTargetSystem(step);
+    const sourceRefs = uniqueStrings([
+      `channel:${channelId}`,
+      `channel-workflow-draft:${draft.id}`,
+      `channel-workflow-run:${run.id}`,
+      `channel-workflow-step:${step.id}`,
+      ...(step.config.sourceRefs ?? []),
+    ]);
+
+    return {
+      id: `workflow-external-step-${compactResourceBatchId(run.id)}-${compactResourceBatchId(step.id)}-${compactResourceBatchId(now)}`,
+      attempts: 0,
+      createdAt: now,
+      idempotencyKey: `channel-workflow-external-step:${run.id}:${step.id}`,
+      kind: 'external_action',
+      maxAttempts: 3,
+      payload: {
+        channelId,
+        operation: externalAction?.operation ?? 'run_connector_step',
+        payloadSchemaRef: externalAction?.payloadSchemaRef,
+        receiptSchemaRef: externalAction?.receiptSchemaRef,
+        sourceRefs,
+        workflowDraftId: draft.id,
+        workflowRunId: run.id,
+        workflowStepId: step.id,
+        workflowStepLabel: step.label,
+      },
+      sourceId: run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      summary: `Workflow Builder 连接器步骤等待 ${targetSystem} 回执：${step.label}。`,
+      targetSystem,
+      updatedAt: now,
+    };
+  });
+
+const applyWorkflowExternalStepWaitingState = ({
+  draft,
+  run,
+}: {
+  draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number];
+  run: CognitiveOsSnapshot['channelWorkflowRuns'][number];
+}): CognitiveOsSnapshot['channelWorkflowRuns'][number] => {
+  const externalSteps = getStandaloneConnectorWorkflowSteps(draft);
+
+  if (externalSteps.length === 0) {
+    return run;
+  }
+
+  const externalStepIndexes = run.stepResults.flatMap((stepResult, index) =>
+    externalSteps.some((step) => workflowStepMatchesLabel(step.label, stepResult.step)) ? [index] : [],
+  );
+  const firstExternalStepIndex = Math.min(...externalStepIndexes);
+
+  return {
+    ...run,
+    completedAt: undefined,
+    failureReason: undefined,
+    retryAvailable: false,
+    status: 'in_progress',
+    stepResults: run.stepResults.map((stepResult, index) => {
+      if (externalSteps.some((step) => workflowStepMatchesLabel(step.label, stepResult.step))) {
+        return {
+          status: 'waiting_external_receipt' as const,
+          step: stepResult.step,
+        };
+      }
+
+      if (Number.isFinite(firstExternalStepIndex) && index > firstExternalStepIndex && stepResult.status === 'complete') {
+        return {
+          status: 'skipped' as const,
+          step: stepResult.step,
+        };
+      }
+
+      return stepResult;
+    }),
+  };
+};
+
 const latestWorkflowAgentRun = (snapshot: CognitiveOsSnapshot, runId: string) =>
   snapshot.agentRuntimeRuns.find((agentRun) => agentRun.inputRefs.includes(`channel-workflow-run:${runId}`));
 
@@ -10136,13 +10263,26 @@ export function createCognitiveOsBackendService(
           now: eventTime,
           status: runStatus,
         });
+        const externalReceipts = createWorkflowExternalStepOutboxItems({
+          channelId,
+          draft,
+          now: eventTime,
+          run,
+        });
+        const workflowRun =
+          externalReceipts.length > 0
+            ? applyWorkflowExternalStepWaitingState({
+                draft,
+                run,
+              })
+            : run;
         const sendMessageEffects =
-          run.status === 'complete'
+          workflowRun.status === 'complete'
             ? buildChannelWorkflowSendMessageEffects({
                 actor,
                 channel,
                 draft,
-                run,
+                run: workflowRun,
               })
             : [];
         const createdMessageResults = sendMessageEffects.map((effect) =>
@@ -10160,19 +10300,30 @@ export function createCognitiveOsBackendService(
         const createdMessages = createdMessageResults.map((result) => result.message);
         const createdMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
         const runAuditEvent =
-          createdMessages.length > 0
+          createdMessages.length > 0 || externalReceipts.length > 0
             ? {
                 ...auditEvent,
                 metadata: {
                   ...auditEvent.metadata,
+                  ...(externalReceipts.length > 0
+                    ? {
+                        externalReceiptIds: externalReceipts.map((receipt) => receipt.id),
+                        status: workflowRun.status,
+                        targetSystems: uniqueStrings(externalReceipts.map((receipt) => receipt.targetSystem)),
+                      }
+                    : {}),
                   generatedMessageIds: createdMessages.map((message) => message.id),
                   sourceRefs: uniqueStrings([
                     ...(isStringArray(auditEvent.metadata?.sourceRefs) ? auditEvent.metadata.sourceRefs : []),
                     ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+                    ...externalReceipts.flatMap((receipt) =>
+                      isStringArray(receipt.payload.sourceRefs) ? receipt.payload.sourceRefs : [],
+                    ),
                   ]),
                   stepTypes: uniqueStrings([
                     ...(isStringArray(auditEvent.metadata?.stepTypes) ? auditEvent.metadata.stepTypes : []),
-                    'send_message',
+                    ...(createdMessages.length > 0 ? ['send_message'] : []),
+                    ...(externalReceipts.length > 0 ? ['external_action_request'] : []),
                   ]),
                 },
               }
@@ -10187,15 +10338,22 @@ export function createCognitiveOsBackendService(
             ),
           ],
           channelWorkflowRuns: [
-            run,
-            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== run.id),
+            workflowRun,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
+          ],
+          workflowOutboxItems: [
+            ...externalReceipts,
+            ...snapshot.workflowOutboxItems.filter(
+              (candidate) => !externalReceipts.some((receipt) => receipt.id === candidate.id),
+            ),
           ],
         });
 
         return jsonResponse({
           auditEvent: runAuditEvent,
           createdMessages,
-          run,
+          externalReceipts,
+          run: workflowRun,
           snapshot: nextSnapshot,
         });
       }
