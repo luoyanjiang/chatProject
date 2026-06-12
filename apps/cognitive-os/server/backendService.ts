@@ -41,6 +41,7 @@ import type {
   ChannelPinnedItem,
   ChannelThread,
   ChannelWorkflowContextScope,
+  ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
   CognitiveDiff,
   ContextSignalProjection,
@@ -147,6 +148,7 @@ import {
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   buildPersonalAgentWorkflowDraftSave,
+  isChannelWorkflowScheduleDue,
   normalizeChannelWorkflowStepDetails,
   type PersonalAgentWorkflowDraftNode,
   retryChannelWorkflowRun,
@@ -10084,6 +10086,7 @@ export function createCognitiveOsBackendService(
       if (channelWorkflowDraftCreateMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actorId?: string;
+          schedule?: ChannelWorkflowScheduleConfig;
           status?: string;
           stepDetails?: unknown;
           steps?: unknown;
@@ -10156,6 +10159,7 @@ export function createCognitiveOsBackendService(
           channel,
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
+          ...(body.schedule ? { schedule: body.schedule } : {}),
           status: body.status === 'published' ? 'published' : 'draft',
           stepDetails,
           steps,
@@ -10375,14 +10379,17 @@ export function createCognitiveOsBackendService(
         const eventTime = now();
         const scheduledAt = body.scheduledAt?.trim() || eventTime;
         const actorId = body.actorId?.trim() || 'workflow-scheduler';
-        const scheduledDrafts = snapshot.channelWorkflowDrafts.filter(
-          (draft) => draft.status === 'published' && draft.trigger === '按时间表',
+        const dueScheduledDrafts = snapshot.channelWorkflowDrafts.filter(
+          (draft) =>
+            draft.status === 'published' &&
+            draft.trigger === '按时间表' &&
+            isChannelWorkflowScheduleDue(draft.schedule, scheduledAt),
         );
         const scheduledRefForDraft = (draftId: string) => `channel-workflow-schedule:${draftId}:${scheduledAt}`;
-        const existingRuns = scheduledDrafts.flatMap((draft) =>
+        const existingRuns = dueScheduledDrafts.flatMap((draft) =>
           snapshot.channelWorkflowRuns.filter((run) => run.sourceRefs.includes(scheduledRefForDraft(draft.id))),
         );
-        const pendingDrafts = scheduledDrafts.filter(
+        const pendingDrafts = dueScheduledDrafts.filter(
           (draft) => !existingRuns.some((run) => run.sourceRefs.includes(scheduledRefForDraft(draft.id))),
         );
         const auditEventId = `audit-channel-workflow-scheduled-batch-${compactResourceBatchId(workspaceId)}-${compactResourceBatchId(scheduledAt)}`;
@@ -10456,12 +10463,12 @@ export function createCognitiveOsBackendService(
           actor: body.actorName?.trim() || actorId,
           createdAt: eventTime,
           metadata: {
-            dueDraftIds: scheduledDrafts.map((draft) => draft.id),
+            dueDraftIds: dueScheduledDrafts.map((draft) => draft.id),
             scheduledAt,
             scheduledRunIds: allRuns.map((run) => run.id),
             sourceRefs: uniqueStrings([
               `workspace:${workspaceId}`,
-              ...scheduledDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
+              ...dueScheduledDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
               ...allRuns.map((run) => `channel-workflow-run:${run.id}`),
             ]),
             triggeredBy: actorId,

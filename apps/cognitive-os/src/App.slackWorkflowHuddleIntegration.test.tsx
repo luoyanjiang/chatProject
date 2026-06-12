@@ -255,6 +255,12 @@ describe('App Slack workflow builder and huddle integration', () => {
             createdAt: '2026-06-12T09:05:00.000Z',
             sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
             status: 'draft',
+            schedule: {
+              frequency: 'daily',
+              interval: 1,
+              startAt: '2026-06-12T11:10:00.000Z',
+              timezone: 'Asia/Shanghai',
+            },
             steps: ['筛选频道消息', '写入审批队列', '发送到 Jira'],
             title: 'B2C业务 工作流程草稿',
             trigger: '按时间表',
@@ -280,6 +286,16 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '选择事件' }));
     const triggerPicker = await screen.findByRole('dialog', { name: '如何开始' });
     await userEvent.click(within(triggerPicker).getByRole('button', { name: /按时间表/ }));
+    const scheduleDialog = await screen.findByRole('dialog', { name: '按时间表' });
+    await userEvent.clear(within(scheduleDialog).getByLabelText('开始日期'));
+    await userEvent.type(within(scheduleDialog).getByLabelText('开始日期'), '2026-06-12');
+    await userEvent.clear(within(scheduleDialog).getByLabelText('执行时间'));
+    await userEvent.type(within(scheduleDialog).getByLabelText('执行时间'), '11:10');
+    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'daily');
+    await userEvent.clear(within(scheduleDialog).getByLabelText('时区'));
+    await userEvent.type(within(scheduleDialog).getByLabelText('时区'), 'Asia/Shanghai');
+    await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
+    expect(within(builderWorkspace).getByText('计划：每天 · 11:10 · Asia/Shanghai')).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
@@ -292,6 +308,12 @@ describe('App Slack workflow builder and huddle integration', () => {
     await waitFor(() => {
       expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
         actorId: 'member-sales-owner',
+        schedule: {
+          frequency: 'daily',
+          interval: 1,
+          startAt: '2026-06-12T11:10:00.000Z',
+          timezone: 'Asia/Shanghai',
+        },
         stepDetails: [
           {
             config: {

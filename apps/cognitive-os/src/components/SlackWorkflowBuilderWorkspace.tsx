@@ -26,6 +26,7 @@ import type {
   ChannelWorkflowRun,
   ChannelWorkflowRunStepStatus,
   ChannelWorkflowRunStatus,
+  ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
@@ -44,6 +45,7 @@ const workflowBuilderTriggerOptions = [
 type WorkflowBuilderModal =
   | 'trigger-picker'
   | 'webhook-trigger'
+  | 'schedule-trigger'
   | 'step-picker'
   | 'send-message-step'
   | 'form-step'
@@ -67,6 +69,7 @@ type WorkflowBuilderAgentStepType = Extract<
   | 'external_action_request'
   | 'evaluation_collector'
 >;
+type WorkflowBuilderScheduleFrequency = ChannelWorkflowScheduleConfig['frequency'];
 
 interface WorkflowBuilderStepRow {
   agentStepType?: WorkflowBuilderAgentStepType;
@@ -82,6 +85,14 @@ const workflowBuilderMessageVariables = [
   { label: '触发用户', value: 'trigger_user' },
   { label: '工作流链接', value: 'workflow_link' },
 ] as const;
+
+const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
+  daily: '每天',
+  once: '仅一次',
+  weekly: '每周',
+};
+
+const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
 
 const workflowBuilderTriggerRows = [
   {
@@ -318,6 +329,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   ) => Promise<void> | void;
   onSaveDraft?: (draft: {
     status?: ChannelWorkflowDraft['status'];
+    schedule?: ChannelWorkflowScheduleConfig;
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
     trigger: string;
@@ -352,6 +364,12 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
+  const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
+  const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
+  const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
+    useState<WorkflowBuilderScheduleFrequency>('daily');
+  const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
+  const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
   const [sendMessageBody, setSendMessageBody] = useState('');
   const [sendMessageVariables, setSendMessageVariables] = useState<string[]>([]);
   const [sendMessageButtonAdded, setSendMessageButtonAdded] = useState(false);
@@ -590,9 +608,55 @@ export function SlackWorkflowBuilderWorkspace({
     }
   };
 
+  const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
+    const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
+    const scheduleTime = workflowScheduleTime || '09:00';
+    const startAtDate = new Date(`${scheduleDate}T${scheduleTime}:00.000Z`);
+    const startAt = Number.isNaN(startAtDate.getTime())
+      ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`).toISOString()
+      : startAtDate.toISOString();
+
+    return {
+      ...(workflowScheduleFrequency === 'weekly' ? { daysOfWeek: [new Date(startAt).getUTCDay()] } : {}),
+      frequency: workflowScheduleFrequency,
+      interval: 1,
+      startAt,
+      timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
+    };
+  };
+
+  const getWorkflowScheduleSummary = (schedule?: ChannelWorkflowScheduleConfig) => {
+    if (!schedule) {
+      return '';
+    }
+
+    const scheduledAt = new Date(schedule.startAt);
+    const scheduleTime = Number.isNaN(scheduledAt.getTime())
+      ? workflowScheduleTime
+      : scheduledAt.toISOString().slice(11, 16);
+
+    return `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`;
+  };
+
+  const handleSaveScheduleTrigger = () => {
+    const schedule = buildWorkflowScheduleConfig();
+
+    setWorkflowScheduleConfig(schedule);
+    setSelectedWorkflowBuilderTrigger('按时间表');
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const getWorkflowDraftSchedulePayload = () =>
+    selectedWorkflowBuilderTrigger === '按时间表' && workflowScheduleConfig ? { schedule: workflowScheduleConfig } : {};
+
   const handleSelectTrigger = (trigger: (typeof workflowBuilderTriggerRows)[number]) => {
     if (trigger.label === '从 webhook') {
       setActiveWorkflowBuilderModal('webhook-trigger');
+      return;
+    }
+
+    if (trigger.value === '按时间表') {
+      setActiveWorkflowBuilderModal('schedule-trigger');
       return;
     }
 
@@ -881,6 +945,7 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在保存草稿...');
     Promise.resolve(
       onSaveDraft?.({
+        ...getWorkflowDraftSchedulePayload(),
         status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -895,6 +960,7 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在提交发布审核...');
     Promise.resolve(
       onSaveDraft?.({
+        ...getWorkflowDraftSchedulePayload(),
         status: 'published',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -1446,6 +1512,112 @@ export function SlackWorkflowBuilderWorkspace({
                   setSelectedWorkflowBuilderTrigger('Webhook 传入');
                   setActiveWorkflowBuilderModal(null);
                 }}
+                type="button"
+              >
+                继续
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'schedule-trigger') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="按时间表"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>触发器</span>
+                <h2>按时间表</h2>
+              </div>
+              <button
+                aria-label="关闭时间表配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>运行时间</span>
+                <p>保存后，后端调度器只会在匹配这条规则的 tick 里启动 published 工作流。</p>
+                <div className="slack-workflow-schedule-grid">
+                  <label>
+                    <span>开始日期</span>
+                    <input
+                      aria-label="开始日期"
+                      onChange={(event) => setWorkflowScheduleDate(event.target.value)}
+                      type="date"
+                      value={workflowScheduleDate}
+                    />
+                  </label>
+                  <label>
+                    <span>执行时间</span>
+                    <input
+                      aria-label="执行时间"
+                      onChange={(event) => setWorkflowScheduleTime(event.target.value)}
+                      type="time"
+                      value={workflowScheduleTime}
+                    />
+                  </label>
+                  <label>
+                    <span>重复频率</span>
+                    <select
+                      aria-label="重复频率"
+                      onChange={(event) =>
+                        setWorkflowScheduleFrequency(event.target.value as WorkflowBuilderScheduleFrequency)
+                      }
+                      value={workflowScheduleFrequency}
+                    >
+                      <option value="once">仅一次</option>
+                      <option value="daily">每天</option>
+                      <option value="weekly">每周</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>时区</span>
+                    <input
+                      aria-label="时区"
+                      onChange={(event) => setWorkflowScheduleTimezone(event.target.value)}
+                      placeholder="Asia/Shanghai"
+                      type="text"
+                      value={workflowScheduleTimezone}
+                    />
+                  </label>
+                </div>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>执行契约</span>
+                <p>调度 tick 会写入幂等 sourceRef，同一个草稿在同一个 scheduledAt 只会生成一次运行记录。</p>
+                <div className="slack-workflow-variable-row">
+                  <code>scheduledAt</code>
+                  <small>{workflowScheduleDate || 'YYYY-MM-DD'} {workflowScheduleTime || '09:00'}</small>
+                </div>
+                <div className="slack-workflow-variable-row">
+                  <code>trigger</code>
+                  <small>按时间表</small>
+                </div>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button
+                className="primary-action compact"
+                onClick={handleSaveScheduleTrigger}
                 type="button"
               >
                 继续
@@ -2292,7 +2464,14 @@ export function SlackWorkflowBuilderWorkspace({
                   <button
                     className={selectedWorkflowBuilderTrigger === trigger ? 'active' : undefined}
                     key={trigger}
-                    onClick={() => setSelectedWorkflowBuilderTrigger(trigger)}
+                    onClick={() => {
+                      if (trigger === '按时间表') {
+                        setActiveWorkflowBuilderModal('schedule-trigger');
+                        return;
+                      }
+
+                      setSelectedWorkflowBuilderTrigger(trigger);
+                    }}
                     type="button"
                   >
                     {trigger}
@@ -2300,6 +2479,9 @@ export function SlackWorkflowBuilderWorkspace({
                 ))}
               </div>
               <p className="channel-tool-draft-status">已选择触发器：{selectedWorkflowBuilderTrigger}</p>
+              {selectedWorkflowBuilderTrigger === '按时间表' && workflowScheduleConfig ? (
+                <p className="channel-tool-draft-status">{getWorkflowScheduleSummary(workflowScheduleConfig)}</p>
+              ) : null}
             </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程步骤">
               <div className="slack-workflow-builder-card-heading">

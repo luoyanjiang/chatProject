@@ -276,12 +276,28 @@ Request:
 }
 ```
 
+Schedule config persisted on `ChannelWorkflowDraft`:
+
+```json
+{
+  "trigger": "按时间表",
+  "schedule": {
+    "frequency": "daily",
+    "interval": 1,
+    "startAt": "2026-06-12T11:10:00.000Z",
+    "timezone": "Asia/Shanghai"
+  }
+}
+```
+
 Rules:
 
-- The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表`.
+- The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表` and whose persisted `schedule` is due for the incoming `scheduledAt` tick.
+- A draft without schedule config is not due. This keeps the worker boundary deterministic and prevents legacy time-based labels from running accidentally.
+- v1 supports `once`, `daily`, and `weekly` frequencies with `interval`, ISO `startAt`, and optional `daysOfWeek` for weekly schedules. `timezone` is stored for UI and external scheduler coordination; the current due check compares the saved ISO minute.
 - Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
 - Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event and existing runs without creating duplicates.
-- This endpoint is the worker/cron boundary. Detailed calendar recurrence editing remains a Workflow Builder UI concern and should persist into draft schedule config before a future scheduler expands recurrence windows.
+- This endpoint is the worker/cron boundary. Rich calendar/cron rule editing can extend the same draft `schedule` config without changing run idempotency semantics.
 
 ### Start or Queue Agent Node
 

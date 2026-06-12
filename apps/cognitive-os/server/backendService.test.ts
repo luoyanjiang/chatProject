@@ -13642,12 +13642,42 @@ describe('cognitive os backend service', () => {
     const draftResponse = await service.handle(
       jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-runner/channels/channel-sales/workflow-drafts', {
         actorId: 'member-sales-owner',
+        schedule: {
+          frequency: 'daily',
+          interval: 1,
+          startAt: '2026-06-12T11:10:00.000Z',
+          timezone: 'Asia/Shanghai',
+        },
         status: 'published',
         steps: ['筛选频道消息', '写入审批队列'],
         trigger: '按时间表',
       }),
     );
     const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T11:09:00.000Z';
+    const earlyScheduleResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-runner/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        scheduledAt: '2026-06-12T11:09:00.000Z',
+      }),
+    );
+    const earlySchedulePayload = await readJson<{
+      auditEvent: AuditEvent;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(earlyScheduleResponse);
+    const persistedBeforeDueTick = await store.getSnapshot('ws-channel-workflow-scheduled-runner');
+
+    expect(earlyScheduleResponse.status).toBe(200);
+    expect(earlySchedulePayload.runs).toEqual([]);
+    expect(earlySchedulePayload.auditEvent.metadata).toMatchObject({
+      dueDraftIds: [],
+      scheduledAt: '2026-06-12T11:09:00.000Z',
+      scheduledRunIds: [],
+    });
+    expect(earlySchedulePayload.snapshot.channelWorkflowRuns).toHaveLength(0);
+    expect(persistedBeforeDueTick.channelWorkflowRuns).toHaveLength(0);
 
     currentTime = '2026-06-12T11:10:00.000Z';
     const scheduleResponse = await service.handle(
