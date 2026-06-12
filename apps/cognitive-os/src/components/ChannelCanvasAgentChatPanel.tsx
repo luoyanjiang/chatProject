@@ -1,5 +1,15 @@
 import { Send, X } from 'lucide-react';
+import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
+import { AgentOutputCard } from './AgentOutputCard';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
+
+export type ChannelCanvasAgentLatestOutput = {
+  content: string;
+  contextUsed: string[];
+  id: string;
+  sourceRefs: string[];
+  title: string;
+};
 
 export type ChannelCanvasAgentChatMessage = {
   id: string;
@@ -12,6 +22,7 @@ export type ChannelCanvasAgentChatMessage = {
 export type ChannelCanvasAgentChatState = {
   isAgentPickerOpen?: boolean;
   isUserPickerOpen?: boolean;
+  latestOutput?: ChannelCanvasAgentLatestOutput;
   message?: string;
   messages: ChannelCanvasAgentChatMessage[];
   participantMemberIds: string[];
@@ -27,15 +38,23 @@ export function ChannelCanvasAgentChatPanel({
   agentPrompt,
   onChangePrompt,
   onClose,
+  onEvaluateAgentOutput = () => undefined,
   onGenerate,
+  onRecommendAgent = () => undefined,
+  onSuggestAgentImprovement = () => undefined,
 }: {
   agentChat: ChannelCanvasAgentChatState;
   agentLabel: string;
   agentPrompt: string;
   onChangePrompt: (value: string) => void;
   onClose: () => void;
+  onEvaluateAgentOutput?: (payload: AgentOutputEvaluationPayload) => void;
   onGenerate: () => void;
+  onRecommendAgent?: (agentId: string) => void;
+  onSuggestAgentImprovement?: (payload: { outputId: string; summary: string }) => void;
 }) {
+  const documentAgentId = `document-agent-${agentChat.roleKey}`;
+
   return (
     <section aria-label={`${agentLabel} 对话`} className="slack-canvas-agent-chat" role="region">
       <div className="slack-canvas-agent-chat-header">
@@ -64,6 +83,46 @@ export function ChannelCanvasAgentChatPanel({
           <p className={`slack-canvas-agent-chat-result ${agentChat.status}`} role="status">
             {agentChat.message}
           </p>
+        ) : null}
+        {agentChat.latestOutput ? (
+          <AgentOutputCard
+            actionSuggestions={[
+              {
+                description: '该输出已经写入当前频道文档，后续变更仍需要人工继续编辑或确认。',
+                id: `${agentChat.latestOutput.id}-write-document`,
+                label: '写入文档',
+                riskLevel: 'L1',
+                status: 'confirmed',
+              },
+            ]}
+            agent={{
+              id: documentAgentId,
+              capabilities: [agentPrompt],
+              dataAccessLevel: 'read_permitted',
+              description: '基于当前频道文档上下文生成可审阅内容。',
+              maintainerId: 'signalhub-document-agent',
+              name: agentLabel,
+              permissionScope: agentChat.latestOutput.sourceRefs,
+              source: 'internal',
+              status: 'active',
+              supportedActions: ['write_document'],
+              supportedContextTypes: ['channel_canvas', 'document_blocks', 'conversation_messages'],
+              supportedOutputTypes: ['document_draft'],
+              version: 'signalhub-local',
+            }}
+            confirmationState="confirmed"
+            contextUsed={agentChat.latestOutput.contextUsed}
+            output={{
+              content: agentChat.latestOutput.content,
+              id: agentChat.latestOutput.id,
+              title: agentChat.latestOutput.title,
+            }}
+            sourceRefs={agentChat.latestOutput.sourceRefs}
+            onConfirmAction={() => undefined}
+            onEvaluate={onEvaluateAgentOutput}
+            onRecommend={onRecommendAgent}
+            onSuggestImprovement={onSuggestAgentImprovement}
+          />
         ) : null}
       </div>
       <div className="slack-canvas-agent-chat-composer">

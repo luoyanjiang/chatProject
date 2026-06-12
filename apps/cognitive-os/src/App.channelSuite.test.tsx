@@ -3082,13 +3082,13 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
 
     expect(await within(agentChat).findByText('补充预算委员会复述材料')).toBeTruthy();
-    expect(await within(agentChat).findByText(/已写入文档：第一轮成功指标/)).toBeTruthy();
+    expect((await within(agentChat).findAllByText(/已写入文档：第一轮成功指标/)).length).toBeGreaterThan(0);
     expect(agentPromptInput.value).toBe('');
 
     await userEvent.type(agentPromptInput, '再补充风险前提');
     await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
 
-    await within(agentChat).findByText(/已写入文档：第二轮风险补充/);
+    expect((await within(agentChat).findAllByText(/已写入文档：第二轮风险补充/)).length).toBeGreaterThan(0);
     const agentRequests = requests.filter(
       (request) => request.url.endsWith('/agent-chatgpt/document-draft') && request.method === 'POST',
     );

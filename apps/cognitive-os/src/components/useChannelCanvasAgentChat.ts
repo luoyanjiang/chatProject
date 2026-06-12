@@ -58,6 +58,7 @@ export function useChannelCanvasAgentChat({
       return {
         isAgentPickerOpen: false,
         isUserPickerOpen: false,
+        latestOutput: shouldKeepConversation ? current?.latestOutput : undefined,
         message: shouldKeepConversation ? current?.message : undefined,
         messages: shouldKeepConversation ? current?.messages ?? [] : [],
         participantMemberIds: [],
@@ -158,6 +159,21 @@ export function useChannelCanvasAgentChat({
       current
         ? {
             ...current,
+            latestOutput: {
+              content: resultText,
+              contextUsed: [
+                `文档：${activeCanvasTitle}`,
+                `上下文块 ${activeCanvasBlocks.length} 个`,
+                profile.focus,
+              ],
+              id: createdBlockId,
+              sourceRefs: [
+                `canvas:${activeCanvas.id}`,
+                `canvas-block:${createdBlockId}`,
+                `agent-role:${agentChat.roleKey}`,
+              ],
+              title: profile.title,
+            },
             message,
             messages: [
               ...agentChat.messages,
