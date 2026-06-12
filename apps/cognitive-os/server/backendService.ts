@@ -10276,6 +10276,7 @@ export function createCognitiveOsBackendService(
             externalReceipts,
             idempotentReplay: true,
             snapshot,
+            workflowRun: run,
           });
         }
 
@@ -10384,6 +10385,7 @@ export function createCognitiveOsBackendService(
           auditEvent,
           externalReceipts,
           snapshot: nextSnapshot,
+          workflowRun,
         });
       }
 

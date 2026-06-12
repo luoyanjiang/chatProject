@@ -390,6 +390,7 @@ export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
   auditEvent: AuditEvent;
   externalReceipts?: WorkflowOutboxItem[];
   idempotentReplay?: boolean;
+  workflowRun: ChannelWorkflowRun;
 }
 
 export interface CognitiveOsBackendChannelWorkflowAgentManagementReceiptResponse {

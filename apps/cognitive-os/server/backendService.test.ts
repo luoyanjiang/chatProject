@@ -12804,6 +12804,7 @@ describe('cognitive os backend service', () => {
       externalReceipts?: WorkflowOutboxItem[];
       idempotentReplay?: boolean;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
     }>(response);
     const persisted = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
 
@@ -12857,6 +12858,7 @@ describe('cognitive os backend service', () => {
       ],
     });
     expect(payload.snapshot.channelWorkflowRuns[0].completedAt).toBeUndefined();
+    expect(payload.workflowRun).toEqual(payload.snapshot.channelWorkflowRuns[0]);
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
 
     currentTime = '2026-06-11T10:11:00.000Z';
@@ -12882,6 +12884,7 @@ describe('cognitive os backend service', () => {
       externalReceipts?: WorkflowOutboxItem[];
       idempotentReplay?: boolean;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
     }>(replayResponse);
     const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
 
@@ -12889,6 +12892,7 @@ describe('cognitive os backend service', () => {
     expect(replayPayload.idempotentReplay).toBe(true);
     expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
     expect(replayPayload.externalReceipts).toEqual(payload.externalReceipts);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
     expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
     expect(
       replayPayload.snapshot.workflowOutboxItems.filter((item) => item.id === payload.externalReceipts?.[0]?.id),

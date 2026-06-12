@@ -1387,6 +1387,20 @@ describe('cognitive os backend api client', () => {
 
   it('exposes workflow Agent evaluation replay state through the backend command client', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: 'workflow-draft-agent-evaluation',
+      id: 'workflow-run-agent-evaluation-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales'],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'in_progress',
+      stepResults: [{ completedAt: '2026-06-11T10:10:00.000Z', status: 'complete', step: '收集 Agent 评价' }],
+      title: 'Agent 评价',
+      trigger: '从链接启动',
+    };
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
       baseUrl: 'http://127.0.0.1:4180',
@@ -1430,7 +1444,11 @@ describe('cognitive os backend api client', () => {
             },
           ],
           idempotentReplay: true,
-          snapshot,
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+          workflowRun,
         });
       },
     });
@@ -1448,6 +1466,8 @@ describe('cognitive os backend api client', () => {
 
     expect(response.idempotentReplay).toBe(true);
     expect(response.externalReceipts?.[0].targetSystem).toBe('agent-management');
+    expect(response.workflowRun.id).toBe(workflowRun.id);
+    expect(response.workflowRun.status).toBe('in_progress');
     expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
     expect(requests).toEqual([
       {
