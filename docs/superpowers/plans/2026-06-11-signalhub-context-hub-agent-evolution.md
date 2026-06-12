@@ -472,7 +472,7 @@ git commit -m "Add SignalHub context hub workspace"
 - Modify: `apps/cognitive-os/src/components/ChannelsView.tsx`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Write failing domain tests**
+- [x] **Step 1: Write failing domain tests**
 
 Tests:
 
@@ -490,7 +490,7 @@ npm test -- src/domain/agentUsage.test.ts
 
 Expected: FAIL because the module does not exist.
 
-- [ ] **Step 2: Implement SignalHub-owned agent usage types**
+- [x] **Step 2: Implement SignalHub-owned agent usage types**
 
 Create types:
 
