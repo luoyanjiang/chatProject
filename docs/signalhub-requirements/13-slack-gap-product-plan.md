@@ -258,8 +258,9 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持后端 `workflow-runs/:runId/agent-evaluations` 收集 Agent 输出评分、批评、推荐和改进建议，并以 SignalHub 本地审计事实保存。
 - 已支持 approved checkpoint 后把选中的 Agent 输出路由写入 SignalHub 本地消息、Canvas block、List item 和机会草稿投影，并写入 `channel_workflow.output_routed` 审计事件。
 - 已支持 `action_request` / `agent_management_submission` 外部路由生成 queued workflow outbox receipt 和 `channel_workflow.external_action_submitted`，不直接修改 OntoCore、DeliveryHub、外部项目工具或 Agent 管理系统真值。
+- 已支持外部动作步骤进入 `waiting_external_receipt`，外部回执 accepted / rejected / needs_changes 会更新对应 step 和 run 状态；operations 重放失败的 `ChannelWorkflowRun` 外部 outbox 时会把本地 run 恢复为 `in_progress` 并继续等待回执。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
-- 未实现项仍包括外部回执等待后的状态更新与重放、复杂条件分支、外部连接器步骤和生产级调度执行。
+- 未实现项仍包括复杂条件分支、外部连接器步骤和生产级调度执行。
 
 ## 11. P1 Huddle / 会议沉淀
 

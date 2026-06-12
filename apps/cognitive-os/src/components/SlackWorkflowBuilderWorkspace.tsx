@@ -24,6 +24,7 @@ import type {
   AuditEvent,
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
+  ChannelWorkflowRunStepStatus,
   ChannelWorkflowRunStatus,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
@@ -222,6 +223,18 @@ const workflowRunStatusLabels: Record<WorkflowActivityFilter, string> = {
   workflow_error: '工作流错误',
   canceled: '已取消',
   awaiting_user_action: '等待人工操作',
+};
+
+const workflowRunStepStatusLabels: Record<ChannelWorkflowRunStepStatus, string> = {
+  awaiting_user_action: '等待人工',
+  blocked: '阻塞',
+  canceled: '取消',
+  complete: '完成',
+  in_progress: '运行中',
+  pending: '待执行',
+  skipped: '跳过',
+  waiting_external_receipt: '等待回执',
+  workflow_error: '错误',
 };
 
 const workflowAgentEvaluationRatingLabels: Record<string, string> = {
@@ -1081,8 +1094,11 @@ export function SlackWorkflowBuilderWorkspace({
                     {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
                     <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
                       {run.stepResults.map((step, index) => (
-                        <span key={`${run.id}-${step.step}-${index}`}>
-                          {index + 1}. {step.step}
+                        <span className={`slack-workflow-run-step ${step.status}`} key={`${run.id}-${step.step}-${index}`}>
+                          <span>
+                            {index + 1}. {step.step}
+                          </span>
+                          <small>{workflowRunStepStatusLabels[step.status]}</small>
                         </span>
                       ))}
                     </div>

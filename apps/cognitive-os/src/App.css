@@ -4423,13 +4423,44 @@
   gap: 6px;
 }
 
-.slack-workflow-run-steps span {
+.slack-workflow-run-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 7px;
   border-radius: 6px;
   background: #f1f5f9;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 720;
+}
+
+.slack-workflow-run-step small {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  color: inherit;
+  font-size: 10px;
+  font-weight: 820;
+}
+
+.slack-workflow-run-step.complete {
+  background: #ecfdf3;
+  color: #047857;
+}
+
+.slack-workflow-run-step.waiting_external_receipt,
+.slack-workflow-run-step.in_progress,
+.slack-workflow-run-step.awaiting_user_action {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.slack-workflow-run-step.workflow_error,
+.slack-workflow-run-step.blocked,
+.slack-workflow-run-step.canceled {
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .slack-workflow-agent-activity {

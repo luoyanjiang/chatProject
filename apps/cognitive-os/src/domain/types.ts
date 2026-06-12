@@ -410,9 +410,16 @@ export type ChannelWorkflowRunStatus =
   | 'canceled'
   | 'awaiting_user_action';
 
+export type ChannelWorkflowRunStepStatus =
+  | ChannelWorkflowRunStatus
+  | 'blocked'
+  | 'pending'
+  | 'skipped'
+  | 'waiting_external_receipt';
+
 export interface ChannelWorkflowRunStep {
   step: string;
-  status: ChannelWorkflowRunStatus | 'skipped';
+  status: ChannelWorkflowRunStepStatus;
   completedAt?: string;
   error?: string;
 }
