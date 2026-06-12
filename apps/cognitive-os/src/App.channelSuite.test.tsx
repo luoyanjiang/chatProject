@@ -1109,6 +1109,85 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('shows context and agent governance audit fields in settings and operations panels', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const requiredAuditActions: AuditEvent['action'][] = [
+      'context_topic.created',
+      'context_topic.subscription_added',
+      'context_signal.received',
+      'context_signal.linked',
+      'context_snapshot.created',
+      'agent.invoked',
+      'agent.output.evaluated',
+      'agent.improvement_suggested',
+      'agent.recommended',
+      'agent.evolution_signal.sent',
+      'personal_agent.draft_created',
+      'personal_agent.test_run',
+      'personal_agent.submitted',
+      'personal_agent.external_receipt_received',
+    ];
+    const governanceAuditEvents: AuditEvent[] = requiredAuditActions.map((action, index) => ({
+      id: `audit-context-agent-${index}`,
+      action,
+      actor: index === 0 ? 'context-admin' : 'agent-operator',
+      channelId: 'channel-sales',
+      createdAt: `2026-05-24T08:${String(index).padStart(2, '0')}:00.000Z`,
+      metadata: {
+        contractVersion: 'signalhub.context-agent-audit.v1',
+        index,
+      },
+      permissionScope: ['channel:channel-sales', 'agent:budget-roi'],
+      result: index === 0 ? 'succeeded' : 'recorded',
+      sessionId: 'session-agent-governance',
+      sourceRefs: ['channel:channel-sales', 'context-topic:budget-roi'],
+      summary: `审计事件 ${action}`,
+      targetId: `target-${index}`,
+      targetType: index === 0 ? 'ContextTopic' : 'AgentInvocation',
+      timestamp: `2026-05-24T08:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+
+    await renderCognitiveOsApp({
+      auditEvents: governanceAuditEvents,
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'settings',
+      },
+    });
+
+    const auditRegion = await screen.findByRole('region', { name: '外部与跨频道审计' });
+    for (const action of requiredAuditActions) {
+      expect(within(auditRegion).getAllByText(action).length).toBeGreaterThan(0);
+    }
+    [
+      'eventType',
+      'actor',
+      'targetId',
+      'targetType',
+      'channelId',
+      'permissionScope',
+      'sourceRefs',
+      'timestamp',
+      'sessionId',
+      'result',
+      'metadata',
+    ].forEach((fieldLabel) => {
+      expect(within(auditRegion).getAllByText(fieldLabel).length).toBeGreaterThan(0);
+    });
+    expect(within(auditRegion).getByText('context-admin')).toBeTruthy();
+    expect(within(auditRegion).getAllByText('channel:channel-sales, agent:budget-roi').length).toBeGreaterThan(0);
+    expect(within(auditRegion).getAllByText('channel:channel-sales, context-topic:budget-roi').length).toBeGreaterThan(0);
+    expect(within(auditRegion).getAllByText(/contractVersion/).length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole('button', { name: '打开后台运营' }));
+    const operationsAuditPanel = await screen.findByRole('region', { name: '治理与审计追踪' });
+    expect(within(operationsAuditPanel).getAllByText('context_topic.created').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('agent.invoked').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('session-agent-governance').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('recorded').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText(/signalhub.context-agent-audit.v1/).length).toBeGreaterThan(0);
+  });
+
   it('shows explicit document and List sharing governance inside external collaboration channels', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     await renderChannelSuiteShell({

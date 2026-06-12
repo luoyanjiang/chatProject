@@ -16,6 +16,8 @@ const highRiskAuditActions = new Set<AuditEvent['action']>([
   'governance.approval_rejected',
   'work_order.started',
   'learning.synced',
+  'agent.evolution_signal.sent',
+  'personal_agent.external_receipt_received',
 ]);
 
 export const buildGovernanceSummary = (
@@ -31,9 +33,18 @@ export const buildGovernanceSummary = (
     id: event.id,
     action: event.action,
     actor: event.actor,
+    channelId: event.channelId,
+    metadata: event.metadata,
+    permissionScope: event.permissionScope,
+    result: event.result,
+    sessionId: event.sessionId,
+    sourceRefs: event.sourceRefs,
+    targetId: event.targetId,
     targetLabel: `${event.targetType}:${event.targetId}`,
+    targetType: event.targetType,
     summary: event.summary,
     createdAt: event.createdAt,
+    timestamp: event.timestamp ?? event.createdAt,
     relatedRisk: highRiskAuditActions.has(event.action) ? 'high' : 'normal',
   })),
 });

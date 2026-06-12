@@ -206,8 +206,8 @@ describe('App settings connector configuration', () => {
     const governanceAuditRegion = within(exportPanel!).getByRole('region', { name: '外部与跨频道审计' });
     expect(within(governanceAuditRegion).getByText('外部成员变更 1')).toBeTruthy();
     expect(within(governanceAuditRegion).getByText('跨频道证据审批 1')).toBeTruthy();
-    expect(within(governanceAuditRegion).getByText('channel.member_invited')).toBeTruthy();
-    expect(within(governanceAuditRegion).getByText('governance.approval_approved')).toBeTruthy();
+    expect(within(governanceAuditRegion).getAllByText('channel.member_invited').length).toBeGreaterThan(0);
+    expect(within(governanceAuditRegion).getAllByText('governance.approval_approved').length).toBeGreaterThan(0);
     expect(within(governanceAuditRegion).getByText(/ACME 法务/)).toBeTruthy();
     expect(within(governanceAuditRegion).getAllByText(/来源频道和目标频道管理员确认/).length).toBeGreaterThan(0);
   });

@@ -416,7 +416,7 @@ describe('App worker operations panel', () => {
 
     expect(screen.getByText('最近处置记录')).toBeTruthy();
     expect(screen.getByText('connector-job-jira-remediation · replayed')).toBeTruthy();
-    expect(screen.getByText('connector.remediation_replayed')).toBeTruthy();
+    expect(screen.getAllByText('connector.remediation_replayed').length).toBeGreaterThan(0);
   });
 
   it('marks connector remediation resolved from operations without replaying the job', async () => {
@@ -464,7 +464,7 @@ describe('App worker operations panel', () => {
 
     expect(screen.getByText('最近处置记录')).toBeTruthy();
     expect(screen.getByText('connector-job-jira-resolve-only · resolved')).toBeTruthy();
-    expect(screen.getByText('connector.remediation_resolved')).toBeTruthy();
+    expect(screen.getAllByText('connector.remediation_resolved').length).toBeGreaterThan(0);
     expect(screen.queryByText('connector.remediation_replayed')).toBeNull();
   });
 
@@ -546,7 +546,7 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('轮询失败')).toBeTruthy();
     expect(screen.getByText('最近轮询')).toBeTruthy();
     expect(screen.getAllByText('1').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('2026-05-24T09:06:00.000Z')).toBeTruthy();
+    expect(screen.getAllByText('2026-05-24T09:06:00.000Z').length).toBeGreaterThan(0);
   });
 
   it('shows external scanner compliance gates in operations', async () => {
@@ -596,8 +596,8 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('需要法务复核的信息源 · approved · enabled')).toBeTruthy();
     expect(screen.getByText('禁止抓取的信息源 · blocked · disabled')).toBeTruthy();
     expect(screen.getByText('最近治理记录')).toBeTruthy();
-    expect(screen.getByText('external_source.policy_approved')).toBeTruthy();
-    expect(screen.getByText('external_source.policy_blocked')).toBeTruthy();
+    expect(screen.getAllByText('external_source.policy_approved').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('external_source.policy_blocked').length).toBeGreaterThan(0);
   });
 
   it('shows Agent Runtime research artifact summaries in operations', async () => {

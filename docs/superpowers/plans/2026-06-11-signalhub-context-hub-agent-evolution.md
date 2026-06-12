@@ -857,7 +857,7 @@ git commit -m "Add context and agent proposal backend contracts"
 - Modify: `apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx`
 - Modify: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Add audit event coverage tests**
+- [x] **Step 1: Add audit event coverage tests**
 
 Required event types:
 
@@ -880,7 +880,7 @@ personal_agent.external_receipt_received
 
 Note: Do not use `agent.registered`, `personal_agent.published`, or `personal_agent.deprecated` as SignalHub-owned events unless they explicitly represent external receipts.
 
-- [ ] **Step 2: Show audit records in governance panels**
+- [x] **Step 2: Show audit records in governance panels**
 
 Audit rows must include:
 
@@ -898,7 +898,7 @@ result
 metadata
 ```
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "audit|governance"
@@ -906,12 +906,17 @@ npm test -- src/App.channelSuite.test.tsx -t "audit|governance"
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
-git add apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
+git add apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/domain/workerOperations.ts apps/cognitive-os/src/domain/workerGovernanceOperations.ts apps/cognitive-os/src/components/AuditEventDetails.tsx apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/App.css apps/cognitive-os/src/App.channelSuite.test.tsx docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Surface context and agent audit events"
 ```
+
+Implementation note:
+
+- Added Context/Agent/Personal Agent audit event types and trace fields to `AuditEvent`, preserved them through worker governance summaries, and surfaced the full audit field grid in Settings and Operations governance panels through `AuditEventDetailGrid`.
+- Verified with `npm test -- src/App.channelSuite.test.tsx -t "audit|governance"`, affected settings/worker operations tests, full `npm test`, `npm run build`, and `npm run lint`.
 
 ## Task 9: Final Verification And Documentation Sync
 

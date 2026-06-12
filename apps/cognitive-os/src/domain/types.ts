@@ -1627,10 +1627,16 @@ export interface AuditEvent {
     | 'learning.action_promoted'
     | 'review_knowledge_intake.sync_requested'
     | 'workflow_template.intent_queued'
+    | 'context_topic.created'
+    | 'context_topic.subscription_added'
     | 'context_signal.received'
+    | 'context_signal.linked'
     | 'context_snapshot.created'
+    | 'agent.invoked'
     | 'agent.output.evaluated'
+    | 'agent.improvement_suggested'
     | 'agent.recommended'
+    | 'agent.evolution_signal.sent'
     | 'channel_workflow.draft_saved'
     | 'channel_workflow.agent_node_completed'
     | 'channel_workflow.agent_management_receipt_received'
@@ -1643,7 +1649,9 @@ export interface AuditEvent {
     | 'channel_workflow.run_recorded'
     | 'channel_workflow.run_retried'
     | 'personal_agent.draft_created'
+    | 'personal_agent.test_run'
     | 'personal_agent.submitted'
+    | 'personal_agent.external_receipt_received'
     | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
@@ -1672,10 +1680,16 @@ export interface AuditEvent {
     | 'PersonalAgentWorkflowDraft'
     | 'PersonalAgentWorkflowDraftSubmission'
     | 'ChannelWorkflowRun'
+    | 'ContextTopic'
+    | 'ContextTopicSubscription'
     | 'ContextSignalProjection'
     | 'ContextSnapshotProjection'
+    | 'AgentInvocation'
     | 'AgentFeedbackRecord'
     | 'AgentRecommendationProposal'
+    | 'AgentEvolutionSignal'
+    | 'PersonalAgentWorkflowDraftTestRun'
+    | 'PersonalAgentWorkflowDraftExternalReceipt'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'
@@ -1703,6 +1717,12 @@ export interface AuditEvent {
     | 'operations';
   summary: string;
   createdAt: string;
+  channelId?: string;
+  permissionScope?: string[];
+  result?: string;
+  sessionId?: string;
+  sourceRefs?: string[];
+  timestamp?: string;
   metadata?: Record<string, unknown>;
 }
 

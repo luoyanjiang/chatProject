@@ -1,5 +1,6 @@
 import { ShieldCheck } from 'lucide-react';
 
+import { AuditEventDetailGrid } from './AuditEventDetails';
 import { Badge, PanelHeader } from './commonUi';
 import type { WorkerOperationsOverview } from '../domain/workerOperations';
 
@@ -9,7 +10,7 @@ export function GovernanceAuditTracePanel({
   operationsOverview: WorkerOperationsOverview;
 }) {
   return (
-    <div className="panel wide">
+    <div className="panel wide" role="region" aria-label="治理与审计追踪">
       <PanelHeader
         icon={ShieldCheck}
         title="治理与审计追踪"
@@ -37,12 +38,12 @@ export function GovernanceAuditTracePanel({
       {operationsOverview.governanceSummary.recentAuditTraces.length === 0 ? (
         <p className="body-copy">暂无审计事件。审批、立项、交接、工单和知识同步动作会进入这里。</p>
       ) : (
-        <div className="failure-signal-list">
+        <div className="audit-list">
           {operationsOverview.governanceSummary.recentAuditTraces.map((trace) => (
-            <article className="artifact-row" key={trace.id}>
-              <span>
-                {trace.action} · {trace.targetLabel} · {trace.summary}
-              </span>
+            <article className="audit-row" key={trace.id}>
+              <strong>{trace.action}</strong>
+              <span>{`${trace.targetLabel} · ${trace.summary}`}</span>
+              <AuditEventDetailGrid event={trace} />
               <Badge tone={trace.relatedRisk === 'high' ? 'warn' : 'accent'}>{trace.actor}</Badge>
             </article>
           ))}
