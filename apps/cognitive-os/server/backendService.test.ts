@@ -12538,10 +12538,12 @@ describe('cognitive os backend service', () => {
       ),
     );
     const payload = await readJson<{
+      auditEvent: { action: string; id: string };
       createdCanvasBlocks: Array<ChannelCanvasBlock & { sourceRefs: string[] }>;
       createdListItems: Array<ChannelListItem & { sourceRefs: string[] }>;
       createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
       createdOpportunities: Array<Opportunity & { evidenceRefs: string[] }>;
+      idempotentReplay?: boolean;
       routeAuditEvents: Array<{ action: string; metadata?: { routedTargets?: string[]; sourceRefs?: string[] } }>;
       workflowRun: {
         completedAt?: string;
@@ -12617,6 +12619,45 @@ describe('cognitive os backend service', () => {
     expect(persisted.opportunities.find((opportunity) => opportunity.id === payload.createdOpportunities[0].id)).toEqual(
       payload.createdOpportunities[0],
     );
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-output-routing/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '批准写入 SignalHub 本地工件。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['route-message', 'route-canvas', 'route-list', 'route-opportunity'],
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string };
+      createdCanvasBlocks: ChannelCanvasBlock[];
+      createdListItems: ChannelListItem[];
+      createdMessages: ChannelMessage[];
+      createdOpportunities: Opportunity[];
+      idempotentReplay?: boolean;
+      routeAuditEvents: Array<{ action: string; metadata?: { routedTargets?: string[] } }>;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-output-routing');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(replayPayload.createdCanvasBlocks).toEqual(payload.createdCanvasBlocks);
+    expect(replayPayload.createdListItems).toEqual(payload.createdListItems);
+    expect(replayPayload.createdOpportunities).toEqual(payload.createdOpportunities);
+    expect(replayPayload.routeAuditEvents).toEqual(payload.routeAuditEvents);
+    expect(persistedAfterReplay.channelMessages).toEqual(persisted.channelMessages);
+    expect(persistedAfterReplay.channelCanvasBlocks).toEqual(persisted.channelCanvasBlocks);
+    expect(persistedAfterReplay.channelListItems).toEqual(persisted.channelListItems);
+    expect(persistedAfterReplay.opportunities).toEqual(persisted.opportunities);
   });
 
   it('records external workflow Agent action receipts without mutating external truth', async () => {

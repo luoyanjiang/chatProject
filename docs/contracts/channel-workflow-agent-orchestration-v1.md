@@ -318,7 +318,7 @@ Response:
 
 Rules:
 
-- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event with `idempotentReplay: true`.
+- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
 - Replaying the same actor/run/checkpoint decision with different decision content returns `409` and leaves the existing run, audit, local artifacts, and external outbox facts unchanged.
 
 ### Collect Agent Evaluation

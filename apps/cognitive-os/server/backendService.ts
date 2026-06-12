@@ -9817,15 +9817,45 @@ export function createCognitiveOsBackendService(
             );
           }
 
+          const relatedRouteAuditEvents = snapshot.auditEvents.filter((event) => {
+            const routeMetadata = isRecord(event.metadata) ? event.metadata : {};
+
+            return (
+              (event.action === 'channel_workflow.output_routed' ||
+                event.action === 'channel_workflow.external_action_submitted') &&
+              event.targetId === run.id &&
+              routeMetadata.actorId === actor.id &&
+              routeMetadata.workflowRunId === run.id
+            );
+          });
+          const readMetadataIds = (key: string) =>
+            uniqueStrings(
+              relatedRouteAuditEvents.flatMap((event) => {
+                const routeMetadata = isRecord(event.metadata) ? event.metadata : {};
+                const values = routeMetadata[key];
+
+                return Array.isArray(values)
+                  ? values.filter((value): value is string => typeof value === 'string').map((value) => value.trim())
+                  : [];
+              }),
+            );
+          const findByIds = <T extends { id: string }>(items: T[], ids: string[]) =>
+            ids.flatMap((id) => items.find((item) => item.id === id) ?? []);
+          const createdMessages = findByIds(snapshot.channelMessages, readMetadataIds('createdMessageIds'));
+          const createdCanvasBlocks = findByIds(snapshot.channelCanvasBlocks, readMetadataIds('createdCanvasBlockIds'));
+          const createdListItems = findByIds(snapshot.channelListItems, readMetadataIds('createdListItemIds'));
+          const createdOpportunities = findByIds(snapshot.opportunities, readMetadataIds('createdOpportunityIds'));
+          const externalReceipts = findByIds(snapshot.workflowOutboxItems, readMetadataIds('externalReceiptIds'));
+
           return jsonResponse({
             auditEvent: existingCheckpointAuditEvent,
-            createdCanvasBlocks: [],
-            createdListItems: [],
-            createdMessages: [],
-            createdOpportunities: [],
-            externalReceipts: [],
+            createdCanvasBlocks,
+            createdListItems,
+            createdMessages,
+            createdOpportunities,
+            externalReceipts,
             idempotentReplay: true,
-            routeAuditEvents: [],
+            routeAuditEvents: relatedRouteAuditEvents,
             snapshot,
             workflowRun: run,
           });
