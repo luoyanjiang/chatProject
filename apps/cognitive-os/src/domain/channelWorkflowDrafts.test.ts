@@ -3,6 +3,7 @@ import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
   buildPersonalAgentWorkflowDraftSave,
+  isChannelWorkflowScheduleDue,
   retryChannelWorkflowRun,
   validatePersonalAgentWorkflowDraft,
 } from './channelWorkflowDrafts';
@@ -42,6 +43,57 @@ describe('channel workflow drafts', () => {
       targetType: 'ChannelWorkflowDraft',
     });
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
+  });
+
+  it('preserves a scheduled Workflow Builder trigger as executable schedule config', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-12T09:05:00.000Z',
+      schedule: {
+        frequency: 'daily',
+        interval: 1,
+        startAt: '2026-06-12T11:10:00.000Z',
+        timezone: 'Asia/Shanghai',
+      },
+      status: 'published',
+      steps: ['筛选频道消息', '写入审批队列'],
+      trigger: '按时间表',
+    });
+
+    expect(result.draft.schedule).toMatchObject({
+      frequency: 'daily',
+      interval: 1,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    });
+    expect(result.draft.schedule?.daysOfWeek).toBeUndefined();
+    expect(result.auditEvent.metadata).toMatchObject({
+      scheduleFrequency: 'daily',
+      scheduleStartAt: '2026-06-12T11:10:00.000Z',
+      scheduleTimezone: 'Asia/Shanghai',
+      trigger: '按时间表',
+    });
+  });
+
+  it('matches scheduled Workflow Builder ticks only when the saved rule is due', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      interval: 1,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:09:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T12:10:00.000Z')).toBe(false);
   });
 
   it('marks a Workflow Builder draft as published through publish review without leaving the draft boundary', () => {

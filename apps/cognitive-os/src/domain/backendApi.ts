@@ -50,6 +50,7 @@ import type {
   ChannelWorkflowFormResponse,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
+  ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
   ChannelMember,
   ChannelMessage,
@@ -832,6 +833,7 @@ export interface CognitiveOsBackendCommandApi {
     channelId: string,
     input: {
       actorId: string;
+      schedule?: ChannelWorkflowScheduleConfig;
       status?: ChannelWorkflowDraft['status'];
       stepDetails?: ChannelWorkflowStepDetail[];
       steps: string[];

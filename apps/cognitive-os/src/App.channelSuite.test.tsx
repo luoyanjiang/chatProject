@@ -260,7 +260,11 @@ describe('App channel collaboration suite', () => {
     expect(within(workflowBuilder).getByRole('button', { name: '增加步骤' })).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
     await userEvent.click(within(workflowBuilder).getByRole('button', { name: '按时间表' }));
+    const scheduleDialog = await screen.findByRole('dialog', { name: '按时间表' });
+    expect(within(scheduleDialog).getByLabelText('执行时间')).toBeTruthy();
+    await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(within(workflowBuilder).getByText('已选择触发器：按时间表')).toBeTruthy();
+    expect(within(workflowBuilder).getByText('计划：每天 · 09:00 · Asia/Shanghai')).toBeTruthy();
   });
 
   it('starts Agent workflow test runs in progress and routes Agent step execution to the backend', async () => {

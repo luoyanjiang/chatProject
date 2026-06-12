@@ -9,6 +9,7 @@ import type {
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
+  ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
   RiskLevel,
 } from './types';
@@ -72,6 +73,7 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
   'agent_management_submission',
 ]);
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
+const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = ['once', 'daily', 'weekly'];
 
 export type PersonalAgentDraftNodeType =
   | 'context_injector'
@@ -188,6 +190,105 @@ const toStringArray = (value: unknown) =>
     : [];
 
 const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const parseValidDate = (value: string) => {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
+
+const startOfUtcDay = (date: Date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+
+const hasSameUtcMinute = (left: Date, right: Date) =>
+  left.getUTCHours() === right.getUTCHours() && left.getUTCMinutes() === right.getUTCMinutes();
+
+const normalizeScheduleInterval = (value: unknown) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 1;
+  }
+
+  return Math.max(1, Math.floor(value));
+};
+
+const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(
+        value
+          .map((item) => (typeof item === 'number' && Number.isFinite(item) ? Math.floor(item) : undefined))
+          .filter((item): item is number => typeof item === 'number' && item >= 0 && item <= 6)
+          .map((item) => String(item)),
+      ).map((item) => Number(item))
+    : undefined;
+
+export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelWorkflowScheduleConfig | undefined => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as {
+    daysOfWeek?: unknown;
+    frequency?: unknown;
+    interval?: unknown;
+    startAt?: unknown;
+    timezone?: unknown;
+  };
+  const frequency = workflowScheduleFrequencies.includes(
+    candidate.frequency as ChannelWorkflowScheduleConfig['frequency'],
+  )
+    ? (candidate.frequency as ChannelWorkflowScheduleConfig['frequency'])
+    : undefined;
+  const startAt = typeof candidate.startAt === 'string' ? parseValidDate(candidate.startAt.trim()) : undefined;
+
+  if (!frequency || !startAt) {
+    return undefined;
+  }
+
+  const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
+
+  return {
+    ...(daysOfWeek && daysOfWeek.length > 0 ? { daysOfWeek } : {}),
+    frequency,
+    interval: normalizeScheduleInterval(candidate.interval),
+    startAt: startAt.toISOString(),
+    timezone: typeof candidate.timezone === 'string' && candidate.timezone.trim() ? candidate.timezone.trim() : 'UTC',
+  };
+};
+
+export const isChannelWorkflowScheduleDue = (
+  schedule: ChannelWorkflowScheduleConfig | undefined,
+  scheduledAtValue: string,
+) => {
+  if (!schedule) {
+    return false;
+  }
+
+  const startAt = parseValidDate(schedule.startAt);
+  const scheduledAt = parseValidDate(scheduledAtValue);
+
+  if (!startAt || !scheduledAt || scheduledAt.getTime() < startAt.getTime()) {
+    return false;
+  }
+
+  if (!hasSameUtcMinute(startAt, scheduledAt)) {
+    return false;
+  }
+
+  if (schedule.frequency === 'once') {
+    return startAt.getTime() === scheduledAt.getTime();
+  }
+
+  const dayDiff = Math.floor((startOfUtcDay(scheduledAt) - startOfUtcDay(startAt)) / 86400000);
+  const interval = Math.max(1, schedule.interval);
+
+  if (schedule.frequency === 'daily') {
+    return dayDiff % interval === 0;
+  }
+
+  const scheduledDay = scheduledAt.getUTCDay();
+  const allowedDays = schedule.daysOfWeek && schedule.daysOfWeek.length > 0 ? schedule.daysOfWeek : [startAt.getUTCDay()];
+
+  return allowedDays.includes(scheduledDay) && Math.floor(dayDiff / 7) % interval === 0;
+};
 
 const normalizeWorkflowStepButtons = (value: unknown) =>
   Array.isArray(value)
@@ -834,6 +935,7 @@ export function buildChannelWorkflowDraftSave({
   channel,
   existingDrafts,
   now = new Date(0).toISOString(),
+  schedule,
   status,
   stepDetails,
   steps,
@@ -843,6 +945,7 @@ export function buildChannelWorkflowDraftSave({
   channel: Channel;
   existingDrafts: ChannelWorkflowDraft[];
   now?: string;
+  schedule?: ChannelWorkflowScheduleConfig;
   status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
@@ -850,6 +953,8 @@ export function buildChannelWorkflowDraftSave({
 }): { auditEvent: AuditEvent; draft: ChannelWorkflowDraft } {
   const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
   const normalizedTrigger = trigger.trim() || '来自快捷方式';
+  const normalizedSchedule =
+    normalizedTrigger === '按时间表' ? normalizeChannelWorkflowScheduleConfig(schedule) : undefined;
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
   const formTitles = uniqueStrings(
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
@@ -864,6 +969,7 @@ export function buildChannelWorkflowDraftSave({
     channelId: channel.id,
     createdAt: existingDraft?.createdAt ?? now,
     sourceRefs,
+    ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
     status: normalizedStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
@@ -880,6 +986,13 @@ export function buildChannelWorkflowDraftSave({
       sourceRefs,
       ...(formTitles.length > 0 ? { formTitles } : {}),
       ...(normalizedStatus === 'published' ? { publishReview: 'submitted' } : {}),
+      ...(normalizedSchedule
+        ? {
+            scheduleFrequency: normalizedSchedule.frequency,
+            scheduleStartAt: normalizedSchedule.startAt,
+            scheduleTimezone: normalizedSchedule.timezone,
+          }
+        : {}),
       status: normalizedStatus,
       stepDetailCount: normalizedStepDetails.length,
       stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
