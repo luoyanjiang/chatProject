@@ -56,6 +56,7 @@ type WorkflowBuilderModal =
 type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
+type WorkflowBuilderConnectorStepType = 'jira_project_issue';
 type WorkflowBuilderAgentStepType = Extract<
   ChannelWorkflowStepDetail['type'],
   | 'context_injector'
@@ -69,6 +70,7 @@ type WorkflowBuilderAgentStepType = Extract<
 interface WorkflowBuilderStepRow {
   agentStepType?: WorkflowBuilderAgentStepType;
   category: string;
+  connectorStepType?: WorkflowBuilderConnectorStepType;
   description: string;
   icon: LucideIcon;
   label: string;
@@ -162,6 +164,13 @@ const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
     label: '请求审批',
     description: '生成决策草案并等待负责人确认。',
     icon: MessageSquare,
+  },
+  {
+    category: '连接器',
+    connectorStepType: 'jira_project_issue',
+    label: '发送到 Jira',
+    description: '把工作流输出提交到项目管理连接器，并等待外部回执。',
+    icon: Link2,
   },
   {
     agentStepType: 'context_injector',
@@ -547,6 +556,32 @@ export function SlackWorkflowBuilderWorkspace({
     }
   };
 
+  const buildWorkflowConnectorStepDetail = (step: WorkflowBuilderStepRow): ChannelWorkflowStepDetail => {
+    const channelRef = `channel:${channelId}`;
+
+    switch (step.connectorStepType) {
+      case 'jira_project_issue':
+      default:
+        return {
+          id: `step-connector-jira-${workflowBuilderStepDetails.length + 1}`,
+          label: '发送到 Jira',
+          type: 'external_action_request',
+          config: {
+            externalAction: {
+              operation: 'create_project_issue',
+              payloadSchemaRef: 'workflow-connector-action.v1',
+              receiptSchemaRef: 'workflow-connector-receipt.v1',
+              targetSystem: 'connector',
+            },
+            humanCheckpointRequired: false,
+            permissionScope: [channelRef],
+            riskLevel: 'L2',
+            sourceRefs: [channelRef, 'connector:jira'],
+          },
+        };
+    }
+  };
+
   const handleSelectTrigger = (trigger: (typeof workflowBuilderTriggerRows)[number]) => {
     if (trigger.label === '从 webhook') {
       setActiveWorkflowBuilderModal('webhook-trigger');
@@ -572,6 +607,12 @@ export function SlackWorkflowBuilderWorkspace({
       setWorkflowFormTitle('');
       setWorkflowFormQuestionAdded(false);
       setActiveWorkflowBuilderModal('form-step');
+      return;
+    }
+
+    if (step.connectorStepType) {
+      addWorkflowBuilderStep(step.label, buildWorkflowConnectorStepDetail(step));
+      setActiveWorkflowBuilderModal(null);
       return;
     }
 
@@ -1401,6 +1442,7 @@ export function SlackWorkflowBuilderWorkspace({
                 <button type="button">消息</button>
                 <button type="button">SignalHub</button>
                 <button type="button">Agent</button>
+                <button type="button">连接器</button>
                 <button type="button">审批</button>
               </aside>
               <div className="slack-workflow-picker-content">

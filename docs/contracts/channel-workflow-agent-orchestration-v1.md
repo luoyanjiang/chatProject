@@ -214,6 +214,11 @@ Routing rules:
 - `agent_management_submission` submits an agent draft, evaluation, recommendation, or improvement proposal to the canonical Agent management path.
 - Every route writes source refs and an audit event.
 
+Connector step rule:
+
+- A standalone `external_action_request` step with `targetSystem=connector` and no external output route is treated as a Slack-style connector action. Creating a run queues a SignalHub-local `external_action` outbox item, marks the matching step `waiting_external_receipt`, and keeps the local run `in_progress` until the connector receipt endpoint records `accepted`, `rejected`, or `needs_changes`.
+- The outbox payload carries `workflowDraftId`, `workflowRunId`, `workflowStepId`, `workflowStepLabel`, `operation`, `payloadSchemaRef`, `receiptSchemaRef`, and source refs. SignalHub does not create or update the external Jira/project record directly.
+
 ## 9. Runtime State
 
 Current top-level `ChannelWorkflowRun.status` remains compatible:
