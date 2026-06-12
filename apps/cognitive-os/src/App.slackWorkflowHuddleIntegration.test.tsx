@@ -212,6 +212,113 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
   }, 10000);
 
+  it('submits Workflow Builder publish review through the backend draft boundary', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-publish-review');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-publish-review/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-publish-review/channels/channel-sales/workflow-drafts') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T10:05:00.000Z',
+            id: 'audit-channel-workflow-publish-review',
+            metadata: {
+              publishReview: 'submitted',
+              status: 'published',
+            },
+            summary: '销售负责人提交 B2C业务 工作流程发布审核。',
+            targetId: 'workflow-draft-channel-sales-link',
+            targetType: 'ChannelWorkflowDraft',
+          },
+          draft: {
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-11T10:05:00.000Z',
+            id: 'workflow-draft-channel-sales-link',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'published',
+            steps: ['筛选频道消息', '写入审批队列'],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '从链接启动',
+            updatedAt: '2026-06-11T10:05:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [
+              {
+                actorId: 'member-sales-owner',
+                channelId: 'channel-sales',
+                createdAt: '2026-06-11T10:05:00.000Z',
+                id: 'workflow-draft-channel-sales-link',
+                sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+                status: 'published',
+                steps: ['筛选频道消息', '写入审批队列'],
+                title: 'B2C业务 工作流程草稿',
+                trigger: '从链接启动',
+                updatedAt: '2026-06-11T10:05:00.000Z',
+              },
+            ],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    expect(within(publishModal).getByText('发布前检查')).toBeTruthy();
+    expect(within(publishModal).getByText('触发器：从链接启动')).toBeTruthy();
+    expect(within(publishModal).getByText('步骤：2')).toBeTruthy();
+    expect(screen.getByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+
+    await userEvent.click(within(publishModal).getByRole('button', { name: '提交发布审核' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/workflow-drafts') &&
+            (request.body as { status?: string } | undefined)?.status === 'published',
+        ),
+      ).toBe(true);
+    });
+    expect(within(builderWorkspace).getByText('发布审核已提交')).toBeTruthy();
+  }, 10000);
+
   it('configures Slack-style send message steps with variables and buttons before saving a draft', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-step-details');

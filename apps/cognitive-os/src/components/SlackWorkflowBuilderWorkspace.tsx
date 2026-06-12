@@ -47,6 +47,7 @@ type WorkflowBuilderModal =
   | 'send-message-step'
   | 'form-step'
   | 'agent-step'
+  | 'publish-review'
   | 'form-response'
   | 'agent-checkpoint'
   | 'agent-evaluation'
@@ -287,6 +288,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
     },
   ) => Promise<void> | void;
   onSaveDraft?: (draft: {
+    status?: ChannelWorkflowDraft['status'];
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
     trigger: string;
@@ -782,6 +784,7 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在保存草稿...');
     Promise.resolve(
       onSaveDraft?.({
+        status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
         trigger: selectedWorkflowBuilderTrigger,
@@ -789,6 +792,23 @@ export function SlackWorkflowBuilderWorkspace({
     )
       .then(() => setWorkflowBuilderSaveStatus('草稿已保存到此频道'))
       .catch(() => setWorkflowBuilderSaveStatus('草稿保存失败，请稍后重试'));
+  };
+
+  const handleSubmitWorkflowPublishReview = () => {
+    setWorkflowBuilderSaveStatus('正在提交发布审核...');
+    Promise.resolve(
+      onSaveDraft?.({
+        status: 'published',
+        stepDetails: workflowBuilderStepDetails,
+        steps: workflowBuilderSteps,
+        trigger: selectedWorkflowBuilderTrigger,
+      }),
+    )
+      .then(() => {
+        setActiveWorkflowBuilderModal(null);
+        setWorkflowBuilderSaveStatus('发布审核已提交');
+      })
+      .catch(() => setWorkflowBuilderSaveStatus('发布审核提交失败，请稍后重试'));
   };
 
   const handleRecordWorkflowRun = () => {
@@ -1473,6 +1493,75 @@ export function SlackWorkflowBuilderWorkspace({
       );
     }
 
+    if (activeWorkflowBuilderModal === 'publish-review') {
+      const agentStepCount = workflowBuilderStepDetails.filter((step) => workflowRuntimeStepTypes.has(step.type)).length;
+      const highRiskStepCount = workflowBuilderStepDetails.filter(
+        (step) => step.config.riskLevel === 'L2' || step.config.riskLevel === 'L3' || step.config.riskLevel === 'L4',
+      ).length;
+      const hasHumanCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="发布工作流程"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Publish</span>
+                <h2>发布工作流程</h2>
+              </div>
+              <button
+                aria-label="关闭发布审核"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>发布前检查</span>
+                <strong>确认此工作流程可以在 #{channelName} 中运行</strong>
+                <p>触发器：{selectedWorkflowBuilderTrigger}</p>
+                <p>步骤：{workflowBuilderSteps.length}</p>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>治理边界</span>
+                <div className="slack-workflow-variable-row">
+                  <strong>Agent 编排节点</strong>
+                  <small>{agentStepCount}</small>
+                </div>
+                <div className="slack-workflow-variable-row">
+                  <strong>高风险节点</strong>
+                  <small>{highRiskStepCount}</small>
+                </div>
+                <div className="slack-workflow-variable-row">
+                  <strong>人工确认</strong>
+                  <small>{hasHumanCheckpoint || highRiskStepCount === 0 ? '已满足' : '需要后续补充'}</small>
+                </div>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                取消
+              </button>
+              <button className="primary-action compact" onClick={handleSubmitWorkflowPublishReview} type="button">
+                提交发布审核
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
     if (activeWorkflowBuilderModal === 'form-response' && selectedWorkflowFormRun && selectedWorkflowFormStep?.config.form) {
       const formConfig = selectedWorkflowFormStep.config.form;
 
@@ -1997,6 +2086,13 @@ export function SlackWorkflowBuilderWorkspace({
                 >
                   <Plus size={14} aria-hidden="true" />
                   增加步骤
+                </button>
+                <button
+                  className="ghost-action compact-action"
+                  onClick={() => setActiveWorkflowBuilderModal('publish-review')}
+                  type="button"
+                >
+                  发布审核
                 </button>
                 <button
                   className="primary-action compact"
