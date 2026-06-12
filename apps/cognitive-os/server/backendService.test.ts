@@ -13742,6 +13742,116 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
 
+  it('executes scheduled Workflow Builder send-message steps when the scheduler tick is due', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T12:00:00.000Z');
+    let currentTime = '2026-06-12T12:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-scheduled-message': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-message/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        schedule: {
+          frequency: 'daily',
+          interval: 1,
+          startAt: '2026-06-12T12:10:00.000Z',
+          timezone: 'Asia/Shanghai',
+        },
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '每日洞察已发布：{{channel_name}} / {{trigger_user}}',
+              sourceRefs: ['channel:channel-sales', 'workflow-template:daily-insight'],
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-daily-insight',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '按时间表',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T12:10:00.000Z';
+    const scheduleResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-message/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        scheduledAt: '2026-06-12T12:10:00.000Z',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(scheduleResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-scheduled-message');
+
+    expect(scheduleResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorKind: 'human',
+      authorName: 'Workflow Scheduler',
+      channelId: 'channel-sales',
+      content: '每日洞察已发布：B2C / Workflow Scheduler',
+      kind: 'message',
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${payload.runs[0].id}`,
+        'channel-workflow-step:step-send-daily-insight',
+      ]),
+    });
+    expect(payload.snapshot.channelMessages.find((message) => message.id === payload.createdMessages[0].id)).toEqual(
+      payload.createdMessages[0],
+    );
+    expect(persisted.channelMessages.find((message) => message.id === payload.createdMessages[0].id)).toEqual(
+      payload.createdMessages[0],
+    );
+    expect(
+      payload.snapshot.auditEvents.find(
+        (event) => event.action === 'channel_workflow.run_recorded' && event.targetId === payload.runs[0].id,
+      )?.metadata,
+    ).toMatchObject({
+      generatedMessageIds: [payload.createdMessages[0].id],
+      stepTypes: expect.arrayContaining(['send_message']),
+    });
+
+    currentTime = '2026-06-12T12:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-scheduled-message/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        scheduledAt: '2026-06-12T12:10:00.000Z',
+      }),
+    );
+    const replayPayload = await readJson<{
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-scheduled-message');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.runs).toEqual(payload.runs);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.channelMessages.filter((message) => message.id === payload.createdMessages[0].id)).toHaveLength(
+      1,
+    );
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

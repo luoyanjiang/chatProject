@@ -295,8 +295,9 @@ Rules:
 - The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表` and whose persisted `schedule` is due for the incoming `scheduledAt` tick.
 - A draft without schedule config is not due. This keeps the worker boundary deterministic and prevents legacy time-based labels from running accidentally.
 - v1 supports `once`, `daily`, and `weekly` frequencies with `interval`, ISO `startAt`, and optional `daysOfWeek` for weekly schedules. `timezone` is stored for UI and external scheduler coordination; the current due check compares the saved ISO minute.
+- Due scheduled runs execute the same supported step effects as manual run creation: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
 - Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
-- Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event and existing runs without creating duplicates.
+- Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
 - This endpoint is the worker/cron boundary. Rich calendar/cron rule editing can extend the same draft `schedule` config without changing run idempotency semantics.
 
 ### Start or Queue Agent Node
