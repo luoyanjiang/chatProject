@@ -11451,6 +11451,47 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('persists Workflow Builder publish review status through the backend draft boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-publish-review': snapshot,
+      },
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-publish-review/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '从链接启动',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { publishReview?: string; status?: string }; summary: string };
+      draft: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-publish-review');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.status).toBe('published');
+    expect(payload.auditEvent.metadata).toMatchObject({
+      publishReview: 'submitted',
+      status: 'published',
+    });
+    expect(payload.auditEvent.summary).toContain('发布审核');
+    expect(payload.snapshot.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe(
+      'published',
+    );
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe('published');
+  });
+
   it('persists context projections, agent proposals, and personal agent submission receipts locally', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
     const store = new MemoryWorkspaceStore({

@@ -9862,6 +9862,7 @@ export function createCognitiveOsBackendService(
       if (channelWorkflowDraftCreateMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actorId?: string;
+          status?: string;
           stepDetails?: unknown;
           steps?: unknown;
           trigger?: string;
@@ -9933,6 +9934,7 @@ export function createCognitiveOsBackendService(
           channel,
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
+          status: body.status === 'published' ? 'published' : 'draft',
           stepDetails,
           steps,
           trigger: body.trigger,

@@ -775,6 +775,7 @@ export function buildChannelWorkflowDraftSave({
   channel,
   existingDrafts,
   now = new Date(0).toISOString(),
+  status,
   stepDetails,
   steps,
   trigger,
@@ -783,6 +784,7 @@ export function buildChannelWorkflowDraftSave({
   channel: Channel;
   existingDrafts: ChannelWorkflowDraft[];
   now?: string;
+  status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
   trigger: string;
@@ -796,13 +798,14 @@ export function buildChannelWorkflowDraftSave({
   const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
   const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
+  const normalizedStatus: ChannelWorkflowDraft['status'] = status === 'published' ? 'published' : 'draft';
   const draft: ChannelWorkflowDraft = {
     id: draftId,
     actorId: actor.id,
     channelId: channel.id,
     createdAt: existingDraft?.createdAt ?? now,
     sourceRefs,
-    status: 'draft',
+    status: normalizedStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
     title: `${channel.name} 工作流程草稿`,
@@ -817,12 +820,17 @@ export function buildChannelWorkflowDraftSave({
     metadata: {
       sourceRefs,
       ...(formTitles.length > 0 ? { formTitles } : {}),
+      ...(normalizedStatus === 'published' ? { publishReview: 'submitted' } : {}),
+      status: normalizedStatus,
       stepDetailCount: normalizedStepDetails.length,
       stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
       stepCount: normalizedSteps.length,
       trigger: normalizedTrigger,
     },
-    summary: `${actor.name}保存 ${channel.name} 工作流程草稿。`,
+    summary:
+      normalizedStatus === 'published'
+        ? `${actor.name}提交 ${channel.name} 工作流程发布审核。`
+        : `${actor.name}保存 ${channel.name} 工作流程草稿。`,
     targetId: draft.id,
     targetType: 'ChannelWorkflowDraft',
   };

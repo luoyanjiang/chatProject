@@ -44,6 +44,42 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
   });
 
+  it('marks a Workflow Builder draft as published through publish review without leaving the draft boundary', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-11T10:05:00.000Z',
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      trigger: '从链接启动',
+    });
+
+    expect(result.draft).toMatchObject({
+      actorId: actor.id,
+      channelId: channel.id,
+      sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      trigger: '从链接启动',
+    });
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel_workflow.draft_saved',
+      targetId: result.draft.id,
+      targetType: 'ChannelWorkflowDraft',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      publishReview: 'submitted',
+      sourceRefs: result.draft.sourceRefs,
+      status: 'published',
+    });
+  });
+
   it('preserves configured Workflow Builder step details alongside legacy step labels', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
