@@ -99,6 +99,7 @@ export function AppChannelsRoute({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleEvaluateChannelAgentOutput,
     handleExecuteChannelWorkflowCommand,
     handleIdeaCandidateFeedback,
     handleInviteChannelMember,
@@ -107,10 +108,12 @@ export function AppChannelsRoute({
     handleMarkChannelThreadRead,
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
+    handleRecommendChannelAgent,
     handleToggleChannelThreadFollow,
     handleRemoveChannelMember,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
+    handleSuggestChannelAgentImprovement,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
     handleUpdateChannelList,
@@ -316,6 +319,7 @@ export function AppChannelsRoute({
       onCreateThread={handleCreateChannelThread}
       onDecideInvitation={handleDecideChannelInvitation}
       onEditMessage={handleEditChannelMessage}
+      onEvaluateAgentOutput={handleEvaluateChannelAgentOutput}
       onExecuteWorkflowCommand={handleExecuteChannelWorkflowCommand}
       onInviteMember={handleInviteChannelMember}
       onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
@@ -330,6 +334,7 @@ export function AppChannelsRoute({
       }}
       onPinMessage={handlePinChannelMessage}
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+      onRecommendAgent={handleRecommendChannelAgent}
       onReadThread={handleMarkChannelThreadRead}
       onToggleThreadFollow={handleToggleChannelThreadFollow}
       onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
@@ -342,6 +347,7 @@ export function AppChannelsRoute({
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
       onSendMessage={handleChannelMessageSend}
+      onSuggestAgentImprovement={handleSuggestChannelAgentImprovement}
       onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}

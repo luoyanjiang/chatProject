@@ -50,6 +50,7 @@ import {
   type ChannelInviteRequest,
 } from './ChannelHeaderPanel';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
+import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { ChannelParticipantsCard } from './ChannelParticipantsCard';
 import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
 import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './ChannelThreadDrawer';
@@ -370,6 +371,7 @@ export function ChannelsView({
   onCreateThread,
   onDecideInvitation,
   onEditMessage,
+  onEvaluateAgentOutput,
   onExecuteWorkflowCommand,
   onInviteMember,
   onMarkMessageAsSignal,
@@ -378,6 +380,7 @@ export function ChannelsView({
   onOpenListItemArtifact,
   onPinMessage,
   onQueueExternalScanJob,
+  onRecommendAgent,
   onReadThread,
   onToggleThreadFollow,
   onPromoteApprovedActionToIdea,
@@ -391,6 +394,7 @@ export function ChannelsView({
   onReviewKnowledgePacket,
   onRecordIdeaCandidateFeedback,
   onSendMessage,
+  onSuggestAgentImprovement,
   onToggleMessageReaction,
   onUpdateCanvas,
   onUpdateCanvasBlock,
@@ -473,6 +477,7 @@ export function ChannelsView({
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
   onEditMessage: (message: ChannelMessage, content: string) => void;
+  onEvaluateAgentOutput: (message: ChannelMessage, payload: AgentOutputEvaluationPayload) => void;
   onExecuteWorkflowCommand: (
     preview: ChannelWorkflowCommandPreview,
     replyToMessageId?: string,
@@ -485,6 +490,7 @@ export function ChannelsView({
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onRecommendAgent: (message: ChannelMessage, agentId: string) => void;
   onReadThread: (threadId: string) => void;
   onToggleThreadFollow: (threadId: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
@@ -503,6 +509,7 @@ export function ChannelsView({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
   ) => ChannelSmartLinkKey | undefined;
+  onSuggestAgentImprovement: (message: ChannelMessage, payload: { outputId: string; summary: string }) => void;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
@@ -1849,10 +1856,13 @@ export function ChannelsView({
                     onEdit={
                       message.authorId === currentActorId ? (content) => onEditMessage(message, content) : undefined
                     }
+                    onEvaluateAgentOutput={(payload) => onEvaluateAgentOutput(message, payload)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
                     onPin={() => onPinMessage(message)}
+                    onRecommendAgent={(agentId) => onRecommendAgent(message, agentId)}
                     onReply={() => setReplyToMessageId(message.id)}
+                    onSuggestAgentImprovement={(payload) => onSuggestAgentImprovement(message, payload)}
                     onToggleLater={() => onToggleMessageLater(message)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}

@@ -1,4 +1,5 @@
 import { createChannelArtifactActions } from './appChannelArtifactActions';
+import { createChannelAgentUsageActions } from './appChannelAgentUsageActions';
 import { createChannelContentReviewActions } from './appChannelContentReviewActions';
 import { createChannelDerivedArtifactActions } from './appChannelDerivedArtifactActions';
 import { createChannelExternalInsightActions } from './appChannelExternalInsightActions';
@@ -234,6 +235,13 @@ export function useAppChannelWorkspaceActions({
     setOpportunityRows,
   });
 
+  const channelAgentUsageActions = createChannelAgentUsageActions({
+    addAuditEvent,
+    channelActor,
+    persistBackendResourceMutation,
+    selectedChannel,
+  });
+
   const signalHubSearchResultActions = createSignalHubSearchResultActions({
     addAuditEvent,
     channelActor,
@@ -339,6 +347,7 @@ export function useAppChannelWorkspaceActions({
     ...channelDerivedArtifactActions,
     ...channelWorkflowCommandActions,
     ...channelHuddleActions,
+    ...channelAgentUsageActions,
     ...signalHubSearchResultActions,
     ...ideaDiscussionActions,
     ...channelParticipantActions,
