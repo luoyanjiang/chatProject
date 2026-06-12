@@ -574,6 +574,76 @@ describe('App channel collaboration suite', () => {
     expect(within(documentDiscussion).getByText('预算分析 Agent')).toBeTruthy();
   });
 
+  it('previews local agent penetration context with skills, memory, and channel messages', async () => {
+    await renderChannelSuiteShell({
+      agentMemories: [
+        {
+          id: 'agent-memory-market-roi-long',
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          horizon: 'long',
+          importance: 0.92,
+          sourceRefs: ['channel-message:message-sales-1'],
+          summary: '预算委员会长期要求 ROI 证明链路和反证材料。',
+          updatedAt: '2026-05-23T08:00:00.000Z',
+        },
+      ],
+      agentSkills: [
+        {
+          id: 'skill-roi-evidence',
+          allowedTaskKinds: ['discussion_intervention'],
+          description: '抽取 ROI 证明链路和反证缺口。',
+          name: 'ROI 证据链分析',
+          promptSnippet: '优先识别预算委员会、ROI、反证和下一步验证动作。',
+          sourceRefs: ['skill:roi-evidence'],
+        },
+      ],
+      managedAgents: [
+        {
+          id: 'agent-market-analyst',
+          contextPolicy: {
+            includeChannelMessages: true,
+            includeMemories: true,
+            maxMessages: 3,
+            memoryHorizons: ['medium', 'long'],
+            sourceRefs: ['agent-template:market-analyst'],
+          },
+          memoryPolicy: {
+            enabled: true,
+            longTermImportanceThreshold: 0.85,
+            maxRecords: 4,
+            writeHorizon: 'both',
+          },
+          mode: '协作',
+          name: '市场分析 Agent',
+          promptTemplate: '你是市场分析 Agent，请基于频道上下文、技能和记忆输出判断。',
+          responsibility: '识别销售讨论中的市场机会和证据缺口',
+          scope: 'channel:channel-sales',
+          skillIds: ['skill-roi-evidence'],
+          source: 'internal',
+          status: 'active',
+          templateName: '市场分析',
+        },
+      ],
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试 Agent' }), '市场分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试频道' }), 'channel-sales');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '生成穿透测试包' }));
+
+    const preview = await within(agentWorkspace).findByRole('region', { name: 'Agent 穿透测试结果' });
+    expect(within(preview).getByText('市场分析 Agent')).toBeTruthy();
+    expect(within(preview).getByText('ROI 证据链分析')).toBeTruthy();
+    expect(within(preview).getByText('预算委员会长期要求 ROI 证明链路和反证材料。')).toBeTruthy();
+    expect(preview.textContent).toContain('客户内部需要一页能直接转述的 ROI 材料');
+    expect(preview.textContent).toContain('skill:roi-evidence');
+    expect(preview.textContent).toContain('channel:channel-sales');
+  });
+
   it('shows discussion groups in the right rail with default and invited role AI', async () => {
     await renderChannelSuiteApp();
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));

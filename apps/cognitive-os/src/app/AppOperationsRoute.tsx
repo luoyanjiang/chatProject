@@ -39,6 +39,7 @@ export function AppOperationsRoute({
     backendWorkerCycles,
     channelCanvases,
     channelLists,
+    channelMessageRows,
     channelRows,
     connectorConfigs,
     connectorJobStatusFilter,
@@ -117,6 +118,7 @@ export function AppOperationsRoute({
       backendWorkerCycles={backendWorkerCycles}
       channelCanvases={channelCanvases}
       channelLists={channelLists}
+      channelMessages={channelMessageRows}
       channels={channelRows}
       configs={connectorConfigs}
       connectorDefinitions={connectorDefinitions}

@@ -10,6 +10,8 @@ import type {
   AgentMemoryRecord,
   AgentRoleTemplate,
   AgentSkillDefinition,
+  Channel,
+  ChannelMessage,
   ManagedAgentDefinition,
 } from '../domain/types';
 import { Badge, PanelHeader, StructuredList } from './commonUi';
@@ -41,12 +43,26 @@ const parseMemorySourceRefs = (value: string, fallbackAgentId: string) => {
   return refs.length > 0 ? refs : [`managed-agent:${fallbackAgentId}`];
 };
 
+const uniqueStrings = (values: string[]) => [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+
+interface AgentPenetrationPreview {
+  agent: ManagedAgentDefinition;
+  channel?: Channel;
+  memories: AgentMemoryRecord[];
+  messages: ChannelMessage[];
+  prompt: string;
+  skills: AgentSkillDefinition[];
+  sourceRefs: string[];
+}
+
 export function AgentManagementView({
   agentMemories,
   agentSkills,
   agentModelProviders,
   agentModelRoutes,
   agentRoleTemplates,
+  channelMessages,
+  channels,
   managedAgents,
   serviceCredentials,
   onCreateManagedAgent,
@@ -59,6 +75,8 @@ export function AgentManagementView({
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   agentRoleTemplates: AgentRoleTemplate[];
+  channelMessages: ChannelMessage[];
+  channels: Channel[];
   managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
   onCreateAgentMemory: (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => void;
@@ -87,6 +105,9 @@ export function AgentManagementView({
   const [externalAgentEndpoint, setExternalAgentEndpoint] = useState('');
   const [externalAgentSecretRef, setExternalAgentSecretRef] = useState('');
   const [externalAgentScope, setExternalAgentScope] = useState('频道与文档协作');
+  const [previewAgentId, setPreviewAgentId] = useState('');
+  const [previewChannelId, setPreviewChannelId] = useState('');
+  const [agentPenetrationPreview, setAgentPenetrationPreview] = useState<AgentPenetrationPreview>();
   const providerById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
   const credentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
   const activeManagedAgents = managedAgents.filter((agent) => agent.status === 'active').length;
@@ -101,6 +122,9 @@ export function AgentManagementView({
   const selectedMemoryAgent = managedAgents.find((agent) => agent.id === memoryAgentId) ?? managedAgents[0];
   const canCreateMemory = Boolean(selectedMemoryAgent) && memorySummary.trim().length > 0;
   const canImportExternalAgent = externalAgentName.trim().length > 0 && externalAgentEndpoint.trim().length > 0;
+  const selectedPreviewAgent = managedAgents.find((agent) => agent.id === previewAgentId) ?? managedAgents[0];
+  const selectedPreviewChannel = channels.find((channel) => channel.id === previewChannelId) ?? channels[0];
+  const canGeneratePreview = Boolean(selectedPreviewAgent && selectedPreviewChannel);
   const participationModes: Array<AgentRoleTemplate['defaultMode']> = ['观察', '响应', '协作', '主持'];
 
   const createManagedAgent = (event: FormEvent<HTMLFormElement>) => {
@@ -190,6 +214,58 @@ export function AgentManagementView({
     });
     setMemorySummary('');
     setMemorySourceRefs('');
+  };
+
+  const createPenetrationPreview = () => {
+    if (!selectedPreviewAgent || !selectedPreviewChannel) {
+      return;
+    }
+
+    const contextPolicy = selectedPreviewAgent.contextPolicy;
+    const skillIds = new Set(selectedPreviewAgent.skillIds ?? []);
+    const skills = agentSkills.filter((skill) => skillIds.has(skill.id));
+    const includeMemories = contextPolicy?.includeMemories ?? true;
+    const includeChannelMessages = contextPolicy?.includeChannelMessages ?? true;
+    const memoryHorizons = contextPolicy?.memoryHorizons ?? ['medium', 'long'];
+    const maxMessages = contextPolicy?.maxMessages ?? 6;
+    const memories = includeMemories
+      ? agentMemories
+          .filter((memory) => memory.agentId === selectedPreviewAgent.id)
+          .filter((memory) => !memory.channelId || memory.channelId === selectedPreviewChannel.id)
+          .filter((memory) => memoryHorizons.includes(memory.horizon))
+          .sort((left, right) => right.importance - left.importance || right.updatedAt.localeCompare(left.updatedAt))
+          .slice(0, selectedPreviewAgent.memoryPolicy?.maxRecords ?? 8)
+      : [];
+    const messages = includeChannelMessages
+      ? channelMessages
+          .filter((message) => message.channelId === selectedPreviewChannel.id)
+          .slice(0, Math.max(0, maxMessages))
+      : [];
+    const sourceRefs = uniqueStrings([
+      `managed-agent:${selectedPreviewAgent.id}`,
+      `channel:${selectedPreviewChannel.id}`,
+      ...(contextPolicy?.sourceRefs ?? []),
+      ...skills.flatMap((skill) => skill.sourceRefs),
+      ...memories.flatMap((memory) => memory.sourceRefs),
+      ...messages.map((message) => `channel-message:${message.id}`),
+    ]);
+
+    setAgentPenetrationPreview({
+      agent: selectedPreviewAgent,
+      channel: selectedPreviewChannel,
+      memories,
+      messages,
+      prompt: [
+        selectedPreviewAgent.promptTemplate ?? defaultPromptTemplate,
+        skills.length > 0 ? `技能：${skills.map((skill) => `${skill.name} - ${skill.promptSnippet}`).join('；')}` : '',
+        memories.length > 0 ? `记忆：${memories.map((memory) => memory.summary).join('；')}` : '',
+        messages.length > 0 ? `频道上下文：${messages.map((message) => message.content).join(' / ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      skills,
+      sourceRefs,
+    });
   };
 
   return (
@@ -405,6 +481,61 @@ export function AgentManagementView({
           <Plus size={16} aria-hidden="true" />
         </button>
       </form>
+
+      <section className="panel wide" aria-label="Agent 穿透测试">
+        <PanelHeader icon={Bot} title="Agent 穿透测试" detail="预览本地 Agent 将读取的 prompt、skill、记忆和频道上下文。" />
+        <div className="agent-route-management-grid">
+          <label className="channel-create-field">
+            <span>穿透测试 Agent</span>
+            <select
+              aria-label="穿透测试 Agent"
+              disabled={managedAgents.length === 0}
+              onChange={(event) => setPreviewAgentId(event.target.value)}
+              value={selectedPreviewAgent?.id ?? ''}
+            >
+              {managedAgents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>穿透测试频道</span>
+            <select
+              aria-label="穿透测试频道"
+              disabled={channels.length === 0}
+              onChange={(event) => setPreviewChannelId(event.target.value)}
+              value={selectedPreviewChannel?.id ?? ''}
+            >
+              {channels.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channel.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button className="secondary-action" disabled={!canGeneratePreview} onClick={createPenetrationPreview} type="button">
+          生成穿透测试包
+          <Bot size={16} aria-hidden="true" />
+        </button>
+        {agentPenetrationPreview && (
+          <section className="agent-template-preview" aria-label="Agent 穿透测试结果">
+            <strong>{agentPenetrationPreview.agent.name}</strong>
+            <span>{agentPenetrationPreview.channel?.name ?? '未选择频道'}</span>
+            <StructuredList
+              items={[
+                ['Prompt', agentPenetrationPreview.prompt],
+                ['Skill', agentPenetrationPreview.skills.map((skill) => skill.name).join('、') || '未绑定'],
+                ['记忆', agentPenetrationPreview.memories.map((memory) => memory.summary).join('；') || '暂无'],
+                ['频道消息', agentPenetrationPreview.messages.map((message) => message.content).join(' / ') || '暂无'],
+                ['Source refs', agentPenetrationPreview.sourceRefs.join('、')],
+              ]}
+            />
+          </section>
+        )}
+      </section>
 
       <section className="panel wide" aria-label="Agent 目录">
         <PanelHeader icon={Users} title="Agent 目录" detail="内置模板、已创建 Agent 与外部 Agent" />

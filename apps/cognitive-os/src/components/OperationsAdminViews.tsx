@@ -41,6 +41,7 @@ import type {
   Channel,
   ChannelCanvas,
   ChannelList,
+  ChannelMessage,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ManagedAgentDefinition,
@@ -72,6 +73,7 @@ export function OperationsAdminViews({
   backendWorkerCycles,
   channelCanvases,
   channelLists,
+  channelMessages,
   channels,
   configs,
   connectorDefinitions,
@@ -143,6 +145,7 @@ export function OperationsAdminViews({
   backendWorkerCycles: BackendWorkerCycleRun[];
   channelCanvases: ChannelCanvas[];
   channelLists: ChannelList[];
+  channelMessages: ChannelMessage[];
   channels: Channel[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
@@ -214,6 +217,8 @@ export function OperationsAdminViews({
         agentRoleTemplates={agentRoleTemplates}
         agentMemories={agentMemories}
         agentSkills={agentSkills}
+        channelMessages={channelMessages}
+        channels={channels}
         managedAgents={managedAgents}
         serviceCredentials={serviceCredentials}
         onCreateAgentMemory={onCreateAgentMemory}
