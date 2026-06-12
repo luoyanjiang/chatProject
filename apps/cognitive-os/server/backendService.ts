@@ -762,6 +762,28 @@ const isValidationExperimentCard = (value: unknown): value is ExperimentCard => 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+const channelListItemStatuses: ChannelListItem['status'][] = ['open', 'in_progress', 'done', 'archived'];
+
+const isChannelListItemStatus = (value: unknown): value is ChannelListItem['status'] =>
+  typeof value === 'string' && channelListItemStatuses.includes(value as ChannelListItem['status']);
+
+const toChannelListItemFieldValuePatch = (value: unknown): ChannelListItem['fieldValues'] => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([fieldId, fieldValue]) =>
+        fieldId.trim().length > 0 &&
+        (typeof fieldValue === 'string' ||
+          typeof fieldValue === 'number' ||
+          typeof fieldValue === 'boolean' ||
+          fieldValue === null),
+    ),
+  ) as ChannelListItem['fieldValues'];
+};
+
 const isResearchPlaybookTask = (value: unknown): value is ResearchPlaybookTask => {
   if (!value || typeof value !== 'object') {
     return false;
@@ -3495,6 +3517,61 @@ const persistChannelListItemCreationResources = async ({
             ),
           ]
         : []),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return { receipt };
+};
+
+const persistChannelListItemUpdateResources = async ({
+  auditEvent,
+  idempotencyKey,
+  item,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  idempotencyKey: string;
+  item: ChannelListItem;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-list-item-update-${item.id}-${compactResourceBatchId(idempotencyKey)}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      idempotentReplay: true,
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: item.updatedAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '更新频道工作表条目',
+    startedAt: item.updatedAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-list-item-update-${item.id}`,
+        'channel_list_items',
+        item,
+        item.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-list-item-update-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
     ],
   });
 
@@ -13727,6 +13804,220 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel list item creation failed.' }, 400);
+        }
+      }
+
+      const channelListItemUpdateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/lists\/([^/]+)\/items\/([^/]+)$/,
+      );
+      if (channelListItemUpdateMatch && request.method === 'PATCH') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          fieldValues?: unknown;
+          status?: unknown;
+          title?: unknown;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        if (body.status !== undefined && !isChannelListItemStatus(body.status)) {
+          return jsonResponse({ error: 'A valid list item status is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, listId, itemId] = [
+          channelListItemUpdateMatch[1],
+          channelListItemUpdateMatch[2],
+          channelListItemUpdateMatch[3],
+          decodeURIComponent(channelListItemUpdateMatch[4]),
+        ];
+        const snapshot = await loadChannelWorkArtifactMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const list = snapshot.channelLists.find(
+          (item) => item.id === listId && item.channelId === channelId && item.status === 'active',
+        );
+        const listItem = snapshot.channelListItems.find(
+          (item) => item.id === itemId && item.listId === listId && item.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!list) {
+          return jsonResponse({ error: `Channel list ${listId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        if (!listItem) {
+          return jsonResponse({ error: `Channel list item ${itemId} was not found in list ${listId}.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-list-item-update:${channelId}:${listId}:${itemId}:${actor.id}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${actor.id}`, `list:${listId}`, `channel-list-item:${itemId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const fieldValuePatch = toChannelListItemFieldValuePatch(body.fieldValues);
+          const updateSourceRefs = uniqueStrings([
+            ...listItem.sourceRefs,
+            `channel:${channelId}`,
+            `list:${listId}`,
+            `channel-list-item:${itemId}`,
+            `channel-list-item-update:${idempotencyKey}`,
+          ]);
+          const updatedItem: ChannelListItem = {
+            ...listItem,
+            fieldValues: {
+              ...listItem.fieldValues,
+              ...fieldValuePatch,
+            },
+            sourceRefs: updateSourceRefs,
+            status: isChannelListItemStatus(body.status) ? body.status : listItem.status,
+            title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : listItem.title,
+            updatedAt: eventTime,
+          };
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-list-item-updated-${itemId}-${compactResourceBatchId(idempotencyKey)}`,
+              action: 'channel_list.item_updated',
+              actor: actor.name,
+              createdAt: eventTime,
+              metadata: {
+                changedFieldIds: Object.keys(fieldValuePatch),
+                listId,
+                status: updatedItem.status,
+              },
+              summary: `${actor.name} 更新了 ${list.title} 的 List 项：${updatedItem.title}`,
+              targetId: itemId,
+              targetType: 'ChannelListItem',
+            },
+            updateSourceRefs,
+          );
+          const persistence = await persistChannelListItemUpdateResources({
+            auditEvent,
+            idempotencyKey,
+            item: updatedItem,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          const responseItem = persistence.idempotentReplay ? listItem : updatedItem;
+          const effectiveAuditEvent =
+            persistence.idempotentReplay
+              ? snapshot.auditEvents.find(
+                  (event) =>
+                    event.action === 'channel_list.item_updated' &&
+                    event.targetId === itemId &&
+                    isStringArray(event.metadata?.sourceRefs) &&
+                    event.metadata.sourceRefs.includes(`channel-list-item-update:${idempotencyKey}`),
+                ) ?? auditEvent
+              : auditEvent;
+          const snapshotAfterUpdate = await store.getSnapshot(workspaceId);
+          const listItemEventSnapshot = {
+            ...snapshotAfterUpdate,
+            auditEvents:
+              persistence.idempotentReplay
+                ? snapshotAfterUpdate.auditEvents
+                : pushAuditEvent(snapshotAfterUpdate.auditEvents, effectiveAuditEvent),
+            channelListItems: [
+              responseItem,
+              ...snapshotAfterUpdate.channelListItems.filter((item) => item.id !== responseItem.id),
+            ],
+            channelMembers: snapshot.channelMembers,
+            channelMessages: snapshot.channelMessages,
+            channelLists: snapshot.channelLists,
+            channels: snapshot.channels,
+          };
+          const hasListItemUpdatedWorkflow = listItemEventSnapshot.channelWorkflowDrafts.some(
+            (draft) => draft.status === 'published' && draft.channelId === channelId && draft.trigger === 'List 项更新',
+          );
+          const workflowEvent = hasListItemUpdatedWorkflow
+            ? await runChannelWorkflowEventTriggers({
+                actorId: actor.id,
+                actorName: actor.name,
+                channelId,
+                eventId: `list-item:${itemId}:updated:${compactResourceBatchId(idempotencyKey)}`,
+                eventSourceRefs: [`channel:${channelId}`, `list:${listId}`, `channel-list-item:${itemId}`],
+                inputVariables: {
+                  'event.changed_field_ids': Object.keys(fieldValuePatch).join(','),
+                  'event.list_id': listId,
+                  'event.list_item_id': itemId,
+                  'event.status': responseItem.status,
+                },
+                now,
+                snapshot: listItemEventSnapshot,
+                store,
+                trigger: 'List 项更新',
+                workspaceId,
+              })
+            : undefined;
+          const responseSnapshot =
+            workflowEvent?.snapshot ?? {
+              ...snapshot,
+              auditEvents:
+                persistence.idempotentReplay
+                  ? snapshot.auditEvents
+                  : pushAuditEvent(snapshot.auditEvents, effectiveAuditEvent),
+              channelListItems: [
+                responseItem,
+                ...snapshot.channelListItems.filter((item) => item.id !== responseItem.id),
+              ],
+            };
+
+          return jsonResponse({
+            auditEvent: effectiveAuditEvent,
+            idempotentReplay: persistence.idempotentReplay,
+            item: responseItem,
+            receipt: persistence.receipt,
+            snapshot: responseSnapshot,
+            ...(workflowEvent ? { workflowEvent } : {}),
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel list item update failed.' }, 400);
         }
       }
 

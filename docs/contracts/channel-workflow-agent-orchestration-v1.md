@@ -336,6 +336,7 @@ Rules:
 - Channel message creation calls this same runner for the channel-scoped `消息发布` trigger after the user message is persisted. The generated event id is `message:{messageId}:created`, so replaying the same message write returns the existing workflow run instead of duplicating automation output.
 - Channel reaction creation calls this same runner for the channel-scoped `当有人使用表情回应` trigger only when a reaction is added. Removing an existing reaction updates the message and audit log but does not start a workflow.
 - Channel invitation acceptance calls this same runner for the channel-scoped `成员加入频道` trigger. Rejecting or revoking an invitation updates the member state and audit log but does not start a workflow.
+- Channel List item updates call this same runner for the channel-scoped `List 项更新` trigger through `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId`. The event id includes the request idempotency key, so replaying the same update returns the existing workflow run without duplicating automation output.
 
 ### Start or Queue Agent Node
 

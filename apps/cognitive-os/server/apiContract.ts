@@ -149,6 +149,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/list-items', summary: 'Generate and persist channel List items from a Huddle note todo list.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/opportunity-drafts', summary: 'Generate and persist SignalHub opportunity draft projections from a Huddle note.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message', summary: 'Create or replay a channel List item from a channel message into a selected List.' },
+          { method: 'PATCH', path: '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId', summary: 'Update a channel List item and trigger idempotent List item updated workflows.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/canvases/:canvasId/blocks/from-discussion', summary: 'Create or replay a channel Canvas block from a selected discussion.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs', summary: 'Run a Workflow Builder Agent step through the governed Agent Runtime boundary.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision', summary: 'Record a human checkpoint decision for a Workflow Builder Agent run.' },

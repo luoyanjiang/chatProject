@@ -11741,6 +11741,138 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_list.item_created');
   });
 
+  it('runs published List item updated Workflow Builder triggers after channel list item updates', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T10:00:00.000Z');
+    let currentTime = '2026-06-13T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-list-item-updated-workflow-event': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const createItemResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-list-item-updated-workflow-event/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/from-message',
+        {
+          actorId: 'member-sales-owner',
+          messageId: 'message-sales-1',
+        },
+      ),
+    );
+    const createItemPayload = await readJson<{ item: ChannelListItem }>(createItemResponse);
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-list-item-updated-workflow-event/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: 'List 项已更新：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-list-item-updated-alert',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['List 项更新', '向频道发送消息'],
+        trigger: 'List 项更新',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-13T10:10:00.000Z';
+    const updateResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-list-item-updated-workflow-event/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/${createItemPayload.item.id}`,
+        {
+          actorId: 'member-sales-owner',
+          fieldValues: {
+            metric: 'ROI 证明覆盖率',
+          },
+          status: 'in_progress',
+          title: '预算 ROI 证明链路实验',
+        },
+        {
+          headers: {
+            'idempotency-key': 'list-item-update-roi-proof',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const updatePayload = await readJson<{
+      auditEvent: { action: string };
+      item: ChannelListItem;
+      workflowEvent?: {
+        createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(updateResponse);
+
+    expect(updateResponse.status).toBe(200);
+    expect(updatePayload.item).toMatchObject({
+      id: createItemPayload.item.id,
+      status: 'in_progress',
+      title: '预算 ROI 证明链路实验',
+    });
+    expect(updatePayload.item.fieldValues.metric).toBe('ROI 证明覆盖率');
+    expect(updatePayload.auditEvent.action).toBe('channel_list.item_updated');
+    expect(updatePayload.workflowEvent?.runs).toHaveLength(1);
+    expect(updatePayload.workflowEvent?.createdMessages).toHaveLength(1);
+    expect(updatePayload.workflowEvent?.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:list-item:${createItemPayload.item.id}:updated:list-item-update-roi-proof`,
+        `channel-list-item:${createItemPayload.item.id}`,
+      ]),
+    );
+    expect(updatePayload.workflowEvent?.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      content: 'List 项已更新：B2C / 销售负责人',
+    });
+
+    currentTime = '2026-06-13T10:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-list-item-updated-workflow-event/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/${createItemPayload.item.id}`,
+        {
+          actorId: 'member-sales-owner',
+          fieldValues: {
+            metric: 'ROI 证明覆盖率',
+          },
+          status: 'in_progress',
+          title: '预算 ROI 证明链路实验',
+        },
+        {
+          headers: {
+            'idempotency-key': 'list-item-update-roi-proof',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      workflowEvent?: {
+        idempotentReplay?: boolean;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(replayResponse);
+    const persisted = await store.getSnapshot('ws-channel-list-item-updated-workflow-event');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.workflowEvent?.idempotentReplay).toBe(true);
+    expect(replayPayload.workflowEvent?.runs).toEqual(updatePayload.workflowEvent?.runs);
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('persists channel huddle notes through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

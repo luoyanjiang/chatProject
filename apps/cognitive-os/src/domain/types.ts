@@ -1631,6 +1631,7 @@ export interface AuditEvent {
     | 'search.result_opportunity_created'
     | 'channel_canvas.block_created'
     | 'channel_list.item_created'
+    | 'channel_list.item_updated'
     | 'channel.message_sent'
     | 'cognitive_diff.created'
     | 'cognitive_diff.action_promoted'
