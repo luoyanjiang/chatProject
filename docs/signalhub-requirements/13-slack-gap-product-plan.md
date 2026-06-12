@@ -261,8 +261,9 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持外部动作步骤进入 `waiting_external_receipt`，外部回执 accepted / rejected / needs_changes 会更新对应 step 和 run 状态；operations 重放失败的 `ChannelWorkflowRun` 外部 outbox 时会把本地 run 恢复为 `in_progress` 并继续等待回执。
 - 已支持 Workflow Builder 独立连接器步骤入口，当前 Jira 连接器步骤会保存为 `external_action_request`，运行时生成 SignalHub 本地 queued outbox receipt 并等待外部连接器回执，不直接写入项目系统真值。
 - 已支持 Workflow Builder `工具 / 添加分支` 入口，条件分支保存为 `condition_branch`，运行创建时根据 `inputVariables` 计算命中情况并把未激活路径标记为 `skipped`，审计记录分支决策。
+- 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 会幂等执行已发布的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
-- 未实现项仍包括生产级调度执行，以及任意嵌套条件分支图的可视化编辑。
+- 未实现项仍包括 Workflow Builder 里具体日历/cron 规则编辑，以及任意嵌套条件分支图的可视化编辑。
 
 ## 11. P1 Huddle / 会议沉淀
 

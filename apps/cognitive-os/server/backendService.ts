@@ -10360,6 +10360,137 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const scheduledChannelWorkflowRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channel-workflows\/run-scheduled$/,
+      );
+      if (scheduledChannelWorkflowRunMatch && request.method === 'POST') {
+        const workspaceId = scheduledChannelWorkflowRunMatch[1];
+        const body = (await readJsonBody<{
+          actorId?: string;
+          actorName?: string;
+          inputVariables?: Record<string, unknown>;
+          scheduledAt?: string;
+        }>(request)) ?? {};
+        const snapshot = await store.getSnapshot(workspaceId);
+        const eventTime = now();
+        const scheduledAt = body.scheduledAt?.trim() || eventTime;
+        const actorId = body.actorId?.trim() || 'workflow-scheduler';
+        const scheduledDrafts = snapshot.channelWorkflowDrafts.filter(
+          (draft) => draft.status === 'published' && draft.trigger === '按时间表',
+        );
+        const scheduledRefForDraft = (draftId: string) => `channel-workflow-schedule:${draftId}:${scheduledAt}`;
+        const existingRuns = scheduledDrafts.flatMap((draft) =>
+          snapshot.channelWorkflowRuns.filter((run) => run.sourceRefs.includes(scheduledRefForDraft(draft.id))),
+        );
+        const pendingDrafts = scheduledDrafts.filter(
+          (draft) => !existingRuns.some((run) => run.sourceRefs.includes(scheduledRefForDraft(draft.id))),
+        );
+        const auditEventId = `audit-channel-workflow-scheduled-batch-${compactResourceBatchId(workspaceId)}-${compactResourceBatchId(scheduledAt)}`;
+        const existingAuditEvent = snapshot.auditEvents.find((event) => event.id === auditEventId);
+
+        if (pendingDrafts.length === 0 && existingAuditEvent) {
+          return jsonResponse({
+            auditEvent: existingAuditEvent,
+            idempotentReplay: true,
+            runs: existingRuns,
+            snapshot,
+          });
+        }
+
+        const createdRuns: CognitiveOsSnapshot['channelWorkflowRuns'] = [];
+        const runAuditEvents: AuditEvent[] = [];
+
+        for (const draft of pendingDrafts) {
+          const channel = snapshot.channels.find((candidate) => candidate.id === draft.channelId);
+
+          if (!channel) {
+            continue;
+          }
+
+          const schedulerActor: ChannelMember =
+            snapshot.channelMembers.find(
+              (member) => member.id === actorId && member.channelId === draft.channelId,
+            ) ?? {
+              id: actorId,
+              channelId: draft.channelId,
+              isAdmin: true,
+              kind: 'human',
+              name: body.actorName?.trim() || 'Workflow Scheduler',
+              presence: 'online',
+              role: 'workflow_scheduler',
+            };
+          const { auditEvent, run } = buildChannelWorkflowRunRecord({
+            actor: schedulerActor,
+            draft,
+            existingRuns: [...snapshot.channelWorkflowRuns, ...createdRuns],
+            inputVariables: body.inputVariables,
+            now: eventTime,
+            status: 'complete',
+          });
+          const scheduledRun = {
+            ...run,
+            sourceRefs: uniqueStrings([
+              ...run.sourceRefs,
+              scheduledRefForDraft(draft.id),
+              `channel-workflow-scheduler:${actorId}`,
+            ]),
+          };
+
+          createdRuns.push(scheduledRun);
+          runAuditEvents.push({
+            ...auditEvent,
+            metadata: {
+              ...auditEvent.metadata,
+              scheduledAt,
+              scheduledRef: scheduledRefForDraft(draft.id),
+              sourceRefs: scheduledRun.sourceRefs,
+              triggeredBy: actorId,
+            },
+          });
+        }
+
+        const allRuns = [...createdRuns, ...existingRuns];
+        const batchAuditEvent: AuditEvent = {
+          id: auditEventId,
+          action: 'channel_workflow.scheduled_batch_recorded',
+          actor: body.actorName?.trim() || actorId,
+          createdAt: eventTime,
+          metadata: {
+            dueDraftIds: scheduledDrafts.map((draft) => draft.id),
+            scheduledAt,
+            scheduledRunIds: allRuns.map((run) => run.id),
+            sourceRefs: uniqueStrings([
+              `workspace:${workspaceId}`,
+              ...scheduledDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
+              ...allRuns.map((run) => `channel-workflow-run:${run.id}`),
+            ]),
+            triggeredBy: actorId,
+          },
+          summary: `Workflow Scheduler recorded ${createdRuns.length} scheduled workflow run(s).`,
+          targetId: `channel-workflow-schedule:${workspaceId}:${scheduledAt}`,
+          targetType: 'ChannelWorkflowSchedule',
+        };
+        const nextSnapshot =
+          createdRuns.length > 0 || !existingAuditEvent
+            ? await store.putSnapshot(workspaceId, {
+                ...snapshot,
+                auditEvents: [batchAuditEvent, ...runAuditEvents, ...snapshot.auditEvents],
+                channelWorkflowRuns: [
+                  ...createdRuns,
+                  ...snapshot.channelWorkflowRuns.filter(
+                    (run) => !createdRuns.some((createdRun) => createdRun.id === run.id),
+                  ),
+                ],
+              })
+            : snapshot;
+
+        return jsonResponse({
+          auditEvent: batchAuditEvent,
+          runs: allRuns,
+          snapshot: nextSnapshot,
+        });
+      }
+
       const channelWorkflowAgentRunMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/agent-runs$/,
       );

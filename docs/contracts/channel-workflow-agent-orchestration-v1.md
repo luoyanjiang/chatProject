@@ -258,6 +258,31 @@ Mapping rule: if any step is `awaiting_user_action`, the run is `awaiting_user_a
 
 The generated API contract should expose these only when implemented. Until then this document is the implementation contract.
 
+### Run Scheduled Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled
+```
+
+Request:
+
+```json
+{
+  "actorId": "workflow-scheduler",
+  "scheduledAt": "2026-06-12T11:10:00.000Z",
+  "inputVariables": {
+    "trigger.priority": "P0"
+  }
+}
+```
+
+Rules:
+
+- The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表`.
+- Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
+- Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event and existing runs without creating duplicates.
+- This endpoint is the worker/cron boundary. Detailed calendar recurrence editing remains a Workflow Builder UI concern and should persist into draft schedule config before a future scheduler expands recurrence windows.
+
 ### Start or Queue Agent Node
 
 ```text
