@@ -12973,9 +12973,11 @@ describe('cognitive os backend service', () => {
       ),
     );
     const payload = await readJson<{
-      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
       outboxItem: WorkflowOutboxItem;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
     }>(receiptResponse);
     const persisted = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
 
@@ -13022,6 +13024,39 @@ describe('cognitive os backend service', () => {
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.outboxItem);
     expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:13:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun?: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.outboxItem).toEqual(payload.outboxItem);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
   });
 
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
