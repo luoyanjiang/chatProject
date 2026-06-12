@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import type {
   AuditEvent,
+  AgentRuntimeRun,
   ActionItem,
   ChannelCanvasBlock,
   ChannelDiscussion,
@@ -16,6 +17,8 @@ import type {
   ChannelMessage,
   ChannelPinnedItem,
   ChannelThread,
+  ChannelWorkflowDraft,
+  ChannelWorkflowRun,
   IdeaRecord,
   KnowledgeCandidate,
   Signal,
@@ -258,6 +261,208 @@ describe('App channel collaboration suite', () => {
     expect(within(workflowBuilder).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
     await userEvent.click(within(workflowBuilder).getByRole('button', { name: '按时间表' }));
     expect(within(workflowBuilder).getByText('已选择触发器：按时间表')).toBeTruthy();
+  });
+
+  it('starts Agent workflow test runs in progress and routes Agent step execution to the backend', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-agent-workflow');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const agentWorkflowDraft: ChannelWorkflowDraft = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:03:00.000Z',
+      id: 'workflow-draft-agent-orchestration',
+      sourceRefs: ['channel:channel-sales'],
+      status: 'published',
+      stepDetails: [
+        {
+          config: {
+            agent: {
+              agentId: 'agent-market-analyst',
+              allowedActions: ['summarize', 'write_message'],
+              blockedActions: ['submit_to_ontocore', 'create_project'],
+              contextRefs: ['workflow-context:channel-sales'],
+              outputSchemaRef: 'workflow-agent-output.v1',
+              promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+              purpose: '分析频道上下文并形成可审阅输出',
+              source: 'internal',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L3',
+            sourceRefs: ['channel:channel-sales'],
+          },
+          id: 'step-agent-caller-market-analyst',
+          label: '调用 Agent',
+          type: 'agent_caller',
+        },
+      ],
+      steps: ['调用 Agent：市场分析 Agent'],
+      title: 'Agent 编排穿透测试',
+      trigger: '从链接启动',
+      updatedAt: '2026-05-24T08:03:00.000Z',
+    };
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      channelWorkflowDrafts: [agentWorkflowDraft],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    let currentSnapshot = backendSnapshot;
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-agent-workflow/snapshot')) {
+        return jsonResponse(currentSnapshot);
+      }
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-channel-suite-agent-workflow/channels/channel-sales/workflow-drafts/workflow-draft-agent-orchestration/runs',
+        ) &&
+        method === 'POST'
+      ) {
+        const requestedStatus =
+          body && typeof body === 'object' && 'status' in body && body.status === 'in_progress'
+            ? 'in_progress'
+            : 'complete';
+        const workflowRun: ChannelWorkflowRun = {
+          actorId: 'member-sales-owner',
+          channelId: 'channel-sales',
+          draftId: agentWorkflowDraft.id,
+          id: 'workflow-run-agent-orchestration-1',
+          retryAvailable: false,
+          retryCount: 0,
+          sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${agentWorkflowDraft.id}`],
+          startedAt: '2026-05-24T08:04:00.000Z',
+          status: requestedStatus,
+          stepResults: [{ status: 'in_progress', step: '调用 Agent' }],
+          title: agentWorkflowDraft.title,
+          trigger: agentWorkflowDraft.trigger,
+        };
+        currentSnapshot = {
+          ...currentSnapshot,
+          channelWorkflowRuns: [workflowRun],
+        };
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.run_recorded',
+            actor: '销售负责人',
+            createdAt: '2026-05-24T08:04:00.000Z',
+            id: 'audit-agent-workflow-run-recorded',
+            summary: '记录 Agent 工作流测试运行',
+            targetId: workflowRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          snapshot: currentSnapshot,
+          workflowRun,
+        });
+      }
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-channel-suite-agent-workflow/channels/channel-sales/workflow-runs/workflow-run-agent-orchestration-1/agent-runs',
+        ) &&
+        method === 'POST'
+      ) {
+        const agentRun: AgentRuntimeRun = {
+          actor: '市场分析 Agent',
+          approvalStatus: 'pending',
+          channelId: 'channel-sales',
+          id: 'agent-run-workflow-orchestration-1',
+          inputRefs: ['channel:channel-sales', 'channel-workflow-run:workflow-run-agent-orchestration-1'],
+          outputRefs: ['agent-output:workflow-run-agent-orchestration-1:summary'],
+          outputSummary: '已生成可审阅输出，等待人工确认。',
+          requestedBy: 'member-sales-owner',
+          riskLevel: 'L3',
+          startedAt: '2026-05-24T08:05:00.000Z',
+          status: 'succeeded',
+          taskKind: 'discussion_intervention',
+        };
+        currentSnapshot = {
+          ...currentSnapshot,
+          agentRuntimeRuns: [agentRun],
+        };
+
+        return jsonResponse({
+          agentRun,
+          auditEvent: {
+            action: 'channel_workflow.agent_node_completed',
+            actor: '市场分析 Agent',
+            createdAt: '2026-05-24T08:05:00.000Z',
+            id: 'audit-agent-workflow-agent-run',
+            summary: 'Agent 步骤已运行',
+            targetId: 'workflow-run-agent-orchestration-1',
+            targetType: 'ChannelWorkflowRun',
+          },
+          snapshot: currentSnapshot,
+        });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
+    await userEvent.click(within(await screen.findByRole('menu', { name: '添加到此频道' })).getByRole('menuitem', {
+      name: '添加工作流程',
+    }));
+
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(workflowBuilder).getByRole('button', { name: '活动日志' }));
+    await userEvent.click(within(workflowBuilder).getByRole('button', { name: '测试运行' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.url.endsWith('/workflow-drafts/workflow-draft-agent-orchestration/runs') &&
+            request.method === 'POST' &&
+            (request.body as { status?: string } | undefined)?.status === 'in_progress',
+        ),
+      ).toBe(true);
+    });
+
+    await userEvent.click(await within(workflowBuilder).findByRole('button', { name: '运行 Agent 步骤' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.url.endsWith('/workflow-runs/workflow-run-agent-orchestration-1/agent-runs') &&
+            request.method === 'POST' &&
+            (request.body as { actorId?: string; kind?: string; stepId?: string } | undefined)?.actorId ===
+              'member-sales-owner' &&
+            (request.body as { actorId?: string; kind?: string; stepId?: string } | undefined)?.kind ===
+              'discussion_intervention' &&
+            (request.body as { actorId?: string; kind?: string; stepId?: string } | undefined)?.stepId ===
+              'step-agent-caller-market-analyst',
+        ),
+      ).toBe(true);
+    });
   });
 
   it('opens Slack-style composer slash shortcuts for canvas list workflow reminders and polls', async () => {
