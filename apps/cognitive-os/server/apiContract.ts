@@ -156,6 +156,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/external-receipts/:outboxItemId', summary: 'Record an external system receipt for a Workflow Builder external action intent.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-management-receipts/:outboxItemId', summary: 'Record an external Agent management receipt for a Workflow Builder Agent proposal.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channel-workflows/run-scheduled', summary: 'Execute idempotent scheduled Workflow Builder runs for due published time-based workflow drafts.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channel-workflows/run-event', summary: 'Execute idempotent event-triggered Workflow Builder runs for matching published workflow drafts.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },

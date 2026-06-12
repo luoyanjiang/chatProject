@@ -305,6 +305,35 @@ Rules:
 - Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
 - This endpoint is the worker/cron boundary. Rich calendar/cron rule editing can extend the same draft `schedule` config without changing run idempotency semantics.
 
+### Run Event Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channel-workflows/run-event
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "eventId": "message:message-price-gap:created",
+  "eventSourceRefs": ["channel-message:message-price-gap"],
+  "inputVariables": {
+    "event.message_id": "message-price-gap"
+  },
+  "trigger": "消息发布"
+}
+```
+
+Rules:
+
+- The event runner executes only `published` Workflow Builder drafts whose trigger exactly matches the incoming non-scheduled `trigger`.
+- This endpoint covers Slack-style automatic workflow starts such as `消息发布`, `成员加入频道`, `当有人使用表情回应`, and `List 项更新`; `按时间表` stays on the scheduled runner.
+- Each created run writes `channel-workflow-event:{draftId}:{eventId}` plus incoming `eventSourceRefs` into `sourceRefs`.
+- Replaying the same `{trigger, eventId}` is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
+- Event runs execute the same supported step effects as manual and scheduled runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
+- Event payload variables are passed to branch evaluation as `inputVariables`. SignalHub records event refs and audit facts but does not write OntoCore, DeliveryHub, external project, or Agent management truth directly.
+
 ### Start or Queue Agent Node
 
 ```text

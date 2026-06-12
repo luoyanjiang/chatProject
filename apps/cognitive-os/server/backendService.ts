@@ -10618,6 +10618,268 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const eventChannelWorkflowRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channel-workflows\/run-event$/,
+      );
+      if (eventChannelWorkflowRunMatch && request.method === 'POST') {
+        const workspaceId = eventChannelWorkflowRunMatch[1];
+        const body = (await readJsonBody<{
+          actorId?: string;
+          actorName?: string;
+          eventId?: string;
+          eventSourceRefs?: unknown;
+          inputVariables?: Record<string, unknown>;
+          trigger?: string;
+        }>(request)) ?? {};
+        const trigger = body.trigger?.trim();
+        const eventId = body.eventId?.trim();
+
+        if (!trigger || !eventId) {
+          return jsonResponse({ error: 'trigger and eventId are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const eventTime = now();
+        const actorId = body.actorId?.trim() || 'workflow-event-runner';
+        const eventSourceRefs = Array.isArray(body.eventSourceRefs)
+          ? uniqueStrings(
+              body.eventSourceRefs
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim()),
+            )
+          : [];
+        const triggeredDrafts = snapshot.channelWorkflowDrafts.filter(
+          (draft) => draft.status === 'published' && draft.trigger === trigger && draft.trigger !== '按时间表',
+        );
+        const eventRefForDraft = (draftId: string) => `channel-workflow-event:${draftId}:${eventId}`;
+        const existingRuns = triggeredDrafts.flatMap((draft) =>
+          snapshot.channelWorkflowRuns.filter((run) => run.sourceRefs.includes(eventRefForDraft(draft.id))),
+        );
+        const pendingDrafts = triggeredDrafts.filter(
+          (draft) => !existingRuns.some((run) => run.sourceRefs.includes(eventRefForDraft(draft.id))),
+        );
+        const auditEventId = `audit-channel-workflow-event-batch-${compactResourceBatchId(workspaceId)}-${compactResourceBatchId(trigger)}-${compactResourceBatchId(eventId)}`;
+        const existingAuditEvent = snapshot.auditEvents.find((event) => event.id === auditEventId);
+
+        if (pendingDrafts.length === 0 && existingAuditEvent) {
+          const existingCreatedMessages = findChannelWorkflowRunMessages({
+            messages: snapshot.channelMessages,
+            runs: existingRuns,
+          });
+          const existingExternalReceipts = snapshot.workflowOutboxItems.filter((item) =>
+            existingRuns.some((run) => item.sourceId === run.id),
+          );
+
+          return jsonResponse({
+            auditEvent: existingAuditEvent,
+            createdMessages: existingCreatedMessages,
+            externalReceipts: existingExternalReceipts,
+            idempotentReplay: true,
+            runs: existingRuns,
+            snapshot,
+          });
+        }
+
+        const createdRuns: CognitiveOsSnapshot['channelWorkflowRuns'] = [];
+        const createdMessages: CognitiveOsSnapshot['channelMessages'] = [];
+        const createdMessageAuditEvents: AuditEvent[] = [];
+        const externalReceipts: WorkflowOutboxItem[] = [];
+        const runAuditEvents: AuditEvent[] = [];
+
+        for (const draft of pendingDrafts) {
+          const channel = snapshot.channels.find((candidate) => candidate.id === draft.channelId);
+
+          if (!channel) {
+            continue;
+          }
+
+          const eventActor: ChannelMember =
+            snapshot.channelMembers.find(
+              (member) => member.id === actorId && member.channelId === draft.channelId,
+            ) ?? {
+              id: actorId,
+              channelId: draft.channelId,
+              isAdmin: true,
+              kind: 'human',
+              name: body.actorName?.trim() || 'Workflow Event Runner',
+              presence: 'online',
+              role: 'workflow_event_runner',
+            };
+          const { auditEvent, run } = buildChannelWorkflowRunRecord({
+            actor: eventActor,
+            draft,
+            existingRuns: [...snapshot.channelWorkflowRuns, ...createdRuns],
+            inputVariables: body.inputVariables,
+            now: eventTime,
+            status: 'complete',
+          });
+          const eventRun = {
+            ...run,
+            sourceRefs: uniqueStrings([
+              ...run.sourceRefs,
+              eventRefForDraft(draft.id),
+              `channel-workflow-event-trigger:${trigger}`,
+              ...eventSourceRefs,
+            ]),
+          };
+          const runExternalReceipts = createWorkflowExternalStepOutboxItems({
+            channelId: draft.channelId,
+            draft,
+            now: eventTime,
+            run: eventRun,
+          });
+          const workflowRun =
+            runExternalReceipts.length > 0
+              ? applyWorkflowExternalStepWaitingState({
+                  draft,
+                  run: eventRun,
+                })
+              : eventRun;
+          const sendMessageEffects =
+            workflowRun.status === 'complete'
+              ? buildChannelWorkflowSendMessageEffects({
+                  actor: eventActor,
+                  channel,
+                  draft,
+                  run: workflowRun,
+                })
+              : [];
+          const createdMessageResults = sendMessageEffects.map((effect) =>
+            createBackendChannelMessage({
+              actor: eventActor,
+              channel,
+              content: effect.content,
+              kind: 'message',
+              messageId: `message-${channel.id}-${eventActor.id}-workflow-${workflowRun.id}-${effect.stepId}`,
+              now: eventTime,
+              sourceRefs: effect.sourceRefs,
+              workflowActions: effect.workflowActions,
+            }),
+          );
+          const runCreatedMessages = createdMessageResults.map((result) => result.message);
+          const runCreatedMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
+          const runAuditEvent =
+            runCreatedMessages.length > 0 || runExternalReceipts.length > 0
+              ? {
+                  ...auditEvent,
+                  metadata: {
+                    ...auditEvent.metadata,
+                    ...(runExternalReceipts.length > 0
+                      ? {
+                          externalReceiptIds: runExternalReceipts.map((receipt) => receipt.id),
+                          status: workflowRun.status,
+                          targetSystems: uniqueStrings(runExternalReceipts.map((receipt) => receipt.targetSystem)),
+                        }
+                      : {}),
+                    generatedMessageIds: runCreatedMessages.map((message) => message.id),
+                    sourceRefs: uniqueStrings([
+                      ...(isStringArray(auditEvent.metadata?.sourceRefs) ? auditEvent.metadata.sourceRefs : []),
+                      ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+                      ...runExternalReceipts.flatMap((receipt) =>
+                        isStringArray(receipt.payload.sourceRefs) ? receipt.payload.sourceRefs : [],
+                      ),
+                    ]),
+                    stepTypes: uniqueStrings([
+                      ...(isStringArray(auditEvent.metadata?.stepTypes) ? auditEvent.metadata.stepTypes : []),
+                      ...(runCreatedMessages.length > 0 ? ['send_message'] : []),
+                      ...(runExternalReceipts.length > 0 ? ['external_action_request'] : []),
+                    ]),
+                  },
+                }
+              : auditEvent;
+
+          createdRuns.push(workflowRun);
+          createdMessages.push(...runCreatedMessages);
+          createdMessageAuditEvents.push(...runCreatedMessageAuditEvents);
+          externalReceipts.push(...runExternalReceipts);
+          runAuditEvents.push({
+            ...runAuditEvent,
+            metadata: {
+              ...runAuditEvent.metadata,
+              eventId,
+              eventRef: eventRefForDraft(draft.id),
+              eventSourceRefs,
+              sourceRefs: uniqueStrings([
+                ...(isStringArray(runAuditEvent.metadata?.sourceRefs) ? runAuditEvent.metadata.sourceRefs : []),
+                ...workflowRun.sourceRefs,
+              ]),
+              trigger,
+              triggeredBy: actorId,
+            },
+          });
+        }
+
+        const allRuns = [...createdRuns, ...existingRuns];
+        const existingCreatedMessages = findChannelWorkflowRunMessages({
+          messages: snapshot.channelMessages,
+          runs: existingRuns,
+        });
+        const existingExternalReceipts = snapshot.workflowOutboxItems.filter((item) =>
+          existingRuns.some((run) => item.sourceId === run.id),
+        );
+        const allCreatedMessages = [...createdMessages, ...existingCreatedMessages];
+        const allExternalReceipts = [...externalReceipts, ...existingExternalReceipts];
+        const batchAuditEvent: AuditEvent = {
+          id: auditEventId,
+          action: 'channel_workflow.event_batch_recorded',
+          actor: body.actorName?.trim() || actorId,
+          createdAt: eventTime,
+          metadata: {
+            eventId,
+            eventRunIds: allRuns.map((run) => run.id),
+            eventSourceRefs,
+            generatedMessageIds: allCreatedMessages.map((message) => message.id),
+            sourceRefs: uniqueStrings([
+              `workspace:${workspaceId}`,
+              `channel-workflow-event-trigger:${trigger}`,
+              ...eventSourceRefs,
+              ...triggeredDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
+              ...triggeredDrafts.map((draft) => eventRefForDraft(draft.id)),
+              ...allRuns.map((run) => `channel-workflow-run:${run.id}`),
+            ]),
+            trigger,
+            triggeredBy: actorId,
+            triggeredDraftIds: triggeredDrafts.map((draft) => draft.id),
+          },
+          summary: `Workflow Event Runner recorded ${createdRuns.length} ${trigger} workflow run(s).`,
+          targetId: `channel-workflow-event:${workspaceId}:${trigger}:${eventId}`,
+          targetType: 'ChannelWorkflowEvent',
+        };
+        const nextSnapshot =
+          createdRuns.length > 0 || !existingAuditEvent
+            ? await store.putSnapshot(workspaceId, {
+                ...snapshot,
+                auditEvents: [batchAuditEvent, ...runAuditEvents, ...createdMessageAuditEvents, ...snapshot.auditEvents],
+                channelMessages: [
+                  ...createdMessages,
+                  ...snapshot.channelMessages.filter(
+                    (message) => !createdMessages.some((createdMessage) => createdMessage.id === message.id),
+                  ),
+                ],
+                channelWorkflowRuns: [
+                  ...createdRuns,
+                  ...snapshot.channelWorkflowRuns.filter(
+                    (run) => !createdRuns.some((createdRun) => createdRun.id === run.id),
+                  ),
+                ],
+                workflowOutboxItems: [
+                  ...externalReceipts,
+                  ...snapshot.workflowOutboxItems.filter(
+                    (item) => !externalReceipts.some((receipt) => receipt.id === item.id),
+                  ),
+                ],
+              })
+            : snapshot;
+
+        return jsonResponse({
+          auditEvent: batchAuditEvent,
+          createdMessages: allCreatedMessages,
+          externalReceipts: allExternalReceipts,
+          runs: allRuns,
+          snapshot: nextSnapshot,
+        });
+      }
+
       const channelWorkflowAgentRunMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/agent-runs$/,
       );

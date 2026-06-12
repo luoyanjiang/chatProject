@@ -264,6 +264,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则和 `skipDates` 异常日期策略。
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。
 - 已支持 scheduled runner 执行已实现的步骤效果：到期的 `send_message` 步骤会生成频道消息和审计 source refs，独立连接器步骤会生成 queued 外部回执并等待连接器回执。
+- 已支持后端 event runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-event` 会按 `trigger + eventId` 幂等执行已发布的非时间表工作流草稿，覆盖消息发布、成员加入频道、表情回应和 List 更新这类 Slack 式自动触发入口，并保留事件 source refs。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
 - 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、节假日规则集，以及任意嵌套条件分支图的可视化编辑。
 

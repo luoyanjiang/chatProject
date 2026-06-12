@@ -13852,6 +13852,121 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('executes published Workflow Builder event triggers idempotently from channel events', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T13:00:00.000Z');
+    let currentTime = '2026-06-12T13:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-event-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-event-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '消息发布工作流已触发：{{channel_name}} / {{trigger_user}}',
+              sourceRefs: ['channel:channel-sales', 'workflow-template:message-posted'],
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-message-posted',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '消息发布',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T13:10:00.000Z';
+    const eventResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-event-runner/channel-workflows/run-event', {
+        actorId: 'member-sales-owner',
+        eventId: 'message:message-price-gap:created',
+        eventSourceRefs: ['channel-message:message-price-gap'],
+        inputVariables: {
+          'event.message_id': 'message-price-gap',
+        },
+        trigger: '消息发布',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(eventResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-event-runner');
+
+    expect(eventResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.runs[0]).toMatchObject({
+      actorId: 'member-sales-owner',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: '消息发布',
+    });
+    expect(payload.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:message:message-price-gap:created`,
+        'channel-message:message-price-gap',
+      ]),
+    );
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      content: '消息发布工作流已触发：B2C / 销售负责人',
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-run:${payload.runs[0].id}`,
+        'channel-workflow-step:step-send-message-posted',
+      ]),
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.event_batch_recorded',
+      metadata: {
+        eventId: 'message:message-price-gap:created',
+        eventRunIds: [payload.runs[0].id],
+        trigger: '消息发布',
+        triggeredDraftIds: [draftPayload.draft.id],
+      },
+      targetType: 'ChannelWorkflowEvent',
+    });
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.runs[0]);
+
+    currentTime = '2026-06-12T13:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-event-runner/channel-workflows/run-event', {
+        actorId: 'member-sales-owner',
+        eventId: 'message:message-price-gap:created',
+        eventSourceRefs: ['channel-message:message-price-gap'],
+        trigger: '消息发布',
+      }),
+    );
+    const replayPayload = await readJson<{
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-event-runner');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.runs).toEqual(payload.runs);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';
