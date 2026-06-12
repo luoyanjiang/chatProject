@@ -10761,8 +10761,12 @@ export function createCognitiveOsBackendService(
         const existingAgentManagementReceipt = isRecord(outboxItem.payload.agentManagementReceipt)
           ? outboxItem.payload.agentManagementReceipt
           : undefined;
+        const existingAgentManagementReceiptStatus =
+          typeof existingAgentManagementReceipt?.status === 'string'
+            ? existingAgentManagementReceipt.status
+            : undefined;
 
-        if (existingAgentManagementReceipt?.status === receiptStatus) {
+        if (existingAgentManagementReceiptStatus === receiptStatus) {
           const existingAuditEvent = snapshot.auditEvents.find((event) => {
             const metadata = isRecord(event.metadata) ? event.metadata : {};
 
@@ -10781,6 +10785,15 @@ export function createCognitiveOsBackendService(
             snapshot,
             workflowRun: run,
           });
+        }
+
+        if (existingAgentManagementReceiptStatus && existingAgentManagementReceiptStatus !== receiptStatus) {
+          return jsonResponse(
+            {
+              error: `Workflow agent-management receipt ${outboxItem.id} was already recorded as ${existingAgentManagementReceiptStatus}.`,
+            },
+            409,
+          );
         }
 
         const resultSummary = typeof body.resultSummary === 'string' ? body.resultSummary.trim() : undefined;

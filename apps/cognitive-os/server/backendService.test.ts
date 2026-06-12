@@ -13231,6 +13231,32 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
     expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(payload.outboxItem);
     expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+
+    currentTime = '2026-06-11T10:14:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          errorMessage: 'Agent 管理系统后续改为拒绝，但 accepted 回执已经记录。',
+          status: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded as accepted');
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(
+      persistedAfterConflict.auditEvents.filter(
+        (event) => event.action === 'channel_workflow.agent_management_receipt_received',
+      ),
+    ).toHaveLength(1);
   });
 
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {

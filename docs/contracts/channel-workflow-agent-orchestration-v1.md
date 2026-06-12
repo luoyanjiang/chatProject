@@ -400,6 +400,7 @@ Rules:
 - After an `accepted` receipt, SignalHub completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
 - `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or Agent proposal.
 - Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
 
 ## 11. Idempotency
 
