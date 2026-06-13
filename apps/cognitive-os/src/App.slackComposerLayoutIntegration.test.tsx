@@ -43,10 +43,11 @@ describe('App Slack composer layout integration', () => {
     const composerQueries = within(composer as HTMLElement);
     const toolGroup = composerQueries.getByRole('group', { name: 'Slack 式消息工具' });
     const sendingGroup = composerQueries.getByRole('group', { name: '消息发送控制' });
-    const actionBar = (composer as HTMLElement).querySelector('.composer-action-bar');
+    const actionBar = composerQueries.getByRole('toolbar', { name: 'Slack 式 Composer 操作栏' });
     const statusHint = (composer as HTMLElement).querySelector('.composer-status-hint');
 
     expect(actionBar).not.toBeNull();
+    expect(actionBar.getAttribute('data-density')).toBe('compact');
     expect(statusHint).not.toBeNull();
     expect(Array.from(actionBar?.children ?? []).map((child) => child.className)).toEqual([
       'composer-action-left',
@@ -61,9 +62,26 @@ describe('App Slack composer layout integration', () => {
     expect(within(toolGroup).getByRole('button', { name: '录制音频片段' })).toBeTruthy();
     expect(within(toolGroup).getByRole('button', { name: '运行捷径' })).toBeTruthy();
     expect(within(toolGroup).queryByRole('button', { name: '分享帖子' })).toBeNull();
+    expect(
+      Array.from(toolGroup.querySelectorAll('[data-composer-control="tool"]')).map((control) => ({
+        iconOnly: control.getAttribute('data-icon-only'),
+        label: control.getAttribute('aria-label') ?? control.querySelector('input')?.getAttribute('aria-label'),
+        text: control.textContent?.trim() ?? '',
+      })),
+    ).toEqual([
+      { iconOnly: 'true', label: '添加内容', text: '' },
+      { iconOnly: 'true', label: '隐藏格式工具', text: '' },
+      { iconOnly: 'true', label: '表情', text: '' },
+      { iconOnly: 'true', label: '提及某个成员', text: '' },
+      { iconOnly: 'true', label: '录制视频片段', text: '' },
+      { iconOnly: 'true', label: '录制音频片段', text: '' },
+      { iconOnly: 'true', label: '运行捷径', text: '' },
+      { iconOnly: 'true', label: '添加附件', text: '' },
+    ]);
 
     expect(within(sendingGroup).getByRole('button', { name: '稍后安排' })).toBeTruthy();
     expect(within(sendingGroup).getByRole('button', { name: '发送' })).toBeTruthy();
+    expect(within(sendingGroup).getByRole('button', { name: '发送' }).getAttribute('data-icon-only')).toBeNull();
     expect(
       Array.from(sendingGroup.querySelectorAll('button')).map(
         (button) => button.getAttribute('aria-label') ?? button.textContent?.trim(),
