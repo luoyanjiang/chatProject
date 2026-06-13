@@ -12431,6 +12431,10 @@
   min-width: 0;
 }
 
+.composer-action-bar[data-density='compact'] {
+  min-height: 30px;
+}
+
 .composer-popover-layer {
   position: absolute;
   left: 18px;
@@ -12471,8 +12475,15 @@
   flex: 0 1 auto;
   flex-wrap: nowrap;
   justify-content: flex-start;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.composer-action-bar[data-density='compact'] .composer-action-left button,
+.composer-action-bar[data-density='compact'] .composer-attachment-button {
+  width: 28px;
+  min-height: 28px;
 }
 
 .composer-action-left::-webkit-scrollbar {
@@ -12499,14 +12510,14 @@
 }
 
 .composer-action-right .primary-action {
-  min-height: 32px;
+  min-height: 30px;
   padding-inline: 10px;
 }
 
 .composer-action-right .composer-schedule-button {
-  width: 32px;
-  min-width: 32px;
-  min-height: 32px;
+  width: 30px;
+  min-width: 30px;
+  min-height: 30px;
   display: inline-grid;
   place-items: center;
   padding: 0;

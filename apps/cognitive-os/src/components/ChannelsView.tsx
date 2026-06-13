@@ -2548,12 +2548,19 @@ export function ChannelsView({
                   screenSources={screenShareSources}
                 />
               )}
-              <div className="composer-action-bar">
+              <div
+                aria-label="Slack 式 Composer 操作栏"
+                className="composer-action-bar"
+                data-density="compact"
+                role="toolbar"
+              >
                 <div className="composer-action-left" role="group" aria-label="Slack 式消息工具">
                   <button
                     aria-expanded={activeComposerToolPanel === 'add'}
                     aria-label="添加内容"
                     className={activeComposerToolPanel === 'add' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('add')}
                     title="添加内容"
                     type="button"
@@ -2563,6 +2570,8 @@ export function ChannelsView({
                   <button
                     aria-label={isComposerFormattingVisible ? '隐藏格式工具' : '显示格式工具'}
                     className={isComposerFormattingVisible ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => setIsComposerFormattingVisible((current) => !current)}
                     title={isComposerFormattingVisible ? '隐藏格式工具' : '显示格式工具'}
                     type="button"
@@ -2572,6 +2581,8 @@ export function ChannelsView({
                   <button
                     aria-label="表情"
                     className={activeComposerToolPanel === 'emoji' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('emoji')}
                     title="表情"
                     type="button"
@@ -2581,6 +2592,8 @@ export function ChannelsView({
                   <button
                     aria-label="提及某个成员"
                     className={activeComposerToolPanel === 'mention' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('mention')}
                     title="提及某个成员"
                     type="button"
@@ -2590,6 +2603,8 @@ export function ChannelsView({
                   <button
                     aria-label="录制视频片段"
                     className={activeComposerToolPanel === 'video' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('video')}
                     title="录制视频片段"
                     type="button"
@@ -2599,6 +2614,8 @@ export function ChannelsView({
                   <button
                     aria-label="录制音频片段"
                     className={activeComposerToolPanel === 'audio' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('audio')}
                     title="录制音频片段"
                     type="button"
@@ -2608,14 +2625,20 @@ export function ChannelsView({
                   <button
                     aria-label="运行捷径"
                     className={activeComposerToolPanel === 'shortcut' ? 'active' : undefined}
+                    data-composer-control="tool"
+                    data-icon-only="true"
                     onClick={() => handleOpenComposerToolPanel('shortcut')}
                     title="运行捷径"
                     type="button"
                   >
                     <Workflow size={15} aria-hidden="true" />
                   </button>
-                  <label className="composer-attachment-button" title="添加附件">
-                    <span className="sr-only">添加附件</span>
+                  <label
+                    className="composer-attachment-button"
+                    data-composer-control="tool"
+                    data-icon-only="true"
+                    title="添加附件"
+                  >
                     <Paperclip size={15} aria-hidden="true" />
                     <input
                       aria-label="添加附件"
