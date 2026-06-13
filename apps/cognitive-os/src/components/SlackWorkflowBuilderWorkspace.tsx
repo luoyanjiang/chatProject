@@ -86,6 +86,32 @@ const workflowBuilderMessageVariables = [
   { label: '工作流链接', value: 'workflow_link' },
 ] as const;
 
+const workflowBuilderTriggerMessageVariables: Record<string, Array<{ label: string; value: string }>> = {
+  'Webhook 传入': [
+    { label: 'Webhook 来源', value: 'webhook.source' },
+    { label: '触发优先级', value: 'trigger.priority' },
+  ],
+  'List 项更新': [
+    { label: 'List 项标题', value: 'event.list_item_title' },
+    { label: 'List 项状态', value: 'event.status' },
+    { label: '变更字段', value: 'event.changed_field_ids' },
+  ],
+  '消息发布': [
+    { label: '消息正文', value: 'event.message_text' },
+    { label: '消息作者', value: 'event.message_author_name' },
+    { label: '消息 ID', value: 'event.message_id' },
+  ],
+  '成员加入频道': [
+    { label: '成员名称', value: 'event.member_name' },
+    { label: '成员角色', value: 'event.member_role' },
+  ],
+  '当有人使用表情回应': [
+    { label: '原消息正文', value: 'event.message_text' },
+    { label: '回应人', value: 'event.reactor_name' },
+    { label: '表情名称', value: 'event.reaction_label' },
+  ],
+};
+
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
   daily: '每天',
   hourly: '每小时',
@@ -586,6 +612,7 @@ export function SlackWorkflowBuilderWorkspace({
   );
   const workflowBuilderAvailableMessageVariables = [
     ...workflowBuilderMessageVariables,
+    ...(workflowBuilderTriggerMessageVariables[selectedWorkflowBuilderTrigger] ?? []),
     ...workflowBuilderFormMessageVariables,
     ...(workflowBuilderFormMessageVariables.length > 0
       ? [

@@ -793,6 +793,105 @@ describe('App Slack workflow builder and huddle integration', () => {
     });
   }, 10000);
 
+  it('offers trigger payload variables inside send-message steps for message-posted workflows', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-event-message-variables');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T16:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-event-message-variables/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-event-message-variables/channels/channel-sales/workflow-drafts',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-draft-message-event-variable',
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: 'workflow-draft-channel-sales-message-event-variable',
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人保存 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-13T16:05:00.000Z',
+          },
+          draft: {
+            id: 'workflow-draft-channel-sales-message-event-variable',
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-13T16:05:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'draft',
+            steps: ['筛选频道消息', '写入审批队列', '向频道发送消息：原消息'],
+            stepDetails: [],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '消息发布',
+            updatedAt: '2026-06-13T16:05:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '消息发布' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));
+
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), '原消息：');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：消息正文' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        stepDetails: [
+          {
+            config: {
+              message: '原消息：{{event.message_text}}',
+              variables: ['event.message_text'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        trigger: '消息发布',
+      });
+    });
+  }, 10000);
+
   it('configures workflow agent orchestration steps before saving a draft', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-step');
