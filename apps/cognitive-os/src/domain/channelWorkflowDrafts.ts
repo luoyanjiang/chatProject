@@ -1602,6 +1602,7 @@ export function buildChannelWorkflowSendMessageEffects({
       {
         content,
         sourceRefs: uniqueStrings([
+          ...run.sourceRefs,
           `channel:${draft.channelId}`,
           `channel-member:${actor.id}`,
           `channel-workflow-draft:${draft.id}`,

@@ -13090,8 +13090,17 @@ describe('cognitive os backend service', () => {
             label: '调用 Agent',
             type: 'agent_caller',
           },
+          {
+            config: {
+              message: 'Agent 输出：{{agent.output_summary}}\n运行：{{agent.run_id}}',
+              variables: ['agent.output_summary', 'agent.run_id'],
+            },
+            id: 'step-send-agent-output',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['筛选频道消息', '调用 Agent：市场分析 Agent'],
+        steps: ['筛选频道消息', '调用 Agent：市场分析 Agent', '向频道发送消息：Agent 输出'],
         trigger: '从链接启动',
       }),
     );
@@ -13128,6 +13137,7 @@ describe('cognitive os backend service', () => {
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
       workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; sourceRefs?: string[]; stepId?: string } };
       workflowRun: {
+        inputVariables?: Record<string, string>;
         status: string;
         stepResults: Array<{ completedAt?: string; status: string; step: string }>;
       };
@@ -13163,7 +13173,16 @@ describe('cognitive os backend service', () => {
         status: 'complete',
         step: '调用 Agent：市场分析 Agent',
       }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:07:00.000Z',
+        status: 'complete',
+        step: '向频道发送消息：Agent 输出',
+      }),
     ]);
+    expect(payload.workflowRun.inputVariables).toMatchObject({
+      'agent.output_summary': expect.stringContaining('市场分析 Agent'),
+      'agent.run_id': payload.agentRun.id,
+    });
     expect(payload.createdMessages[0]).toMatchObject({
       authorKind: 'ai',
       content: expect.stringContaining('市场分析 Agent'),
@@ -13172,6 +13191,17 @@ describe('cognitive os backend service', () => {
     });
     expect(payload.createdMessages[0].content).toContain('ROI 证据链分析');
     expect(payload.createdMessages[0].content).toContain('预算委员会 ROI 证明链路');
+    expect(payload.createdMessages.find((message) => message.content.startsWith('Agent 输出：'))).toMatchObject({
+      authorKind: 'human',
+      authorName: '销售负责人',
+      content: expect.stringContaining(payload.agentRun.id),
+      kind: 'message',
+      sourceRefs: expect.arrayContaining([
+        `agent-runtime-run:${payload.agentRun.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-send-agent-output',
+      ]),
+    });
     expect(persisted.agentRuntimeRuns[0]).toEqual(payload.agentRun);
     expect(persisted.agentMemories).toEqual(
       expect.arrayContaining([

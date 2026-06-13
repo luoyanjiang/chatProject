@@ -112,6 +112,13 @@ const workflowBuilderTriggerMessageVariables: Record<string, Array<{ label: stri
   ],
 };
 
+const workflowBuilderAgentMessageVariables = [
+  { label: 'Agent 输出摘要', value: 'agent.output_summary' },
+  { label: 'Agent 运行 ID', value: 'agent.run_id' },
+  { label: 'Agent 名称', value: 'agent.actor' },
+  { label: 'Agent 状态', value: 'agent.status' },
+] as const;
+
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
   daily: '每天',
   hourly: '每小时',
@@ -610,9 +617,11 @@ export function SlackWorkflowBuilderWorkspace({
         }))
       : [],
   );
+  const workflowBuilderHasAgentOutput = workflowBuilderStepDetails.some((step) => step.type === 'agent_caller');
   const workflowBuilderAvailableMessageVariables = [
     ...workflowBuilderMessageVariables,
     ...(workflowBuilderTriggerMessageVariables[selectedWorkflowBuilderTrigger] ?? []),
+    ...(workflowBuilderHasAgentOutput ? workflowBuilderAgentMessageVariables : []),
     ...workflowBuilderFormMessageVariables,
     ...(workflowBuilderFormMessageVariables.length > 0
       ? [

@@ -11415,8 +11415,14 @@ export function createCognitiveOsBackendService(
 
           if (existingAgentRun) {
             const existingRuntimeAuditEvent = snapshot.auditEvents.find((event) => event.id === existingAgentRun.auditEventId);
-            const existingCreatedMessages = snapshot.channelMessages.filter((message) =>
-              existingAgentRun.outputRefs.includes(message.id),
+            const generatedMessageIds = isStringArray(metadata.generatedMessageIds) ? metadata.generatedMessageIds : [];
+            const messagesById = new Map(snapshot.channelMessages.map((message) => [message.id, message]));
+            const existingCreatedMessages = uniqueStrings([...existingAgentRun.outputRefs, ...generatedMessageIds]).flatMap(
+              (messageId) => {
+                const message = messagesById.get(messageId);
+
+                return message ? [message] : [];
+              },
             );
 
             return jsonResponse({
@@ -11455,10 +11461,64 @@ export function createCognitiveOsBackendService(
               ...runtimeResult.snapshot.agentRuntimeRuns.filter((item) => item.id !== agentRun.id),
             ],
           };
-          const workflowRun = {
+          const agentOutputSummary =
+            agentRun.outputSummary?.trim() || runtimeResult.createdMessages.map((message) => message.content).join('\n\n').trim();
+          const workflowRunWithAgentVariables = {
             ...run,
+            inputVariables: {
+              ...(run.inputVariables ?? {}),
+              'agent.actor': agentRun.actor,
+              'agent.output_ref_count': String(agentRun.outputRefs.length),
+              'agent.output_summary': agentOutputSummary,
+              'agent.run_id': agentRun.id,
+              'agent.status': agentRun.status,
+            },
+            sourceRefs: uniqueStrings([...run.sourceRefs, `agent-runtime-run:${agentRun.id}`, ...agentRun.outputRefs]),
             stepResults: run.stepResults.map((stepResult) =>
               stepResult.step === agentStep.label || stepResult.step.startsWith(`${agentStep.label}：`)
+                ? {
+                    completedAt: eventTime,
+                    status: 'complete' as const,
+                    step: stepResult.step,
+                  }
+                : stepResult,
+            ),
+          };
+          const sendMessageEffects = buildChannelWorkflowSendMessageEffects({
+            actor,
+            afterStepId: agentStep.id,
+            channel,
+            draft,
+            run: workflowRunWithAgentVariables,
+          });
+          const createdContinuationMessageResults = sendMessageEffects.map((effect) =>
+            createBackendChannelMessage({
+              actor,
+              channel,
+              content: effect.content,
+              kind: 'message',
+              messageId: `message-${channel.id}-${actor.id}-workflow-${workflowRunWithAgentVariables.id}-${effect.stepId}`,
+              now: eventTime,
+              sourceRefs: effect.sourceRefs,
+              workflowActions: effect.workflowActions,
+            }),
+          );
+          const continuationStepIds = new Set(sendMessageEffects.map((effect) => effect.stepId));
+          const continuationStepLabels = uniqueStrings(
+            (draft.stepDetails ?? [])
+              .filter((step) => continuationStepIds.has(step.id))
+              .flatMap((step) => {
+                const matchingStepLabels = draft.steps.filter(
+                  (candidate) => candidate === step.label || candidate.startsWith(`${step.label}：`),
+                );
+
+                return matchingStepLabels.length > 0 ? matchingStepLabels : [step.label];
+              }),
+          );
+          const workflowRun = {
+            ...workflowRunWithAgentVariables,
+            stepResults: workflowRunWithAgentVariables.stepResults.map((stepResult) =>
+              continuationStepLabels.includes(stepResult.step)
                 ? {
                     completedAt: eventTime,
                     status: 'complete' as const,
@@ -11475,9 +11535,16 @@ export function createCognitiveOsBackendService(
             metadata: {
               actorId: actor.id,
               agentRunId: agentRun.id,
+              ...(createdContinuationMessageResults.length > 0
+                ? { generatedMessageIds: createdContinuationMessageResults.map((item) => item.message.id) }
+                : {}),
               runtimeKind,
-              sourceRefs: workflowSourceRefs,
+              sourceRefs: uniqueStrings([
+                ...workflowSourceRefs,
+                ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+              ]),
               stepId: agentStep.id,
+              stepTypes: uniqueStrings([agentStep.type, ...(sendMessageEffects.length > 0 ? ['send_message'] : [])]),
               stepType: agentStep.type,
             },
             summary: `${actor.name}运行 ${draft.title} 的 Agent 步骤：${agentStep.label}。`,
@@ -11497,7 +11564,18 @@ export function createCognitiveOsBackendService(
           });
           const nextSnapshot = await store.putSnapshot(workspaceId, {
             ...runtimeSnapshot,
-            auditEvents: [workflowAuditEvent, ...runtimeSnapshot.auditEvents],
+            auditEvents: [
+              workflowAuditEvent,
+              ...createdContinuationMessageResults.map((item) => item.auditEvent),
+              ...runtimeSnapshot.auditEvents,
+            ],
+            channelMessages: [
+              ...createdContinuationMessageResults.map((item) => item.message),
+              ...runtimeSnapshot.channelMessages.filter(
+                (message) =>
+                  !createdContinuationMessageResults.some((createdMessage) => createdMessage.message.id === message.id),
+              ),
+            ],
             channelWorkflowRuns: [
               workflowRun,
               ...runtimeSnapshot.channelWorkflowRuns.filter((item) => item.id !== workflowRun.id),
@@ -11507,7 +11585,10 @@ export function createCognitiveOsBackendService(
           return jsonResponse({
             agentRun,
             auditEvent: runtimeResult.auditEvent,
-            createdMessages: runtimeResult.createdMessages,
+            createdMessages: [
+              ...runtimeResult.createdMessages,
+              ...createdContinuationMessageResults.map((item) => item.message),
+            ],
             receipt,
             snapshot: nextSnapshot,
             workflowAuditEvent,

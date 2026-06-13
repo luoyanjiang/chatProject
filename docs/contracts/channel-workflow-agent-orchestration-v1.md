@@ -231,6 +231,7 @@ Send-message variable rule:
 - `send_message.config.message` may interpolate built-in variables such as `channel_name`, `trigger_user`, `workflow_link`, form variables, and run `inputVariables`.
 - Run `inputVariables` are persisted on `ChannelWorkflowRun` as string values so webhook, event, scheduled, and link runners can pass trigger payload facts into later message steps.
 - Dot-path variable refs such as `webhook.source`, `trigger.priority`, and `event.message_id` are supported as flat keys in this v1 contract. SignalHub does not dereference arbitrary nested JSON paths during template rendering.
+- Completed Agent nodes project SignalHub-local `agent.run_id`, `agent.actor`, `agent.status`, `agent.output_ref_count`, and `agent.output_summary` variables into the workflow run so later `send_message` steps can reference Agent output without making SignalHub the canonical Agent Runtime store.
 
 ## 9. Runtime State
 
@@ -462,6 +463,7 @@ Rules:
 
 - Replaying the same actor/run/step/kind returns the existing Agent runtime run, runtime audit event, workflow audit event, created messages, workflow run, and `idempotentReplay: true`.
 - Replaying the same actor/run/step with a different Agent task kind returns `409` and leaves the existing Agent runtime run, messages, audit, and workflow run facts unchanged.
+- A succeeded Agent node marks the matching workflow step complete, records `agent.*` variables on the local `ChannelWorkflowRun`, and continues later `send_message` steps with source refs that include the Agent runtime run.
 
 ### Decide Checkpoint
 
