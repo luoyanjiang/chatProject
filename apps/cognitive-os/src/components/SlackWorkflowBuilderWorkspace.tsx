@@ -23,6 +23,7 @@ import type {
   AgentRuntimeRun,
   AuditEvent,
   ChannelWorkflowDraft,
+  ChannelWorkflowHolidayCalendar,
   ChannelWorkflowRun,
   ChannelWorkflowRunStepStatus,
   ChannelWorkflowRunStatus,
@@ -60,6 +61,7 @@ type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
+type WorkflowBuilderHolidayCalendar = ChannelWorkflowHolidayCalendar | 'none';
 type WorkflowBuilderAgentStepType = Extract<
   ChannelWorkflowStepDetail['type'],
   | 'context_injector'
@@ -152,6 +154,15 @@ const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFreq
   weekly: '每周',
   yearly: '每年',
 };
+const workflowBuilderHolidayCalendarLabels: Record<ChannelWorkflowHolidayCalendar, string> = {
+  cn_fixed_holidays: '中国固定节假日',
+  us_fixed_holidays: '美国固定节假日',
+};
+const workflowBuilderHolidayCalendarOptions: Array<{ label: string; value: WorkflowBuilderHolidayCalendar }> = [
+  { label: '不跳过节假日', value: 'none' },
+  { label: workflowBuilderHolidayCalendarLabels.cn_fixed_holidays, value: 'cn_fixed_holidays' },
+  { label: workflowBuilderHolidayCalendarLabels.us_fixed_holidays, value: 'us_fixed_holidays' },
+];
 
 const workflowBuilderScheduleWeekdays = [
   { label: '周日', value: 0 },
@@ -446,6 +457,8 @@ export function SlackWorkflowBuilderWorkspace({
     useState<WorkflowBuilderScheduleFrequency>('daily');
   const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
   const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
+  const [workflowScheduleHolidayCalendar, setWorkflowScheduleHolidayCalendar] =
+    useState<WorkflowBuilderHolidayCalendar>('none');
   const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState('');
   const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>([]);
   const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
@@ -759,6 +772,7 @@ export function SlackWorkflowBuilderWorkspace({
         : {}),
       ...(endAt ? { endAt } : {}),
       frequency: workflowScheduleFrequency,
+      ...(workflowScheduleHolidayCalendar !== 'none' ? { holidayCalendar: workflowScheduleHolidayCalendar } : {}),
       interval: 1,
       ...(occurrenceCount ? { occurrenceCount } : {}),
       ...(workflowScheduleSkipDates.length > 0 ? { skipDates: workflowScheduleSkipDates } : {}),
@@ -785,6 +799,9 @@ export function SlackWorkflowBuilderWorkspace({
             .flatMap((day) => workflowBuilderScheduleWeekdays.find((weekday) => weekday.value === day)?.label ?? [])
             .join('、')
         : '';
+    const holidayCalendarSummary = schedule.holidayCalendar
+      ? workflowBuilderHolidayCalendarLabels[schedule.holidayCalendar]
+      : '';
     const scheduleParts = [
       `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`,
       ...(weekdaySummary ? [weekdaySummary] : []),
@@ -792,6 +809,7 @@ export function SlackWorkflowBuilderWorkspace({
       ...(endDate ? [`至 ${endDate}`] : []),
       ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
       ...(schedule.skipDates && schedule.skipDates.length > 0 ? [`跳过 ${schedule.skipDates.length} 天`] : []),
+      ...(holidayCalendarSummary ? [`节假日：${holidayCalendarSummary}`] : []),
     ];
 
     return scheduleParts.join(' · ');
@@ -1767,6 +1785,22 @@ export function SlackWorkflowBuilderWorkspace({
                       type="text"
                       value={workflowScheduleTimezone}
                     />
+                  </label>
+                  <label>
+                    <span>节假日规则集</span>
+                    <select
+                      aria-label="节假日规则集"
+                      onChange={(event) =>
+                        setWorkflowScheduleHolidayCalendar(event.target.value as WorkflowBuilderHolidayCalendar)
+                      }
+                      value={workflowScheduleHolidayCalendar}
+                    >
+                      {workflowBuilderHolidayCalendarOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   {workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly' ? (
                     <fieldset className="slack-workflow-schedule-fieldset">

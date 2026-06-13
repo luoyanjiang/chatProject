@@ -263,7 +263,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持外部回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `external.status`、`external.target_system`、`external.operation`、`external.record_id`、`external.result_summary`、`external.url` 和 `external.receipt_id`，并继续执行后续频道消息；Workflow Builder 消息配置会在存在外部动作步骤时显示这些变量按钮。
 - 已支持 Agent-management 回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `agent_management.status`、`agent_management.proposal_id`、`agent_management.result_summary`、`agent_management.url` 和 `agent_management.receipt_id`，并且 send-message effect 不会越过未完成的 checkpoint、表单、评价或外部动作节点提前执行。
 - 已支持 Workflow Builder `工具 / 添加分支` 入口，条件分支保存为 `condition_branch`，运行创建时根据 `inputVariables` 计算命中情况并把未激活路径标记为 `skipped`，审计记录分支决策。
-- 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则和 `skipDates` 异常日期策略。
+- 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则、`skipDates` 异常日期策略和 `holidayCalendar` 固定节假日规则集。
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。
 - 已支持 scheduled runner 执行已实现的步骤效果：到期的 `send_message` 步骤会生成频道消息和审计 source refs，独立连接器步骤会生成 queued 外部回执并等待连接器回执。
 - 已支持 Workflow Builder 命名工作流：草稿保存请求可携带 `title`，同一频道可以保存多个相同触发器的不同标题工作流；未传 `title` 的旧调用保持原草稿 ID 兼容。
@@ -283,7 +283,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持人工 checkpoint 决策把 `checkpoint.decision`、`checkpoint.comment`、`checkpoint.reviewer` 等本地投影变量写入工作流 run，并在批准后继续执行后续 `send_message` 步骤；幂等重放会返回同一批生成消息。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
 - 已支持 Composer 底部工具栏按 Slack 式紧凑密度呈现：左侧消息工具保持 icon-only 且可横向滚动，右侧发送和稍后安排控制独立成组，状态提示不混入工具栏。
-- 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、节假日规则集，以及任意嵌套条件分支图的可视化编辑。
+- 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、外部可配置节假日日历源，以及任意嵌套条件分支图的可视化编辑。
 
 ## 11. P1 Huddle / 会议沉淀
 

@@ -61,6 +61,7 @@ describe('channel workflow drafts', () => {
         daysOfWeek: [5],
         endAt: '2026-06-14T11:10:00.000Z',
         frequency: 'monthly',
+        holidayCalendar: 'cn_fixed_holidays',
         interval: 1,
         occurrenceCount: 3,
         skipDates: ['2026-07-03'],
@@ -77,6 +78,7 @@ describe('channel workflow drafts', () => {
       daysOfWeek: [5],
       endAt: '2026-06-14T11:10:00.000Z',
       frequency: 'monthly',
+      holidayCalendar: 'cn_fixed_holidays',
       interval: 1,
       occurrenceCount: 3,
       skipDates: ['2026-07-03'],
@@ -87,6 +89,7 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata).toMatchObject({
       scheduleEndAt: '2026-06-14T11:10:00.000Z',
       scheduleFrequency: 'monthly',
+      scheduleHolidayCalendar: 'cn_fixed_holidays',
       scheduleOccurrenceCount: 3,
       scheduleSkipDates: ['2026-07-03'],
       scheduleStartAt: '2026-06-05T11:10:00.000Z',
@@ -146,6 +149,20 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(false);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-14T11:10:00.000Z')).toBe(true);
+  });
+
+  it('skips scheduled Workflow Builder ticks on configured holiday rule sets', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      holidayCalendar: 'cn_fixed_holidays' as const,
+      interval: 1,
+      startAt: '2026-09-30T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-09-30T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-10-01T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-10-02T11:10:00.000Z')).toBe(true);
   });
 
   it('matches hourly scheduled Workflow Builder ticks by interval and minute', () => {

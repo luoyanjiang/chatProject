@@ -9,6 +9,7 @@ import type {
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
+  ChannelWorkflowHolidayCalendar,
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
   RiskLevel,
@@ -81,6 +82,11 @@ const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] 
   'monthly',
   'yearly',
 ];
+const workflowHolidayCalendars: ChannelWorkflowHolidayCalendar[] = ['cn_fixed_holidays', 'us_fixed_holidays'];
+const workflowFixedHolidayMonthDays: Record<ChannelWorkflowHolidayCalendar, string[]> = {
+  cn_fixed_holidays: ['01-01', '05-01', '10-01'],
+  us_fixed_holidays: ['01-01', '07-04', '12-25'],
+};
 
 export type PersonalAgentDraftNodeType =
   | 'context_injector'
@@ -270,6 +276,19 @@ const normalizeWorkflowScheduleSkipDates = (value: unknown) =>
       )
     : undefined;
 
+const normalizeWorkflowScheduleHolidayCalendar = (value: unknown) =>
+  typeof value === 'string' && workflowHolidayCalendars.includes(value as ChannelWorkflowHolidayCalendar)
+    ? (value as ChannelWorkflowHolidayCalendar)
+    : undefined;
+
+const isWorkflowScheduleHoliday = (schedule: ChannelWorkflowScheduleConfig, scheduledAt: Date) => {
+  const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(schedule.holidayCalendar);
+
+  return holidayCalendar
+    ? workflowFixedHolidayMonthDays[holidayCalendar].includes(scheduledAt.toISOString().slice(5, 10))
+    : false;
+};
+
 export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelWorkflowScheduleConfig | undefined => {
   if (!value || typeof value !== 'object') {
     return undefined;
@@ -279,6 +298,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     daysOfWeek?: unknown;
     endAt?: unknown;
     frequency?: unknown;
+    holidayCalendar?: unknown;
     interval?: unknown;
     occurrenceCount?: unknown;
     skipDates?: unknown;
@@ -299,6 +319,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
 
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
   const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
+  const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(candidate.holidayCalendar);
   const occurrenceCount = normalizeScheduleOccurrenceCount(candidate.occurrenceCount);
   const skipDates = normalizeWorkflowScheduleSkipDates(candidate.skipDates);
   const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
@@ -307,6 +328,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     ...(daysOfWeek && daysOfWeek.length > 0 ? { daysOfWeek } : {}),
     ...(endAt && endAt.getTime() >= startAt.getTime() ? { endAt: endAt.toISOString() } : {}),
     frequency,
+    ...(holidayCalendar ? { holidayCalendar } : {}),
     interval: normalizeScheduleInterval(candidate.interval),
     ...(occurrenceCount ? { occurrenceCount } : {}),
     ...(skipDates && skipDates.length > 0 ? { skipDates } : {}),
@@ -337,6 +359,10 @@ export const isChannelWorkflowScheduleDue = (
   }
 
   if (schedule.skipDates?.includes(scheduledAt.toISOString().slice(0, 10))) {
+    return false;
+  }
+
+  if (isWorkflowScheduleHoliday(schedule, scheduledAt)) {
     return false;
   }
 
@@ -1118,6 +1144,9 @@ export function buildChannelWorkflowDraftSave({
             ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),
             ...(normalizedSchedule.endAt ? { scheduleEndAt: normalizedSchedule.endAt } : {}),
             scheduleFrequency: normalizedSchedule.frequency,
+            ...(normalizedSchedule.holidayCalendar
+              ? { scheduleHolidayCalendar: normalizedSchedule.holidayCalendar }
+              : {}),
             ...(normalizedSchedule.occurrenceCount
               ? { scheduleOccurrenceCount: normalizedSchedule.occurrenceCount }
               : {}),
