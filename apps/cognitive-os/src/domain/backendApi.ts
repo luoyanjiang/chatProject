@@ -850,6 +850,16 @@ export interface CognitiveOsBackendCommandApi {
       status?: ChannelWorkflowRunStatus;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  runChannelWorkflowLink: (
+    channelId: string,
+    workflowLinkId: string,
+    input: {
+      actorId: string;
+      clickId?: string;
+      inputVariables?: Record<string, unknown>;
+      sourceRefs?: string[];
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
   retryChannelWorkflowRun: (
     channelId: string,
     runId: string,
