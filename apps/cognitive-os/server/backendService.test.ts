@@ -4803,8 +4803,8 @@ describe('cognitive os backend service', () => {
         stepDetails: [
           {
             config: {
-              message: '收到新消息：{{channel_name}} / {{trigger_user}}',
-              variables: ['channel_name', 'trigger_user'],
+              message: '收到新消息：{{channel_name}} / {{event.message_author_name}} / {{event.message_text}}',
+              variables: ['channel_name', 'event.message_author_name', 'event.message_text'],
             },
             id: 'step-send-new-message-alert',
             label: '向频道发送消息',
@@ -4844,6 +4844,10 @@ describe('cognitive os backend service', () => {
       status: 'complete',
       trigger: '消息发布',
     });
+    expect(payload.workflowEvent?.runs[0].inputVariables).toMatchObject({
+      'event.message_author_name': '销售负责人',
+      'event.message_text': '预算委员会需要新的 ROI 证明链路。',
+    });
     expect(payload.workflowEvent?.runs[0].sourceRefs).toEqual(
       expect.arrayContaining([
         `channel-workflow-draft:${draftPayload.draft.id}`,
@@ -4853,7 +4857,7 @@ describe('cognitive os backend service', () => {
     );
     expect(payload.workflowEvent?.createdMessages[0]).toMatchObject({
       authorName: '销售负责人',
-      content: '收到新消息：B2C / 销售负责人',
+      content: '收到新消息：B2C / 销售负责人 / 预算委员会需要新的 ROI 证明链路。',
     });
     expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.workflowEvent?.runs[0]);
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.workflowEvent?.runs[0]);

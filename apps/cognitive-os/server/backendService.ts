@@ -9432,8 +9432,10 @@ export function createCognitiveOsBackendService(
                 inputVariables: {
                   'event.channel_id': channelId,
                   'event.message_author_id': actor.id,
+                  'event.message_author_name': actor.name,
                   'event.message_id': result.message.id,
                   'event.message_kind': result.message.kind,
+                  'event.message_text': result.message.content,
                 },
                 now,
                 snapshot: messageEventSnapshot,

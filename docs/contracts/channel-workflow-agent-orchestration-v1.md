@@ -376,6 +376,8 @@ Request:
   "eventId": "message:message-price-gap:created",
   "eventSourceRefs": ["channel-message:message-price-gap"],
   "inputVariables": {
+    "event.message_author_name": "销售负责人",
+    "event.message_text": "预算委员会需要新的 ROI 证明链路。",
     "event.message_id": "message-price-gap"
   },
   "trigger": "消息发布"
@@ -390,7 +392,7 @@ Rules:
 - Replaying the same `{trigger, eventId}` is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
 - Event runs execute the same supported step effects as manual and scheduled runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
 - Event payload variables are passed to branch evaluation and send-message templates as `inputVariables`. SignalHub records event refs and audit facts but does not write OntoCore, DeliveryHub, external project, or Agent management truth directly.
-- Channel message creation calls this same runner for the channel-scoped `消息发布` trigger after the user message is persisted. The generated event id is `message:{messageId}:created`, so replaying the same message write returns the existing workflow run instead of duplicating automation output.
+- Channel message creation calls this same runner for the channel-scoped `消息发布` trigger after the user message is persisted. The generated event id is `message:{messageId}:created`, and message-posted runs include `event.message_id`, `event.message_kind`, `event.message_author_id`, `event.message_author_name`, and `event.message_text` variables. Replaying the same message write returns the existing workflow run instead of duplicating automation output.
 - Channel reaction creation calls this same runner for the channel-scoped `当有人使用表情回应` trigger only when a reaction is added. Removing an existing reaction updates the message and audit log but does not start a workflow.
 - Channel invitation acceptance calls this same runner for the channel-scoped `成员加入频道` trigger. Rejecting or revoking an invitation updates the member state and audit log but does not start a workflow.
 - Channel List item updates call this same runner for the channel-scoped `List 项更新` trigger through `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId`. The event id includes the request idempotency key, so replaying the same update returns the existing workflow run without duplicating automation output.

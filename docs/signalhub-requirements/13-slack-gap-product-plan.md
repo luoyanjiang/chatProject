@@ -271,6 +271,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持后端 webhook runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-webhook` 会按 `webhookId + eventId` 幂等执行已发布的 `Webhook` / `Webhook 传入` 工作流草稿，外部系统重试不会重复生成工作流输出。
 - 已支持 webhook / event / link / scheduled runner 把运行期 `inputVariables` 持久化到 `ChannelWorkflowRun`，并在 `send_message` 步骤中替换 `{{webhook.source}}`、`{{trigger.priority}}`、`{{event.message_id}}` 这类点路径变量。
 - 已支持真实频道消息创建后自动穿透频道内已发布的 `消息发布` 工作流，使用 `message:{messageId}:created` 作为事件幂等键，避免同一条消息重放时重复生成工作流输出。
+- 已支持 `消息发布` 自动触发器向后续步骤提供 `event.message_author_name` 和 `event.message_text`，可在 `send_message` 模板里直接引用原消息上下文。
 - 已支持真实频道表情添加后自动穿透频道内已发布的 `当有人使用表情回应` 工作流，移除表情只更新消息和审计，不启动工作流。
 - 已支持频道邀请被接受后自动穿透频道内已发布的 `成员加入频道` 工作流，拒绝或撤销邀请只更新成员状态和审计，不启动工作流。
 - 已支持 `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId` 更新频道 List item，并自动穿透频道内已发布的 `List 项更新` 工作流；同一 `idempotency-key` 重放不会重复生成工作流输出。
