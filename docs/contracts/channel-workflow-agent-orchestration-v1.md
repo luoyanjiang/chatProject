@@ -258,6 +258,35 @@ Mapping rule: if any step is `awaiting_user_action`, the run is `awaiting_user_a
 
 The generated API contract should expose these only when implemented. Until then this document is the implementation contract.
 
+### Run Link Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-links/:workflowLinkId/runs
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "clickId": "message-share-001",
+  "inputVariables": {
+    "link.surface": "channel_message"
+  },
+  "sourceRefs": ["channel-message:message-workflow-share"]
+}
+```
+
+Rules:
+
+- The link runner models Slack-style workflow links shared inside a channel or Slack surface. It is not an external webhook endpoint.
+- `workflowLinkId` is the published `ChannelWorkflowDraft.id` in v1. The endpoint only executes that draft when it belongs to the requested channel, has trigger `从链接启动`, and has status `published`.
+- `actorId` must be an active member of the channel. SignalHub uses the member as the run actor and generated message author.
+- The run event id is `link:{workflowLinkId}:{clickId}`. If an `idempotency-key` request header is present, it is used as the stable click id; otherwise the request `clickId` is used, and finally a server timestamp fallback is used for one-off clicks.
+- Each created run writes `channel-workflow-event:{draftId}:link:{workflowLinkId}:{clickId}`, `channel-workflow-link:{workflowLinkId}`, and `channel-workflow-link-click:{clickId}` source refs.
+- Replaying the same link click returns the existing run, generated messages, external receipts, and audit event without duplicating workflow output.
+- Link runs execute the same supported step effects as manual, scheduled, event, and webhook runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
+
 ### Run Scheduled Workflows
 
 ```text

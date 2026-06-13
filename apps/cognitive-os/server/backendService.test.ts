@@ -14487,6 +14487,147 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
 
+  it('executes published Workflow Builder link triggers idempotently from a shared workflow link click', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T12:00:00.000Z');
+    let currentTime = '2026-06-13T12:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-link-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const targetDraftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-link-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '链接工作流已启动：{{channel_name}} / {{trigger_user}}',
+              sourceRefs: ['channel:channel-sales', 'workflow-template:shared-link'],
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-link-started',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['从链接启动', '向频道发送消息'],
+        trigger: '从链接启动',
+      }),
+    );
+    const targetDraftPayload = await readJson<{ draft: { id: string } }>(targetDraftResponse);
+    const otherDraftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-link-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        steps: ['消息发布', '写入审批队列'],
+        trigger: '消息发布',
+      }),
+    );
+    const otherDraftPayload = await readJson<{ draft: { id: string } }>(otherDraftResponse);
+
+    currentTime = '2026-06-13T12:10:00.000Z';
+    const linkResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-link-runner/channels/channel-sales/workflow-links/${targetDraftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          clickId: 'message-share-001',
+          inputVariables: {
+            'link.surface': 'channel_message',
+          },
+          sourceRefs: ['channel-message:message-workflow-share'],
+        },
+        {
+          headers: {
+            'idempotency-key': 'workflow-link-click-001',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      run: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(linkResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-link-runner');
+
+    expect(linkResponse.status).toBe(200);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.run).toMatchObject({
+      actorId: 'member-sales-owner',
+      draftId: targetDraftPayload.draft.id,
+      status: 'complete',
+      trigger: '从链接启动',
+    });
+    expect(payload.run.sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${targetDraftPayload.draft.id}`,
+        `channel-workflow-event:${targetDraftPayload.draft.id}:link:${targetDraftPayload.draft.id}:workflow-link-click-001`,
+        `channel-workflow-link:${targetDraftPayload.draft.id}`,
+        'channel-workflow-link-click:workflow-link-click-001',
+        'channel-message:message-workflow-share',
+      ]),
+    );
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      channelId: 'channel-sales',
+      content: '链接工作流已启动：B2C / 销售负责人',
+      sourceRefs: expect.arrayContaining([`channel-workflow-run:${payload.run.id}`, 'channel-workflow-step:step-send-link-started']),
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.event_batch_recorded',
+      metadata: {
+        eventId: `link:${targetDraftPayload.draft.id}:workflow-link-click-001`,
+        trigger: '从链接启动',
+        triggeredDraftIds: [targetDraftPayload.draft.id],
+      },
+      targetType: 'ChannelWorkflowEvent',
+    });
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === targetDraftPayload.draft.id)).toHaveLength(1);
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === otherDraftPayload.draft.id)).toHaveLength(0);
+
+    currentTime = '2026-06-13T12:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-link-runner/channels/channel-sales/workflow-links/${targetDraftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          clickId: 'message-share-001',
+        },
+        {
+          headers: {
+            'idempotency-key': 'workflow-link-click-001',
+          },
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      idempotentReplay?: boolean;
+      run: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-link-runner');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.run).toEqual(payload.run);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
+    expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === targetDraftPayload.draft.id)).toHaveLength(
+      1,
+    );
+    expect(persistedAfterReplay.channelMessages.filter((message) => message.id === payload.createdMessages[0].id)).toHaveLength(
+      1,
+    );
+  });
+
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

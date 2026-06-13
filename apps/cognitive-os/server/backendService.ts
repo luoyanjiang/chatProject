@@ -1043,6 +1043,7 @@ interface ChannelWorkflowEventRunnerRequest {
   actorId?: string;
   actorName?: string;
   channelId?: string;
+  draftIds?: string[];
   eventId: string;
   eventSourceRefs?: string[];
   inputVariables?: Record<string, unknown>;
@@ -1066,6 +1067,7 @@ const runChannelWorkflowEventTriggers = async ({
   actorId: providedActorId,
   actorName,
   channelId,
+  draftIds,
   eventId,
   eventSourceRefs = [],
   inputVariables,
@@ -1078,11 +1080,13 @@ const runChannelWorkflowEventTriggers = async ({
   const eventTime = now();
   const actorId = providedActorId?.trim() || 'workflow-event-runner';
   const normalizedEventSourceRefs = uniqueStrings(eventSourceRefs.map((sourceRef) => sourceRef.trim()));
+  const draftIdSet = draftIds ? new Set(draftIds) : undefined;
   const triggeredDrafts = snapshot.channelWorkflowDrafts.filter(
     (draft) =>
       draft.status === 'published' &&
       draft.trigger === trigger &&
       draft.trigger !== '按时间表' &&
+      (!draftIdSet || draftIdSet.has(draft.id)) &&
       (!channelId || draft.channelId === channelId),
   );
   const eventRefForDraft = (draftId: string) => `channel-workflow-event:${draftId}:${eventId}`;
@@ -10801,6 +10805,127 @@ export function createCognitiveOsBackendService(
           externalReceipts,
           run: workflowRun,
           snapshot: nextSnapshot,
+        });
+      }
+
+      const channelWorkflowLinkRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-links\/([^/]+)\/runs$/,
+      );
+      if (channelWorkflowLinkRunMatch && request.method === 'POST') {
+        const body = (await readJsonBody<{
+          actorId?: string;
+          clickId?: string;
+          inputVariables?: Record<string, unknown>;
+          sourceRefs?: unknown;
+        }>(request)) ?? {};
+
+        if (!body.actorId?.trim()) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, workflowLinkId] = [
+          channelWorkflowLinkRunMatch[1],
+          channelWorkflowLinkRunMatch[2],
+          decodeURIComponent(channelWorkflowLinkRunMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const draft = snapshot.channelWorkflowDrafts.find(
+          (item) => item.id === workflowLinkId && item.channelId === channelId,
+        );
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId?.trim() &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!draft) {
+          return jsonResponse({ error: `Workflow link ${workflowLinkId} was not found.` }, 404);
+        }
+
+        if (draft.trigger !== '从链接启动') {
+          return jsonResponse({ error: 'Workflow link runs require a 从链接启动 trigger.' }, 409);
+        }
+
+        if (draft.status !== 'published') {
+          return jsonResponse({ error: 'Workflow link must be published before it can run.' }, 409);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const requestIdempotencyKey = request.headers.get('idempotency-key')?.trim();
+        const clickId = requestIdempotencyKey || body.clickId?.trim() || compactResourceBatchId(now());
+        const bodySourceRefs = Array.isArray(body.sourceRefs)
+          ? uniqueStrings(
+              body.sourceRefs
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim()),
+            )
+          : [];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `channel-workflow-link:${workspaceId}:${channelId}:${workflowLinkId}:${clickId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-workflow-draft:${draft.id}`, `channel-workflow-link:${draft.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const result = await runChannelWorkflowEventTriggers({
+          actorId: actor.id,
+          actorName: actor.name,
+          channelId,
+          draftIds: [draft.id],
+          eventId: `link:${draft.id}:${clickId}`,
+          eventSourceRefs: uniqueStrings([
+            `channel:${channelId}`,
+            `channel-workflow-link:${draft.id}`,
+            `channel-workflow-link-click:${clickId}`,
+            ...bodySourceRefs,
+          ]),
+          inputVariables: {
+            'link.channel_id': channelId,
+            'link.click_id': clickId,
+            'link.workflow_draft_id': draft.id,
+            ...(body.inputVariables ?? {}),
+          },
+          now,
+          snapshot,
+          store,
+          trigger: '从链接启动',
+          workspaceId,
+        });
+
+        return jsonResponse({
+          ...result,
+          run: result.runs[0],
         });
       }
 
