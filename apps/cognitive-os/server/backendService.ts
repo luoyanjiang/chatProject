@@ -11768,7 +11768,7 @@ export function createCognitiveOsBackendService(
           });
           const readMetadataIds = (key: string) =>
             uniqueStrings(
-              relatedRouteAuditEvents.flatMap((event) => {
+              [existingCheckpointAuditEvent, ...relatedRouteAuditEvents].flatMap((event) => {
                 const routeMetadata = isRecord(event.metadata) ? event.metadata : {};
                 const values = routeMetadata[key];
 
@@ -11779,7 +11779,10 @@ export function createCognitiveOsBackendService(
             );
           const findByIds = <T extends { id: string }>(items: T[], ids: string[]) =>
             ids.flatMap((id) => items.find((item) => item.id === id) ?? []);
-          const createdMessages = findByIds(snapshot.channelMessages, readMetadataIds('createdMessageIds'));
+          const createdMessages = findByIds(
+            snapshot.channelMessages,
+            uniqueStrings([...readMetadataIds('createdMessageIds'), ...readMetadataIds('generatedMessageIds')]),
+          );
           const createdCanvasBlocks = findByIds(snapshot.channelCanvasBlocks, readMetadataIds('createdCanvasBlockIds'));
           const createdListItems = findByIds(snapshot.channelListItems, readMetadataIds('createdListItemIds'));
           const createdOpportunities = findByIds(snapshot.opportunities, readMetadataIds('createdOpportunityIds'));
@@ -11891,7 +11894,6 @@ export function createCognitiveOsBackendService(
           ];
         });
         const createdMessages = createdMessageResults.map((result) => result.message);
-        const createdMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
         const createdCanvasBlocks = localRouteSelections.flatMap<ChannelCanvasBlock>(({ route, step }) => {
           if (route.target !== 'canvas') {
             return [];
@@ -12062,6 +12064,70 @@ export function createCognitiveOsBackendService(
           );
         }
 
+        const checkpointInputVariables = {
+          ...(run.inputVariables ?? {}),
+          'checkpoint.decision': decision,
+          ...(comment ? { 'checkpoint.comment': comment } : {}),
+          ...(editedPayloadRefs.length > 0 ? { 'checkpoint.edited_payload_refs': editedPayloadRefs.join(',') } : {}),
+          'checkpoint.reviewer': actor.name,
+          'checkpoint.reviewer_id': actor.id,
+          ...(selectedActionSuggestionIds.length > 0
+            ? { 'checkpoint.selected_action_ids': selectedActionSuggestionIds.join(',') }
+            : {}),
+        };
+        const workflowRunWithCheckpointVariables = {
+          ...run,
+          inputVariables: checkpointInputVariables,
+          sourceRefs: uniqueStrings([...run.sourceRefs, ...sourceRefs]),
+          stepResults: nextStepResults,
+        };
+        const checkpointSendMessageEffects =
+          decision === 'approved'
+            ? buildChannelWorkflowSendMessageEffects({
+                actor,
+                afterStepId: checkpointStep.id,
+                channel,
+                draft,
+                run: workflowRunWithCheckpointVariables,
+              })
+            : [];
+        const checkpointMessageResults = checkpointSendMessageEffects.map((effect) =>
+          createBackendChannelMessage({
+            actor,
+            channel,
+            content: effect.content,
+            kind: 'message',
+            messageId: `message-${channel.id}-${actor.id}-workflow-${run.id}-${effect.stepId}`,
+            now: eventTime,
+            sourceRefs: effect.sourceRefs,
+            workflowActions: effect.workflowActions,
+          }),
+        );
+        const checkpointContinuationStepIds = new Set(checkpointSendMessageEffects.map((effect) => effect.stepId));
+        const checkpointContinuationStepLabels = uniqueStrings(
+          (draft.stepDetails ?? [])
+            .filter((step) => checkpointContinuationStepIds.has(step.id))
+            .flatMap((step) => {
+              const matchingStepLabels = draft.steps.filter(
+                (candidate) => candidate === step.label || candidate.startsWith(`${step.label}：`),
+              );
+
+              return matchingStepLabels.length > 0 ? matchingStepLabels : [step.label];
+            }),
+        );
+
+        if (decision === 'approved' && checkpointContinuationStepLabels.length > 0) {
+          nextStepResults = nextStepResults.map((stepResult) =>
+            checkpointContinuationStepLabels.includes(stepResult.step)
+              ? {
+                  completedAt: eventTime,
+                  status: 'complete' as const,
+                  step: stepResult.step,
+                }
+              : stepResult,
+          );
+        }
+
         const routeAuditEvents: AuditEvent[] = [
           ...(localRouteSelections.length > 0
             ? [
@@ -12127,13 +12193,16 @@ export function createCognitiveOsBackendService(
               ]
             : []),
         ];
+        const allCreatedMessageResults = [...createdMessageResults, ...checkpointMessageResults];
+        const allCreatedMessages = allCreatedMessageResults.map((result) => result.message);
+        const allCreatedMessageAuditEvents = allCreatedMessageResults.map((result) => result.auditEvent);
         const hasOpenStep = nextStepResults.some(
           (stepResult) => stepResult.status !== 'complete' && stepResult.status !== 'skipped',
         );
         const workflowRun =
           decision === 'rejected'
             ? {
-                ...run,
+                ...workflowRunWithCheckpointVariables,
                 completedAt: eventTime,
                 failureReason: comment || 'Workflow checkpoint was rejected.',
                 retryAvailable: false,
@@ -12142,7 +12211,7 @@ export function createCognitiveOsBackendService(
               }
             : decision === 'needs_changes'
               ? {
-                  ...run,
+                  ...workflowRunWithCheckpointVariables,
                   completedAt: undefined,
                   failureReason: comment || undefined,
                   retryAvailable: false,
@@ -12150,7 +12219,7 @@ export function createCognitiveOsBackendService(
                   stepResults: nextStepResults,
                 }
               : {
-                  ...run,
+                  ...workflowRunWithCheckpointVariables,
                   completedAt: hasOpenStep ? undefined : eventTime,
                   failureReason: undefined,
                   retryAvailable: false,
@@ -12172,8 +12241,15 @@ export function createCognitiveOsBackendService(
             permissionScope: checkpointStep.config.permissionScope ?? [],
             riskLevel: checkpointStep.config.riskLevel,
             ...(selectedActionSuggestionIds.length > 0 ? { selectedActionSuggestionIds } : {}),
-            sourceRefs,
+            ...(checkpointMessageResults.length > 0
+              ? { generatedMessageIds: checkpointMessageResults.map((result) => result.message.id) }
+              : {}),
+            sourceRefs: uniqueStrings([
+              ...sourceRefs,
+              ...checkpointSendMessageEffects.flatMap((effect) => effect.sourceRefs),
+            ]),
             stepId: checkpointStep.id,
+            stepTypes: uniqueStrings([checkpointStep.type, ...(checkpointSendMessageEffects.length > 0 ? ['send_message'] : [])]),
             workflowDraftId: draft.id,
             workflowRunId: run.id,
             workspaceId,
@@ -12184,7 +12260,7 @@ export function createCognitiveOsBackendService(
         };
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
-          auditEvents: [auditEvent, ...routeAuditEvents, ...createdMessageAuditEvents, ...snapshot.auditEvents],
+          auditEvents: [auditEvent, ...routeAuditEvents, ...allCreatedMessageAuditEvents, ...snapshot.auditEvents],
           channelCanvasBlocks: [
             ...createdCanvasBlocks,
             ...snapshot.channelCanvasBlocks.filter(
@@ -12198,9 +12274,9 @@ export function createCognitiveOsBackendService(
             ),
           ],
           channelMessages: [
-            ...createdMessages,
+            ...allCreatedMessages,
             ...snapshot.channelMessages.filter(
-              (candidate) => !createdMessages.some((createdMessage) => createdMessage.id === candidate.id),
+              (candidate) => !allCreatedMessages.some((createdMessage) => createdMessage.id === candidate.id),
             ),
           ],
           channelWorkflowRuns: [
@@ -12225,7 +12301,7 @@ export function createCognitiveOsBackendService(
           auditEvent,
           createdCanvasBlocks,
           createdListItems,
-          createdMessages,
+          createdMessages: allCreatedMessages,
           createdOpportunities,
           externalReceipts,
           routeAuditEvents,

@@ -119,6 +119,13 @@ const workflowBuilderAgentMessageVariables = [
   { label: 'Agent 状态', value: 'agent.status' },
 ] as const;
 
+const workflowBuilderCheckpointMessageVariables = [
+  { label: 'Checkpoint 决策', value: 'checkpoint.decision' },
+  { label: 'Checkpoint 备注', value: 'checkpoint.comment' },
+  { label: '审核人', value: 'checkpoint.reviewer' },
+  { label: '选中动作', value: 'checkpoint.selected_action_ids' },
+] as const;
+
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
   daily: '每天',
   hourly: '每小时',
@@ -618,10 +625,12 @@ export function SlackWorkflowBuilderWorkspace({
       : [],
   );
   const workflowBuilderHasAgentOutput = workflowBuilderStepDetails.some((step) => step.type === 'agent_caller');
+  const workflowBuilderHasCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
   const workflowBuilderAvailableMessageVariables = [
     ...workflowBuilderMessageVariables,
     ...(workflowBuilderTriggerMessageVariables[selectedWorkflowBuilderTrigger] ?? []),
     ...(workflowBuilderHasAgentOutput ? workflowBuilderAgentMessageVariables : []),
+    ...(workflowBuilderHasCheckpoint ? workflowBuilderCheckpointMessageVariables : []),
     ...workflowBuilderFormMessageVariables,
     ...(workflowBuilderFormMessageVariables.length > 0
       ? [

@@ -278,6 +278,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持表情回应、成员加入和 List 更新自动触发器向后续步骤提供可读事件变量，包括原消息文本、回应人名、成员名/角色、List item 标题、状态和变更字段。
 - 已支持 Workflow Builder `send_message` 配置按当前触发器展示可插入的 payload 变量，用户可直接插入 `event.message_text`、`event.list_item_title`、`event.member_name`、`event.reaction_label`、`webhook.source` 等后端可执行变量。
 - 已支持 Agent 节点完成后把 `agent.output_summary`、`agent.run_id`、`agent.actor`、`agent.status` 等 SignalHub 本地投影变量写入工作流 run，并自动继续执行后续 `send_message` 步骤；Workflow Builder UI 会在已有 Agent 节点时展示这些变量。
+- 已支持人工 checkpoint 决策把 `checkpoint.decision`、`checkpoint.comment`、`checkpoint.reviewer` 等本地投影变量写入工作流 run，并在批准后继续执行后续 `send_message` 步骤；幂等重放会返回同一批生成消息。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
 - 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、节假日规则集，以及任意嵌套条件分支图的可视化编辑。
 

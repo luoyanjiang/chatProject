@@ -192,6 +192,7 @@ Rules:
 - A rejected checkpoint completes the step as blocked and stops downstream writes.
 - `needs_changes` keeps the run in `awaiting_user_action`.
 - Approved actions must be routed through `output_router` or `external_action_request`; the checkpoint itself does not write external state.
+- Approved checkpoints can continue later `send_message` steps with the local `checkpoint.*` variables. Replaying the same checkpoint decision returns the same generated messages rather than creating duplicates.
 
 ## 8. Output Router
 
@@ -232,6 +233,7 @@ Send-message variable rule:
 - Run `inputVariables` are persisted on `ChannelWorkflowRun` as string values so webhook, event, scheduled, and link runners can pass trigger payload facts into later message steps.
 - Dot-path variable refs such as `webhook.source`, `trigger.priority`, and `event.message_id` are supported as flat keys in this v1 contract. SignalHub does not dereference arbitrary nested JSON paths during template rendering.
 - Completed Agent nodes project SignalHub-local `agent.run_id`, `agent.actor`, `agent.status`, `agent.output_ref_count`, and `agent.output_summary` variables into the workflow run so later `send_message` steps can reference Agent output without making SignalHub the canonical Agent Runtime store.
+- Checkpoint decisions project SignalHub-local `checkpoint.decision`, `checkpoint.comment`, `checkpoint.reviewer`, `checkpoint.reviewer_id`, `checkpoint.selected_action_ids`, and `checkpoint.edited_payload_refs` variables into the workflow run so approved checkpoints can continue later `send_message` steps.
 
 ## 9. Runtime State
 
@@ -500,7 +502,7 @@ Response:
 
 Rules:
 
-- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
+- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, generated messages, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
 - Replaying the same actor/run/checkpoint decision with different decision content returns `409` and leaves the existing run, audit, local artifacts, and external outbox facts unchanged.
 
 ### Collect Agent Evaluation

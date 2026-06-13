@@ -13322,8 +13322,17 @@ describe('cognitive os backend service', () => {
             label: '人工确认',
             type: 'human_checkpoint',
           },
+          {
+            config: {
+              message: 'Checkpoint：{{checkpoint.decision}} / {{checkpoint.reviewer}} / {{checkpoint.comment}}',
+              variables: ['checkpoint.decision', 'checkpoint.reviewer', 'checkpoint.comment'],
+            },
+            id: 'step-send-checkpoint-result',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出'],
+        steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '向频道发送消息：Checkpoint'],
         trigger: '从链接启动',
       }),
     );
@@ -13364,6 +13373,7 @@ describe('cognitive os backend service', () => {
       idempotentReplay?: boolean;
       workflowRun: {
         completedAt?: string;
+        inputVariables?: Record<string, string>;
         status: string;
         stepResults: Array<{ completedAt?: string; status: string; step: string }>;
       };
@@ -13386,8 +13396,27 @@ describe('cognitive os backend service', () => {
         status: 'complete',
         step: '人工确认：审阅 Agent 输出',
       }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:09:00.000Z',
+        status: 'complete',
+        step: '向频道发送消息：Checkpoint',
+      }),
     ]);
-    expect(payload.createdMessages).toEqual([]);
+    expect(payload.workflowRun.inputVariables).toMatchObject({
+      'checkpoint.comment': '先写入 SignalHub 本地结果，不提交 OntoCore。',
+      'checkpoint.decision': 'approved',
+      'checkpoint.reviewer': '销售负责人',
+    });
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      content: 'Checkpoint：approved / 销售负责人 / 先写入 SignalHub 本地结果，不提交 OntoCore。',
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-checkpoint-review',
+        'channel-workflow-step:step-send-checkpoint-result',
+      ]),
+    });
     expect(payload.externalReceipts).toEqual([]);
     expect(payload.auditEvent).toMatchObject({
       action: 'channel_workflow.checkpoint_decided',
@@ -13419,6 +13448,7 @@ describe('cognitive os backend service', () => {
     );
     const replayPayload = await readJson<{
       auditEvent: { action: string; metadata?: Record<string, unknown> };
+      createdMessages: ChannelMessage[];
       idempotentReplay?: boolean;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
       workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
@@ -13428,6 +13458,7 @@ describe('cognitive os backend service', () => {
     expect(replayResponse.status).toBe(200);
     expect(replayPayload.idempotentReplay).toBe(true);
     expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
     expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
     expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
     expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
