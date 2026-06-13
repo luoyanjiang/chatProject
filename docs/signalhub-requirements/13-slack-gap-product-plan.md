@@ -260,6 +260,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 `action_request` / `agent_management_submission` 外部路由生成 queued workflow outbox receipt 和 `channel_workflow.external_action_submitted`，不直接修改 OntoCore、DeliveryHub、外部项目工具或 Agent 管理系统真值。
 - 已支持外部动作步骤进入 `waiting_external_receipt`，外部回执 accepted / rejected / needs_changes 会更新对应 step 和 run 状态；operations 重放失败的 `ChannelWorkflowRun` 外部 outbox 时会把本地 run 恢复为 `in_progress` 并继续等待回执。
 - 已支持 Workflow Builder 独立连接器步骤入口，当前 Jira 连接器步骤会保存为 `external_action_request`，运行时生成 SignalHub 本地 queued outbox receipt 并等待外部连接器回执，不直接写入项目系统真值。
+- 已支持外部回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `external.status`、`external.target_system`、`external.operation`、`external.record_id`、`external.result_summary`、`external.url` 和 `external.receipt_id`，并继续执行后续频道消息；Workflow Builder 消息配置会在存在外部动作步骤时显示这些变量按钮。
 - 已支持 Workflow Builder `工具 / 添加分支` 入口，条件分支保存为 `condition_branch`，运行创建时根据 `inputVariables` 计算命中情况并把未激活路径标记为 `skipped`，审计记录分支决策。
 - 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则和 `skipDates` 异常日期策略。
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。

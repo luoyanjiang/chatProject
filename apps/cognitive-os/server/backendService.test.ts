@@ -14115,8 +14115,23 @@ describe('cognitive os backend service', () => {
             label: '发送到 Jira',
             type: 'external_action_request',
           },
+          {
+            config: {
+              message:
+                'Jira 回执：{{external.status}} / {{external.target_system}} / {{external.result_summary}} / {{external.record_id}}',
+              variables: [
+                'external.status',
+                'external.target_system',
+                'external.result_summary',
+                'external.record_id',
+              ],
+            },
+            id: 'step-send-jira-receipt',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['筛选频道消息', '发送到 Jira'],
+        steps: ['筛选频道消息', '发送到 Jira', '向频道发送消息：Jira 回执'],
         trigger: '按时间表',
       }),
     );
@@ -14167,17 +14182,92 @@ describe('cognitive os backend service', () => {
       stepResults: [
         expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
         expect.objectContaining({ status: 'waiting_external_receipt', step: '发送到 Jira' }),
+        expect.objectContaining({ status: 'in_progress', step: '向频道发送消息：Jira 回执' }),
       ],
     });
     expect(payload.auditEvent.metadata).toMatchObject({
       externalReceiptIds: [payload.externalReceipts?.[0]?.id],
       status: 'in_progress',
-      stepTypes: ['external_action_request'],
+      stepTypes: expect.arrayContaining(['external_action_request']),
     });
     expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
     expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.run);
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.run);
+
+    currentTime = '2026-06-12T09:09:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-connector-step/channels/channel-sales/workflow-runs/${payload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts?.[0]?.id ?? '',
+        )}`,
+        {
+          actorId: 'jira-service',
+          externalRecordId: 'JIRA-421',
+          externalUrl: 'https://jira.example.test/browse/JIRA-421',
+          resultSummary: 'Jira issue JIRA-421 已创建，等待项目负责人认领。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const receiptPayload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(receiptResponse);
+    const persistedAfterReceipt = await store.getSnapshot('ws-channel-workflow-connector-step');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(receiptPayload.workflowRun).toMatchObject({
+      completedAt: '2026-06-12T09:09:00.000Z',
+      inputVariables: expect.objectContaining({
+        'external.operation': 'create_project_issue',
+        'external.record_id': 'JIRA-421',
+        'external.result_summary': 'Jira issue JIRA-421 已创建，等待项目负责人认领。',
+        'external.status': 'accepted',
+        'external.target_system': 'connector',
+        'external.url': 'https://jira.example.test/browse/JIRA-421',
+      }),
+      status: 'complete',
+    });
+    expect(receiptPayload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({
+        completedAt: '2026-06-12T09:09:00.000Z',
+        status: 'complete',
+        step: '发送到 Jira',
+      }),
+      expect.objectContaining({
+        completedAt: '2026-06-12T09:09:00.000Z',
+        status: 'complete',
+        step: '向频道发送消息：Jira 回执',
+      }),
+    ]);
+    expect(receiptPayload.createdMessages).toHaveLength(1);
+    expect(receiptPayload.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      channelId: 'channel-sales',
+      content: 'Jira 回执：accepted / connector / Jira issue JIRA-421 已创建，等待项目负责人认领。 / JIRA-421',
+      kind: 'message',
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-run:${payload.run.id}`,
+        `workflow-outbox:${payload.externalReceipts?.[0]?.id}`,
+        'channel-workflow-step:step-send-jira-receipt',
+      ]),
+    });
+    expect(receiptPayload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: [receiptPayload.createdMessages[0].id],
+      receiptStatus: 'accepted',
+      stepTypes: expect.arrayContaining(['external_action_request', 'send_message']),
+    });
+    expect(receiptPayload.snapshot.channelMessages.find((message) => message.id === receiptPayload.createdMessages[0].id)).toEqual(
+      receiptPayload.createdMessages[0],
+    );
+    expect(persistedAfterReceipt.channelMessages.find((message) => message.id === receiptPayload.createdMessages[0].id)).toEqual(
+      receiptPayload.createdMessages[0],
+    );
   });
 
   it('records published scheduled Workflow Builder runs idempotently from a scheduler tick', async () => {

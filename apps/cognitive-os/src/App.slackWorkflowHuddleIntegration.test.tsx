@@ -266,7 +266,7 @@ describe('App Slack workflow builder and huddle integration', () => {
               timezone: 'Asia/Shanghai',
               weekOfMonth: 1,
             },
-            steps: ['筛选频道消息', '写入审批队列', '发送到 Jira'],
+            steps: ['筛选频道消息', '写入审批队列', '发送到 Jira', '向频道发送消息：Jira 回执'],
             title: 'B2C业务 工作流程草稿',
             trigger: '按时间表',
             updatedAt: '2026-06-12T09:05:00.000Z',
@@ -327,6 +327,16 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(stepPicker).getByRole('button', { name: /发送到 Jira/ }));
     expect(within(builderWorkspace).getByText('发送到 Jira')).toBeTruthy();
 
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const messageStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(messageStepPicker).getByRole('button', { name: /向频道发送消息/ }));
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), 'Jira 回执：');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：外部回执摘要' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：外部记录 ID' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
     await waitFor(() => {
@@ -357,8 +367,16 @@ describe('App Slack workflow builder and huddle integration', () => {
             label: '发送到 Jira',
             type: 'external_action_request',
           },
+          {
+            config: {
+              message: 'Jira 回执：{{external.result_summary}} / {{external.record_id}}',
+              variables: ['external.result_summary', 'external.record_id'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['筛选频道消息', '写入审批队列', '发送到 Jira'],
+        steps: ['筛选频道消息', '写入审批队列', '发送到 Jira', '向频道发送消息：Jira 回执'],
         trigger: '按时间表',
       });
     });

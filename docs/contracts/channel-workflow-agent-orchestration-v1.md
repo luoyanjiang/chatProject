@@ -564,9 +564,10 @@ Rules:
 
 - The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
 - The target system must not be `agent-management`; Agent management proposals use the dedicated receipt endpoint below.
-- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, exposes receipt variables to later steps, executes downstream `send_message` steps, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- Receipt variables available to downstream message templates are `external.status`, `external.target_system`, `external.operation`, `external.record_id`, `external.result_summary`, `external.url`, `external.receipt_id`, and `external.error_message` when present.
 - `rejected` moves the local run and matching `external_action_request` step to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run and matching step in `awaiting_user_action` so a human can revise the workflow or external action payload.
-- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, generated messages, and `idempotentReplay: true` without writing duplicate audit or channel message records.
 - Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
 - Operations replay of a failed, blocked, or dead-letter `ChannelWorkflowRun` external-action outbox item starts a new SignalHub-local receipt attempt: the outbox item returns to `queued`, prior active receipt payload is preserved in replay history, and the local run returns to `in_progress` with the matching step set to `waiting_external_receipt`.
 - SignalHub records receipt status, refs, and audit only; the external system remains canonical for accepted records and execution truth.
