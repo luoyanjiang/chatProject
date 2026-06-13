@@ -264,11 +264,13 @@ export interface ChannelHuddleNote {
 }
 
 export type ChannelWorkflowScheduleFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type ChannelWorkflowHolidayCalendar = 'cn_fixed_holidays' | 'us_fixed_holidays';
 
 export interface ChannelWorkflowScheduleConfig {
   daysOfWeek?: number[];
   endAt?: string;
   frequency: ChannelWorkflowScheduleFrequency;
+  holidayCalendar?: ChannelWorkflowHolidayCalendar;
   interval: number;
   occurrenceCount?: number;
   skipDates?: string[];
