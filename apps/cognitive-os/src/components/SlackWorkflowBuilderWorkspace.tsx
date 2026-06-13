@@ -329,6 +329,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   ) => Promise<void> | void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
   onRetryRun?: (runId: string) => Promise<void> | void;
+  onRunWorkflowLink?: (draftId: string) => Promise<void> | void;
   onRunAgentStep?: (runId: string, stepId: string) => Promise<void> | void;
   onSubmitFormResponse?: (
     runId: string,
@@ -365,6 +366,7 @@ export function SlackWorkflowBuilderWorkspace({
   onDecideCheckpoint,
   onRecordRun,
   onRetryRun,
+  onRunWorkflowLink,
   onRunAgentStep,
   onSubmitFormResponse,
   onSaveDraft,
@@ -1072,6 +1074,18 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, getWorkflowTestRunStatus(latestWorkflowDraft)))
       .then(() => setWorkflowActivityStatus('测试运行已记录'))
       .catch(() => setWorkflowActivityStatus('测试运行记录失败，请稍后重试'));
+  };
+
+  const handleRunWorkflowLink = () => {
+    if (!latestWorkflowDraft || latestWorkflowDraft.trigger !== '从链接启动' || latestWorkflowDraft.status !== 'published') {
+      setWorkflowBuilderSaveStatus('请先发布从链接启动的工作流程');
+      return;
+    }
+
+    setWorkflowBuilderSaveStatus('正在启动工作流程链接...');
+    Promise.resolve(onRunWorkflowLink?.(latestWorkflowDraft.id))
+      .then(() => setWorkflowBuilderSaveStatus('链接启动已记录'))
+      .catch(() => setWorkflowBuilderSaveStatus('链接启动失败，请稍后重试'));
   };
 
   const handleRetryWorkflowRun = (runId: string) => {
@@ -2620,6 +2634,14 @@ export function SlackWorkflowBuilderWorkspace({
                 >
                   发布审核
                 </button>
+                {latestWorkflowDraft?.trigger === '从链接启动' &&
+                latestWorkflowDraft.status === 'published' &&
+                onRunWorkflowLink ? (
+                  <button className="ghost-action compact-action" onClick={handleRunWorkflowLink} type="button">
+                    <PlayCircle size={14} aria-hidden="true" />
+                    启动工作流程链接
+                  </button>
+                ) : null}
                 <button
                   className="primary-action compact"
                   onClick={handleSaveWorkflowDraft}

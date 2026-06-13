@@ -547,6 +547,74 @@ describe('App Slack workflow builder and huddle integration', () => {
         });
       }
 
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-publish-review/channels/channel-sales/workflow-links/workflow-draft-channel-sales-link/runs',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.event_batch_recorded',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T10:06:00.000Z',
+            id: 'audit-channel-workflow-link-run',
+            summary: 'Workflow link run recorded.',
+            targetId: 'channel-workflow-event-link',
+            targetType: 'ChannelWorkflowEvent',
+          },
+          createdMessages: [],
+          externalReceipts: [],
+          run: {
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            draftId: 'workflow-draft-channel-sales-link',
+            id: 'workflow-run-channel-sales-link-1',
+            retryAvailable: false,
+            retryCount: 0,
+            sourceRefs: ['channel:channel-sales', 'channel-workflow-link:workflow-draft-channel-sales-link'],
+            startedAt: '2026-06-11T10:06:00.000Z',
+            status: 'complete',
+            stepResults: [{ completedAt: '2026-06-11T10:06:00.000Z', status: 'complete', step: '写入审批队列' }],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '从链接启动',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [
+              {
+                actorId: 'member-sales-owner',
+                channelId: 'channel-sales',
+                createdAt: '2026-06-11T10:05:00.000Z',
+                id: 'workflow-draft-channel-sales-link',
+                sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+                status: 'published',
+                steps: ['筛选频道消息', '写入审批队列'],
+                title: 'B2C业务 工作流程草稿',
+                trigger: '从链接启动',
+                updatedAt: '2026-06-11T10:05:00.000Z',
+              },
+            ],
+            channelWorkflowRuns: [
+              {
+                actorId: 'member-sales-owner',
+                channelId: 'channel-sales',
+                draftId: 'workflow-draft-channel-sales-link',
+                id: 'workflow-run-channel-sales-link-1',
+                retryAvailable: false,
+                retryCount: 0,
+                sourceRefs: ['channel:channel-sales', 'channel-workflow-link:workflow-draft-channel-sales-link'],
+                startedAt: '2026-06-11T10:06:00.000Z',
+                status: 'complete',
+                stepResults: [{ completedAt: '2026-06-11T10:06:00.000Z', status: 'complete', step: '写入审批队列' }],
+                title: 'B2C业务 工作流程草稿',
+                trigger: '从链接启动',
+              },
+            ],
+          },
+        });
+      }
+
       if (url.endsWith('/api/health')) {
         return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
       }
@@ -585,6 +653,23 @@ describe('App Slack workflow builder and huddle integration', () => {
       ).toBe(true);
     });
     expect(within(builderWorkspace).getByText('发布审核已提交')).toBeTruthy();
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '启动工作流程链接' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/workflow-links/workflow-draft-channel-sales-link/runs') &&
+            (request.body as { actorId?: string; sourceRefs?: string[] } | undefined)?.actorId === 'member-sales-owner' &&
+            (request.body as { actorId?: string; sourceRefs?: string[] } | undefined)?.sourceRefs?.includes(
+              'channel-workflow-draft:workflow-draft-channel-sales-link',
+            ),
+        ),
+      ).toBe(true);
+    });
+    expect(within(builderWorkspace).getByText('链接启动已记录')).toBeTruthy();
   }, 10000);
 
   it('configures Slack-style send message steps with variables and buttons before saving a draft', async () => {
