@@ -226,6 +226,12 @@ Conditional branch rule:
 - Run creation accepts `inputVariables`. If the condition does not match, SignalHub marks the `thenStepLabels` as `skipped`; if it matches, SignalHub marks the `elseStepLabels` as `skipped`. The branch decision and input variable refs are recorded in the run audit metadata.
 - This v1 contract supports equals, not-equals, contains, exists, not-exists, greater-than, and less-than operators. It does not yet model arbitrary nested branch graphs; branch labels are the compatibility boundary for the current linear run record.
 
+Send-message variable rule:
+
+- `send_message.config.message` may interpolate built-in variables such as `channel_name`, `trigger_user`, `workflow_link`, form variables, and run `inputVariables`.
+- Run `inputVariables` are persisted on `ChannelWorkflowRun` as string values so webhook, event, scheduled, and link runners can pass trigger payload facts into later message steps.
+- Dot-path variable refs such as `webhook.source`, `trigger.priority`, and `event.message_id` are supported as flat keys in this v1 contract. SignalHub does not dereference arbitrary nested JSON paths during template rendering.
+
 ## 9. Runtime State
 
 Current top-level `ChannelWorkflowRun.status` remains compatible:
@@ -383,7 +389,7 @@ Rules:
 - Each created run writes `channel-workflow-event:{draftId}:{eventId}` plus incoming `eventSourceRefs` into `sourceRefs`.
 - Replaying the same `{trigger, eventId}` is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
 - Event runs execute the same supported step effects as manual and scheduled runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
-- Event payload variables are passed to branch evaluation as `inputVariables`. SignalHub records event refs and audit facts but does not write OntoCore, DeliveryHub, external project, or Agent management truth directly.
+- Event payload variables are passed to branch evaluation and send-message templates as `inputVariables`. SignalHub records event refs and audit facts but does not write OntoCore, DeliveryHub, external project, or Agent management truth directly.
 - Channel message creation calls this same runner for the channel-scoped `消息发布` trigger after the user message is persisted. The generated event id is `message:{messageId}:created`, so replaying the same message write returns the existing workflow run instead of duplicating automation output.
 - Channel reaction creation calls this same runner for the channel-scoped `当有人使用表情回应` trigger only when a reaction is added. Removing an existing reaction updates the message and audit log but does not start a workflow.
 - Channel invitation acceptance calls this same runner for the channel-scoped `成员加入频道` trigger. Rejecting or revoking an invitation updates the member state and audit log but does not start a workflow.

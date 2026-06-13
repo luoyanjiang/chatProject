@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
+  buildChannelWorkflowSendMessageEffects,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowScheduleDue,
   retryChannelWorkflowRun,
@@ -293,6 +294,76 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata).toMatchObject({
       stepDetailCount: 1,
       stepTypes: ['send_message'],
+    });
+  });
+
+  it('interpolates workflow run input variables into send-message step templates', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T15:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-13T15:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            message: '来源 {{webhook.source}} 优先级 {{trigger.priority}} 消息 {{event.message_id}}',
+            sourceRefs: ['channel:channel-sales', 'workflow-template:webhook-variable-message'],
+            variables: ['webhook.source', 'trigger.priority', 'event.message_id'],
+          },
+          id: 'step-send-webhook-variable-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['接收外部 Webhook', '向频道发送消息'],
+      trigger: 'Webhook 传入',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & {
+      stepDetails: Array<{
+        config: {
+          message: string;
+          sourceRefs: string[];
+          variables: string[];
+        };
+        id: string;
+        label: string;
+        type: string;
+      }>;
+    });
+    const { run, auditEvent } = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'event.message_id': 'message-price-gap',
+        'trigger.priority': 'P0',
+        'webhook.source': 'crm',
+      },
+      now: '2026-06-13T15:06:00.000Z',
+      status: 'complete',
+    });
+
+    const effects = buildChannelWorkflowSendMessageEffects({
+      actor,
+      channel,
+      draft,
+      run,
+    });
+
+    expect(run.inputVariables).toEqual({
+      'event.message_id': 'message-price-gap',
+      'trigger.priority': 'P0',
+      'webhook.source': 'crm',
+    });
+    expect(effects[0]).toMatchObject({
+      content: '来源 crm 优先级 P0 消息 message-price-gap',
+      stepId: 'step-send-webhook-variable-message',
+    });
+    expect(auditEvent.metadata).toMatchObject({
+      inputVariableRefs: ['event.message_id', 'trigger.priority', 'webhook.source'],
     });
   });
 

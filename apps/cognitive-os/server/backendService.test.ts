@@ -14464,9 +14464,9 @@ describe('cognitive os backend service', () => {
         stepDetails: [
           {
             config: {
-              message: 'Webhook 工作流已触发：{{channel_name}} / {{trigger_user}}',
+              message: 'Webhook 工作流已触发：{{channel_name}} / {{trigger_user}} / {{webhook.source}}',
               sourceRefs: ['channel:channel-sales', 'workflow-template:webhook-intake'],
-              variables: ['channel_name', 'trigger_user'],
+              variables: ['channel_name', 'trigger_user', 'webhook.source'],
             },
             id: 'step-send-webhook-intake',
             label: '向频道发送消息',
@@ -14506,6 +14506,9 @@ describe('cognitive os backend service', () => {
       status: 'complete',
       trigger: 'Webhook',
     });
+    expect(payload.runs[0].inputVariables).toEqual({
+      'webhook.source': 'crm',
+    });
     expect(payload.runs[0].sourceRefs).toEqual(
       expect.arrayContaining([
         `channel-workflow-draft:${draftPayload.draft.id}`,
@@ -14515,7 +14518,7 @@ describe('cognitive os backend service', () => {
     );
     expect(payload.createdMessages[0]).toMatchObject({
       authorName: 'CRM Webhook',
-      content: 'Webhook 工作流已触发：B2C / CRM Webhook',
+      content: 'Webhook 工作流已触发：B2C / CRM Webhook / crm',
     });
     expect(payload.auditEvent).toMatchObject({
       action: 'channel_workflow.event_batch_recorded',

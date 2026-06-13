@@ -495,6 +495,7 @@ export interface ChannelWorkflowRun {
   failureReason?: string;
   retryCount: number;
   retryAvailable: boolean;
+  inputVariables?: Record<string, string>;
   formResponses?: ChannelWorkflowFormResponse[];
 }
 

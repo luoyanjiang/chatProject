@@ -1273,6 +1273,33 @@ const inputVariableToComparableString = (value: unknown) => {
   return '';
 };
 
+const inputVariableToTemplateString = (value: unknown) => {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+};
+
+const normalizeWorkflowInputVariables = (inputVariables: ChannelWorkflowInputVariables): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(inputVariables)
+      .map(([key, value]) => [key.trim(), inputVariableToTemplateString(value).trim()] as const)
+      .filter(([key, value]) => key.length > 0 && value.length > 0),
+  );
+
 const evaluateWorkflowCondition = (
   condition: NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>['condition'],
   inputVariables: ChannelWorkflowInputVariables,
@@ -1429,9 +1456,13 @@ export function buildChannelWorkflowRunRecord({
     ? getWorkflowStepIndexForDetail(draft.steps, awaitingFormStep)
     : undefined;
   const stepTypes = uniqueStrings((draft.stepDetails ?? []).map((step) => step.type));
+  const normalizedInputVariables = normalizeWorkflowInputVariables(inputVariables);
   const conditionBranchDecisions =
     normalizedStatus === 'complete' ? getWorkflowConditionBranchDecisions(draft, inputVariables) : [];
-  const inputVariableRefs = uniqueStrings(conditionBranchDecisions.map((decision) => decision.variableRef));
+  const inputVariableRefs = uniqueStrings([
+    ...Object.keys(normalizedInputVariables),
+    ...conditionBranchDecisions.map((decision) => decision.variableRef),
+  ]);
   const formTitles = uniqueStrings(
     collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
@@ -1452,6 +1483,7 @@ export function buildChannelWorkflowRunRecord({
     completedAt: completedRunStatuses.has(normalizedStatus) ? now : undefined,
     draftId: draft.id,
     failureReason: normalizedFailureReason,
+    inputVariables: Object.keys(normalizedInputVariables).length > 0 ? normalizedInputVariables : undefined,
     retryAvailable: normalizedStatus === 'workflow_error',
     retryCount: 0,
     sourceRefs,
@@ -1497,7 +1529,7 @@ export interface ChannelWorkflowSendMessageEffect {
   workflowActions?: ChannelWorkflowStepDetail['config']['buttons'];
 }
 
-const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_:-]+)\s*\}\}/g;
+const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_.:-]+)\s*\}\}/g;
 
 const buildChannelWorkflowLink = (draft: ChannelWorkflowDraft) =>
   `signalhub://channels/${draft.channelId}/workflows/${draft.id}`;
@@ -1552,6 +1584,7 @@ export function buildChannelWorkflowSendMessageEffects({
     }
 
     const variables: Record<string, string> = {
+      ...(run.inputVariables ?? {}),
       channel_name: channel.name,
       ...formResponseVariables,
       trigger_user: actor.name,
