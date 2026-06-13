@@ -411,7 +411,7 @@ Request:
 
 Rules:
 
-- The webhook runner executes only `published` Workflow Builder drafts whose trigger is `Webhook`.
+- The webhook runner executes only `published` Workflow Builder drafts whose trigger is `Webhook` or the UI-saved label `Webhook 传入`.
 - `channelId` scopes the run to one channel. Omitting it allows workspace-level webhook dispatch for all matching published webhook drafts.
 - The generated event id is `webhook:{webhookId}:{eventId}`. External systems should provide stable `eventId` values so retries return the existing workflow run.
 - Source refs include `channel-workflow-webhook:{webhookId}` plus any supplied event source refs.

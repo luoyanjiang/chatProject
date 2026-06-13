@@ -1047,6 +1047,7 @@ interface ChannelWorkflowEventRunnerRequest {
   eventId: string;
   eventSourceRefs?: string[];
   inputVariables?: Record<string, unknown>;
+  matchTriggers?: string[];
   now: () => string;
   snapshot: CognitiveOsSnapshot;
   store: WorkspaceStore;
@@ -1071,6 +1072,7 @@ const runChannelWorkflowEventTriggers = async ({
   eventId,
   eventSourceRefs = [],
   inputVariables,
+  matchTriggers,
   now,
   snapshot,
   store,
@@ -1081,10 +1083,11 @@ const runChannelWorkflowEventTriggers = async ({
   const actorId = providedActorId?.trim() || 'workflow-event-runner';
   const normalizedEventSourceRefs = uniqueStrings(eventSourceRefs.map((sourceRef) => sourceRef.trim()));
   const draftIdSet = draftIds ? new Set(draftIds) : undefined;
+  const triggerSet = new Set(uniqueStrings([trigger, ...(matchTriggers ?? [])]));
   const triggeredDrafts = snapshot.channelWorkflowDrafts.filter(
     (draft) =>
       draft.status === 'published' &&
-      draft.trigger === trigger &&
+      triggerSet.has(draft.trigger) &&
       draft.trigger !== '按时间表' &&
       (!draftIdSet || draftIdSet.has(draft.id)) &&
       (!channelId || draft.channelId === channelId),
@@ -11215,6 +11218,7 @@ export function createCognitiveOsBackendService(
               ...eventSourceRefs,
             ]),
             inputVariables: body.inputVariables,
+            matchTriggers: ['Webhook 传入'],
             now,
             snapshot,
             store,

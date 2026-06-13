@@ -14550,6 +14550,79 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
 
+  it('executes UI-saved Webhook 传入 drafts from external POST events', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T11:30:00.000Z');
+    let currentTime = '2026-06-13T11:35:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-ui-webhook-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-ui-webhook-runner/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: 'UI Webhook 工作流已触发：{{channel_name}} / {{trigger_user}}',
+              sourceRefs: ['channel:channel-sales', 'workflow-template:ui-webhook-intake'],
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-ui-webhook-intake',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['接收外部 Webhook', '向频道发送消息'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-13T11:40:00.000Z';
+    const webhookResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-ui-webhook-runner/channel-workflows/run-webhook', {
+        actorName: 'CRM Webhook',
+        channelId: 'channel-sales',
+        eventId: 'crm-ui-webhook-001',
+        webhookId: 'crm-ui-risk-intake',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(webhookResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-ui-webhook-runner');
+
+    expect(webhookResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.runs[0]).toMatchObject({
+      actorId: 'workflow-webhook',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+      trigger: 'Webhook 传入',
+    });
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: 'CRM Webhook',
+      content: 'UI Webhook 工作流已触发：B2C / CRM Webhook',
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      eventId: 'webhook:crm-ui-risk-intake:crm-ui-webhook-001',
+      trigger: 'Webhook',
+      triggeredDraftIds: [draftPayload.draft.id],
+    });
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('executes published Workflow Builder link triggers idempotently from a shared workflow link click', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T12:00:00.000Z');
     let currentTime = '2026-06-13T12:05:00.000Z';
