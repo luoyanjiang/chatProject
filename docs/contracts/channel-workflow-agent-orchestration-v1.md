@@ -594,10 +594,14 @@ Rules:
 - The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
 - The target system must be `agent-management`; SignalHub only records the receipt and never claims canonical agent lifecycle truth.
 - `accepted` transitions the outbox item to `succeeded`, `rejected` transitions it to `failed`, and `needs_changes` transitions it to `blocked`.
-- After an `accepted` receipt, SignalHub completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- After an `accepted` receipt, SignalHub exposes `agent_management.status`, `agent_management.proposal_id`, `agent_management.result_summary`, `agent_management.url`, and `agent_management.receipt_id` to later steps, executes downstream `send_message` steps after the evaluation collector, and completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
 - `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or Agent proposal.
-- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, generated messages, and `idempotentReplay: true` without writing duplicate audit or channel message records.
 - Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
+
+Message sequencing rule:
+
+- `send_message` effects never cross an unfinished non-message step. Agent output can trigger a directly following message, but a message placed after `human_checkpoint`, `collect_form`, `evaluation_collector`, or `external_action_request` waits until that node has completed and supplied its variables.
 
 ## 11. Idempotency
 

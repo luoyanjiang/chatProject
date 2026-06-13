@@ -136,6 +136,14 @@ const workflowBuilderExternalReceiptMessageVariables = [
   { label: '外部回执 ID', value: 'external.receipt_id' },
 ] as const;
 
+const workflowBuilderAgentManagementReceiptMessageVariables = [
+  { label: 'Agent 管理回执状态', value: 'agent_management.status' },
+  { label: 'Agent 管理提案 ID', value: 'agent_management.proposal_id' },
+  { label: 'Agent 管理回执摘要', value: 'agent_management.result_summary' },
+  { label: 'Agent 管理记录链接', value: 'agent_management.url' },
+  { label: 'Agent 管理回执 ID', value: 'agent_management.receipt_id' },
+] as const;
+
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
   daily: '每天',
   hourly: '每小时',
@@ -639,12 +647,16 @@ export function SlackWorkflowBuilderWorkspace({
   const workflowBuilderHasExternalReceipt = workflowBuilderStepDetails.some(
     (step) => step.type === 'external_action_request',
   );
+  const workflowBuilderHasAgentManagementReceipt = workflowBuilderStepDetails.some(
+    (step) => step.type === 'evaluation_collector',
+  );
   const workflowBuilderAvailableMessageVariables = [
     ...workflowBuilderMessageVariables,
     ...(workflowBuilderTriggerMessageVariables[selectedWorkflowBuilderTrigger] ?? []),
     ...(workflowBuilderHasAgentOutput ? workflowBuilderAgentMessageVariables : []),
     ...(workflowBuilderHasCheckpoint ? workflowBuilderCheckpointMessageVariables : []),
     ...(workflowBuilderHasExternalReceipt ? workflowBuilderExternalReceiptMessageVariables : []),
+    ...(workflowBuilderHasAgentManagementReceipt ? workflowBuilderAgentManagementReceiptMessageVariables : []),
     ...workflowBuilderFormMessageVariables,
     ...(workflowBuilderFormMessageVariables.length > 0
       ? [

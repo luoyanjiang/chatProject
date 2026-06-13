@@ -1071,6 +1071,7 @@ describe('App Slack workflow builder and huddle integration', () => {
               '写入审批队列',
               '调用 Agent：市场分析 Agent',
               '人工确认：审阅 Agent 输出',
+              '收集 Agent 评价',
               '向频道发送消息：Agent 输出',
             ],
             stepDetails: [],
@@ -1111,6 +1112,12 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(checkpointStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const evaluationStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(evaluationStepPicker).getByRole('button', { name: /收集 Agent 评价/ }));
+    const evaluationStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    await userEvent.click(within(evaluationStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const messageStepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(messageStepPicker).getByRole('button', { name: /向频道发送消息/ }));
     const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
@@ -1118,6 +1125,8 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Agent 输出摘要' }));
     await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
     await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Checkpoint 决策' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Agent 管理回执摘要' }));
     await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
@@ -1132,10 +1141,15 @@ describe('App Slack workflow builder and huddle integration', () => {
             label: '人工确认',
             type: 'human_checkpoint',
           }),
+          expect.objectContaining({
+            label: '收集 Agent 评价',
+            type: 'evaluation_collector',
+          }),
           {
             config: {
-              message: 'Agent 输出：{{agent.output_summary}} / {{checkpoint.decision}}',
-              variables: ['agent.output_summary', 'checkpoint.decision'],
+              message:
+                'Agent 输出：{{agent.output_summary}} / {{checkpoint.decision}} / {{agent_management.result_summary}}',
+              variables: ['agent.output_summary', 'checkpoint.decision', 'agent_management.result_summary'],
             },
             label: '向频道发送消息',
             type: 'send_message',
@@ -1146,6 +1160,7 @@ describe('App Slack workflow builder and huddle integration', () => {
           '写入审批队列',
           '调用 Agent：市场分析 Agent',
           '人工确认：审阅 Agent 输出',
+          '收集 Agent 评价',
           '向频道发送消息：Agent 输出',
         ],
       });

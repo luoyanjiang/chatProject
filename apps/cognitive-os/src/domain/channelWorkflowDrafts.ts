@@ -1569,6 +1569,24 @@ export function buildChannelWorkflowSendMessageEffects({
       return [];
     }
 
+    const hasOpenPreviousBlockingStep = stepDetails.slice(Math.max(afterStepIndex, -1) + 1, index).some((previousStep) => {
+      if (previousStep.type === 'send_message') {
+        return false;
+      }
+
+      const previousStepResult = run.stepResults.find((stepResult) =>
+        workflowStepLabelMatches(previousStep.label, stepResult.step),
+      );
+
+      return previousStepResult
+        ? previousStepResult.status !== 'complete' && previousStepResult.status !== 'skipped'
+        : false;
+    });
+
+    if (hasOpenPreviousBlockingStep) {
+      return [];
+    }
+
     if (
       run.stepResults.some(
         (stepResult) =>

@@ -15212,8 +15212,22 @@ describe('cognitive os backend service', () => {
             label: '收集 Agent 评价',
             type: 'evaluation_collector',
           },
+          {
+            config: {
+              message:
+                'Agent 管理回执：{{agent_management.status}} / {{agent_management.proposal_id}} / {{agent_management.result_summary}}',
+              variables: [
+                'agent_management.status',
+                'agent_management.proposal_id',
+                'agent_management.result_summary',
+              ],
+            },
+            id: 'step-send-agent-management-receipt',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价', '向频道发送消息：Agent 管理回执'],
         trigger: '从链接启动',
       }),
     );
@@ -15279,6 +15293,7 @@ describe('cognitive os backend service', () => {
     );
     const payload = await readJson<{
       auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
       idempotentReplay?: boolean;
       outboxItem: WorkflowOutboxItem;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
@@ -15324,11 +15339,40 @@ describe('cognitive os backend service', () => {
           status: 'complete',
           step: '收集 Agent 评价',
         }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:12:00.000Z',
+          status: 'complete',
+          step: '向频道发送消息：Agent 管理回执',
+        }),
       ],
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0].inputVariables).toMatchObject({
+      'agent_management.proposal_id': 'agent-proposal-789',
+      'agent_management.result_summary': 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+      'agent_management.status': 'accepted',
+    });
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      channelId: 'channel-sales',
+      content: 'Agent 管理回执：accepted / agent-proposal-789 / Agent 管理系统已接收频道推荐，等待管理员评估。',
+      kind: 'message',
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-run:${runPayload.run.id}`,
+        `workflow-outbox:${outboxItem?.id}`,
+        'channel-workflow-step:step-send-agent-management-receipt',
+      ]),
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: [payload.createdMessages[0].id],
+      stepTypes: expect.arrayContaining(['send_message']),
     });
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.outboxItem);
     expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
+    expect(persisted.channelMessages.find((message) => message.id === payload.createdMessages[0].id)).toEqual(
+      payload.createdMessages[0],
+    );
 
     currentTime = '2026-06-11T10:13:00.000Z';
     const replayResponse = await service.handle(
@@ -15346,6 +15390,7 @@ describe('cognitive os backend service', () => {
     );
     const replayPayload = await readJson<{
       auditEvent: { action: string; id: string; metadata?: Record<string, unknown> };
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
       idempotentReplay?: boolean;
       outboxItem: WorkflowOutboxItem;
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
@@ -15357,6 +15402,7 @@ describe('cognitive os backend service', () => {
     expect(replayPayload.idempotentReplay).toBe(true);
     expect(replayPayload.outboxItem).toEqual(payload.outboxItem);
     expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
     expect(replayPayload.workflowRun).toEqual(payload.snapshot.channelWorkflowRuns[0]);
     expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
     expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
