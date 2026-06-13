@@ -837,6 +837,7 @@ export interface CognitiveOsBackendCommandApi {
       status?: ChannelWorkflowDraft['status'];
       stepDetails?: ChannelWorkflowStepDetail[];
       steps: string[];
+      title?: string;
       trigger: string;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowDraftResponse>;
@@ -847,6 +848,16 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
       failureReason?: string;
       status?: ChannelWorkflowRunStatus;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  runChannelWorkflowLink: (
+    channelId: string,
+    workflowLinkId: string,
+    input: {
+      actorId: string;
+      clickId?: string;
+      inputVariables?: Record<string, unknown>;
+      sourceRefs?: string[];
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
   retryChannelWorkflowRun: (

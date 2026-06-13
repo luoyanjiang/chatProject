@@ -1578,6 +1578,85 @@ describe('cognitive os backend api client', () => {
     });
   });
 
+  it('runs shared Workflow Builder links through the backend command client', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T14:00:00.000Z');
+    const workflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: 'workflow-draft-channel-sales-daily-link',
+      id: 'workflow-run-link-daily-1',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: [
+        'channel:channel-sales',
+        'channel-workflow-link:workflow-draft-channel-sales-daily-link',
+        'channel-workflow-link-click:workflow-link-click-001',
+      ],
+      startedAt: '2026-06-13T14:05:00.000Z',
+      status: 'complete',
+      stepResults: [{ completedAt: '2026-06-13T14:05:00.000Z', status: 'complete', step: '向频道发送消息' }],
+      title: '每日洞察发布',
+      trigger: '从链接启动',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-workflow-link-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.event_batch_recorded',
+            actor: '销售负责人',
+            createdAt: '2026-06-13T14:05:00.000Z',
+            id: 'audit-channel-workflow-link-click',
+            summary: 'Workflow link run recorded.',
+            targetId: 'channel-workflow-event:ws-workflow-link-client:link',
+            targetType: 'ChannelWorkflowEvent',
+          },
+          createdMessages: [],
+          externalReceipts: [],
+          run: workflowRun,
+          snapshot: {
+            ...snapshot,
+            channelWorkflowRuns: [workflowRun],
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.runChannelWorkflowLink('channel-sales', 'workflow-draft-channel-sales-daily-link', {
+      actorId: 'member-sales-owner',
+      clickId: 'workflow-link-click-001',
+      inputVariables: {
+        'link.surface': 'channel_message',
+      },
+      sourceRefs: ['channel-message:message-workflow-share'],
+    });
+
+    expect(response.run.id).toBe('workflow-run-link-daily-1');
+    expect(response.snapshot.channelWorkflowRuns[0]?.id).toBe('workflow-run-link-daily-1');
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-workflow-link-client/channels/channel-sales/workflow-links/workflow-draft-channel-sales-daily-link/runs',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          clickId: 'workflow-link-click-001',
+          inputVariables: {
+            'link.surface': 'channel_message',
+          },
+          sourceRefs: ['channel-message:message-workflow-share'],
+        },
+      },
+    ]);
+  });
+
   it('exposes workflow Agent evaluation replay state through the backend command client', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const workflowRun = {

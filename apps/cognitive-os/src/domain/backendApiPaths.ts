@@ -214,6 +214,16 @@ export const channelWorkflowDraftRunPath = (
   draftId: string,
 ) => `${channelWorkflowDraftPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(draftId)}/runs`;
 
+export const channelWorkflowLinkRunPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  workflowLinkId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-links/${encodeURIComponent(workflowLinkId)}/runs`;
+
 export const channelWorkflowRunRetryPath = (
   baseUrl: string,
   workspaceId: string,

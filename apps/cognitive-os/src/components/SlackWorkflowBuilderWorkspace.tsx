@@ -86,11 +86,82 @@ const workflowBuilderMessageVariables = [
   { label: '工作流链接', value: 'workflow_link' },
 ] as const;
 
+const workflowBuilderTriggerMessageVariables: Record<string, Array<{ label: string; value: string }>> = {
+  'Webhook 传入': [
+    { label: 'Webhook 来源', value: 'webhook.source' },
+    { label: '触发优先级', value: 'trigger.priority' },
+  ],
+  'List 项更新': [
+    { label: 'List 项标题', value: 'event.list_item_title' },
+    { label: 'List 项状态', value: 'event.status' },
+    { label: '变更字段', value: 'event.changed_field_ids' },
+  ],
+  '消息发布': [
+    { label: '消息正文', value: 'event.message_text' },
+    { label: '消息作者', value: 'event.message_author_name' },
+    { label: '消息 ID', value: 'event.message_id' },
+  ],
+  '成员加入频道': [
+    { label: '成员名称', value: 'event.member_name' },
+    { label: '成员角色', value: 'event.member_role' },
+  ],
+  '当有人使用表情回应': [
+    { label: '原消息正文', value: 'event.message_text' },
+    { label: '回应人', value: 'event.reactor_name' },
+    { label: '表情名称', value: 'event.reaction_label' },
+  ],
+};
+
+const workflowBuilderAgentMessageVariables = [
+  { label: 'Agent 输出摘要', value: 'agent.output_summary' },
+  { label: 'Agent 运行 ID', value: 'agent.run_id' },
+  { label: 'Agent 名称', value: 'agent.actor' },
+  { label: 'Agent 状态', value: 'agent.status' },
+] as const;
+
+const workflowBuilderCheckpointMessageVariables = [
+  { label: 'Checkpoint 决策', value: 'checkpoint.decision' },
+  { label: 'Checkpoint 备注', value: 'checkpoint.comment' },
+  { label: '审核人', value: 'checkpoint.reviewer' },
+  { label: '选中动作', value: 'checkpoint.selected_action_ids' },
+] as const;
+
+const workflowBuilderExternalReceiptMessageVariables = [
+  { label: '外部回执状态', value: 'external.status' },
+  { label: '外部目标系统', value: 'external.target_system' },
+  { label: '外部操作', value: 'external.operation' },
+  { label: '外部记录 ID', value: 'external.record_id' },
+  { label: '外部回执摘要', value: 'external.result_summary' },
+  { label: '外部记录链接', value: 'external.url' },
+  { label: '外部回执 ID', value: 'external.receipt_id' },
+] as const;
+
+const workflowBuilderAgentManagementReceiptMessageVariables = [
+  { label: 'Agent 管理回执状态', value: 'agent_management.status' },
+  { label: 'Agent 管理提案 ID', value: 'agent_management.proposal_id' },
+  { label: 'Agent 管理回执摘要', value: 'agent_management.result_summary' },
+  { label: 'Agent 管理记录链接', value: 'agent_management.url' },
+  { label: 'Agent 管理回执 ID', value: 'agent_management.receipt_id' },
+] as const;
+
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
   daily: '每天',
+  hourly: '每小时',
+  monthly: '每月',
   once: '仅一次',
   weekly: '每周',
+  yearly: '每年',
 };
+
+const workflowBuilderScheduleWeekdays = [
+  { label: '周日', value: 0 },
+  { label: '周一', value: 1 },
+  { label: '周二', value: 2 },
+  { label: '周三', value: 3 },
+  { label: '周四', value: 4 },
+  { label: '周五', value: 5 },
+  { label: '周六', value: 6 },
+] as const;
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
 
@@ -316,6 +387,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   ) => Promise<void> | void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
   onRetryRun?: (runId: string) => Promise<void> | void;
+  onRunWorkflowLink?: (draftId: string) => Promise<void> | void;
   onRunAgentStep?: (runId: string, stepId: string) => Promise<void> | void;
   onSubmitFormResponse?: (
     runId: string,
@@ -332,6 +404,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
     schedule?: ChannelWorkflowScheduleConfig;
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
+    title?: string;
     trigger: string;
   }) => Promise<void> | void;
 }
@@ -351,11 +424,13 @@ export function SlackWorkflowBuilderWorkspace({
   onDecideCheckpoint,
   onRecordRun,
   onRetryRun,
+  onRunWorkflowLink,
   onRunAgentStep,
   onSubmitFormResponse,
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
+  const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(`${channelName} 工作流程草稿`);
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
@@ -366,8 +441,14 @@ export function SlackWorkflowBuilderWorkspace({
     useState<WorkflowBuilderModal>(null);
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
   const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
+  const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState('');
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
     useState<WorkflowBuilderScheduleFrequency>('daily');
+  const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
+  const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
+  const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState('');
+  const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>([]);
+  const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
   const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
   const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
   const [sendMessageBody, setSendMessageBody] = useState('');
@@ -561,8 +642,21 @@ export function SlackWorkflowBuilderWorkspace({
         }))
       : [],
   );
+  const workflowBuilderHasAgentOutput = workflowBuilderStepDetails.some((step) => step.type === 'agent_caller');
+  const workflowBuilderHasCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
+  const workflowBuilderHasExternalReceipt = workflowBuilderStepDetails.some(
+    (step) => step.type === 'external_action_request',
+  );
+  const workflowBuilderHasAgentManagementReceipt = workflowBuilderStepDetails.some(
+    (step) => step.type === 'evaluation_collector',
+  );
   const workflowBuilderAvailableMessageVariables = [
     ...workflowBuilderMessageVariables,
+    ...(workflowBuilderTriggerMessageVariables[selectedWorkflowBuilderTrigger] ?? []),
+    ...(workflowBuilderHasAgentOutput ? workflowBuilderAgentMessageVariables : []),
+    ...(workflowBuilderHasCheckpoint ? workflowBuilderCheckpointMessageVariables : []),
+    ...(workflowBuilderHasExternalReceipt ? workflowBuilderExternalReceiptMessageVariables : []),
+    ...(workflowBuilderHasAgentManagementReceipt ? workflowBuilderAgentManagementReceiptMessageVariables : []),
     ...workflowBuilderFormMessageVariables,
     ...(workflowBuilderFormMessageVariables.length > 0
       ? [
@@ -608,6 +702,27 @@ export function SlackWorkflowBuilderWorkspace({
     }
   };
 
+  const toggleWorkflowScheduleDay = (value: string) => {
+    setWorkflowScheduleDaysOfWeek((current) =>
+      current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
+    );
+  };
+
+  const addWorkflowScheduleSkipDate = () => {
+    if (!workflowScheduleSkipDate) {
+      return;
+    }
+
+    setWorkflowScheduleSkipDates((current) =>
+      current.includes(workflowScheduleSkipDate) ? current : [...current, workflowScheduleSkipDate].sort(),
+    );
+    setWorkflowScheduleSkipDate('');
+  };
+
+  const removeWorkflowScheduleSkipDate = (date: string) => {
+    setWorkflowScheduleSkipDates((current) => current.filter((item) => item !== date));
+  };
+
   const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
     const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
     const scheduleTime = workflowScheduleTime || '09:00';
@@ -615,13 +730,41 @@ export function SlackWorkflowBuilderWorkspace({
     const startAt = Number.isNaN(startAtDate.getTime())
       ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`).toISOString()
       : startAtDate.toISOString();
+    const endAtDate = workflowScheduleEndDate
+      ? new Date(`${workflowScheduleEndDate}T${scheduleTime}:00.000Z`)
+      : undefined;
+    const endAt =
+      endAtDate && !Number.isNaN(endAtDate.getTime()) && endAtDate.getTime() >= new Date(startAt).getTime()
+        ? endAtDate.toISOString()
+        : undefined;
+    const occurrenceCountValue = Number.parseInt(workflowScheduleOccurrenceCount, 10);
+    const occurrenceCount =
+      Number.isFinite(occurrenceCountValue) && occurrenceCountValue > 0
+        ? Math.floor(occurrenceCountValue)
+        : undefined;
+    const selectedDaysOfWeek = workflowScheduleDaysOfWeek
+      .map((value) => Number.parseInt(value, 10))
+      .filter((value) => Number.isFinite(value) && value >= 0 && value <= 6);
+    const scheduleDaysOfWeek =
+      selectedDaysOfWeek.length > 0 ? selectedDaysOfWeek : [new Date(startAt).getUTCDay()];
+    const weekOfMonthValue = Number.parseInt(workflowScheduleWeekOfMonth, 10);
+    const weekOfMonth =
+      Number.isFinite(weekOfMonthValue) && weekOfMonthValue >= 1 && weekOfMonthValue <= 5
+        ? weekOfMonthValue
+        : 1;
 
     return {
-      ...(workflowScheduleFrequency === 'weekly' ? { daysOfWeek: [new Date(startAt).getUTCDay()] } : {}),
+      ...(workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly'
+        ? { daysOfWeek: scheduleDaysOfWeek }
+        : {}),
+      ...(endAt ? { endAt } : {}),
       frequency: workflowScheduleFrequency,
       interval: 1,
+      ...(occurrenceCount ? { occurrenceCount } : {}),
+      ...(workflowScheduleSkipDates.length > 0 ? { skipDates: workflowScheduleSkipDates } : {}),
       startAt,
       timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
+      ...(workflowScheduleFrequency === 'monthly' ? { weekOfMonth } : {}),
     };
   };
 
@@ -634,8 +777,24 @@ export function SlackWorkflowBuilderWorkspace({
     const scheduleTime = Number.isNaN(scheduledAt.getTime())
       ? workflowScheduleTime
       : scheduledAt.toISOString().slice(11, 16);
+    const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
+    const endDate = endAt && !Number.isNaN(endAt.getTime()) ? endAt.toISOString().slice(0, 10) : '';
+    const weekdaySummary =
+      schedule.daysOfWeek && schedule.daysOfWeek.length > 0
+        ? schedule.daysOfWeek
+            .flatMap((day) => workflowBuilderScheduleWeekdays.find((weekday) => weekday.value === day)?.label ?? [])
+            .join('、')
+        : '';
+    const scheduleParts = [
+      `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`,
+      ...(weekdaySummary ? [weekdaySummary] : []),
+      ...(schedule.frequency === 'monthly' && schedule.weekOfMonth ? [`第 ${schedule.weekOfMonth} 周`] : []),
+      ...(endDate ? [`至 ${endDate}`] : []),
+      ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
+      ...(schedule.skipDates && schedule.skipDates.length > 0 ? [`跳过 ${schedule.skipDates.length} 天`] : []),
+    ];
 
-    return `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`;
+    return scheduleParts.join(' · ');
   };
 
   const handleSaveScheduleTrigger = () => {
@@ -949,6 +1108,7 @@ export function SlackWorkflowBuilderWorkspace({
         status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
+        title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
       }),
     )
@@ -964,6 +1124,7 @@ export function SlackWorkflowBuilderWorkspace({
         status: 'published',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
+        title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
       }),
     )
@@ -984,6 +1145,18 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, getWorkflowTestRunStatus(latestWorkflowDraft)))
       .then(() => setWorkflowActivityStatus('测试运行已记录'))
       .catch(() => setWorkflowActivityStatus('测试运行记录失败，请稍后重试'));
+  };
+
+  const handleRunWorkflowLink = () => {
+    if (!latestWorkflowDraft || latestWorkflowDraft.trigger !== '从链接启动' || latestWorkflowDraft.status !== 'published') {
+      setWorkflowBuilderSaveStatus('请先发布从链接启动的工作流程');
+      return;
+    }
+
+    setWorkflowBuilderSaveStatus('正在启动工作流程链接...');
+    Promise.resolve(onRunWorkflowLink?.(latestWorkflowDraft.id))
+      .then(() => setWorkflowBuilderSaveStatus('链接启动已记录'))
+      .catch(() => setWorkflowBuilderSaveStatus('链接启动失败，请稍后重试'));
   };
 
   const handleRetryWorkflowRun = (runId: string) => {
@@ -1578,8 +1751,11 @@ export function SlackWorkflowBuilderWorkspace({
                       value={workflowScheduleFrequency}
                     >
                       <option value="once">仅一次</option>
+                      <option value="hourly">每小时</option>
                       <option value="daily">每天</option>
                       <option value="weekly">每周</option>
+                      <option value="monthly">每月</option>
+                      <option value="yearly">每年</option>
                     </select>
                   </label>
                   <label>
@@ -1592,6 +1768,97 @@ export function SlackWorkflowBuilderWorkspace({
                       value={workflowScheduleTimezone}
                     />
                   </label>
+                  {workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly' ? (
+                    <fieldset className="slack-workflow-schedule-fieldset">
+                      <legend>运行星期</legend>
+                      <div className="slack-workflow-schedule-weekdays">
+                        {workflowBuilderScheduleWeekdays.map((weekday) => {
+                          const value = String(weekday.value);
+
+                          return (
+                            <label key={weekday.value}>
+                              <input
+                                aria-label={weekday.label}
+                                checked={workflowScheduleDaysOfWeek.includes(value)}
+                                onChange={() => toggleWorkflowScheduleDay(value)}
+                                type="checkbox"
+                              />
+                              <span>{weekday.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  ) : null}
+                  {workflowScheduleFrequency === 'monthly' ? (
+                    <label>
+                      <span>第几周</span>
+                      <select
+                        aria-label="第几周"
+                        onChange={(event) => setWorkflowScheduleWeekOfMonth(event.target.value)}
+                        value={workflowScheduleWeekOfMonth}
+                      >
+                        <option value="1">第 1 周</option>
+                        <option value="2">第 2 周</option>
+                        <option value="3">第 3 周</option>
+                        <option value="4">第 4 周</option>
+                        <option value="5">第 5 周</option>
+                      </select>
+                    </label>
+                  ) : null}
+                  <label>
+                    <span>结束日期</span>
+                    <input
+                      aria-label="结束日期"
+                      onChange={(event) => setWorkflowScheduleEndDate(event.target.value)}
+                      type="date"
+                      value={workflowScheduleEndDate}
+                    />
+                  </label>
+                  <label>
+                    <span>最多运行次数</span>
+                    <input
+                      aria-label="最多运行次数"
+                      min={1}
+                      onChange={(event) => setWorkflowScheduleOccurrenceCount(event.target.value)}
+                      placeholder="不限制"
+                      type="number"
+                      value={workflowScheduleOccurrenceCount}
+                    />
+                  </label>
+                  <fieldset className="slack-workflow-schedule-fieldset">
+                    <legend>跳过日期</legend>
+                    <div className="slack-workflow-schedule-skip-row">
+                      <input
+                        aria-label="跳过日期"
+                        onChange={(event) => setWorkflowScheduleSkipDate(event.target.value)}
+                        type="date"
+                        value={workflowScheduleSkipDate}
+                      />
+                      <button
+                        className="secondary-action compact"
+                        onClick={addWorkflowScheduleSkipDate}
+                        type="button"
+                      >
+                        添加跳过日期
+                      </button>
+                    </div>
+                    {workflowScheduleSkipDates.length > 0 ? (
+                      <div className="slack-workflow-schedule-skip-list" aria-label="已跳过日期">
+                        {workflowScheduleSkipDates.map((date) => (
+                          <button
+                            className="slack-workflow-schedule-skip-chip"
+                            key={date}
+                            onClick={() => removeWorkflowScheduleSkipDate(date)}
+                            type="button"
+                          >
+                            {date}
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </fieldset>
                 </div>
               </section>
               <section className="slack-workflow-detail-card">
@@ -2438,6 +2705,14 @@ export function SlackWorkflowBuilderWorkspace({
                 >
                   发布审核
                 </button>
+                {latestWorkflowDraft?.trigger === '从链接启动' &&
+                latestWorkflowDraft.status === 'published' &&
+                onRunWorkflowLink ? (
+                  <button className="ghost-action compact-action" onClick={handleRunWorkflowLink} type="button">
+                    <PlayCircle size={14} aria-hidden="true" />
+                    启动工作流程链接
+                  </button>
+                ) : null}
                 <button
                   className="primary-action compact"
                   onClick={handleSaveWorkflowDraft}
@@ -2454,6 +2729,20 @@ export function SlackWorkflowBuilderWorkspace({
         </header>
         {activeWorkflowBuilderView === 'activity' ? renderWorkflowActivityLog() : (
           <div className="slack-workflow-builder-canvas">
+            <section className="slack-workflow-builder-card" aria-label="工作流程名称">
+              <div className="slack-workflow-builder-card-heading">
+                <span>名称</span>
+                <h2>工作流程名称</h2>
+              </div>
+              <label className="slack-workflow-form-field">
+                <span>名称</span>
+                <input
+                  aria-label="工作流程名称"
+                  onChange={(event) => setWorkflowBuilderTitle(event.target.value)}
+                  value={workflowBuilderTitle}
+                />
+              </label>
+            </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
               <div className="slack-workflow-builder-card-heading">
                 <span>触发器</span>

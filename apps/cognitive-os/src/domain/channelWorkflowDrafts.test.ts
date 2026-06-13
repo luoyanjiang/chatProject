@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
+  buildChannelWorkflowSendMessageEffects,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowScheduleDue,
   retryChannelWorkflowRun,
@@ -57,10 +58,15 @@ describe('channel workflow drafts', () => {
       existingDrafts: [],
       now: '2026-06-12T09:05:00.000Z',
       schedule: {
-        frequency: 'daily',
+        daysOfWeek: [5],
+        endAt: '2026-06-14T11:10:00.000Z',
+        frequency: 'monthly',
         interval: 1,
-        startAt: '2026-06-12T11:10:00.000Z',
+        occurrenceCount: 3,
+        skipDates: ['2026-07-03'],
+        startAt: '2026-06-05T11:10:00.000Z',
         timezone: 'Asia/Shanghai',
+        weekOfMonth: 1,
       },
       status: 'published',
       steps: ['筛选频道消息', '写入审批队列'],
@@ -68,16 +74,24 @@ describe('channel workflow drafts', () => {
     });
 
     expect(result.draft.schedule).toMatchObject({
-      frequency: 'daily',
+      daysOfWeek: [5],
+      endAt: '2026-06-14T11:10:00.000Z',
+      frequency: 'monthly',
       interval: 1,
-      startAt: '2026-06-12T11:10:00.000Z',
+      occurrenceCount: 3,
+      skipDates: ['2026-07-03'],
+      startAt: '2026-06-05T11:10:00.000Z',
       timezone: 'Asia/Shanghai',
+      weekOfMonth: 1,
     });
-    expect(result.draft.schedule?.daysOfWeek).toBeUndefined();
     expect(result.auditEvent.metadata).toMatchObject({
-      scheduleFrequency: 'daily',
-      scheduleStartAt: '2026-06-12T11:10:00.000Z',
+      scheduleEndAt: '2026-06-14T11:10:00.000Z',
+      scheduleFrequency: 'monthly',
+      scheduleOccurrenceCount: 3,
+      scheduleSkipDates: ['2026-07-03'],
+      scheduleStartAt: '2026-06-05T11:10:00.000Z',
       scheduleTimezone: 'Asia/Shanghai',
+      scheduleWeekOfMonth: 1,
       trigger: '按时间表',
     });
   });
@@ -94,6 +108,101 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T12:10:00.000Z')).toBe(false);
+  });
+
+  it('stops repeating scheduled Workflow Builder ticks at occurrence count and end time', () => {
+    const occurrenceLimitedSchedule = {
+      frequency: 'daily' as const,
+      interval: 1,
+      occurrenceCount: 2,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+    const endLimitedSchedule = {
+      endAt: '2026-06-13T11:10:00.000Z',
+      frequency: 'daily' as const,
+      interval: 1,
+      occurrenceCount: 5,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-13T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(occurrenceLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-13T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(endLimitedSchedule, '2026-06-14T11:10:00.000Z')).toBe(false);
+  });
+
+  it('skips scheduled Workflow Builder ticks on configured exception dates', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      interval: 1,
+      skipDates: ['2026-06-13'],
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-14T11:10:00.000Z')).toBe(true);
+  });
+
+  it('matches hourly scheduled Workflow Builder ticks by interval and minute', () => {
+    const schedule = {
+      frequency: 'hourly' as const,
+      interval: 2,
+      startAt: '2026-06-12T10:15:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T10:15:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:15:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T12:15:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T12:20:00.000Z')).toBe(false);
+  });
+
+  it('matches monthly scheduled Workflow Builder ticks by month interval, day and time', () => {
+    const schedule = {
+      frequency: 'monthly' as const,
+      interval: 2,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-12T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-08-12T12:10:00.000Z')).toBe(false);
+  });
+
+  it('matches monthly scheduled Workflow Builder ticks by selected weekday and week number', () => {
+    const schedule = {
+      daysOfWeek: [5],
+      frequency: 'monthly' as const,
+      interval: 1,
+      startAt: '2026-06-05T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+      weekOfMonth: 1,
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-05T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-03T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-10T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-07-03T12:10:00.000Z')).toBe(false);
+  });
+
+  it('matches yearly scheduled Workflow Builder ticks by month, day, time and interval', () => {
+    const schedule = {
+      frequency: 'yearly' as const,
+      interval: 1,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-12T11:10:00.000Z')).toBe(true);
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-13T11:10:00.000Z')).toBe(false);
+    expect(isChannelWorkflowScheduleDue(schedule, '2027-06-12T12:10:00.000Z')).toBe(false);
   });
 
   it('marks a Workflow Builder draft as published through publish review without leaving the draft boundary', () => {
@@ -185,6 +294,76 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata).toMatchObject({
       stepDetailCount: 1,
       stepTypes: ['send_message'],
+    });
+  });
+
+  it('interpolates workflow run input variables into send-message step templates', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T15:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-13T15:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            message: '来源 {{webhook.source}} 优先级 {{trigger.priority}} 消息 {{event.message_id}}',
+            sourceRefs: ['channel:channel-sales', 'workflow-template:webhook-variable-message'],
+            variables: ['webhook.source', 'trigger.priority', 'event.message_id'],
+          },
+          id: 'step-send-webhook-variable-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['接收外部 Webhook', '向频道发送消息'],
+      trigger: 'Webhook 传入',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & {
+      stepDetails: Array<{
+        config: {
+          message: string;
+          sourceRefs: string[];
+          variables: string[];
+        };
+        id: string;
+        label: string;
+        type: string;
+      }>;
+    });
+    const { run, auditEvent } = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'event.message_id': 'message-price-gap',
+        'trigger.priority': 'P0',
+        'webhook.source': 'crm',
+      },
+      now: '2026-06-13T15:06:00.000Z',
+      status: 'complete',
+    });
+
+    const effects = buildChannelWorkflowSendMessageEffects({
+      actor,
+      channel,
+      draft,
+      run,
+    });
+
+    expect(run.inputVariables).toEqual({
+      'event.message_id': 'message-price-gap',
+      'trigger.priority': 'P0',
+      'webhook.source': 'crm',
+    });
+    expect(effects[0]).toMatchObject({
+      content: '来源 crm 优先级 P0 消息 message-price-gap',
+      stepId: 'step-send-webhook-variable-message',
+    });
+    expect(auditEvent.metadata).toMatchObject({
+      inputVariableRefs: ['event.message_id', 'trigger.priority', 'webhook.source'],
     });
   });
 

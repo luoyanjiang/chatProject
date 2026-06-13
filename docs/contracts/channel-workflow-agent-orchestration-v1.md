@@ -192,6 +192,7 @@ Rules:
 - A rejected checkpoint completes the step as blocked and stops downstream writes.
 - `needs_changes` keeps the run in `awaiting_user_action`.
 - Approved actions must be routed through `output_router` or `external_action_request`; the checkpoint itself does not write external state.
+- Approved checkpoints can continue later `send_message` steps with the local `checkpoint.*` variables. Replaying the same checkpoint decision returns the same generated messages rather than creating duplicates.
 
 ## 8. Output Router
 
@@ -226,6 +227,14 @@ Conditional branch rule:
 - Run creation accepts `inputVariables`. If the condition does not match, SignalHub marks the `thenStepLabels` as `skipped`; if it matches, SignalHub marks the `elseStepLabels` as `skipped`. The branch decision and input variable refs are recorded in the run audit metadata.
 - This v1 contract supports equals, not-equals, contains, exists, not-exists, greater-than, and less-than operators. It does not yet model arbitrary nested branch graphs; branch labels are the compatibility boundary for the current linear run record.
 
+Send-message variable rule:
+
+- `send_message.config.message` may interpolate built-in variables such as `channel_name`, `trigger_user`, `workflow_link`, form variables, and run `inputVariables`.
+- Run `inputVariables` are persisted on `ChannelWorkflowRun` as string values so webhook, event, scheduled, and link runners can pass trigger payload facts into later message steps.
+- Dot-path variable refs such as `webhook.source`, `trigger.priority`, and `event.message_id` are supported as flat keys in this v1 contract. SignalHub does not dereference arbitrary nested JSON paths during template rendering.
+- Completed Agent nodes project SignalHub-local `agent.run_id`, `agent.actor`, `agent.status`, `agent.output_ref_count`, and `agent.output_summary` variables into the workflow run so later `send_message` steps can reference Agent output without making SignalHub the canonical Agent Runtime store.
+- Checkpoint decisions project SignalHub-local `checkpoint.decision`, `checkpoint.comment`, `checkpoint.reviewer`, `checkpoint.reviewer_id`, `checkpoint.selected_action_ids`, and `checkpoint.edited_payload_refs` variables into the workflow run so approved checkpoints can continue later `send_message` steps.
+
 ## 9. Runtime State
 
 Current top-level `ChannelWorkflowRun.status` remains compatible:
@@ -258,6 +267,57 @@ Mapping rule: if any step is `awaiting_user_action`, the run is `awaiting_user_a
 
 The generated API contract should expose these only when implemented. Until then this document is the implementation contract.
 
+### Save Workflow Drafts
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-drafts
+```
+
+Request body additions:
+
+```json
+{
+  "title": "每日洞察发布",
+  "trigger": "从链接启动",
+  "steps": ["从链接启动", "向频道发送消息"]
+}
+```
+
+Rules:
+
+- `title` is optional for backwards compatibility. If omitted, SignalHub keeps the legacy channel-scoped draft title and id shape for existing Workflow Builder callers.
+- If `title` is present, the draft identity includes both `title` and `trigger`, so one channel can hold multiple published workflows with the same trigger.
+- Link runner callers should use the returned `ChannelWorkflowDraft.id` as `workflowLinkId`.
+
+### Run Link Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-links/:workflowLinkId/runs
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "clickId": "message-share-001",
+  "inputVariables": {
+    "link.surface": "channel_message"
+  },
+  "sourceRefs": ["channel-message:message-workflow-share"]
+}
+```
+
+Rules:
+
+- The link runner models Slack-style workflow links shared inside a channel or Slack surface. It is not an external webhook endpoint.
+- `workflowLinkId` is the published `ChannelWorkflowDraft.id` in v1. The endpoint only executes that draft when it belongs to the requested channel, has trigger `从链接启动`, and has status `published`.
+- `actorId` must be an active member of the channel. SignalHub uses the member as the run actor and generated message author.
+- The run event id is `link:{workflowLinkId}:{clickId}`. If an `idempotency-key` request header is present, it is used as the stable click id; otherwise the request `clickId` is used, and finally a server timestamp fallback is used for one-off clicks.
+- Each created run writes `channel-workflow-event:{draftId}:link:{workflowLinkId}:{clickId}`, `channel-workflow-link:{workflowLinkId}`, and `channel-workflow-link-click:{clickId}` source refs.
+- Replaying the same link click returns the existing run, generated messages, external receipts, and audit event without duplicating workflow output.
+- Link runs execute the same supported step effects as manual, scheduled, event, and webhook runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
+
 ### Run Scheduled Workflows
 
 ```text
@@ -282,10 +342,15 @@ Schedule config persisted on `ChannelWorkflowDraft`:
 {
   "trigger": "按时间表",
   "schedule": {
-    "frequency": "daily",
+    "daysOfWeek": [5],
+    "endAt": "2026-06-14T11:10:00.000Z",
+    "frequency": "monthly",
     "interval": 1,
+    "occurrenceCount": 3,
+    "skipDates": ["2026-07-03"],
     "startAt": "2026-06-12T11:10:00.000Z",
-    "timezone": "Asia/Shanghai"
+    "timezone": "Asia/Shanghai",
+    "weekOfMonth": 1
   }
 }
 ```
@@ -294,11 +359,73 @@ Rules:
 
 - The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表` and whose persisted `schedule` is due for the incoming `scheduledAt` tick.
 - A draft without schedule config is not due. This keeps the worker boundary deterministic and prevents legacy time-based labels from running accidentally.
-- v1 supports `once`, `daily`, and `weekly` frequencies with `interval`, ISO `startAt`, and optional `daysOfWeek` for weekly schedules. `timezone` is stored for UI and external scheduler coordination; the current due check compares the saved ISO minute.
+- v1 supports Slack-aligned lightweight scheduled trigger cadences: `once`, `hourly`, `daily`, `weekly`, `monthly`, and `yearly` with `interval`, ISO `startAt`, optional `endAt`, optional `occurrenceCount`, optional `daysOfWeek` for weekly/monthly day selection, optional `weekOfMonth` for monthly rules, and optional `skipDates` for local exception-date governance. `daysOfWeek` and `weekOfMonth` are SignalHub's numeric projection of Slack's `on_days` and `on_week_num`. `endAt` and `occurrenceCount` are SignalHub's camelCase projection of Slack's scheduled trigger stop boundaries. `timezone` is stored for UI and external scheduler coordination; the due check compares the saved ISO minute for hourly runs and the saved ISO time of day for daily, weekly, monthly, and yearly runs.
 - Due scheduled runs execute the same supported step effects as manual run creation: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
 - Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
 - Replaying the same scheduled tick is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
 - This endpoint is the worker/cron boundary. Rich calendar/cron rule editing can extend the same draft `schedule` config without changing run idempotency semantics.
+
+### Run Event Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channel-workflows/run-event
+```
+
+Request:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "eventId": "message:message-price-gap:created",
+  "eventSourceRefs": ["channel-message:message-price-gap"],
+  "inputVariables": {
+    "event.message_author_name": "销售负责人",
+    "event.message_text": "预算委员会需要新的 ROI 证明链路。",
+    "event.message_id": "message-price-gap"
+  },
+  "trigger": "消息发布"
+}
+```
+
+Rules:
+
+- The event runner executes only `published` Workflow Builder drafts whose trigger exactly matches the incoming non-scheduled `trigger`.
+- This endpoint covers Slack-style automatic workflow starts such as `消息发布`, `成员加入频道`, `当有人使用表情回应`, and `List 项更新`; `按时间表` stays on the scheduled runner.
+- Each created run writes `channel-workflow-event:{draftId}:{eventId}` plus incoming `eventSourceRefs` into `sourceRefs`.
+- Replaying the same `{trigger, eventId}` is idempotent: SignalHub returns the existing batch audit event, existing runs, generated messages, and external receipts without creating duplicates.
+- Event runs execute the same supported step effects as manual and scheduled runs: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
+- Event payload variables are passed to branch evaluation and send-message templates as `inputVariables`. SignalHub records event refs and audit facts but does not write OntoCore, DeliveryHub, external project, or Agent management truth directly.
+- Channel message creation calls this same runner for the channel-scoped `消息发布` trigger after the user message is persisted. The generated event id is `message:{messageId}:created`, and message-posted runs include `event.message_id`, `event.message_kind`, `event.message_author_id`, `event.message_author_name`, and `event.message_text` variables. Replaying the same message write returns the existing workflow run instead of duplicating automation output.
+- Channel reaction creation calls this same runner for the channel-scoped `当有人使用表情回应` trigger only when a reaction is added. Reaction runs include `event.message_id`, `event.message_text`, `event.reaction_key`, `event.reaction_label`, `event.reactor_id`, and `event.reactor_name`. Removing an existing reaction updates the message and audit log but does not start a workflow.
+- Channel invitation acceptance calls this same runner for the channel-scoped `成员加入频道` trigger. Member-joined runs include `event.member_id`, `event.member_name`, and `event.member_role`. Rejecting or revoking an invitation updates the member state and audit log but does not start a workflow.
+- Channel List item updates call this same runner for the channel-scoped `List 项更新` trigger through `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId`. List update runs include `event.list_id`, `event.list_item_id`, `event.list_item_title`, `event.status`, and `event.changed_field_ids`. The event id includes the request idempotency key, so replaying the same update returns the existing workflow run without duplicating automation output.
+
+### Run Webhook Workflows
+
+```text
+POST /api/workspaces/:workspaceId/channel-workflows/run-webhook
+```
+
+Request:
+
+```json
+{
+  "actorName": "CRM Webhook",
+  "channelId": "channel-sales",
+  "eventId": "crm-opportunity-risk-001",
+  "inputVariables": {
+    "webhook.source": "crm"
+  },
+  "webhookId": "crm-risk-intake"
+}
+```
+
+Rules:
+
+- The webhook runner executes only `published` Workflow Builder drafts whose trigger is `Webhook` or the UI-saved label `Webhook 传入`.
+- `channelId` scopes the run to one channel. Omitting it allows workspace-level webhook dispatch for all matching published webhook drafts.
+- The generated event id is `webhook:{webhookId}:{eventId}`. External systems should provide stable `eventId` values so retries return the existing workflow run.
+- Source refs include `channel-workflow-webhook:{webhookId}` plus any supplied event source refs.
 
 ### Start or Queue Agent Node
 
@@ -338,6 +465,7 @@ Rules:
 
 - Replaying the same actor/run/step/kind returns the existing Agent runtime run, runtime audit event, workflow audit event, created messages, workflow run, and `idempotentReplay: true`.
 - Replaying the same actor/run/step with a different Agent task kind returns `409` and leaves the existing Agent runtime run, messages, audit, and workflow run facts unchanged.
+- A succeeded Agent node marks the matching workflow step complete, records `agent.*` variables on the local `ChannelWorkflowRun`, and continues later `send_message` steps with source refs that include the Agent runtime run.
 
 ### Decide Checkpoint
 
@@ -374,7 +502,7 @@ Response:
 
 Rules:
 
-- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
+- Replaying the same actor/run/checkpoint decision with the same decision, comment, selected action suggestions, and edited payload refs is idempotent and returns the existing decision audit event, route audit events, generated messages, local artifacts, external receipts, workflow run, and `idempotentReplay: true`.
 - Replaying the same actor/run/checkpoint decision with different decision content returns `409` and leaves the existing run, audit, local artifacts, and external outbox facts unchanged.
 
 ### Collect Agent Evaluation
@@ -436,9 +564,10 @@ Rules:
 
 - The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
 - The target system must not be `agent-management`; Agent management proposals use the dedicated receipt endpoint below.
-- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- `accepted` transitions the outbox item to `succeeded`, completes the matching `external_action_request` step, exposes receipt variables to later steps, executes downstream `send_message` steps, and completes the local run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- Receipt variables available to downstream message templates are `external.status`, `external.target_system`, `external.operation`, `external.record_id`, `external.result_summary`, `external.url`, `external.receipt_id`, and `external.error_message` when present.
 - `rejected` moves the local run and matching `external_action_request` step to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run and matching step in `awaiting_user_action` so a human can revise the workflow or external action payload.
-- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, generated messages, and `idempotentReplay: true` without writing duplicate audit or channel message records.
 - Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
 - Operations replay of a failed, blocked, or dead-letter `ChannelWorkflowRun` external-action outbox item starts a new SignalHub-local receipt attempt: the outbox item returns to `queued`, prior active receipt payload is preserved in replay history, and the local run returns to `in_progress` with the matching step set to `waiting_external_receipt`.
 - SignalHub records receipt status, refs, and audit only; the external system remains canonical for accepted records and execution truth.
@@ -465,10 +594,14 @@ Rules:
 - The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
 - The target system must be `agent-management`; SignalHub only records the receipt and never claims canonical agent lifecycle truth.
 - `accepted` transitions the outbox item to `succeeded`, `rejected` transitions it to `failed`, and `needs_changes` transitions it to `blocked`.
-- After an `accepted` receipt, SignalHub completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
+- After an `accepted` receipt, SignalHub exposes `agent_management.status`, `agent_management.proposal_id`, `agent_management.result_summary`, `agent_management.url`, and `agent_management.receipt_id` to later steps, executes downstream `send_message` steps after the evaluation collector, and completes the local workflow run only when every run step is `complete` or `skipped` and every `ChannelWorkflowRun` external-action receipt for that run is `succeeded`.
 - `rejected` moves the local run to `workflow_error` with the receipt summary or error message. `needs_changes` keeps the run in `awaiting_user_action` so a human can revise the workflow or Agent proposal.
-- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, and `idempotentReplay: true` without writing a duplicate audit record.
+- Replaying the same receipt status for the same outbox item is idempotent: SignalHub returns the existing run, outbox item, audit event, generated messages, and `idempotentReplay: true` without writing duplicate audit or channel message records.
 - Sending a different receipt status after one has already been recorded for the same outbox item returns `409` and leaves the existing run, outbox item, and audit facts unchanged.
+
+Message sequencing rule:
+
+- `send_message` effects never cross an unfinished non-message step. Agent output can trigger a directly following message, but a message placed after `human_checkpoint`, `collect_form`, `evaluation_collector`, or `external_action_request` waits until that node has completed and supplied its variables.
 
 ## 11. Idempotency
 

@@ -263,14 +263,18 @@ export interface ChannelHuddleNote {
   updatedAt: string;
 }
 
-export type ChannelWorkflowScheduleFrequency = 'once' | 'daily' | 'weekly';
+export type ChannelWorkflowScheduleFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface ChannelWorkflowScheduleConfig {
   daysOfWeek?: number[];
+  endAt?: string;
   frequency: ChannelWorkflowScheduleFrequency;
   interval: number;
+  occurrenceCount?: number;
+  skipDates?: string[];
   startAt: string;
   timezone: string;
+  weekOfMonth?: number;
 }
 
 export interface ChannelWorkflowDraft {
@@ -491,6 +495,7 @@ export interface ChannelWorkflowRun {
   failureReason?: string;
   retryCount: number;
   retryAvailable: boolean;
+  inputVariables?: Record<string, string>;
   formResponses?: ChannelWorkflowFormResponse[];
 }
 
@@ -1627,6 +1632,7 @@ export interface AuditEvent {
     | 'search.result_opportunity_created'
     | 'channel_canvas.block_created'
     | 'channel_list.item_created'
+    | 'channel_list.item_updated'
     | 'channel.message_sent'
     | 'cognitive_diff.created'
     | 'cognitive_diff.action_promoted'
@@ -1689,6 +1695,7 @@ export interface AuditEvent {
     | 'channel_workflow.output_routed'
     | 'channel_workflow.run_recorded'
     | 'channel_workflow.run_retried'
+    | 'channel_workflow.event_batch_recorded'
     | 'channel_workflow.scheduled_batch_recorded'
     | 'personal_agent.draft_created'
     | 'personal_agent.test_run'
@@ -1722,6 +1729,7 @@ export interface AuditEvent {
     | 'PersonalAgentWorkflowDraft'
     | 'PersonalAgentWorkflowDraftSubmission'
     | 'ChannelWorkflowRun'
+    | 'ChannelWorkflowEvent'
     | 'ChannelWorkflowSchedule'
     | 'ContextTopic'
     | 'ContextTopicSubscription'

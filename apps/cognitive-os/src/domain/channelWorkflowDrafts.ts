@@ -73,7 +73,14 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
   'agent_management_submission',
 ]);
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
-const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = ['once', 'daily', 'weekly'];
+const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = [
+  'once',
+  'hourly',
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+];
 
 export type PersonalAgentDraftNodeType =
   | 'context_injector'
@@ -199,8 +206,10 @@ const parseValidDate = (value: string) => {
 
 const startOfUtcDay = (date: Date) => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 
-const hasSameUtcMinute = (left: Date, right: Date) =>
+const hasSameUtcTimeOfDay = (left: Date, right: Date) =>
   left.getUTCHours() === right.getUTCHours() && left.getUTCMinutes() === right.getUTCMinutes();
+
+const hasSameUtcMinuteOfHour = (left: Date, right: Date) => left.getUTCMinutes() === right.getUTCMinutes();
 
 const normalizeScheduleInterval = (value: unknown) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -209,6 +218,32 @@ const normalizeScheduleInterval = (value: unknown) => {
 
   return Math.max(1, Math.floor(value));
 };
+
+const normalizeScheduleOccurrenceCount = (value: unknown) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+
+  return Math.max(1, Math.floor(value));
+};
+
+const normalizeScheduleWeekOfMonth = (value: unknown) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+
+  const normalized = Math.floor(value);
+
+  return normalized >= 1 && normalized <= 5 ? normalized : undefined;
+};
+
+const isWithinScheduleOccurrenceCount = (schedule: ChannelWorkflowScheduleConfig, occurrenceIndex: number) => {
+  const occurrenceCount = normalizeScheduleOccurrenceCount(schedule.occurrenceCount);
+
+  return occurrenceCount === undefined || occurrenceIndex < occurrenceCount;
+};
+
+const getUtcWeekOfMonth = (date: Date) => Math.floor((date.getUTCDate() - 1) / 7) + 1;
 
 const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
   Array.isArray(value)
@@ -220,6 +255,21 @@ const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
       ).map((item) => Number(item))
     : undefined;
 
+const normalizeWorkflowScheduleSkipDates = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(
+        value.flatMap((item) => {
+          if (typeof item !== 'string') {
+            return [];
+          }
+
+          const date = parseValidDate(item.trim());
+
+          return date ? [date.toISOString().slice(0, 10)] : [];
+        }),
+      )
+    : undefined;
+
 export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelWorkflowScheduleConfig | undefined => {
   if (!value || typeof value !== 'object') {
     return undefined;
@@ -227,10 +277,14 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
 
   const candidate = value as {
     daysOfWeek?: unknown;
+    endAt?: unknown;
     frequency?: unknown;
     interval?: unknown;
+    occurrenceCount?: unknown;
+    skipDates?: unknown;
     startAt?: unknown;
     timezone?: unknown;
+    weekOfMonth?: unknown;
   };
   const frequency = workflowScheduleFrequencies.includes(
     candidate.frequency as ChannelWorkflowScheduleConfig['frequency'],
@@ -244,13 +298,21 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   }
 
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
+  const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
+  const occurrenceCount = normalizeScheduleOccurrenceCount(candidate.occurrenceCount);
+  const skipDates = normalizeWorkflowScheduleSkipDates(candidate.skipDates);
+  const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
 
   return {
     ...(daysOfWeek && daysOfWeek.length > 0 ? { daysOfWeek } : {}),
+    ...(endAt && endAt.getTime() >= startAt.getTime() ? { endAt: endAt.toISOString() } : {}),
     frequency,
     interval: normalizeScheduleInterval(candidate.interval),
+    ...(occurrenceCount ? { occurrenceCount } : {}),
+    ...(skipDates && skipDates.length > 0 ? { skipDates } : {}),
     startAt: startAt.toISOString(),
     timezone: typeof candidate.timezone === 'string' && candidate.timezone.trim() ? candidate.timezone.trim() : 'UTC',
+    ...(weekOfMonth && frequency === 'monthly' ? { weekOfMonth } : {}),
   };
 };
 
@@ -264,30 +326,90 @@ export const isChannelWorkflowScheduleDue = (
 
   const startAt = parseValidDate(schedule.startAt);
   const scheduledAt = parseValidDate(scheduledAtValue);
+  const endAt = schedule.endAt ? parseValidDate(schedule.endAt) : undefined;
 
   if (!startAt || !scheduledAt || scheduledAt.getTime() < startAt.getTime()) {
     return false;
   }
 
-  if (!hasSameUtcMinute(startAt, scheduledAt)) {
+  if (endAt && scheduledAt.getTime() > endAt.getTime()) {
+    return false;
+  }
+
+  if (schedule.skipDates?.includes(scheduledAt.toISOString().slice(0, 10))) {
     return false;
   }
 
   if (schedule.frequency === 'once') {
-    return startAt.getTime() === scheduledAt.getTime();
+    return startAt.getTime() === scheduledAt.getTime() && isWithinScheduleOccurrenceCount(schedule, 0);
+  }
+
+  const interval = Math.max(1, schedule.interval);
+
+  if (schedule.frequency === 'hourly') {
+    if (!hasSameUtcMinuteOfHour(startAt, scheduledAt)) {
+      return false;
+    }
+
+    const hourDiff = Math.floor((scheduledAt.getTime() - startAt.getTime()) / 3600000);
+
+    return hourDiff % interval === 0 && isWithinScheduleOccurrenceCount(schedule, hourDiff / interval);
+  }
+
+  if (!hasSameUtcTimeOfDay(startAt, scheduledAt)) {
+    return false;
+  }
+
+  if (schedule.frequency === 'monthly') {
+    const monthDiff =
+      (scheduledAt.getUTCFullYear() - startAt.getUTCFullYear()) * 12 +
+      (scheduledAt.getUTCMonth() - startAt.getUTCMonth());
+    const allowedDays = schedule.daysOfWeek && schedule.daysOfWeek.length > 0 ? schedule.daysOfWeek : undefined;
+
+    if (allowedDays || schedule.weekOfMonth) {
+      const weekOfMonth = schedule.weekOfMonth ?? getUtcWeekOfMonth(startAt);
+
+      return (
+        (!allowedDays || allowedDays.includes(scheduledAt.getUTCDay())) &&
+        getUtcWeekOfMonth(scheduledAt) === weekOfMonth &&
+        monthDiff % interval === 0 &&
+        isWithinScheduleOccurrenceCount(schedule, monthDiff / interval)
+      );
+    }
+
+    return (
+      scheduledAt.getUTCDate() === startAt.getUTCDate() &&
+      monthDiff % interval === 0 &&
+      isWithinScheduleOccurrenceCount(schedule, monthDiff / interval)
+    );
+  }
+
+  if (schedule.frequency === 'yearly') {
+    const yearDiff = scheduledAt.getUTCFullYear() - startAt.getUTCFullYear();
+
+    return (
+      scheduledAt.getUTCMonth() === startAt.getUTCMonth() &&
+      scheduledAt.getUTCDate() === startAt.getUTCDate() &&
+      yearDiff % interval === 0 &&
+      isWithinScheduleOccurrenceCount(schedule, yearDiff / interval)
+    );
   }
 
   const dayDiff = Math.floor((startOfUtcDay(scheduledAt) - startOfUtcDay(startAt)) / 86400000);
-  const interval = Math.max(1, schedule.interval);
 
   if (schedule.frequency === 'daily') {
-    return dayDiff % interval === 0;
+    return dayDiff % interval === 0 && isWithinScheduleOccurrenceCount(schedule, dayDiff / interval);
   }
 
   const scheduledDay = scheduledAt.getUTCDay();
   const allowedDays = schedule.daysOfWeek && schedule.daysOfWeek.length > 0 ? schedule.daysOfWeek : [startAt.getUTCDay()];
+  const weekDiff = Math.floor(dayDiff / 7);
 
-  return allowedDays.includes(scheduledDay) && Math.floor(dayDiff / 7) % interval === 0;
+  return (
+    allowedDays.includes(scheduledDay) &&
+    weekDiff % interval === 0 &&
+    isWithinScheduleOccurrenceCount(schedule, weekDiff / interval)
+  );
 };
 
 const normalizeWorkflowStepButtons = (value: unknown) =>
@@ -939,6 +1061,7 @@ export function buildChannelWorkflowDraftSave({
   status,
   stepDetails,
   steps,
+  title,
   trigger,
 }: {
   actor: ChannelMember;
@@ -949,10 +1072,12 @@ export function buildChannelWorkflowDraftSave({
   status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
+  title?: string;
   trigger: string;
 }): { auditEvent: AuditEvent; draft: ChannelWorkflowDraft } {
   const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
   const normalizedTrigger = trigger.trim() || '来自快捷方式';
+  const normalizedTitle = title?.trim() || `${channel.name} 工作流程草稿`;
   const normalizedSchedule =
     normalizedTrigger === '按时间表' ? normalizeChannelWorkflowScheduleConfig(schedule) : undefined;
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
@@ -960,7 +1085,9 @@ export function buildChannelWorkflowDraftSave({
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
   const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
-  const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
+  const draftId = title?.trim()
+    ? `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTitle)}-${compactDraftIdPart(normalizedTrigger)}`
+    : `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
   const normalizedStatus: ChannelWorkflowDraft['status'] = status === 'published' ? 'published' : 'draft';
   const draft: ChannelWorkflowDraft = {
@@ -973,7 +1100,7 @@ export function buildChannelWorkflowDraftSave({
     status: normalizedStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
-    title: `${channel.name} 工作流程草稿`,
+    title: normalizedTitle,
     trigger: normalizedTrigger,
     updatedAt: now,
   };
@@ -988,9 +1115,16 @@ export function buildChannelWorkflowDraftSave({
       ...(normalizedStatus === 'published' ? { publishReview: 'submitted' } : {}),
       ...(normalizedSchedule
         ? {
+            ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),
+            ...(normalizedSchedule.endAt ? { scheduleEndAt: normalizedSchedule.endAt } : {}),
             scheduleFrequency: normalizedSchedule.frequency,
+            ...(normalizedSchedule.occurrenceCount
+              ? { scheduleOccurrenceCount: normalizedSchedule.occurrenceCount }
+              : {}),
+            ...(normalizedSchedule.skipDates ? { scheduleSkipDates: normalizedSchedule.skipDates } : {}),
             scheduleStartAt: normalizedSchedule.startAt,
             scheduleTimezone: normalizedSchedule.timezone,
+            ...(normalizedSchedule.weekOfMonth ? { scheduleWeekOfMonth: normalizedSchedule.weekOfMonth } : {}),
           }
         : {}),
       status: normalizedStatus,
@@ -1138,6 +1272,33 @@ const inputVariableToComparableString = (value: unknown) => {
 
   return '';
 };
+
+const inputVariableToTemplateString = (value: unknown) => {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+};
+
+const normalizeWorkflowInputVariables = (inputVariables: ChannelWorkflowInputVariables): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(inputVariables)
+      .map(([key, value]) => [key.trim(), inputVariableToTemplateString(value).trim()] as const)
+      .filter(([key, value]) => key.length > 0 && value.length > 0),
+  );
 
 const evaluateWorkflowCondition = (
   condition: NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>['condition'],
@@ -1295,9 +1456,13 @@ export function buildChannelWorkflowRunRecord({
     ? getWorkflowStepIndexForDetail(draft.steps, awaitingFormStep)
     : undefined;
   const stepTypes = uniqueStrings((draft.stepDetails ?? []).map((step) => step.type));
+  const normalizedInputVariables = normalizeWorkflowInputVariables(inputVariables);
   const conditionBranchDecisions =
     normalizedStatus === 'complete' ? getWorkflowConditionBranchDecisions(draft, inputVariables) : [];
-  const inputVariableRefs = uniqueStrings(conditionBranchDecisions.map((decision) => decision.variableRef));
+  const inputVariableRefs = uniqueStrings([
+    ...Object.keys(normalizedInputVariables),
+    ...conditionBranchDecisions.map((decision) => decision.variableRef),
+  ]);
   const formTitles = uniqueStrings(
     collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
@@ -1318,6 +1483,7 @@ export function buildChannelWorkflowRunRecord({
     completedAt: completedRunStatuses.has(normalizedStatus) ? now : undefined,
     draftId: draft.id,
     failureReason: normalizedFailureReason,
+    inputVariables: Object.keys(normalizedInputVariables).length > 0 ? normalizedInputVariables : undefined,
     retryAvailable: normalizedStatus === 'workflow_error',
     retryCount: 0,
     sourceRefs,
@@ -1363,7 +1529,7 @@ export interface ChannelWorkflowSendMessageEffect {
   workflowActions?: ChannelWorkflowStepDetail['config']['buttons'];
 }
 
-const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_:-]+)\s*\}\}/g;
+const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_.:-]+)\s*\}\}/g;
 
 const buildChannelWorkflowLink = (draft: ChannelWorkflowDraft) =>
   `signalhub://channels/${draft.channelId}/workflows/${draft.id}`;
@@ -1403,6 +1569,24 @@ export function buildChannelWorkflowSendMessageEffects({
       return [];
     }
 
+    const hasOpenPreviousBlockingStep = stepDetails.slice(Math.max(afterStepIndex, -1) + 1, index).some((previousStep) => {
+      if (previousStep.type === 'send_message') {
+        return false;
+      }
+
+      const previousStepResult = run.stepResults.find((stepResult) =>
+        workflowStepLabelMatches(previousStep.label, stepResult.step),
+      );
+
+      return previousStepResult
+        ? previousStepResult.status !== 'complete' && previousStepResult.status !== 'skipped'
+        : false;
+    });
+
+    if (hasOpenPreviousBlockingStep) {
+      return [];
+    }
+
     if (
       run.stepResults.some(
         (stepResult) =>
@@ -1418,6 +1602,7 @@ export function buildChannelWorkflowSendMessageEffects({
     }
 
     const variables: Record<string, string> = {
+      ...(run.inputVariables ?? {}),
       channel_name: channel.name,
       ...formResponseVariables,
       trigger_user: actor.name,
@@ -1435,6 +1620,7 @@ export function buildChannelWorkflowSendMessageEffects({
       {
         content,
         sourceRefs: uniqueStrings([
+          ...run.sourceRefs,
           `channel:${draft.channelId}`,
           `channel-member:${actor.id}`,
           `channel-workflow-draft:${draft.id}`,

@@ -256,12 +256,17 @@ describe('App Slack workflow builder and huddle integration', () => {
             sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
             status: 'draft',
             schedule: {
-              frequency: 'daily',
+              daysOfWeek: [5],
+              endAt: '2026-09-14T11:10:00.000Z',
+              frequency: 'monthly',
               interval: 1,
+              occurrenceCount: 3,
+              skipDates: ['2026-07-03'],
               startAt: '2026-06-12T11:10:00.000Z',
               timezone: 'Asia/Shanghai',
+              weekOfMonth: 1,
             },
-            steps: ['筛选频道消息', '写入审批队列', '发送到 Jira'],
+            steps: ['筛选频道消息', '写入审批队列', '发送到 Jira', '向频道发送消息：Jira 回执'],
             title: 'B2C业务 工作流程草稿',
             trigger: '按时间表',
             updatedAt: '2026-06-12T09:05:00.000Z',
@@ -291,11 +296,30 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(scheduleDialog).getByLabelText('开始日期'), '2026-06-12');
     await userEvent.clear(within(scheduleDialog).getByLabelText('执行时间'));
     await userEvent.type(within(scheduleDialog).getByLabelText('执行时间'), '11:10');
-    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'daily');
+    expect(within(scheduleDialog).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual([
+      'once',
+      'hourly',
+      'daily',
+      'weekly',
+      'monthly',
+      'yearly',
+    ]);
+    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'monthly');
+    await userEvent.click(within(scheduleDialog).getByLabelText('周五'));
+    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('第几周'), '1');
     await userEvent.clear(within(scheduleDialog).getByLabelText('时区'));
     await userEvent.type(within(scheduleDialog).getByLabelText('时区'), 'Asia/Shanghai');
+    await userEvent.type(within(scheduleDialog).getByLabelText('结束日期'), '2026-09-14');
+    await userEvent.clear(within(scheduleDialog).getByLabelText('最多运行次数'));
+    await userEvent.type(within(scheduleDialog).getByLabelText('最多运行次数'), '3');
+    await userEvent.type(within(scheduleDialog).getByLabelText('跳过日期'), '2026-07-03');
+    await userEvent.click(within(scheduleDialog).getByRole('button', { name: '添加跳过日期' }));
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
-    expect(within(builderWorkspace).getByText('计划：每天 · 11:10 · Asia/Shanghai')).toBeTruthy();
+    expect(
+      within(builderWorkspace).getByText(
+        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 1 天',
+      ),
+    ).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
@@ -303,16 +327,31 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(stepPicker).getByRole('button', { name: /发送到 Jira/ }));
     expect(within(builderWorkspace).getByText('发送到 Jira')).toBeTruthy();
 
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const messageStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(messageStepPicker).getByRole('button', { name: /向频道发送消息/ }));
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), 'Jira 回执：');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：外部回执摘要' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：外部记录 ID' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
     await waitFor(() => {
       expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
         actorId: 'member-sales-owner',
         schedule: {
-          frequency: 'daily',
+          daysOfWeek: [5],
+          endAt: '2026-09-14T11:10:00.000Z',
+          frequency: 'monthly',
           interval: 1,
+          occurrenceCount: 3,
+          skipDates: ['2026-07-03'],
           startAt: '2026-06-12T11:10:00.000Z',
           timezone: 'Asia/Shanghai',
+          weekOfMonth: 1,
         },
         stepDetails: [
           {
@@ -328,8 +367,16 @@ describe('App Slack workflow builder and huddle integration', () => {
             label: '发送到 Jira',
             type: 'external_action_request',
           },
+          {
+            config: {
+              message: 'Jira 回执：{{external.result_summary}} / {{external.record_id}}',
+              variables: ['external.result_summary', 'external.record_id'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
         ],
-        steps: ['筛选频道消息', '写入审批队列', '发送到 Jira'],
+        steps: ['筛选频道消息', '写入审批队列', '发送到 Jira', '向频道发送消息：Jira 回执'],
         trigger: '按时间表',
       });
     });
@@ -518,6 +565,74 @@ describe('App Slack workflow builder and huddle integration', () => {
         });
       }
 
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-publish-review/channels/channel-sales/workflow-links/workflow-draft-channel-sales-link/runs',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.event_batch_recorded',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T10:06:00.000Z',
+            id: 'audit-channel-workflow-link-run',
+            summary: 'Workflow link run recorded.',
+            targetId: 'channel-workflow-event-link',
+            targetType: 'ChannelWorkflowEvent',
+          },
+          createdMessages: [],
+          externalReceipts: [],
+          run: {
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            draftId: 'workflow-draft-channel-sales-link',
+            id: 'workflow-run-channel-sales-link-1',
+            retryAvailable: false,
+            retryCount: 0,
+            sourceRefs: ['channel:channel-sales', 'channel-workflow-link:workflow-draft-channel-sales-link'],
+            startedAt: '2026-06-11T10:06:00.000Z',
+            status: 'complete',
+            stepResults: [{ completedAt: '2026-06-11T10:06:00.000Z', status: 'complete', step: '写入审批队列' }],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '从链接启动',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [
+              {
+                actorId: 'member-sales-owner',
+                channelId: 'channel-sales',
+                createdAt: '2026-06-11T10:05:00.000Z',
+                id: 'workflow-draft-channel-sales-link',
+                sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+                status: 'published',
+                steps: ['筛选频道消息', '写入审批队列'],
+                title: 'B2C业务 工作流程草稿',
+                trigger: '从链接启动',
+                updatedAt: '2026-06-11T10:05:00.000Z',
+              },
+            ],
+            channelWorkflowRuns: [
+              {
+                actorId: 'member-sales-owner',
+                channelId: 'channel-sales',
+                draftId: 'workflow-draft-channel-sales-link',
+                id: 'workflow-run-channel-sales-link-1',
+                retryAvailable: false,
+                retryCount: 0,
+                sourceRefs: ['channel:channel-sales', 'channel-workflow-link:workflow-draft-channel-sales-link'],
+                startedAt: '2026-06-11T10:06:00.000Z',
+                status: 'complete',
+                stepResults: [{ completedAt: '2026-06-11T10:06:00.000Z', status: 'complete', step: '写入审批队列' }],
+                title: 'B2C业务 工作流程草稿',
+                trigger: '从链接启动',
+              },
+            ],
+          },
+        });
+      }
+
       if (url.endsWith('/api/health')) {
         return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
       }
@@ -531,6 +646,10 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    const workflowNameInput = within(builderWorkspace).getByRole('textbox', { name: '工作流程名称' });
+    expect((workflowNameInput as HTMLInputElement).value).toBe('B2C业务 工作流程草稿');
+    await userEvent.clear(workflowNameInput);
+    await userEvent.type(workflowNameInput, '每日洞察发布');
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
     const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
     expect(within(publishModal).getByText('发布前检查')).toBeTruthy();
@@ -546,11 +665,29 @@ describe('App Slack workflow builder and huddle integration', () => {
           (request) =>
             request.method === 'POST' &&
             request.url.endsWith('/workflow-drafts') &&
-            (request.body as { status?: string } | undefined)?.status === 'published',
+            (request.body as { status?: string; title?: string } | undefined)?.status === 'published' &&
+            (request.body as { status?: string; title?: string } | undefined)?.title === '每日洞察发布',
         ),
       ).toBe(true);
     });
     expect(within(builderWorkspace).getByText('发布审核已提交')).toBeTruthy();
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '启动工作流程链接' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/workflow-links/workflow-draft-channel-sales-link/runs') &&
+            (request.body as { actorId?: string; sourceRefs?: string[] } | undefined)?.actorId === 'member-sales-owner' &&
+            (request.body as { actorId?: string; sourceRefs?: string[] } | undefined)?.sourceRefs?.includes(
+              'channel-workflow-draft:workflow-draft-channel-sales-link',
+            ),
+        ),
+      ).toBe(true);
+    });
+    expect(within(builderWorkspace).getByText('链接启动已记录')).toBeTruthy();
   }, 10000);
 
   it('configures Slack-style send message steps with variables and buttons before saving a draft', async () => {
@@ -674,6 +811,105 @@ describe('App Slack workflow builder and huddle integration', () => {
     });
   }, 10000);
 
+  it('offers trigger payload variables inside send-message steps for message-posted workflows', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-event-message-variables');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T16:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-event-message-variables/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-event-message-variables/channels/channel-sales/workflow-drafts',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-draft-message-event-variable',
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: 'workflow-draft-channel-sales-message-event-variable',
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人保存 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-13T16:05:00.000Z',
+          },
+          draft: {
+            id: 'workflow-draft-channel-sales-message-event-variable',
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-13T16:05:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'draft',
+            steps: ['筛选频道消息', '写入审批队列', '向频道发送消息：原消息'],
+            stepDetails: [],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '消息发布',
+            updatedAt: '2026-06-13T16:05:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '消息发布' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));
+
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), '原消息：');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：消息正文' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        stepDetails: [
+          {
+            config: {
+              message: '原消息：{{event.message_text}}',
+              variables: ['event.message_text'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        trigger: '消息发布',
+      });
+    });
+  }, 10000);
+
   it('configures workflow agent orchestration steps before saving a draft', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-step');
@@ -781,6 +1017,152 @@ describe('App Slack workflow builder and huddle integration', () => {
         ],
         steps: ['筛选频道消息', '写入审批队列', '调用 Agent：市场分析 Agent'],
         trigger: '从链接启动',
+      });
+    });
+  }, 10000);
+
+  it('offers Agent and checkpoint variables inside send-message steps after prior nodes', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-message-variables');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T17:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-agent-message-variables/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-agent-message-variables/channels/channel-sales/workflow-drafts',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-draft-agent-message-variable',
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: 'workflow-draft-channel-sales-agent-message-variable',
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人保存 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-13T17:05:00.000Z',
+          },
+          draft: {
+            id: 'workflow-draft-channel-sales-agent-message-variable',
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-13T17:05:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'draft',
+            steps: [
+              '筛选频道消息',
+              '写入审批队列',
+              '调用 Agent：市场分析 Agent',
+              '人工确认：审阅 Agent 输出',
+              '收集 Agent 评价',
+              '向频道发送消息：Agent 输出',
+            ],
+            stepDetails: [],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '从链接启动',
+            updatedAt: '2026-06-13T17:05:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const agentStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(agentStepPicker).getByRole('button', { name: /调用 Agent/ }));
+    const agentStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    await userEvent.click(within(agentStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const checkpointStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(checkpointStepPicker).getByRole('button', { name: /人工确认/ }));
+    const checkpointStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    await userEvent.click(within(checkpointStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const evaluationStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(evaluationStepPicker).getByRole('button', { name: /收集 Agent 评价/ }));
+    const evaluationStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    await userEvent.click(within(evaluationStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const messageStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(messageStepPicker).getByRole('button', { name: /向频道发送消息/ }));
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), 'Agent 输出：');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Agent 输出摘要' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Checkpoint 决策' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：Agent 管理回执摘要' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        stepDetails: [
+          expect.objectContaining({
+            label: '调用 Agent',
+            type: 'agent_caller',
+          }),
+          expect.objectContaining({
+            label: '人工确认',
+            type: 'human_checkpoint',
+          }),
+          expect.objectContaining({
+            label: '收集 Agent 评价',
+            type: 'evaluation_collector',
+          }),
+          {
+            config: {
+              message:
+                'Agent 输出：{{agent.output_summary}} / {{checkpoint.decision}} / {{agent_management.result_summary}}',
+              variables: ['agent.output_summary', 'checkpoint.decision', 'agent_management.result_summary'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: [
+          '筛选频道消息',
+          '写入审批队列',
+          '调用 Agent：市场分析 Agent',
+          '人工确认：审阅 Agent 输出',
+          '收集 Agent 评价',
+          '向频道发送消息：Agent 输出',
+        ],
       });
     });
   }, 10000);

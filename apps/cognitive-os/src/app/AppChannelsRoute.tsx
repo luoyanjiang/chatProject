@@ -140,6 +140,7 @@ export function AppChannelsRoute({
           status?: ChannelWorkflowDraft['status'];
           stepDetails?: ChannelWorkflowStepDetail[];
           steps: string[];
+          title?: string;
           trigger: string;
         }) => {
           const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
@@ -148,6 +149,7 @@ export function AppChannelsRoute({
             status: draft.status,
             stepDetails: draft.stepDetails,
             steps: draft.steps,
+            title: draft.title,
             trigger: draft.trigger,
           });
           snapshotState.applySnapshotToState(response.snapshot);
@@ -159,6 +161,16 @@ export function AppChannelsRoute({
           const response = await commandApi.recordChannelWorkflowRun(channelWorkspace.channel.id, draftId, {
             actorId: workflowDraftActor.id,
             status,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleRunWorkflowLink =
+    commandApi && workflowDraftActor
+      ? async (draftId: string) => {
+          const response = await commandApi.runChannelWorkflowLink(channelWorkspace.channel.id, draftId, {
+            actorId: workflowDraftActor.id,
+            sourceRefs: [`channel:${channelWorkspace.channel.id}`, `channel-workflow-draft:${draftId}`],
           });
           snapshotState.applySnapshotToState(response.snapshot);
         }
@@ -273,9 +285,10 @@ export function AppChannelsRoute({
         onClose={onCloseChannelToolDraft}
         onCollectAgentEvaluation={handleCollectWorkflowAgentEvaluation}
         onDecideCheckpoint={handleDecideWorkflowCheckpoint}
-        onRecordRun={handleRecordWorkflowRun}
-        onRetryRun={handleRetryWorkflowRun}
-        onRunAgentStep={handleRunWorkflowAgentStep}
+      onRecordRun={handleRecordWorkflowRun}
+      onRetryRun={handleRetryWorkflowRun}
+      onRunWorkflowLink={handleRunWorkflowLink}
+      onRunAgentStep={handleRunWorkflowAgentStep}
         onSubmitFormResponse={handleSubmitWorkflowFormResponse}
         onSaveDraft={handleSaveWorkflowDraft}
       />

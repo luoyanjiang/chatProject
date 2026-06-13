@@ -260,12 +260,29 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 `action_request` / `agent_management_submission` 外部路由生成 queued workflow outbox receipt 和 `channel_workflow.external_action_submitted`，不直接修改 OntoCore、DeliveryHub、外部项目工具或 Agent 管理系统真值。
 - 已支持外部动作步骤进入 `waiting_external_receipt`，外部回执 accepted / rejected / needs_changes 会更新对应 step 和 run 状态；operations 重放失败的 `ChannelWorkflowRun` 外部 outbox 时会把本地 run 恢复为 `in_progress` 并继续等待回执。
 - 已支持 Workflow Builder 独立连接器步骤入口，当前 Jira 连接器步骤会保存为 `external_action_request`，运行时生成 SignalHub 本地 queued outbox receipt 并等待外部连接器回执，不直接写入项目系统真值。
+- 已支持外部回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `external.status`、`external.target_system`、`external.operation`、`external.record_id`、`external.result_summary`、`external.url` 和 `external.receipt_id`，并继续执行后续频道消息；Workflow Builder 消息配置会在存在外部动作步骤时显示这些变量按钮。
+- 已支持 Agent-management 回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `agent_management.status`、`agent_management.proposal_id`、`agent_management.result_summary`、`agent_management.url` 和 `agent_management.receipt_id`，并且 send-message effect 不会越过未完成的 checkpoint、表单、评价或外部动作节点提前执行。
 - 已支持 Workflow Builder `工具 / 添加分支` 入口，条件分支保存为 `condition_branch`，运行创建时根据 `inputVariables` 计算命中情况并把未激活路径标记为 `skipped`，审计记录分支决策。
-- 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 `once` / `daily` / `weekly` 轻量调度规则到草稿 `schedule`。
+- 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则和 `skipDates` 异常日期策略。
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行。
 - 已支持 scheduled runner 执行已实现的步骤效果：到期的 `send_message` 步骤会生成频道消息和审计 source refs，独立连接器步骤会生成 queued 外部回执并等待连接器回执。
+- 已支持 Workflow Builder 命名工作流：草稿保存请求可携带 `title`，同一频道可以保存多个相同触发器的不同标题工作流；未传 `title` 的旧调用保持原草稿 ID 兼容。
+- 已支持后端 link runner：`POST /api/workspaces/:workspaceId/channels/:channelId/workflow-links/:workflowLinkId/runs` 会在频道成员点击已发布的 `从链接启动` 工作流链接时幂等执行对应草稿，并用 link click sourceRef 防止重复生成工作流输出。
+- 已支持 Workflow Builder UI 在发布后的 `从链接启动` 草稿上调用 link runner，频道路由会把 link run 返回的 snapshot 写回当前工作区。
+- 已支持后端 event runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-event` 会按 `trigger + eventId` 幂等执行已发布的非时间表工作流草稿，覆盖消息发布、成员加入频道、表情回应和 List 更新这类 Slack 式自动触发入口，并保留事件 source refs。
+- 已支持后端 webhook runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-webhook` 会按 `webhookId + eventId` 幂等执行已发布的 `Webhook` / `Webhook 传入` 工作流草稿，外部系统重试不会重复生成工作流输出。
+- 已支持 webhook / event / link / scheduled runner 把运行期 `inputVariables` 持久化到 `ChannelWorkflowRun`，并在 `send_message` 步骤中替换 `{{webhook.source}}`、`{{trigger.priority}}`、`{{event.message_id}}` 这类点路径变量。
+- 已支持真实频道消息创建后自动穿透频道内已发布的 `消息发布` 工作流，使用 `message:{messageId}:created` 作为事件幂等键，避免同一条消息重放时重复生成工作流输出。
+- 已支持 `消息发布` 自动触发器向后续步骤提供 `event.message_author_name` 和 `event.message_text`，可在 `send_message` 模板里直接引用原消息上下文。
+- 已支持真实频道表情添加后自动穿透频道内已发布的 `当有人使用表情回应` 工作流，移除表情只更新消息和审计，不启动工作流。
+- 已支持频道邀请被接受后自动穿透频道内已发布的 `成员加入频道` 工作流，拒绝或撤销邀请只更新成员状态和审计，不启动工作流。
+- 已支持 `PATCH /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/:itemId` 更新频道 List item，并自动穿透频道内已发布的 `List 项更新` 工作流；同一 `idempotency-key` 重放不会重复生成工作流输出。
+- 已支持表情回应、成员加入和 List 更新自动触发器向后续步骤提供可读事件变量，包括原消息文本、回应人名、成员名/角色、List item 标题、状态和变更字段。
+- 已支持 Workflow Builder `send_message` 配置按当前触发器展示可插入的 payload 变量，用户可直接插入 `event.message_text`、`event.list_item_title`、`event.member_name`、`event.reaction_label`、`webhook.source` 等后端可执行变量。
+- 已支持 Agent 节点完成后把 `agent.output_summary`、`agent.run_id`、`agent.actor`、`agent.status` 等 SignalHub 本地投影变量写入工作流 run，并自动继续执行后续 `send_message` 步骤；Workflow Builder UI 会在已有 Agent 节点时展示这些变量。
+- 已支持人工 checkpoint 决策把 `checkpoint.decision`、`checkpoint.comment`、`checkpoint.reviewer` 等本地投影变量写入工作流 run，并在批准后继续执行后续 `send_message` 步骤；幂等重放会返回同一批生成消息。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
-- 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、异常日期/节假日策略，以及任意嵌套条件分支图的可视化编辑。
+- 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、节假日规则集，以及任意嵌套条件分支图的可视化编辑。
 
 ## 11. P1 Huddle / 会议沉淀
 
