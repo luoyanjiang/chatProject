@@ -9847,9 +9847,11 @@ export function createCognitiveOsBackendService(
                 inputVariables: {
                   'event.channel_id': channelId,
                   'event.message_id': message.id,
+                  'event.message_text': message.content,
                   'event.reaction_key': reactionKey,
                   'event.reaction_label': reactionLabel,
                   'event.reactor_id': actor.id,
+                  'event.reactor_name': actor.name,
                 },
                 now,
                 snapshot: reactionEventSnapshot,
@@ -14164,6 +14166,7 @@ export function createCognitiveOsBackendService(
                   'event.changed_field_ids': Object.keys(fieldValuePatch).join(','),
                   'event.list_id': listId,
                   'event.list_item_id': itemId,
+                  'event.list_item_title': responseItem.title,
                   'event.status': responseItem.status,
                 },
                 now,
@@ -15171,6 +15174,7 @@ export function createCognitiveOsBackendService(
                 inputVariables: {
                   'event.channel_id': channelId,
                   'event.member_id': result.member.id,
+                  'event.member_name': result.member.name,
                   'event.member_role': result.member.role,
                 },
                 now,

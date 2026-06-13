@@ -4654,8 +4654,8 @@ describe('cognitive os backend service', () => {
         stepDetails: [
           {
             config: {
-              message: '欢迎新成员：{{channel_name}} / {{trigger_user}}',
-              variables: ['channel_name', 'trigger_user'],
+              message: '欢迎新成员：{{event.member_name}} / {{event.member_role}}',
+              variables: ['event.member_name', 'event.member_role'],
             },
             id: 'step-send-member-joined-alert',
             label: '向频道发送消息',
@@ -4717,9 +4717,13 @@ describe('cognitive os backend service', () => {
         `channel-member:${invitedPayload.member.id}`,
       ]),
     );
+    expect(acceptedPayload.workflowEvent?.runs[0].inputVariables).toMatchObject({
+      'event.member_name': '运营负责人',
+      'event.member_role': '运营协同',
+    });
     expect(acceptedPayload.workflowEvent?.createdMessages[0]).toMatchObject({
       authorName: '运营负责人',
-      content: '欢迎新成员：B2C / 运营负责人',
+      content: '欢迎新成员：运营负责人 / 运营协同',
     });
     expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
@@ -5055,8 +5059,8 @@ describe('cognitive os backend service', () => {
         stepDetails: [
           {
             config: {
-              message: '收到表情回应：{{channel_name}} / {{trigger_user}}',
-              variables: ['channel_name', 'trigger_user'],
+              message: '收到表情回应：{{event.reactor_name}} / {{event.reaction_label}} / {{event.message_text}}',
+              variables: ['event.reactor_name', 'event.reaction_label', 'event.message_text'],
             },
             id: 'step-send-reaction-alert',
             label: '向频道发送消息',
@@ -5099,9 +5103,14 @@ describe('cognitive os backend service', () => {
         'channel-reaction:🎉',
       ]),
     );
+    expect(addedPayload.workflowEvent?.runs[0].inputVariables).toMatchObject({
+      'event.message_text': targetMessage.content,
+      'event.reaction_label': '庆祝',
+      'event.reactor_name': '销售负责人',
+    });
     expect(addedPayload.workflowEvent?.createdMessages[0]).toMatchObject({
       authorName: '销售负责人',
-      content: '收到表情回应：B2C / 销售负责人',
+      content: `收到表情回应：销售负责人 / 庆祝 / ${targetMessage.content}`,
     });
 
     currentTime = '2026-06-12T15:11:00.000Z';
@@ -11776,8 +11785,8 @@ describe('cognitive os backend service', () => {
         stepDetails: [
           {
             config: {
-              message: 'List 项已更新：{{channel_name}} / {{trigger_user}}',
-              variables: ['channel_name', 'trigger_user'],
+              message: 'List 项已更新：{{event.list_item_title}} / {{event.status}} / {{event.changed_field_ids}}',
+              variables: ['event.list_item_title', 'event.status', 'event.changed_field_ids'],
             },
             id: 'step-send-list-item-updated-alert',
             label: '向频道发送消息',
@@ -11836,9 +11845,14 @@ describe('cognitive os backend service', () => {
         `channel-list-item:${createItemPayload.item.id}`,
       ]),
     );
+    expect(updatePayload.workflowEvent?.runs[0].inputVariables).toMatchObject({
+      'event.changed_field_ids': 'metric',
+      'event.list_item_title': '预算 ROI 证明链路实验',
+      'event.status': 'in_progress',
+    });
     expect(updatePayload.workflowEvent?.createdMessages[0]).toMatchObject({
       authorName: '销售负责人',
-      content: 'List 项已更新：B2C / 销售负责人',
+      content: 'List 项已更新：预算 ROI 证明链路实验 / in_progress / metric',
     });
 
     currentTime = '2026-06-13T10:11:00.000Z';
