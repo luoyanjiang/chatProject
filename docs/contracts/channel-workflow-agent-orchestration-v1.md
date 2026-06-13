@@ -258,6 +258,28 @@ Mapping rule: if any step is `awaiting_user_action`, the run is `awaiting_user_a
 
 The generated API contract should expose these only when implemented. Until then this document is the implementation contract.
 
+### Save Workflow Drafts
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-drafts
+```
+
+Request body additions:
+
+```json
+{
+  "title": "每日洞察发布",
+  "trigger": "从链接启动",
+  "steps": ["从链接启动", "向频道发送消息"]
+}
+```
+
+Rules:
+
+- `title` is optional for backwards compatibility. If omitted, SignalHub keeps the legacy channel-scoped draft title and id shape for existing Workflow Builder callers.
+- If `title` is present, the draft identity includes both `title` and `trigger`, so one channel can hold multiple published workflows with the same trigger.
+- Link runner callers should use the returned `ChannelWorkflowDraft.id` as `workflowLinkId`.
+
 ### Run Link Workflows
 
 ```text

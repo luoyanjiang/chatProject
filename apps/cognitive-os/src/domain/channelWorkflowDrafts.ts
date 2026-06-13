@@ -1061,6 +1061,7 @@ export function buildChannelWorkflowDraftSave({
   status,
   stepDetails,
   steps,
+  title,
   trigger,
 }: {
   actor: ChannelMember;
@@ -1071,10 +1072,12 @@ export function buildChannelWorkflowDraftSave({
   status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
+  title?: string;
   trigger: string;
 }): { auditEvent: AuditEvent; draft: ChannelWorkflowDraft } {
   const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
   const normalizedTrigger = trigger.trim() || '来自快捷方式';
+  const normalizedTitle = title?.trim() || `${channel.name} 工作流程草稿`;
   const normalizedSchedule =
     normalizedTrigger === '按时间表' ? normalizeChannelWorkflowScheduleConfig(schedule) : undefined;
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
@@ -1082,7 +1085,9 @@ export function buildChannelWorkflowDraftSave({
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
   const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
-  const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
+  const draftId = title?.trim()
+    ? `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTitle)}-${compactDraftIdPart(normalizedTrigger)}`
+    : `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
   const normalizedStatus: ChannelWorkflowDraft['status'] = status === 'published' ? 'published' : 'draft';
   const draft: ChannelWorkflowDraft = {
@@ -1095,7 +1100,7 @@ export function buildChannelWorkflowDraftSave({
     status: normalizedStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
-    title: `${channel.name} 工作流程草稿`,
+    title: normalizedTitle,
     trigger: normalizedTrigger,
     updatedAt: now,
   };

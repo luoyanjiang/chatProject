@@ -560,6 +560,10 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    const workflowNameInput = within(builderWorkspace).getByRole('textbox', { name: '工作流程名称' });
+    expect((workflowNameInput as HTMLInputElement).value).toBe('B2C业务 工作流程草稿');
+    await userEvent.clear(workflowNameInput);
+    await userEvent.type(workflowNameInput, '每日洞察发布');
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
     const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
     expect(within(publishModal).getByText('发布前检查')).toBeTruthy();
@@ -575,7 +579,8 @@ describe('App Slack workflow builder and huddle integration', () => {
           (request) =>
             request.method === 'POST' &&
             request.url.endsWith('/workflow-drafts') &&
-            (request.body as { status?: string } | undefined)?.status === 'published',
+            (request.body as { status?: string; title?: string } | undefined)?.status === 'published' &&
+            (request.body as { status?: string; title?: string } | undefined)?.title === '每日洞察发布',
         ),
       ).toBe(true);
     });

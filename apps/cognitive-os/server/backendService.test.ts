@@ -12024,6 +12024,69 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe('published');
   });
 
+  it('persists multiple named Workflow Builder drafts with the same trigger in one channel', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T13:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-named-drafts': snapshot,
+      },
+      now: () => '2026-06-13T13:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-13T13:05:00.000Z',
+    });
+
+    const dailyInsightResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-named-drafts/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        steps: ['从链接启动', '向频道发送消息'],
+        title: '每日洞察发布',
+        trigger: '从链接启动',
+      }),
+    );
+    const opportunityIntakeResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-named-drafts/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        steps: ['从链接启动', '写入审批队列'],
+        title: '机会接收',
+        trigger: '从链接启动',
+      }),
+    );
+    const dailyInsightPayload = await readJson<{
+      draft: { id: string; title: string; trigger: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(dailyInsightResponse);
+    const opportunityIntakePayload = await readJson<{
+      draft: { id: string; title: string; trigger: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(opportunityIntakeResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-named-drafts');
+
+    expect(dailyInsightResponse.status).toBe(200);
+    expect(opportunityIntakeResponse.status).toBe(200);
+    expect(dailyInsightPayload.draft).toMatchObject({
+      title: '每日洞察发布',
+      trigger: '从链接启动',
+    });
+    expect(opportunityIntakePayload.draft).toMatchObject({
+      title: '机会接收',
+      trigger: '从链接启动',
+    });
+    expect(dailyInsightPayload.draft.id).not.toBe(opportunityIntakePayload.draft.id);
+    expect(opportunityIntakePayload.snapshot.channelWorkflowDrafts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: dailyInsightPayload.draft.id, title: '每日洞察发布' }),
+        expect.objectContaining({ id: opportunityIntakePayload.draft.id, title: '机会接收' }),
+      ]),
+    );
+    expect(
+      persisted.channelWorkflowDrafts.filter((draft) => draft.channelId === 'channel-sales' && draft.trigger === '从链接启动'),
+    ).toHaveLength(2);
+  });
+
   it('persists context projections, agent proposals, and personal agent submission receipts locally', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
     const store = new MemoryWorkspaceStore({

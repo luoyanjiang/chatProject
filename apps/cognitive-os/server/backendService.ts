@@ -10534,6 +10534,7 @@ export function createCognitiveOsBackendService(
           status?: string;
           stepDetails?: unknown;
           steps?: unknown;
+          title?: string;
           trigger?: string;
         }>(request);
 
@@ -10607,6 +10608,7 @@ export function createCognitiveOsBackendService(
           status: body.status === 'published' ? 'published' : 'draft',
           stepDetails,
           steps,
+          title: body.title,
           trigger: body.trigger,
         });
         const nextSnapshot = await store.putSnapshot(workspaceId, {

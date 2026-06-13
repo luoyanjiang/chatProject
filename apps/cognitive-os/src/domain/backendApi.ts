@@ -837,6 +837,7 @@ export interface CognitiveOsBackendCommandApi {
       status?: ChannelWorkflowDraft['status'];
       stepDetails?: ChannelWorkflowStepDetail[];
       steps: string[];
+      title?: string;
       trigger: string;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowDraftResponse>;

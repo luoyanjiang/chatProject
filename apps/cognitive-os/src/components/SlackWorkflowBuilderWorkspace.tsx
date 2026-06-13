@@ -345,6 +345,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
     schedule?: ChannelWorkflowScheduleConfig;
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
+    title?: string;
     trigger: string;
   }) => Promise<void> | void;
 }
@@ -369,6 +370,7 @@ export function SlackWorkflowBuilderWorkspace({
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
+  const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(`${channelName} 工作流程草稿`);
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
@@ -1033,6 +1035,7 @@ export function SlackWorkflowBuilderWorkspace({
         status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
+        title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
       }),
     )
@@ -1048,6 +1051,7 @@ export function SlackWorkflowBuilderWorkspace({
         status: 'published',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
+        title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
       }),
     )
@@ -2632,6 +2636,20 @@ export function SlackWorkflowBuilderWorkspace({
         </header>
         {activeWorkflowBuilderView === 'activity' ? renderWorkflowActivityLog() : (
           <div className="slack-workflow-builder-canvas">
+            <section className="slack-workflow-builder-card" aria-label="工作流程名称">
+              <div className="slack-workflow-builder-card-heading">
+                <span>名称</span>
+                <h2>工作流程名称</h2>
+              </div>
+              <label className="slack-workflow-form-field">
+                <span>名称</span>
+                <input
+                  aria-label="工作流程名称"
+                  onChange={(event) => setWorkflowBuilderTitle(event.target.value)}
+                  value={workflowBuilderTitle}
+                />
+              </label>
+            </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
               <div className="slack-workflow-builder-card-heading">
                 <span>触发器</span>

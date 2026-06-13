@@ -140,6 +140,7 @@ export function AppChannelsRoute({
           status?: ChannelWorkflowDraft['status'];
           stepDetails?: ChannelWorkflowStepDetail[];
           steps: string[];
+          title?: string;
           trigger: string;
         }) => {
           const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
@@ -148,6 +149,7 @@ export function AppChannelsRoute({
             status: draft.status,
             stepDetails: draft.stepDetails,
             steps: draft.steps,
+            title: draft.title,
             trigger: draft.trigger,
           });
           snapshotState.applySnapshotToState(response.snapshot);
