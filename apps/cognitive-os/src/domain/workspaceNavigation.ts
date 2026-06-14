@@ -37,6 +37,7 @@ export type ChannelWorkspaceTabKey =
 
 export type ChannelToolKey = Extract<ChannelWorkspaceTabKey, 'canvas' | 'lists'>;
 export type ChannelToolDraftKey = 'folder' | 'workflow';
+export type ChannelRightPanelEntryKey = 'context';
 export type ChannelLifecycleStageKey = Exclude<
   ChannelWorkspaceTabKey,
   'discussion' | ChannelToolKey | 'governance'
@@ -112,6 +113,12 @@ export interface OrganizationScopeChannel {
 export interface ChannelScopeOption<TChannel extends OrganizationScopeChannel = OrganizationScopeChannel> {
   channel: TChannel;
   preference: UserChannelPreference;
+}
+
+export interface ChannelRightPanelEntry {
+  key: ChannelRightPanelEntryKey;
+  label: string;
+  description: string;
 }
 
 export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
@@ -190,6 +197,14 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     description: 'AI 角色、权限、跨频道推荐和高风险审批。',
     view: 'channels',
     smartLink: 'governance',
+  },
+];
+
+export const channelRightPanelEntries: ChannelRightPanelEntry[] = [
+  {
+    key: 'context',
+    label: '频道上下文',
+    description: '查看主题订阅、来源分组、上下文信号和本地快照草稿。',
   },
 ];
 

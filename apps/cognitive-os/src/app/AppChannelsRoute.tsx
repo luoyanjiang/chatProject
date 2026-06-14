@@ -335,6 +335,8 @@ export function AppChannelsRoute({
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
+      contextSignals={snapshotState.contextSignals}
+      contextSnapshots={snapshotState.contextSnapshots}
       setActiveSmartLink={handleChannelSmartLinkChange}
       summary={channelSummary}
       workspace={channelWorkspace}
