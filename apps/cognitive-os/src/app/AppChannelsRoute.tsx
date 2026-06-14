@@ -291,6 +291,7 @@ export function AppChannelsRoute({
         agentRuntimeRuns={snapshotState.agentRuntimeRuns}
         auditEvents={snapshotState.auditEvents}
         channelId={channelWorkspace.channel.id}
+        channelMembers={channelWorkspace.participants}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
         workflowOutboxItems={snapshotState.workflowOutboxItems}
         workflowDrafts={workflowDrafts}

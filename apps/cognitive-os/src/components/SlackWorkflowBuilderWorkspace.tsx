@@ -6,6 +6,7 @@ import {
   FileText,
   Hash,
   History,
+  LayoutDashboard,
   Link2,
   MessageSquare,
   PlayCircle,
@@ -26,6 +27,7 @@ import type {
   AuditEvent,
   ChannelWorkflowDraft,
   ChannelWorkflowHolidayCalendar,
+  ChannelMember,
   ChannelWorkflowRun,
   ChannelWorkflowRunStepStatus,
   ChannelWorkflowRunStatus,
@@ -39,6 +41,7 @@ import type {
 } from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import { PersonalAgentBuilderView } from './PersonalAgentBuilderView';
+import { SignalHubWorkflowDashboard } from './SignalHubWorkflowDashboard';
 
 const workflowBuilderTriggerOptions = [
   '从链接启动',
@@ -65,7 +68,7 @@ type WorkflowBuilderModal =
   | 'agent-checkpoint'
   | 'agent-evaluation'
   | null;
-type WorkflowBuilderView = 'workflow' | 'activity';
+type WorkflowBuilderView = 'workflow' | 'activity' | 'dashboard';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
@@ -442,6 +445,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   agentRuntimeRuns?: AgentRuntimeRun[];
   auditEvents?: AuditEvent[];
   channelId: string;
+  channelMembers?: ChannelMember[];
   channelName: string;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
@@ -501,6 +505,7 @@ export function SlackWorkflowBuilderWorkspace({
   agentRuntimeRuns = [],
   auditEvents = [],
   channelId,
+  channelMembers = [],
   channelName,
   workflowDrafts = [],
   workflowOutboxItems = [],
@@ -1282,6 +1287,22 @@ export function SlackWorkflowBuilderWorkspace({
         setWorkflowBuilderSaveStatus('发布审核已提交');
       })
       .catch(() => setWorkflowBuilderSaveStatus('发布审核提交失败，请稍后重试'));
+  };
+
+  const handleDisableWorkflowDraft = (draft: ChannelWorkflowDraft) => {
+    setWorkflowBuilderSaveStatus(`正在禁用 ${draft.title}...`);
+    Promise.resolve(
+      onSaveDraft?.({
+        ...(draft.schedule ? { schedule: draft.schedule } : {}),
+        status: 'disabled',
+        stepDetails: draft.stepDetails,
+        steps: draft.steps,
+        title: draft.title,
+        trigger: draft.trigger,
+      }),
+    )
+      .then(() => setWorkflowBuilderSaveStatus(`${draft.title} 已禁用`))
+      .catch(() => setWorkflowBuilderSaveStatus(`${draft.title} 禁用失败，请稍后重试`));
   };
 
   const handleGenerateWorkflowCandidate = () => {
@@ -3070,6 +3091,14 @@ export function SlackWorkflowBuilderWorkspace({
           <History size={16} aria-hidden="true" />
           活动日志
         </button>
+        <button
+          className={activeWorkflowBuilderView === 'dashboard' ? 'active' : undefined}
+          onClick={() => setActiveWorkflowBuilderView('dashboard')}
+          type="button"
+        >
+          <LayoutDashboard size={16} aria-hidden="true" />
+          仪表盘
+        </button>
         <button type="button">
           <Zap size={16} aria-hidden="true" />
           触发器
@@ -3099,6 +3128,15 @@ export function SlackWorkflowBuilderWorkspace({
               <button className="ghost-action compact-action" onClick={handleRecordWorkflowRun} type="button">
                 <PlayCircle size={14} aria-hidden="true" />
                 测试运行
+              </button>
+            ) : activeWorkflowBuilderView === 'dashboard' ? (
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderView('workflow')}
+                type="button"
+              >
+                <Workflow size={14} aria-hidden="true" />
+                打开构建器
               </button>
             ) : (
               <>
@@ -3154,7 +3192,20 @@ export function SlackWorkflowBuilderWorkspace({
             </button>
           </div>
         </header>
-        {activeWorkflowBuilderView === 'activity' ? renderWorkflowActivityLog() : (
+        {activeWorkflowBuilderView === 'activity' ? (
+          renderWorkflowActivityLog()
+        ) : activeWorkflowBuilderView === 'dashboard' ? (
+          <SignalHubWorkflowDashboard
+            auditEvents={auditEvents}
+            channelMembers={channelMembers}
+            workflowDrafts={workflowDrafts}
+            workflowOutboxItems={workflowOutboxItems}
+            workflowRuns={workflowRuns}
+            onDisableWorkflow={handleDisableWorkflowDraft}
+            onOpenBuilder={() => setActiveWorkflowBuilderView('workflow')}
+            onOpenRunActivity={() => setActiveWorkflowBuilderView('activity')}
+          />
+        ) : (
           <div className="slack-workflow-builder-canvas">
             <section className="slack-workflow-builder-card" aria-label="工作流程名称">
               <div className="slack-workflow-builder-card-heading">
