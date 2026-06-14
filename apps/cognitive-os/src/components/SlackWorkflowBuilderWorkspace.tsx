@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { buildChannelWorkflowSchedulePreviewTicks } from '../domain/channelWorkflowDrafts';
 import type {
   AgentRuntimeRun,
   AuditEvent,
@@ -188,6 +189,14 @@ const workflowBuilderScheduleWeekdays = [
 ] as const;
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
+
+const formatWorkflowSchedulePreviewTick = (value: string) => {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? value
+    : `${date.toISOString().slice(0, 10)} ${date.toISOString().slice(11, 16)}`;
+};
 
 const workflowBuilderTriggerRows = [
   {
@@ -842,6 +851,11 @@ export function SlackWorkflowBuilderWorkspace({
 
     return scheduleParts.join(' · ');
   };
+
+  const workflowSchedulePreviewConfig = buildWorkflowScheduleConfig();
+  const workflowSchedulePreviewTicks = buildChannelWorkflowSchedulePreviewTicks(workflowSchedulePreviewConfig, {
+    limit: 3,
+  });
 
   const handleSaveScheduleTrigger = () => {
     const schedule = buildWorkflowScheduleConfig();
@@ -1953,6 +1967,18 @@ export function SlackWorkflowBuilderWorkspace({
                       </div>
                     ) : null}
                   </fieldset>
+                </div>
+                <div className="slack-workflow-schedule-preview" aria-label="预览运行时间">
+                  <span>预览运行时间</span>
+                  <div className="slack-workflow-schedule-preview-list">
+                    {workflowSchedulePreviewTicks.length > 0 ? (
+                      workflowSchedulePreviewTicks.map((tick) => (
+                        <code key={tick}>{formatWorkflowSchedulePreviewTick(tick)}</code>
+                      ))
+                    ) : (
+                      <small>暂无匹配运行时间</small>
+                    )}
+                  </div>
                 </div>
               </section>
               <section className="slack-workflow-detail-card">

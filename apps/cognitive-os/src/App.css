@@ -4890,6 +4890,34 @@
   padding: 5px 9px;
 }
 
+.slack-workflow-schedule-preview {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.slack-workflow-schedule-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.slack-workflow-schedule-preview-list code,
+.slack-workflow-schedule-preview-list small {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  border: 1px solid #cad8e6;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 760;
+  padding: 4px 8px;
+}
+
 .slack-workflow-schedule-grid input,
 .slack-workflow-schedule-grid select {
   min-width: 0;
