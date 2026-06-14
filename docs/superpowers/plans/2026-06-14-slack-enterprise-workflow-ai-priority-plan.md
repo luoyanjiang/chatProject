@@ -1176,7 +1176,7 @@ git commit -m "Document workflow generation priority plan"
 **Files:**
 - No new files.
 
-- [ ] **Step 1: Run focused suites**
+- [x] **Step 1: Run focused suites**
 
 ```bash
 npm test -- src/domain/workflowGeneration.test.ts
@@ -1187,7 +1187,7 @@ npm test -- src/App.channelSuite.test.tsx -t "generated workflow|workflow manage
 
 Expected: PASS.
 
-- [ ] **Step 2: Run full verification**
+- [x] **Step 2: Run full verification**
 
 ```bash
 git diff --check
@@ -1198,7 +1198,7 @@ npm test
 
 Expected: PASS. The existing Vite chunk-size warning is non-blocking unless the generated bundle warning changes materially.
 
-- [ ] **Step 3: Merge to main and verify main**
+- [x] **Step 3: Merge to main and verify main**
 
 ```bash
 git checkout main
