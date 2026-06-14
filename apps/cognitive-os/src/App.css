@@ -4332,6 +4332,42 @@
   max-width: 980px;
 }
 
+.slack-workflow-dashboard-card {
+  max-width: 1080px;
+}
+
+.slack-workflow-dashboard-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.slack-workflow-dashboard-section {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-workflow-dashboard-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.slack-workflow-dashboard-section-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.slack-workflow-dashboard-section-heading span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
 .slack-workflow-activity-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5190,6 +5226,7 @@
 }
 
 .slack-workflow-form-field input,
+.slack-workflow-form-field select,
 .slack-workflow-form-field textarea {
   min-height: 38px;
   padding: 0 11px;
@@ -5208,6 +5245,7 @@
 }
 
 .slack-workflow-form-field input:focus-visible,
+.slack-workflow-form-field select:focus-visible,
 .slack-workflow-form-field textarea:focus-visible {
   border-color: #0f766e;
   outline: 3px solid rgb(15 118 110 / 0.14);

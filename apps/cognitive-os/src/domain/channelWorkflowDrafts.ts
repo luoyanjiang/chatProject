@@ -1378,7 +1378,14 @@ export function buildChannelWorkflowDraftSave({
     ? `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTitle)}-${compactDraftIdPart(normalizedTrigger)}`
     : `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
-  const normalizedStatus: ChannelWorkflowDraft['status'] = status === 'published' ? 'published' : 'draft';
+  const allowedDraftStatuses = new Set<ChannelWorkflowDraft['status']>([
+    'archived',
+    'disabled',
+    'draft',
+    'published',
+  ]);
+  const normalizedStatus: ChannelWorkflowDraft['status'] =
+    status && allowedDraftStatuses.has(status) ? status : 'draft';
   const draft: ChannelWorkflowDraft = {
     id: draftId,
     actorId: actor.id,
@@ -1434,7 +1441,9 @@ export function buildChannelWorkflowDraftSave({
     summary:
       normalizedStatus === 'published'
         ? `${actor.name}提交 ${channel.name} 工作流程发布审核。`
-        : `${actor.name}保存 ${channel.name} 工作流程草稿。`,
+        : normalizedStatus === 'disabled'
+          ? `${actor.name}禁用 ${normalizedTitle}。`
+          : `${actor.name}保存 ${channel.name} 工作流程草稿。`,
     targetId: draft.id,
     targetType: 'ChannelWorkflowDraft',
   };

@@ -12532,6 +12532,47 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe('published');
   });
 
+  it('persists Workflow Builder disabled status through the backend draft boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-disabled-status': snapshot,
+      },
+      now: () => '2026-06-14T09:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-disabled-status/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'disabled',
+        steps: ['筛选频道消息', '向频道发送消息'],
+        title: '每日销售摘要',
+        trigger: '按时间表',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { status?: string }; summary: string };
+      draft: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-disabled-status');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.status).toBe('disabled');
+    expect(payload.auditEvent.metadata).toMatchObject({
+      status: 'disabled',
+    });
+    expect(payload.auditEvent.summary).toContain('禁用 每日销售摘要');
+    expect(payload.snapshot.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe(
+      'disabled',
+    );
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe('disabled');
+  });
+
   it('persists multiple named Workflow Builder drafts with the same trigger in one channel', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-13T13:00:00.000Z');
     const store = new MemoryWorkspaceStore({

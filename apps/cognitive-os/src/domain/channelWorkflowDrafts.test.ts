@@ -47,6 +47,35 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
   });
 
+  it('preserves disabled Workflow Builder drafts for manager controls', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:10:00.000Z',
+      status: 'disabled',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+    });
+
+    expect(result.draft).toMatchObject({
+      status: 'disabled',
+      title: '每日销售摘要',
+      trigger: '按时间表',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      status: 'disabled',
+      trigger: '按时间表',
+    });
+    expect(result.auditEvent.summary).toContain('禁用 每日销售摘要');
+  });
+
   it('preserves a scheduled Workflow Builder trigger as executable schedule config', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

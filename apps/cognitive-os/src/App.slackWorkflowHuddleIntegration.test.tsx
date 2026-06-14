@@ -12,6 +12,204 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
   });
 
+const buildWorkflowDashboardFixture = (workspaceId: string) => {
+  const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+  const dailyDraft = {
+    actorId: 'member-sales-owner',
+    channelId: 'channel-sales',
+    createdAt: '2026-06-14T08:30:00.000Z',
+    id: 'workflow-draft-channel-sales-daily-digest',
+    schedule: {
+      frequency: 'daily',
+      interval: 1,
+      startAt: '2026-06-15T09:00:00.000Z',
+      timezone: 'Asia/Shanghai',
+    },
+    sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+    status: 'published',
+    stepDetails: [
+      {
+        config: {
+          message: '每日销售摘要：{{event.message_text}}',
+          sourceRefs: ['channel:channel-sales'],
+          variables: ['event.message_text'],
+        },
+        id: 'step-daily-send-message',
+        label: '向频道发送消息',
+        type: 'send_message',
+      },
+    ],
+    steps: ['筛选频道消息', '向频道发送消息'],
+    title: '每日销售摘要',
+    trigger: '按时间表',
+    updatedAt: '2026-06-14T08:40:00.000Z',
+  };
+  const webhookDraft = {
+    actorId: 'member-customer-success',
+    channelId: 'channel-sales',
+    createdAt: '2026-06-14T08:20:00.000Z',
+    id: 'workflow-draft-channel-sales-webhook-lead',
+    sourceRefs: ['channel:channel-sales', 'channel-member:member-customer-success'],
+    status: 'published',
+    steps: ['解析 Webhook', '创建线索提醒'],
+    title: 'Webhook 客户线索',
+    trigger: 'Webhook 传入',
+    updatedAt: '2026-06-14T08:25:00.000Z',
+  };
+  const failedRun = {
+    actorId: 'member-sales-owner',
+    channelId: 'channel-sales',
+    completedAt: '2026-06-14T09:01:30.000Z',
+    draftId: dailyDraft.id,
+    failureReason: 'Webhook 返回 500，未能写入审批队列。',
+    id: 'workflow-run-channel-sales-daily-failed',
+    retryAvailable: true,
+    retryCount: 0,
+    sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${dailyDraft.id}`],
+    startedAt: '2026-06-14T09:01:00.000Z',
+    status: 'workflow_error',
+    stepResults: [
+      { completedAt: '2026-06-14T09:01:10.000Z', status: 'complete', step: '筛选频道消息' },
+      { error: 'Webhook 返回 500，未能写入审批队列。', status: 'workflow_error', step: '向频道发送消息' },
+    ],
+    title: dailyDraft.title,
+    trigger: dailyDraft.trigger,
+  };
+  const waitingRun = {
+    actorId: 'member-customer-success',
+    channelId: 'channel-sales',
+    draftId: webhookDraft.id,
+    id: 'workflow-run-channel-sales-webhook-waiting',
+    retryAvailable: false,
+    retryCount: 0,
+    sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${webhookDraft.id}`],
+    startedAt: '2026-06-14T09:03:00.000Z',
+    status: 'in_progress',
+    stepResults: [
+      { completedAt: '2026-06-14T09:03:05.000Z', status: 'complete', step: '解析 Webhook' },
+      { status: 'waiting_external_receipt', step: '创建线索提醒' },
+    ],
+    title: webhookDraft.title,
+    trigger: webhookDraft.trigger,
+  };
+  const generationCandidateAuditEvent = {
+    action: 'channel_workflow.generation_candidate_created',
+    actor: '销售负责人',
+    createdAt: '2026-06-14T09:05:00.000Z',
+    id: 'audit-generation-candidate-dashboard',
+    metadata: {
+      candidate: {
+        id: 'generated-workflow-sales-digest',
+        modelRunId: 'model-run-dashboard-001',
+        prompt: '每天 9 点总结销售频道高优先级消息并发到频道。',
+        riskSummary: {
+          hasAgentSteps: false,
+          hasExternalActions: false,
+          highestRiskLevel: 'L1',
+          requiresHumanReview: false,
+        },
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-dashboard-001'],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        title: '每日销售风险摘要',
+        trigger: '按时间表',
+        validationIssues: [],
+      },
+    },
+    summary: '销售负责人生成 每日销售风险摘要 工作流程候选草稿。',
+    targetId: 'generated-workflow-sales-digest',
+    targetType: 'ChannelWorkflowGenerationCandidate',
+  };
+  const waitingOutboxItem = {
+    attempts: 0,
+    createdAt: '2026-06-14T09:03:10.000Z',
+    id: 'workflow-outbox-webhook-waiting',
+    idempotencyKey: 'workflow-outbox-webhook-waiting',
+    kind: 'external_action',
+    maxAttempts: 3,
+    payload: { operation: 'crm.lead.create' },
+    sourceId: waitingRun.id,
+    sourceType: 'ChannelWorkflowRun',
+    status: 'queued',
+    summary: '等待 CRM 线索创建回执。',
+    targetSystem: 'external-action',
+    updatedAt: '2026-06-14T09:03:10.000Z',
+  };
+  const baseSnapshot = {
+    ...snapshot,
+    auditEvents: [generationCandidateAuditEvent],
+    channelWorkflowDrafts: [dailyDraft, webhookDraft],
+    channelWorkflowRuns: [failedRun, waitingRun],
+    uiState: {
+      ...snapshot.uiState,
+      activeView: 'channels',
+      selectedChannelId: 'channel-sales',
+    },
+    workflowOutboxItems: [waitingOutboxItem],
+  };
+  let currentSnapshot = baseSnapshot;
+  const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ body, method, url });
+
+    if (url.endsWith(`/api/workspaces/${workspaceId}/snapshot`)) {
+      return jsonResponse(currentSnapshot);
+    }
+
+    if (
+      url.endsWith(`/api/workspaces/${workspaceId}/channels/channel-sales/workflow-drafts`) &&
+      method === 'POST'
+    ) {
+      const requestBody = body as {
+        schedule?: unknown;
+        status?: string;
+        stepDetails?: unknown[];
+        steps?: string[];
+        title?: string;
+        trigger?: string;
+      };
+      const updatedDraft = {
+        ...dailyDraft,
+        ...(requestBody.schedule ? { schedule: requestBody.schedule } : {}),
+        status: requestBody.status ?? dailyDraft.status,
+        stepDetails: requestBody.stepDetails ?? dailyDraft.stepDetails,
+        steps: requestBody.steps ?? dailyDraft.steps,
+        title: requestBody.title ?? dailyDraft.title,
+        trigger: requestBody.trigger ?? dailyDraft.trigger,
+        updatedAt: '2026-06-14T09:10:00.000Z',
+      };
+      currentSnapshot = {
+        ...currentSnapshot,
+        channelWorkflowDrafts: [updatedDraft, webhookDraft],
+      };
+
+      return jsonResponse({
+        auditEvent: {
+          action: 'channel_workflow.draft_saved',
+          actor: '销售负责人',
+          createdAt: '2026-06-14T09:10:00.000Z',
+          id: 'audit-channel-workflow-disable-daily',
+          summary: '销售负责人禁用 每日销售摘要。',
+          targetId: dailyDraft.id,
+          targetType: 'ChannelWorkflowDraft',
+        },
+        draft: updatedDraft,
+        snapshot: currentSnapshot,
+      });
+    }
+
+    if (url.endsWith('/api/health')) {
+      return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+    }
+
+    return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+  });
+
+  return { fetchMock, requests };
+};
+
 describe('App Slack workflow builder and huddle integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -334,6 +532,117 @@ describe('App Slack workflow builder and huddle integration', () => {
         trigger: '按时间表',
       });
     });
+  }, 10000);
+
+  it('filters workflows by owner trigger status and recent failure from the workflow dashboard', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-filter');
+    const { fetchMock } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-filter');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('负责人'), 'member-sales-owner');
+    await userEvent.selectOptions(within(dashboard).getByLabelText('触发器'), '按时间表');
+    await userEvent.selectOptions(within(dashboard).getByLabelText('状态'), 'failed');
+
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(savedWorkflows).queryByText('Webhook 客户线索')).toBeNull();
+  }, 10000);
+
+  it('shows generated workflow candidates separately from saved drafts in the workflow dashboard', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-candidates');
+    const { fetchMock } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-candidates');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const candidates = within(dashboard).getByRole('region', { name: '生成候选草稿' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(candidates).getByText('每日销售风险摘要')).toBeTruthy();
+    expect(within(candidates).getByText('model-run-dashboard-001')).toBeTruthy();
+    expect(within(candidates).getByText('校验问题 0')).toBeTruthy();
+    expect(within(candidates).getByText('风险 L1')).toBeTruthy();
+    expect(within(candidates).getByText('每天 9 点总结销售频道高优先级消息并发到频道。')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).queryByText('每日销售风险摘要')).toBeNull();
+  }, 10000);
+
+  it('allows workflow managers to disable a published workflow without deleting run history', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-managers-disable');
+    const { fetchMock, requests } = buildWorkflowDashboardFixture('ws-app-slack-workflow-managers-disable');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '禁用 每日销售摘要' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/workflow-drafts') &&
+            JSON.stringify(request.body).includes('"status":"disabled"') &&
+            JSON.stringify(request.body).includes('"title":"每日销售摘要"') &&
+            JSON.stringify(request.body).includes('"trigger":"按时间表"'),
+        ),
+      ).toBe(true);
+    });
+    expect(within(savedWorkflows).getByText('已禁用')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+  }, 10000);
+
+  it('opens failed workflow remediation from the workflow dashboard', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-remediation');
+    const { fetchMock } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-remediation');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '查看修复 每日销售摘要' }));
+    const remediationDialog = await screen.findByRole('dialog', { name: '工作流修复建议' });
+
+    expect(within(remediationDialog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(remediationDialog).getByText('workflow-run-channel-sales-daily-failed')).toBeTruthy();
+
+    await userEvent.click(within(remediationDialog).getByRole('button', { name: '打开活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+    expect(within(activityLog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
   }, 10000);
 
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {

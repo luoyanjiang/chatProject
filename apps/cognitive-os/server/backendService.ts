@@ -41,6 +41,7 @@ import type {
   ChannelPinnedItem,
   ChannelThread,
   ChannelWorkflowContextScope,
+  ChannelWorkflowDraft,
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
   CognitiveDiff,
@@ -10889,13 +10890,24 @@ export function createCognitiveOsBackendService(
         }
 
         const eventTime = now();
+        const allowedWorkflowDraftStatuses = new Set<ChannelWorkflowDraft['status']>([
+          'archived',
+          'disabled',
+          'draft',
+          'published',
+        ]);
+        const workflowDraftStatus =
+          typeof body.status === 'string' &&
+          allowedWorkflowDraftStatuses.has(body.status as ChannelWorkflowDraft['status'])
+            ? (body.status as ChannelWorkflowDraft['status'])
+            : 'draft';
         const { auditEvent, draft } = buildChannelWorkflowDraftSave({
           actor,
           channel,
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
           ...(body.schedule ? { schedule: body.schedule } : {}),
-          status: body.status === 'published' ? 'published' : 'draft',
+          status: workflowDraftStatus,
           stepDetails,
           steps,
           title: body.title,

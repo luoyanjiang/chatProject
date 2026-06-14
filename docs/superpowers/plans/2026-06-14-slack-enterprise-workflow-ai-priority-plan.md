@@ -1040,7 +1040,7 @@ git commit -m "Harden workflow reliability gates"
 - Modify: `apps/cognitive-os/src/app/AppChannelsRoute.tsx`
 - Modify: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 
-- [ ] **Step 1: Add dashboard tests**
+- [x] **Step 1: Add dashboard tests**
 
 Add tests:
 
@@ -1059,7 +1059,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "workflow dashboa
 
 Expected: FAIL because dashboard controls are not implemented.
 
-- [ ] **Step 2: Implement dashboard view**
+- [x] **Step 2: Implement dashboard view**
 
 `SignalHubWorkflowDashboard.tsx` should render:
 
@@ -1072,7 +1072,7 @@ Expected: FAIL because dashboard controls are not implemented.
 
 Generated candidates must show `modelRunId`, prompt excerpt, validation issue count, risk level, and apply/open action.
 
-- [ ] **Step 3: Commit dashboard slice**
+- [x] **Step 3: Commit dashboard slice**
 
 ```bash
 npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "workflow dashboard|workflow managers"

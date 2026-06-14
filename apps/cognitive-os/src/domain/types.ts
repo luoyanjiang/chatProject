@@ -296,7 +296,7 @@ export interface ChannelWorkflowDraft {
   schedule?: ChannelWorkflowScheduleConfig;
   steps: string[];
   stepDetails?: ChannelWorkflowStepDetail[];
-  status: 'draft' | 'published' | 'archived';
+  status: 'draft' | 'published' | 'disabled' | 'archived';
   sourceRefs: string[];
   actorId: string;
   createdAt: string;
