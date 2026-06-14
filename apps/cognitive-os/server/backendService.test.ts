@@ -12301,6 +12301,96 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.workflowOutboxItems.find((item) => item.id === approvalItem?.id)).toEqual(approvalItem);
   });
 
+  it('allows personal workflow drafts to read channels the actor can access without public approval', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-personal-workflow-read-scope': snapshot,
+      },
+      now: () => '2026-06-14T09:40:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-personal-workflow-read-scope/channels/channel-personal-member-sales-owner/workflow-drafts',
+        {
+          actorId: 'member-personal-sales-owner',
+          scope: {
+            kind: 'personal',
+            readChannelIds: ['channel-sales'],
+          },
+          status: 'published',
+          steps: ['读取 B2C 最新消息', '向个人频道发送消息'],
+          title: '我的 B2C 消息摘要',
+          trigger: '消息发布',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      draft: {
+        approval?: { status?: string };
+        scope?: { kind: string; readChannelIds?: string[]; requiredApproverRole?: string };
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-personal-workflow-read-scope');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.status).toBe('published');
+    expect(payload.draft.scope).toMatchObject({
+      kind: 'personal',
+      readChannelIds: ['channel-sales'],
+      requiredApproverRole: 'self',
+    });
+    expect(payload.draft.approval).toMatchObject({ status: 'not_required' });
+    expect(persisted.workflowOutboxItems.some((item) => item.sourceType === 'ChannelWorkflowDraft')).toBe(false);
+  });
+
+  it('rejects personal workflow drafts that try to read inaccessible channels', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-personal-workflow-read-denied': snapshot,
+      },
+      now: () => '2026-06-14T09:45:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-personal-workflow-read-denied/channels/channel-personal-member-sales-owner/workflow-drafts',
+        {
+          actorId: 'member-personal-sales-owner',
+          scope: {
+            kind: 'personal',
+            readChannelIds: ['channel-review'],
+          },
+          status: 'published',
+          steps: ['读取增长专项消息', '向个人频道发送消息'],
+          title: '我的增长专项摘要',
+          trigger: '消息发布',
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string; unauthorizedChannelIds: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-personal-workflow-read-denied');
+
+    expect(response.status).toBe(403);
+    expect(payload).toEqual({
+      error: 'Personal workflow read scope contains channels the actor cannot access.',
+      unauthorizedChannelIds: ['channel-review'],
+    });
+    expect(persisted.channelWorkflowDrafts).toEqual(snapshot.channelWorkflowDrafts);
+  });
+
   it('preserves workflow generation source refs when saving generated drafts through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const store = new MemoryWorkspaceStore({
@@ -15770,6 +15860,83 @@ describe('cognitive os backend service', () => {
     expect(replayPayload.runs).toEqual(payload.runs);
     expect(replayPayload.createdMessages).toEqual(payload.createdMessages);
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
+  it('runs personal workflow event triggers from read-only channels the actor can access', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:00:00.000Z');
+    let currentTime = '2026-06-15T09:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-personal-workflow-read-event-runner': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-personal-workflow-read-event-runner/channels/channel-personal-member-sales-owner/workflow-drafts',
+        {
+          actorId: 'member-personal-sales-owner',
+          scope: {
+            kind: 'personal',
+            readChannelIds: ['channel-sales'],
+          },
+          status: 'published',
+          stepDetails: [
+            {
+              config: {
+                message: '个人频道记录到 B2C 新消息：{{trigger_user}}',
+                sourceRefs: ['channel:channel-sales', 'channel:channel-personal-member-sales-owner'],
+                variables: ['trigger_user'],
+              },
+              id: 'step-personal-sales-message',
+              label: '向个人频道发送消息',
+              type: 'send_message',
+            },
+          ],
+          steps: ['读取 B2C 最新消息', '向个人频道发送消息'],
+          title: '我的 B2C 消息提醒',
+          trigger: '消息发布',
+        },
+      ),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-15T09:10:00.000Z';
+    const eventResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-personal-workflow-read-event-runner/channel-workflows/run-event', {
+        actorId: 'member-personal-sales-owner',
+        channelId: 'channel-sales',
+        eventId: 'message:message-price-gap:created',
+        eventSourceRefs: ['channel:channel-sales', 'channel-message:message-price-gap'],
+        inputVariables: {
+          'event.message_id': 'message-price-gap',
+        },
+        trigger: '消息发布',
+      }),
+    );
+    const payload = await readJson<{
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+    }>(eventResponse);
+
+    expect(eventResponse.status).toBe(200);
+    expect(payload.runs).toHaveLength(1);
+    expect(payload.runs[0]).toMatchObject({
+      actorId: 'member-personal-sales-owner',
+      channelId: 'channel-personal-member-sales-owner',
+      draftId: draftPayload.draft.id,
+      status: 'complete',
+    });
+    expect(payload.createdMessages[0]).toMatchObject({
+      channelId: 'channel-personal-member-sales-owner',
+      content: '个人频道记录到 B2C 新消息：销售负责人',
+      sourceRefs: expect.arrayContaining(['channel:channel-sales', 'channel-message:message-price-gap']),
+    });
   });
 
   it('executes published Workflow Builder webhook triggers idempotently from external POST events', async () => {

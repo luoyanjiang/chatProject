@@ -468,6 +468,16 @@ const getWorkflowTestRunStatus = (draft: ChannelWorkflowDraft): ChannelWorkflowR
 const isWorkflowDraftRunnable = (draft?: ChannelWorkflowDraft) =>
   draft?.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
 
+const parseWorkflowReadChannelIds = (value: string) =>
+  Array.from(
+    new Set(
+      value
+        .split(/[\s,，]+/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  );
+
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
@@ -556,6 +566,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(`${channelName} 工作流程草稿`);
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
   const [workflowBuilderScopeKind, setWorkflowBuilderScopeKind] = useState<ChannelWorkflowScopeKind>('channel');
+  const [workflowBuilderReadChannelIdsDraft, setWorkflowBuilderReadChannelIdsDraft] = useState('');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
@@ -987,12 +998,15 @@ export function SlackWorkflowBuilderWorkspace({
     selectedWorkflowBuilderTrigger === '按时间表' && workflowScheduleConfig ? { schedule: workflowScheduleConfig } : {};
 
   const getWorkflowDraftScopePayload = (): ChannelWorkflowScope => {
+    const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
+
     if (workflowBuilderScopeKind === 'personal') {
       return {
         approvalRequired: false,
         channelIds: [`personal-channel:${channelMembers.find((member) => member.kind === 'human')?.id ?? channelId}`],
         kind: 'personal',
         label: '个人频道内私有工作流',
+        readChannelIds,
         requiredApproverRole: 'self',
         visibility: 'private',
       };
@@ -1004,6 +1018,7 @@ export function SlackWorkflowBuilderWorkspace({
         channelIds: [channelId],
         kind: 'public',
         label: '跨频道公开工作流',
+        readChannelIds: [],
         requiredApproverRole: 'super_admin',
         visibility: 'workspace',
       };
@@ -1014,6 +1029,7 @@ export function SlackWorkflowBuilderWorkspace({
       channelIds: [channelId],
       kind: 'channel',
       label: `${channelName} 频道内工作流`,
+      readChannelIds: [],
       requiredApproverRole: 'channel_admin',
       visibility: 'channel',
     };
@@ -2548,6 +2564,7 @@ export function SlackWorkflowBuilderWorkspace({
       ).length;
       const hasHumanCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
       const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
+      const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -2585,6 +2602,9 @@ export function SlackWorkflowBuilderWorkspace({
                       ? '超级管理员审批'
                       : '频道管理员审批'}
                 </p>
+                {workflowBuilderScopeKind === 'personal' && readChannelIds.length > 0 ? (
+                  <p>只读频道：{readChannelIds.join('、')}</p>
+                ) : null}
               </section>
               <section className="slack-workflow-detail-card">
                 <span>治理边界</span>
@@ -3341,6 +3361,17 @@ export function SlackWorkflowBuilderWorkspace({
                     ? '公开跨频道，等待超级管理员审批'
                     : '当前频道，等待频道管理员审批'}
               </p>
+              {workflowBuilderScopeKind === 'personal' ? (
+                <label className="slack-workflow-form-field">
+                  <span>只读频道</span>
+                  <input
+                    aria-label="个人工作流只读频道"
+                    onChange={(event) => setWorkflowBuilderReadChannelIdsDraft(event.target.value)}
+                    placeholder="channel-sales"
+                    value={workflowBuilderReadChannelIdsDraft}
+                  />
+                </label>
+              ) : null}
             </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
               <div className="slack-workflow-builder-card-heading">

@@ -323,6 +323,7 @@ export function SignalHubWorkflowDashboard({
                           {draft.approval
                             ? `${approvalRoleLabelByRole[draft.approval.requiredApproverRole]} ${approvalStatusLabelByStatus[draft.approval.status]}`
                             : '频道管理员 待确认'}
+                          {draft.scope?.readChannelIds.length ? ` · 只读 ${draft.scope.readChannelIds.join('、')}` : ''}
                         </p>
                       ) : null}
                       {failedRun?.failureReason ? (

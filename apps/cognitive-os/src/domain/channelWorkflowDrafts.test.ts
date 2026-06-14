@@ -190,6 +190,44 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('keeps personal workflow effect private while allowing explicit read-only channel scope', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel =
+      snapshot.channels.find((item) => item.id === 'channel-personal-member-sales-owner') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-personal-sales-owner') ??
+      snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:40:00.000Z',
+      scope: {
+        kind: 'personal',
+        readChannelIds: ['channel-sales', 'channel-sales'],
+      },
+      status: 'published',
+      steps: ['读取 B2C 最新消息', '向个人频道发送消息'],
+      title: '我的 B2C 消息摘要',
+      trigger: '消息发布',
+    });
+
+    expect(result.draft.status).toBe('published');
+    expect(result.draft.scope).toMatchObject({
+      approvalRequired: false,
+      channelIds: ['personal-channel:member-personal-sales-owner'],
+      kind: 'personal',
+      readChannelIds: ['channel-sales'],
+      requiredApproverRole: 'self',
+      visibility: 'private',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      workflowReadChannelIds: ['channel-sales'],
+      workflowScopeKind: 'personal',
+    });
+  });
+
   it('preserves disabled Workflow Builder drafts for manager controls', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

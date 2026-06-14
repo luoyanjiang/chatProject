@@ -150,6 +150,8 @@ import {
   buildChannelWorkflowFormResponseMessageContent,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
+  channelWorkflowDraftCanObserveChannel,
+  findUnauthorizedChannelWorkflowReadChannelIds,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowDraftRunnable,
   isChannelWorkflowScheduleDue,
@@ -1187,7 +1189,7 @@ const runChannelWorkflowEventTriggers = async ({
       triggerSet.has(draft.trigger) &&
       draft.trigger !== '按时间表' &&
       (!draftIdSet || draftIdSet.has(draft.id)) &&
-      (!channelId || draft.channelId === channelId),
+      channelWorkflowDraftCanObserveChannel(draft, channelId),
   );
   const eventRefForDraft = (draftId: string) => `channel-workflow-event:${draftId}:${eventId}`;
   const existingRuns = triggeredDrafts.flatMap((draft) =>
@@ -9594,7 +9596,10 @@ export function createCognitiveOsBackendService(
             channels: snapshot.channels,
           };
           const hasMessagePostedWorkflow = messageEventSnapshot.channelWorkflowDrafts.some(
-            (draft) => isChannelWorkflowDraftRunnable(draft) && draft.channelId === channelId && draft.trigger === '消息发布',
+            (draft) =>
+              isChannelWorkflowDraftRunnable(draft) &&
+              channelWorkflowDraftCanObserveChannel(draft, channelId) &&
+              draft.trigger === '消息发布',
           );
           const workflowEvent = hasMessagePostedWorkflow
             ? await runChannelWorkflowEventTriggers({
@@ -10004,7 +10009,7 @@ export function createCognitiveOsBackendService(
             reactionEventSnapshot.channelWorkflowDrafts.some(
               (draft) =>
                 isChannelWorkflowDraftRunnable(draft) &&
-                draft.channelId === channelId &&
+                channelWorkflowDraftCanObserveChannel(draft, channelId) &&
                 draft.trigger === '当有人使用表情回应',
             );
           const workflowEvent = hasReactionWorkflow
@@ -11015,6 +11020,21 @@ export function createCognitiveOsBackendService(
           title: body.title,
           trigger: body.trigger,
         });
+        const unauthorizedReadChannelIds = findUnauthorizedChannelWorkflowReadChannelIds({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          scope: draft.scope,
+        });
+
+        if (unauthorizedReadChannelIds.length > 0) {
+          return jsonResponse(
+            {
+              error: 'Personal workflow read scope contains channels the actor cannot access.',
+              unauthorizedChannelIds: unauthorizedReadChannelIds,
+            },
+            403,
+          );
+        }
 
         const generatedWorkflowValidationIssues =
           workflowDraftStatus === 'published' ? validateGeneratedWorkflowDraftForExecution(draft) : [];
@@ -11805,6 +11825,7 @@ export function createCognitiveOsBackendService(
         const body = (await readJsonBody<{
           actorId?: string;
           actorName?: string;
+          channelId?: string;
           eventId?: string;
           eventSourceRefs?: unknown;
           inputVariables?: Record<string, unknown>;
@@ -11830,6 +11851,7 @@ export function createCognitiveOsBackendService(
           await runChannelWorkflowEventTriggers({
             actorId: body.actorId,
             actorName: body.actorName,
+            channelId: body.channelId?.trim(),
             eventId,
             eventSourceRefs,
             inputVariables: body.inputVariables,
@@ -15309,7 +15331,9 @@ export function createCognitiveOsBackendService(
           };
           const hasListItemUpdatedWorkflow = listItemEventSnapshot.channelWorkflowDrafts.some(
             (draft) =>
-              isChannelWorkflowDraftRunnable(draft) && draft.channelId === channelId && draft.trigger === 'List 项更新',
+              isChannelWorkflowDraftRunnable(draft) &&
+              channelWorkflowDraftCanObserveChannel(draft, channelId) &&
+              draft.trigger === 'List 项更新',
           );
           const workflowEvent = hasListItemUpdatedWorkflow
             ? await runChannelWorkflowEventTriggers({
@@ -16316,7 +16340,7 @@ export function createCognitiveOsBackendService(
             memberJoinedEventSnapshot.channelWorkflowDrafts.some(
               (draft) =>
                 isChannelWorkflowDraftRunnable(draft) &&
-                draft.channelId === channelId &&
+                channelWorkflowDraftCanObserveChannel(draft, channelId) &&
                 draft.trigger === '成员加入频道',
             );
           const workflowEvent = hasMemberJoinedWorkflow

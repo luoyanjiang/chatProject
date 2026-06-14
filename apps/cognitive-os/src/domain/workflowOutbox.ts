@@ -379,6 +379,7 @@ export function createChannelWorkflowPublishApprovalOutboxItem(
       channelIds: draft.scope?.channelIds ?? [draft.channelId],
       channelName: input.channelName,
       operation: 'channel_workflow_publish',
+      readChannelIds: draft.scope?.readChannelIds ?? [],
       reason: `${scopeLabel} 发布前需要${requiredRole === 'super_admin' ? '超级管理员' : '频道管理员'}确认。`,
       requestedActionLabel: `发布工作流：${draft.title}`,
       requiredRole,

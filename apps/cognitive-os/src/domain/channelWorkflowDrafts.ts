@@ -254,6 +254,29 @@ const normalizeWorkflowScopeChannelIds = ({
   return [channel.id];
 };
 
+const normalizeWorkflowReadChannelIds = ({
+  actor,
+  scope,
+}: {
+  actor: ChannelMember;
+  scope: unknown;
+}) => {
+  if (typeof scope !== 'object' || scope === null) {
+    return [];
+  }
+
+  const rawScope = scope as { channelIds?: unknown; readChannelIds?: unknown };
+  const requestedReadChannelIds = [
+    ...toStringArray(rawScope.readChannelIds),
+    ...toStringArray(rawScope.channelIds),
+  ];
+  const personalChannelRef = personalWorkflowChannelRef(actor.id);
+
+  return uniqueStrings(
+    requestedReadChannelIds.filter((channelId) => channelId && channelId !== personalChannelRef),
+  );
+};
+
 export function normalizeChannelWorkflowScope({
   actor,
   channel,
@@ -265,6 +288,7 @@ export function normalizeChannelWorkflowScope({
 }): ChannelWorkflowScope {
   const kind = normalizeWorkflowScopeKind(scope);
   const channelIds = normalizeWorkflowScopeChannelIds({ actor, channel, kind, scope });
+  const readChannelIds = kind === 'personal' ? normalizeWorkflowReadChannelIds({ actor, scope }) : [];
 
   if (kind === 'personal') {
     return {
@@ -272,6 +296,7 @@ export function normalizeChannelWorkflowScope({
       channelIds,
       kind,
       label: '个人频道内私有工作流',
+      readChannelIds,
       requiredApproverRole: 'self',
       visibility: 'private',
     };
@@ -283,6 +308,7 @@ export function normalizeChannelWorkflowScope({
       channelIds,
       kind,
       label: channelIds.length > 1 ? '跨频道公开工作流' : '公开工作流',
+      readChannelIds,
       requiredApproverRole: 'super_admin',
       visibility: 'workspace',
     };
@@ -293,6 +319,7 @@ export function normalizeChannelWorkflowScope({
     channelIds,
     kind,
     label: `${channel.name} 频道内工作流`,
+    readChannelIds,
     requiredApproverRole: 'channel_admin',
     visibility: 'channel',
   };
@@ -346,6 +373,43 @@ const buildWorkflowApprovalState = ({
 
 export const isChannelWorkflowDraftRunnable = (draft: Pick<ChannelWorkflowDraft, 'approval' | 'status'>) =>
   draft.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
+
+const isActiveChannelMember = (member: ChannelMember) =>
+  member.invitationStatus !== 'pending' &&
+  member.invitationStatus !== 'rejected' &&
+  member.invitationStatus !== 'expired';
+
+const isSameWorkflowHumanActor = (actor: ChannelMember, member: ChannelMember) =>
+  actor.kind === 'human' && member.kind === 'human' && (member.id === actor.id || member.name === actor.name);
+
+export function findUnauthorizedChannelWorkflowReadChannelIds({
+  actor,
+  channelMembers,
+  scope,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+  scope?: ChannelWorkflowScope;
+}) {
+  if (scope?.kind !== 'personal' || scope.readChannelIds.length === 0) {
+    return [];
+  }
+
+  return scope.readChannelIds.filter(
+    (channelId) =>
+      !channelMembers.some(
+        (member) => member.channelId === channelId && isActiveChannelMember(member) && isSameWorkflowHumanActor(actor, member),
+      ),
+  );
+}
+
+export const channelWorkflowDraftCanObserveChannel = (
+  draft: Pick<ChannelWorkflowDraft, 'channelId' | 'scope'>,
+  channelId?: string,
+) =>
+  !channelId ||
+  draft.channelId === channelId ||
+  (draft.scope?.kind === 'personal' && draft.scope.readChannelIds.includes(channelId));
 
 const parseValidDate = (value: string) => {
   const date = new Date(value);
@@ -1574,6 +1638,7 @@ export function buildChannelWorkflowDraftSave({
               : 'approved'
           : 'not_submitted',
       requiredApproverRole: normalizedScope.requiredApproverRole,
+      workflowReadChannelIds: normalizedScope.readChannelIds,
       workflowScopeChannelIds: normalizedScope.channelIds,
       workflowScopeKind: normalizedScope.kind,
       workflowScopeVisibility: normalizedScope.visibility,

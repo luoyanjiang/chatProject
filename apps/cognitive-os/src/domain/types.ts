@@ -343,6 +343,7 @@ export interface ChannelWorkflowScope {
   channelIds: string[];
   kind: ChannelWorkflowScopeKind;
   label: string;
+  readChannelIds: string[];
   requiredApproverRole: ChannelWorkflowScopeApprovalRole;
   visibility: ChannelWorkflowScopeVisibility;
 }
