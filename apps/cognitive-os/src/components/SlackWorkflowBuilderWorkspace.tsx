@@ -486,6 +486,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   channelId: string;
   channelMembers?: ChannelMember[];
   channelName: string;
+  currentActorId?: string;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -548,6 +549,7 @@ export function SlackWorkflowBuilderWorkspace({
   channelId,
   channelMembers = [],
   channelName,
+  currentActorId,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -3312,6 +3314,7 @@ export function SlackWorkflowBuilderWorkspace({
           <SignalHubWorkflowDashboard
             auditEvents={auditEvents}
             channelMembers={channelMembers}
+            currentActorId={currentActorId}
             workflowDrafts={workflowDrafts}
             workflowOutboxItems={workflowOutboxItems}
             workflowRuns={workflowRuns}

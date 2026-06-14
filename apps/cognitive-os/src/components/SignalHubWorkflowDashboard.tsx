@@ -1,6 +1,9 @@
 import { AlertTriangle, Copy, ExternalLink, LayoutDashboard, PauseCircle, Search, Workflow, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { buildChannelWorkflowScopeGovernanceSummary } from '../domain/channelWorkflowDrafts';
+import {
+  buildChannelWorkflowManagerDecision,
+  buildChannelWorkflowScopeGovernanceSummary,
+} from '../domain/channelWorkflowDrafts';
 import type {
   AuditEvent,
   ChannelMember,
@@ -30,6 +33,7 @@ type WorkflowDashboardCandidate = WorkflowGenerationCandidate & {
 interface SignalHubWorkflowDashboardProps {
   auditEvents?: AuditEvent[];
   channelMembers?: ChannelMember[];
+  currentActorId?: string;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -134,6 +138,7 @@ const getPromptExcerpt = (prompt: string) => (prompt.length > 72 ? `${prompt.sli
 export function SignalHubWorkflowDashboard({
   auditEvents = [],
   channelMembers = [],
+  currentActorId,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -152,6 +157,12 @@ export function SignalHubWorkflowDashboard({
   const memberNamesById = useMemo(
     () => new Map(channelMembers.map((member) => [member.id, member.name])),
     [channelMembers],
+  );
+  const currentActor = useMemo(
+    () =>
+      (currentActorId ? channelMembers.find((member) => member.id === currentActorId) : undefined) ??
+      channelMembers.find((member) => member.kind === 'human'),
+    [channelMembers, currentActorId],
   );
   const ownerOptions = useMemo(() => {
     const actorIds = Array.from(new Set(workflowDrafts.map((draft) => draft.actorId))).sort((left, right) =>
@@ -200,6 +211,17 @@ export function SignalHubWorkflowDashboard({
   );
 
   const handleDisableDraft = (draft: ChannelWorkflowDraft) => {
+    const managerDecision = buildChannelWorkflowManagerDecision({
+      actor: currentActor,
+      channelMembers,
+      draft,
+    });
+
+    if (!managerDecision.allowed) {
+      setActionStatus(managerDecision.reason);
+      return;
+    }
+
     setDisablingDraftId(draft.id);
     setActionStatus(`正在禁用 ${draft.title}`);
     Promise.resolve(onDisableWorkflow?.(draft))
@@ -289,6 +311,11 @@ export function SignalHubWorkflowDashboard({
                 const recentRun = getRecentRunForDraft(draft, workflowRuns);
                 const isLocallyDisabled = disabledDraftIds.has(draft.id);
                 const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
+                const managerDecision = buildChannelWorkflowManagerDecision({
+                  actor: currentActor,
+                  channelMembers,
+                  draft,
+                });
 
                 return (
                   <article className="slack-workflow-activity-row" key={draft.id}>
@@ -334,7 +361,8 @@ export function SignalHubWorkflowDashboard({
                     </div>
                     <div className="slack-workflow-activity-row-side">
                       <span>{recentRun ? `最近运行 ${recentRun.startedAt}` : '暂无运行'}</span>
-                      {isWorkflowDraftActive(draft) && !isLocallyDisabled ? (
+                      <span>{managerDecision.reason}</span>
+                      {isWorkflowDraftActive(draft) && !isLocallyDisabled && managerDecision.allowed ? (
                         <button
                           className="ghost-action compact-action"
                           disabled={disablingDraftId === draft.id}

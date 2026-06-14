@@ -411,6 +411,132 @@ export const channelWorkflowDraftCanObserveChannel = (
   draft.channelId === channelId ||
   (draft.scope?.kind === 'personal' && draft.scope.readChannelIds.includes(channelId));
 
+export interface ChannelWorkflowManagerDecision {
+  allowed: boolean;
+  reason: string;
+  requiredRoleLabel: string;
+}
+
+const findWorkflowOwnerMember = ({
+  channelMembers,
+  draft,
+}: {
+  channelMembers: ChannelMember[];
+  draft: Pick<ChannelWorkflowDraft, 'actorId'>;
+}) => channelMembers.find((member) => member.id === draft.actorId);
+
+const isWorkflowOwnerActor = ({
+  actor,
+  channelMembers,
+  draft,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+  draft: Pick<ChannelWorkflowDraft, 'actorId'>;
+}) => {
+  if (actor.id === draft.actorId) {
+    return true;
+  }
+
+  const owner = findWorkflowOwnerMember({ channelMembers, draft });
+
+  return owner ? isSameWorkflowHumanActor(actor, owner) : false;
+};
+
+const isWorkflowWorkspaceAdminActor = ({
+  actor,
+  channelMembers,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+}) =>
+  channelMembers.some(
+    (member) => isActiveChannelMember(member) && member.isAdmin && isSameWorkflowHumanActor(actor, member),
+  );
+
+const isWorkflowChannelAdminActor = ({
+  actor,
+  channelMembers,
+  channelIds,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+  channelIds: string[];
+}) =>
+  channelMembers.some(
+    (member) =>
+      channelIds.includes(member.channelId) &&
+      isActiveChannelMember(member) &&
+      member.isAdmin &&
+      isSameWorkflowHumanActor(actor, member),
+  );
+
+export function buildChannelWorkflowManagerDecision({
+  actor,
+  channelMembers,
+  draft,
+}: {
+  actor?: ChannelMember;
+  channelMembers: ChannelMember[];
+  draft: Pick<ChannelWorkflowDraft, 'actorId' | 'channelId' | 'scope'>;
+}): ChannelWorkflowManagerDecision {
+  if (!actor || actor.kind !== 'human' || !isActiveChannelMember(actor)) {
+    return {
+      allowed: false,
+      reason: '当前操作者不能管理此工作流。',
+      requiredRoleLabel: '需要人类成员身份',
+    };
+  }
+
+  if (isWorkflowOwnerActor({ actor, channelMembers, draft })) {
+    return {
+      allowed: true,
+      reason: '创建者可以管理此工作流。',
+      requiredRoleLabel: '创建者',
+    };
+  }
+
+  if (draft.scope?.kind === 'personal') {
+    return {
+      allowed: false,
+      reason: '只能由创建者管理个人工作流。',
+      requiredRoleLabel: '创建者',
+    };
+  }
+
+  if (draft.scope?.kind === 'public') {
+    if (isWorkflowWorkspaceAdminActor({ actor, channelMembers })) {
+      return {
+        allowed: true,
+        reason: '超级管理员可以管理公开工作流。',
+        requiredRoleLabel: '超级管理员',
+      };
+    }
+
+    return {
+      allowed: false,
+      reason: '只能由创建者或超级管理员管理此工作流。',
+      requiredRoleLabel: '创建者或超级管理员',
+    };
+  }
+
+  const channelIds = draft.scope?.channelIds.length ? draft.scope.channelIds : [draft.channelId];
+
+  if (isWorkflowChannelAdminActor({ actor, channelMembers, channelIds })) {
+    return {
+      allowed: true,
+      reason: '频道管理员可以管理此工作流。',
+      requiredRoleLabel: '创建者或频道管理员',
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: '只能由创建者或频道管理员管理此工作流。',
+    requiredRoleLabel: '创建者或频道管理员',
+  };
+}
+
 export interface ChannelWorkflowScopeGovernanceSummary {
   approvalLabel: string;
   effectScopeLabel: string;

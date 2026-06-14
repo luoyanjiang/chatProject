@@ -717,6 +717,29 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(savedWorkflows).getByText('审批：个人私有，无需管理员审批')).toBeTruthy();
   }, 10000);
 
+  it('hides workflow manager actions from non-admin non-owner members', async () => {
+    const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-manager-permission');
+    const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={snapshot.channelMembers.filter((member) => member.channelId === 'channel-sales')}
+        currentActorId="member-cs"
+        workflowDrafts={
+          snapshot.channelWorkflowDrafts.filter((draft) => draft.id === 'workflow-draft-channel-sales-daily-digest') as
+            ChannelWorkflowDraft[]
+        }
+      />,
+    );
+
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('只能由创建者或频道管理员管理此工作流。')).toBeTruthy();
+    expect(within(savedWorkflows).queryByRole('button', { name: '禁用 每日销售摘要' })).toBeNull();
+  }, 10000);
+
   it('shows generated workflow candidates separately from saved drafts in the workflow dashboard', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-candidates');

@@ -335,6 +335,7 @@ export function AppChannelsRoute({
         channelId={channelWorkspace.channel.id}
         channelMembers={channelWorkspace.participants}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
+        currentActorId={workflowDraftActor?.id}
         workflowOutboxItems={snapshotState.workflowOutboxItems}
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}

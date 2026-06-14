@@ -4,6 +4,7 @@ import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
+  buildChannelWorkflowManagerDecision,
   buildChannelWorkflowScopeGovernanceSummary,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowScheduleDue,
@@ -253,6 +254,46 @@ describe('channel workflow drafts', () => {
       effectScopeLabel: '仅个人频道内生效',
       readScopeLabel: '可只读 2 个有访问权限的频道：channel-sales、channel-review',
       runStateLabel: '已发布，可运行',
+    });
+  });
+
+  it('limits channel workflow manager actions to owners and channel admins', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const draft = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      scope: {
+        approvalRequired: true,
+        channelIds: ['channel-sales'],
+        kind: 'channel' as const,
+        label: 'B2C业务 频道内工作流',
+        readChannelIds: [],
+        requiredApproverRole: 'channel_admin' as const,
+        visibility: 'channel' as const,
+      },
+    };
+    const owner = snapshot.channelMembers.find((member) => member.id === 'member-sales-owner');
+    const member = snapshot.channelMembers.find((candidate) => candidate.id === 'member-cs');
+
+    expect(
+      buildChannelWorkflowManagerDecision({
+        actor: member,
+        channelMembers: snapshot.channelMembers,
+        draft,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      reason: '只能由创建者或频道管理员管理此工作流。',
+    });
+    expect(
+      buildChannelWorkflowManagerDecision({
+        actor: owner,
+        channelMembers: snapshot.channelMembers,
+        draft,
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: '创建者可以管理此工作流。',
     });
   });
 
