@@ -68,6 +68,10 @@ function ChannelNavigationTreeNode({
   onChannelSelect: (channelId: string) => void;
   onOpenSidebarMenu: (menu: SidebarContextMenu) => void;
 }) {
+  const unreadBadgeLabel =
+    node.unreadBadgeCount && node.unreadBadgeCount > 0 ? `${node.label} 未读 ${node.unreadBadgeCount} 条线程` : '';
+  const unreadBadgeText =
+    node.unreadBadgeCount && node.unreadBadgeCount > 99 ? '99+' : String(node.unreadBadgeCount ?? '');
   const openChannelMenu = () => {
     if (!node.channelId) {
       return;
@@ -82,7 +86,7 @@ function ChannelNavigationTreeNode({
 
   return (
     <div className="channel-tree-node" key={node.id}>
-      <div className="channel-tree-row">
+      <div className={node.unreadBadgeCount ? 'channel-tree-row has-unread' : 'channel-tree-row'}>
         <button
           className={[
             selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
@@ -101,6 +105,11 @@ function ChannelNavigationTreeNode({
           <Hash size={13} aria-hidden="true" />
           <span>{node.label}</span>
         </button>
+        {node.unreadBadgeCount && node.unreadBadgeCount > 0 && (
+          <span aria-label={unreadBadgeLabel} className="channel-tree-unread-badge">
+            {unreadBadgeText}
+          </span>
+        )}
         {node.channelId && (
           <button
             aria-label={`${node.label} 侧栏更多操作`}
