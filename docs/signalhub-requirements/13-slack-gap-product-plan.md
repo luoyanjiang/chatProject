@@ -324,7 +324,7 @@ Huddle 不优先实现音视频底层，而是先实现会议沉淀契约：会�
 
 ## 14. 实施顺序
 
-当前主线按最新指令切回 Slack parity closure。先把 Slack-like 的频道、Workflow Builder、Huddle、Composer、弹窗/独立工作区体验补完整，再恢复 Context Hub / Agent Evolution 计划。
+当前主线按最新指令切回 Slack parity closure，但从 2026-06-14 起不再只按交互补齐推进。Slack-like 的频道、Workflow Builder、Huddle、Composer、弹窗/独立工作区体验需要继续补完整，同时必须把企业级底座作为并行硬门槛推进：权限、审计、持久化、幂等、调度可靠性、索引、观测性、恢复和运维可见性不能等到功能补齐后再补。
 
 1. Workflow Builder + Agent 编排契约：以 `docs/contracts/channel-workflow-agent-orchestration-v1.md` 为准，先固定节点、运行态、人工确认、输出路由、外部回执和评价契约。
 2. Workflow Agent 领域模型：扩展 `ChannelWorkflowStepDetail`、normalize、run step result 和 focused tests，先让草稿能保存/恢复 Agent 节点。
@@ -333,3 +333,98 @@ Huddle 不优先实现音视频底层，而是先实现会议沉淀契约：会�
 5. Output routing 与 receipts：本地路由写消息、Canvas、List、opportunity draft；跨系统只提交 ActionRequest / agent-management submission intent 并展示回执。
 6. Slack 交互补齐：继续修复弹窗必须悬浮、Workflow 单独工作区、Huddle modal、Composer 底部按钮密度、WYSIWYG 编辑器、线程/Activity 未读等体验差距。
 7. Context Hub / Agent Evolution 计划恢复：在 Slack parity 主线稳定后，再继续 `docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md` 的 Context Fabric、Agent 使用评价、Agent 广场和个人 Agent 草稿。
+8. Enterprise hardening：在每个 Slack parity 增量中同时补齐 API 权限、审计事件、持久化策略、幂等键、失败重试、运行指标和 operator 修复入口；任何只能在 mock snapshot 中成立的能力不能标记为企业级完成。
+
+## 15. 当前实现对 Slack 和企业级应用的差距分析（2026-06-14）
+
+### 15.1 分析依据
+
+Slack 官方参考：
+
+- [Guide to Slack Workflow Builder](https://slack.com/help/articles/360035692513-Guide-to-Slack-Workflow-Builder)：Workflow Builder 支持模板、从零构建、连接第三方应用步骤和 workflow managers。
+- [Build a workflow: Create a workflow in Slack](https://slack.com/help/articles/17542172840595-Build-a-workflow--Create-a-workflow-in-Slack)：Slack 起步触发器覆盖 link、webhook、schedule、list item updated、message posted、member joined、emoji reaction，并提供 workflow 可发现/可复制权限。
+- [Add a branch to a workflow](https://slack.com/help/articles/42799802523283-Add-a-branch-to-a-workflow)：Slack 分支支持条件、最多 15 个分支、主分支下最多 5 层嵌套，并支持编辑、重排、复制和删除。
+- [Slack plans and features](https://slack.com/help/articles/115003205446-Slack-plans-and-features)：企业级能力包括 SSO、访问日志、异常响应、EMM、EKM、保留策略、数据驻留、数据导出、DLP、information barriers、legal holds、Discovery API、Audit logs、HIPAA 等。
+- [Enterprise organizations](https://docs.slack.dev/enterprise/) / [Audit Logs API](https://docs.slack.dev/reference/audit-logs-api/) / [SCIM API](https://docs.slack.dev/reference/scim-api/)：Slack 企业组织面向跨 workspace 管理、安全审查、token/secret 管理、shared channels、审计日志和身份生命周期管理。
+- [Use lists in Slack](https://slack.com/help/articles/27452748828179-Use-lists-in-Slack) 与 [data management for canvases and lists](https://slack.com/help/articles/15708101445011-How-data-management-features-apply-to-canvases-and-lists)：Lists/Canvas 不是孤立小组件，而是带字段、视图、评论线程、权限、保留、DLP、Discovery 和 Audit API 的协作对象。
+
+当前实现参考：
+
+- `docs/contracts/channel-workflow-agent-orchestration-v1.md` 已固定 Workflow Builder + Agent 编排边界。
+- `apps/cognitive-os/server/backendService.ts` 已有 workflow draft/run/link/scheduled/webhook/event runner API。
+- `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts` 已有 step detail normalize、schedule due-check、branch evaluation、send-message effects、form continuation、retry 等领域逻辑。
+- `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx` 已有独立 Workflow Builder 工作区、触发器、分支、时间表、Agent 节点、发布审核、变量插入和 activity log 相关 UI。
+
+### 15.2 总体判断
+
+当前实现已经从“Slack 外观”进入“Slack 自动化骨架”阶段：Workflow Builder 的触发器、结构化步骤、运行记录、幂等 replay、表单暂停/续跑、Agent 节点、外部回执、Agent-management 回执、条件分支和时间表 runner 都已有清晰实现。
+
+主要差距已经转为三类：
+
+1. Slack 产品成熟度差距：模板库、workflow dashboard、workflow managers、权限/复制策略、连接器审批、完整分支图编辑、Lists/Canvas 深度协作、Activity/unread/通知、搜索体验、外部协作等还没有达到 Slack 的日常使用闭环。
+2. 企业级工程差距：当前很多能力仍围绕本地 snapshot、mock seed、单服务命令边界和 focused tests 成立，离多租户、大规模消息、持久队列、索引、SLO、灾备、审计导出和合规治理还有明显距离。
+3. NexaOS 边界治理差距：SignalHub 已经能生成本地回执和外部 intent，但还需要更强的权限过滤、策略解释、跨系统 source refs、失败修复和回放证据，防止 SignalHub 在实现过程中漂移成 OntoCore、DeliveryHub 或 Agent 管理系统的真值系统。
+
+### 15.3 Slack 对标差距
+
+| 领域 | Slack 成熟能力 | 当前实现状态 | 主要差距 | 下一步 |
+| --- | --- | --- | --- | --- |
+| Workflow Builder 起步方式 | link、webhook、schedule、list update、message posted、member joined、emoji reaction | 后端 runner 和真实频道事件触发已覆盖主触发器，且有幂等键 | 触发器管理 UI、触发器测试、权限/可发现范围、workflow dashboard 还不完整 | 做 workflow dashboard：按状态、owner、触发器、最近运行、失败、可见范围管理 |
+| Workflow Builder authoring | 模板、从零构建、连接器步骤、workflow managers、发布/更新流程 | 独立工作区、发布审核、Jira 连接器入口、Agent 节点已具备 | 缺模板库、复制/共享、manager 权限、版本历史、发布变更对比、测试运行沙盒 | 先实现模板库 + test run + manager 权限，再做版本 diff/rollback |
+| 条件分支 | 条件分支、最多 15 分支、主分支下嵌套、编辑/重排/复制/删除 | 领域模型可保存并递归计算 nested branches，UI 有图预览 | 还缺完整拖拽编排、节点级操作、branch copy/delete/reorder、复杂变量格式化 | 把分支从 label matching 升级为可编辑图模型，但运行态仍保持兼容线性 step results |
+| 表单与 Lists | 表单可收集信息、写入 List，List 有字段/视图/评论/权限 | collect-form 可暂停续跑，List 更新可触发工作流 | 缺 form response CSV、form-to-list 一体化、List subtasks、保存视图、权限共享和评论线程深度 | 补 List item 详情、字段视图和 form-to-list workflow 模板 |
+| Canvas / 文档 | 文档/Canvas 支持协作、版本、评论、保留/DLP/Discovery | 文档协作需求清楚，部分本地写入和 Agent route 已有 | 块编辑、版本、批注、权限、导出、恢复、DLP/Discovery 还不足 | 先做频道文档目录 + 版本/评论/权限，再接审计导出 |
+| Activity / 未读 / 通知 | 统一 activity、mentions、threads、频道/关键字通知 | 文档已规划收件箱，当前实现还偏频道/工作流局部 | 未读状态、thread subscription、通知偏好、提醒、关键字、移动端/push 不完整 | P0 建 Activity 聚合模型和 read-state/notification preference |
+| 搜索与 AI 问答 | 分组搜索、过滤语法、AI answers、企业搜索 | 文档有目标，当前主要靠本地可见对象和引用 | 缺权限感知索引、增量更新、附件检索、查询语法、引用质量和部分失败处理 | 建 permission-filtered search index 和 context-answer trace |
+| Slack Connect / Enterprise Grid | 跨组织 shared channels、多 workspace、外部组织权限 | 有外部协作需求，尚未形成企业组织级模型 | 缺 org/workspace 层级、外部成员生命周期、跨组织保留边界、共享频道审计 | 先建 tenant/workspace/org/member/group/service-account 基础模型 |
+
+### 15.4 企业级非功能差距
+
+| 维度 | 企业级要求 | 当前风险 | 必补能力 |
+| --- | --- | --- | --- |
+| 性能 | 大频道消息、线程、搜索、Lists、Workflow activity 都必须分页、索引、缓存和增量加载 | 单次 snapshot 读写、前端大列表、无统一索引会在数据量上来后退化 | 服务端分页、虚拟列表、全文/向量/结构化索引、按 workspace/channel 分区、缓存失效策略、查询超时和降级 |
+| 稳定性 | 长时间运行、热部署、迁移、故障恢复不丢数据 | mock/store 边界和局部 runner 不能证明生产稳定 | Postgres 覆盖核心对象、迁移/回滚、备份恢复演练、健康检查、优雅停机、兼容旧草稿 |
+| 可靠性 | 工作流、外部回执、调度和消息副作用必须 exactly-once by idempotency 或 at-least-once + 去重 | 幂等已在关键 runner 中出现，但缺全链路一致策略和失败注入 | 统一 idempotency ledger、transactional outbox、worker lease/heartbeat/stale detection、retry policy、DLQ、operator replay/remediation |
+| 调度正确性 | schedule 必须处理时区、DST、节假日、错过 tick、重复 tick、长时间停机恢复 | due-check 已有规则和 sourceRef 去重，但还缺生产 scheduler 租约、catch-up、漂移监控 | scheduler run records、lease owner、catch-up window、DST 测试矩阵、holiday source receipt、调度延迟指标 |
+| 安全 | 所有 API 和 UI 动作按用户、组、服务账号、对象、频道、外部组织过滤 | 部分后端已有 enterprise authorization，但还不是所有对象和读取路径统一覆盖 | RBAC/ABAC enforcement matrix、deny-by-default、service account scopes、secret rotation、连接器 token 隔离 |
+| 合规 | 保留、删除、legal hold、eDiscovery、DLP、数据驻留、审计导出必须可运营 | 现有审计事件是基础，但还不是合规产品能力 | retention policy engine、legal hold 标记、export API、DLP scan hook、tombstone/restore、audit log schema 和导出任务 |
+| 可观测性 | 管理员能看到 SLO、错误率、延迟、队列、失败工作流、连接器健康 | activity log 偏用户视角，operator 视角不足 | metrics/logs/traces、workflow run dashboard、queue depth、DLQ、connector status、alert rules、runbooks |
+| 多租户 | workspace/tenant/org 间数据、索引、缓存、队列和密钥隔离 | 当前实现仍容易按默认 workspace 思路扩展 | tenant-aware repository、row-level scope、per-tenant quota/rate limit、index partition、workspace export/delete |
+| AI/Agent 治理 | AI 访问范围、prompt、输出、评价、推荐、外部动作要可追溯且可审批 | Agent 表面能力已强，但 canonical registry/eval/runtime 在外部，SignalHub 需严格只存投影和回执 | prompt/output audit、permission preview、human checkpoint gate、agent receipt replay、policy reason display、外部评价 truth 引用 |
+
+### 15.5 优先级调整
+
+后续开发不能继续只补 Slack UI。建议改为“三条线并行，每个增量都带企业级验收”：
+
+| 优先级 | 工作线 | 目标 | 关键交付 |
+| --- | --- | --- | --- |
+| P0-E | 企业级协作数据平面 | 让消息、线程、文档、Lists、workflow、audit 不再只在 demo snapshot 中可靠 | Postgres repository 覆盖核心对象、分页 API、read/write scopes、migration/seed、备份恢复脚本 |
+| P0-E | 工作流生产可靠性 | 把当前 Workflow Builder 从功能骨架变成可运营自动化平台 | idempotency ledger、transactional outbox、worker heartbeat/stale lease、DLQ、operator replay、scheduler catch-up |
+| P0-E | 权限与审计闭环 | 所有 Slack-like 操作都能解释“谁能看、谁能做、为什么、留下了什么证据” | tenant/workspace/user/group/service-account、RBAC matrix tests、audit export schema、permission-filtered search |
+| P1-S | Slack 日常使用闭环 | 让频道协作达到真实团队每天可用 | Activity/unread、thread subscription、notification preference、search filters、message-to-list/doc/opportunity flows |
+| P1-S | Workflow Builder parity | 对齐 Slack 的 authoring、管理和可维护性 | 模板库、workflow managers、复制/共享、test run、version history、branch node operations、connector approval |
+| P1-S | Lists/Canvas 深度协作 | 让 Lists/Canvas 成为可治理协作对象 | List views/subtasks/comments、Canvas blocks/comments/version/export、retention/DLP hooks |
+| P2-C | 企业合规与跨组织 | 支撑大客户采购和跨组织协作 | data residency、legal hold、DLP/eDiscovery、EKM/KMS 接口、Slack Connect-like external org policy |
+
+### 15.6 企业级验收门槛
+
+任何 Slack parity 增量完成时，除功能验收外还必须补齐以下门槛：
+
+- 性能：所有列表、消息、线程、workflow runs、audit logs 都必须使用分页或虚拟化；新增查询必须有索引策略和 p95 目标，不能依赖全量 snapshot 扫描。
+- 可靠性：所有会产生副作用的 API 必须有 idempotency key、source refs 和 replay 行为；跨系统写入必须走 outbox + receipt，不允许直接修改外部真值。
+- 调度：时间表工作流必须通过租约、tick sourceRef、catch-up window 和 DST/节假日测试证明不会重复跑、漏跑或错跑。
+- 稳定性：新增持久对象必须有迁移、回滚或兼容策略；关键 worker 必须有 heartbeat、stale lease detection、retry、DLQ 和 operator remediation。
+- 安全：新增读写路径必须通过 workspace/channel/object 权限测试；AI/Agent 调用必须展示 permission scope、source refs 和 policy decision。
+- 合规：消息、文档、Lists、工作流运行、Agent 输出和外部回执必须可被审计导出；删除、保留、legal hold、DLP hook 的边界不能与普通软删除混淆。
+- 可观测性：新增 worker、runner、connector 或 AI 调用必须输出结构化日志、指标、错误分类和可定位 run id；用户 activity log 不能替代 operator dashboard。
+
+### 15.7 不纳入 SignalHub 的企业级边界
+
+即使为了对标 Slack 企业能力，以下能力也不能内化为 SignalHub 真值：
+
+- 正式 ontology、知识、ReviewedSignal、Opportunity、Decision、action permission truth 仍归 OntoCore。
+- 项目、任务、周期、负责人、排期、发布、事故和执行状态 truth 仍归 DeliveryHub 或外部项目系统。
+- Canonical agent registry、runtime credentials、model routing、policy truth、evaluation truth 和 lifecycle control 仍归 OntoCore 或 Agent 管理系统。
+- Scanner 抓取、解析和外部源合规执行仍归独立 scanner 服务；SignalHub 只做 source governance UI、job contract、webhook intake、digest review 和 audit。
+
+SignalHub 可以拥有的是：协作记录、上下文投影、用户确认、草稿、工作流运行、本地回执、外部 intent、审计轨迹、权限预览和 operator 修复入口。
