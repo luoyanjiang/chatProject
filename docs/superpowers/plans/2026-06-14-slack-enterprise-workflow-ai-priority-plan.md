@@ -445,7 +445,7 @@ git commit -m "Add workflow generation domain contract"
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 
-- [ ] **Step 1: Write failing backend tests**
+- [x] **Step 1: Write failing backend tests**
 
 Add tests to `apps/cognitive-os/server/backendService.test.ts` near existing Workflow Builder tests:
 
@@ -541,7 +541,7 @@ npm test -- server/backendService.test.ts -t "Workflow Builder generation"
 
 Expected: FAIL because the route does not exist.
 
-- [ ] **Step 2: Add backend API path and client method**
+- [x] **Step 2: Add backend API path and client method**
 
 Add to `backendApiPaths.ts`:
 
@@ -574,7 +574,7 @@ generateChannelWorkflowDraftCandidate: async (channelId, input) => {
 
 Import `channelWorkflowGenerationPath` from `backendApiPaths` and add `CognitiveOsBackendChannelWorkflowGenerationResponse` plus the command API method type in `backendApi.ts`.
 
-- [ ] **Step 3: Implement deterministic generation endpoint**
+- [x] **Step 3: Implement deterministic generation endpoint**
 
 In `backendService.ts`, add route handling before the draft-save route:
 
@@ -744,7 +744,7 @@ if (channelWorkflowGenerationMatch && request.method === 'POST') {
 
 Keep this first implementation deterministic. Replace the deterministic branch later with a governed model provider adapter; do not add provider secrets to SignalHub.
 
-- [ ] **Step 4: Run the focused backend test**
+- [x] **Step 4: Run the focused backend test**
 
 Run:
 
@@ -754,7 +754,7 @@ npm test -- server/backendService.test.ts -t "Workflow Builder generation"
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit backend endpoint**
+- [x] **Step 5: Commit backend endpoint**
 
 ```bash
 git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/backendService.test.ts

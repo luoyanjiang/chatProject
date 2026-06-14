@@ -12001,6 +12001,117 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('generates a validated Workflow Builder generation draft candidate without saving a draft', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-workflow-generation': snapshot,
+      },
+      now: () => '2026-06-14T09:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-workflow-generation/channels/channel-sales/workflow-generations', {
+        actorId: 'member-sales-owner',
+        prompt: '每天 9 点总结销售频道高优先级消息并发到频道。',
+        sourceRefs: ['channel:channel-sales'],
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      candidate: {
+        riskSummary: { highestRiskLevel: string; requiresHumanReview: boolean };
+        sourceRefs: string[];
+        steps: string[];
+        title: string;
+        trigger: string;
+        validationIssues: Array<{ code: string; severity: string }>;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-workflow-generation');
+
+    expect(response.status).toBe(200);
+    expect(payload.candidate).toMatchObject({
+      riskSummary: {
+        highestRiskLevel: 'L0',
+        requiresHumanReview: false,
+      },
+      sourceRefs: ['channel:channel-sales', 'workflow-generation:workflow-generation-2026-06-14T09-05-00-000Z'],
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售风险摘要',
+      trigger: '按时间表',
+      validationIssues: [],
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.generation_candidate_created',
+      targetType: 'ChannelWorkflowGenerationCandidate',
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      prompt: '每天 9 点总结销售频道高优先级消息并发到频道。',
+      sourceRefs: payload.candidate.sourceRefs,
+      validationIssueCodes: [],
+    });
+    expect(payload.snapshot.channelWorkflowDrafts).toHaveLength(snapshot.channelWorkflowDrafts.length);
+    expect(persisted.channelWorkflowDrafts).toHaveLength(snapshot.channelWorkflowDrafts.length);
+  });
+
+  it('replays Workflow Builder generation requests by idempotency key', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-workflow-generation-replay': snapshot,
+      },
+      now: () => '2026-06-14T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T10:05:00.000Z',
+    });
+    const requestBody = {
+      actorId: 'member-sales-owner',
+      prompt: '收到客户风险消息后生成 Jira 草稿并等待负责人确认。',
+      sourceRefs: ['channel:channel-sales'],
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-workflow-generation-replay/channels/channel-sales/workflow-generations', requestBody, {
+        headers: { 'idempotency-key': 'workflow-generation-risk-001' },
+      }),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-workflow-generation-replay/channels/channel-sales/workflow-generations', requestBody, {
+        headers: { 'idempotency-key': 'workflow-generation-risk-001' },
+      }),
+    );
+    const firstPayload = await readJson<{ auditEvent: AuditEvent; candidate: { id: string } }>(first);
+    const secondPayload = await readJson<{
+      auditEvent: AuditEvent;
+      candidate: { id: string; riskSummary: { hasExternalActions: boolean; requiresHumanReview: boolean } };
+      idempotentReplay?: boolean;
+    }>(second);
+    const persisted = await store.getSnapshot('ws-workflow-generation-replay');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.candidate).toMatchObject({
+      id: firstPayload.candidate.id,
+      riskSummary: {
+        hasExternalActions: true,
+        requiresHumanReview: true,
+      },
+    });
+    expect(secondPayload.auditEvent.id).toBe(firstPayload.auditEvent.id);
+    expect(
+      persisted.auditEvents.filter((event) => event.action === 'channel_workflow.generation_candidate_created'),
+    ).toHaveLength(1);
+  });
+
   it('persists Workflow Builder publish review status through the backend draft boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const store = new MemoryWorkspaceStore({

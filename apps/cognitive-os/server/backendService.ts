@@ -154,6 +154,13 @@ import {
   retryChannelWorkflowRun,
   submitChannelWorkflowFormResponse,
 } from '../src/domain/channelWorkflowDrafts';
+import {
+  normalizeGeneratedWorkflowCandidate,
+  summarizeGeneratedWorkflowRisk,
+  validateGeneratedWorkflowCandidate,
+  type WorkflowGenerationCandidate,
+  type WorkflowGenerationModelOutput,
+} from '../src/domain/workflowGeneration';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -10559,6 +10566,207 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel research command failed.' }, 400);
         }
+      }
+
+      const channelWorkflowGenerationMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-generations$/,
+      );
+      if (channelWorkflowGenerationMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          prompt?: string;
+          sourceRefs?: unknown;
+        }>(request);
+
+        if (!body?.actorId || !body.prompt?.trim()) {
+          return jsonResponse({ error: 'actorId and prompt are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelWorkflowGenerationMatch[1], channelWorkflowGenerationMatch[2]];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const prompt = body.prompt.trim();
+        const bodySourceRefs = Array.isArray(body.sourceRefs)
+          ? uniqueStrings(
+              body.sourceRefs
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim()),
+            )
+          : [];
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `channel-workflow-generation:${workspaceId}:${channelId}:${body.actorId}:${compactResourceBatchId(prompt)}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: uniqueStrings([`channel:${channelId}`, `channel-member:${body.actorId}`, ...bodySourceRefs]),
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const existingAuditEvent = snapshot.auditEvents.find(
+          (event) =>
+            event.action === 'channel_workflow.generation_candidate_created' &&
+            event.metadata?.idempotencyKey === idempotencyKey,
+        );
+
+        if (existingAuditEvent) {
+          return jsonResponse({
+            auditEvent: existingAuditEvent,
+            candidate: existingAuditEvent.metadata?.candidate,
+            idempotentReplay: true,
+            snapshot,
+          });
+        }
+
+        const eventTime = now();
+        const modelRunId = `workflow-generation-${compactResourceBatchId(eventTime)}`;
+        const baseCandidateSourceRefs = uniqueStrings([`channel:${channelId}`, ...bodySourceRefs]);
+        const modelOutput: WorkflowGenerationModelOutput =
+          prompt.includes('Jira') || prompt.includes('工单')
+            ? {
+                id: `generated-${compactResourceBatchId(modelRunId)}`,
+                modelRunId,
+                prompt,
+                sourceRefs: baseCandidateSourceRefs,
+                stepDetails: [
+                  {
+                    config: {
+                      checkpoint: {
+                        checkpointReason: '审批大模型生成的外部动作。',
+                        decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                        requiredReviewerRole: 'owner',
+                      },
+                      riskLevel: 'L3',
+                      sourceRefs: [`channel:${channelId}`],
+                    },
+                    id: 'step-generated-human-checkpoint',
+                    label: '负责人审批',
+                    type: 'human_checkpoint',
+                  },
+                  {
+                    config: {
+                      externalAction: {
+                        operation: 'jira.issue.create',
+                        payloadSchemaRef: 'jira.issue.create.v1',
+                        receiptSchemaRef: 'jira.issue.receipt.v1',
+                        targetSystem: 'jira',
+                      },
+                      humanCheckpointRequired: true,
+                      riskLevel: 'L3',
+                      sourceRefs: [`channel:${channelId}`],
+                    },
+                    id: 'step-generated-jira-action',
+                    label: '提交 Jira 建单意图',
+                    type: 'external_action_request',
+                  },
+                ],
+                steps: ['识别客户风险', '负责人审批', '提交 Jira 建单意图'],
+                title: '客户风险 Jira 建单',
+                trigger: '消息发布',
+              }
+            : {
+                id: `generated-${compactResourceBatchId(modelRunId)}`,
+                modelRunId,
+                prompt,
+                schedule: {
+                  frequency: 'daily',
+                  interval: 1,
+                  startAt: eventTime,
+                  timezone: 'Asia/Shanghai',
+                },
+                sourceRefs: baseCandidateSourceRefs,
+                stepDetails: [
+                  {
+                    config: {
+                      message: '每日摘要：{{event.message_text}}',
+                      sourceRefs: [`channel:${channelId}`],
+                      variables: ['event.message_text'],
+                    },
+                    id: 'step-generated-send-message',
+                    label: '向频道发送消息',
+                    type: 'send_message',
+                  },
+                ],
+                steps: ['筛选频道消息', '向频道发送消息'],
+                title: '每日销售风险摘要',
+                trigger: '按时间表',
+              };
+        const normalizedCandidate = normalizeGeneratedWorkflowCandidate(modelOutput);
+        const validationIssues = validateGeneratedWorkflowCandidate(normalizedCandidate);
+        const riskSummary = summarizeGeneratedWorkflowRisk(normalizedCandidate);
+        const candidate: WorkflowGenerationCandidate & {
+          riskSummary: ReturnType<typeof summarizeGeneratedWorkflowRisk>;
+          validationIssues: ReturnType<typeof validateGeneratedWorkflowCandidate>;
+        } = {
+          ...normalizedCandidate,
+          riskSummary,
+          validationIssues,
+        };
+        const auditEvent: AuditEvent = {
+          id: `audit-channel-workflow-generation-${candidate.id}`,
+          action: 'channel_workflow.generation_candidate_created',
+          actor: actor.name,
+          createdAt: eventTime,
+          metadata: {
+            candidate,
+            idempotencyKey,
+            modelRunId,
+            prompt,
+            riskSummary,
+            sourceRefs: candidate.sourceRefs,
+            validationIssueCodes: validationIssues.map((issue) => issue.code),
+          },
+          summary: `${actor.name}生成 ${candidate.title} 工作流程候选草稿。`,
+          targetId: candidate.id,
+          targetType: 'ChannelWorkflowGenerationCandidate',
+        };
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+        });
+
+        return jsonResponse({
+          auditEvent,
+          candidate,
+          snapshot: nextSnapshot,
+        });
       }
 
       const channelWorkflowDraftCreateMatch = pathname.match(
