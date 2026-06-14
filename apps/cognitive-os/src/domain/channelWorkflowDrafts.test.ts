@@ -62,6 +62,7 @@ describe('channel workflow drafts', () => {
         endAt: '2026-06-14T11:10:00.000Z',
         frequency: 'monthly',
         holidayCalendar: 'cn_fixed_holidays',
+        holidayCalendarSourceRef: 'external-calendar:company-cn',
         interval: 1,
         occurrenceCount: 3,
         skipDates: ['2026-07-03'],
@@ -79,6 +80,7 @@ describe('channel workflow drafts', () => {
       endAt: '2026-06-14T11:10:00.000Z',
       frequency: 'monthly',
       holidayCalendar: 'cn_fixed_holidays',
+      holidayCalendarSourceRef: 'external-calendar:company-cn',
       interval: 1,
       occurrenceCount: 3,
       skipDates: ['2026-07-03'],
@@ -90,6 +92,7 @@ describe('channel workflow drafts', () => {
       scheduleEndAt: '2026-06-14T11:10:00.000Z',
       scheduleFrequency: 'monthly',
       scheduleHolidayCalendar: 'cn_fixed_holidays',
+      scheduleHolidayCalendarSourceRef: 'external-calendar:company-cn',
       scheduleOccurrenceCount: 3,
       scheduleSkipDates: ['2026-07-03'],
       scheduleStartAt: '2026-06-05T11:10:00.000Z',
@@ -202,6 +205,32 @@ describe('channel workflow drafts', () => {
     expect(isChannelWorkflowScheduleDue(schedule, '2026-09-30T11:10:00.000Z')).toBe(true);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-10-01T11:10:00.000Z')).toBe(false);
     expect(isChannelWorkflowScheduleDue(schedule, '2026-10-02T11:10:00.000Z')).toBe(true);
+  });
+
+  it('skips scheduled Workflow Builder ticks on scheduler-supplied external holiday calendar dates', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      holidayCalendarSourceRef: 'external-calendar:company-cn',
+      interval: 1,
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z')).toBe(true);
+    expect(
+      isChannelWorkflowScheduleDue(schedule, '2026-06-12T11:10:00.000Z', {
+        holidayCalendarDates: {
+          'external-calendar:company-cn': ['2026-06-12', 'invalid-date'],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isChannelWorkflowScheduleDue(schedule, '2026-06-13T11:10:00.000Z', {
+        holidayCalendarDates: {
+          'external-calendar:company-cn': ['2026-06-12'],
+        },
+      }),
+    ).toBe(true);
   });
 
   it('matches cron scheduled Workflow Builder ticks by expression fields', () => {

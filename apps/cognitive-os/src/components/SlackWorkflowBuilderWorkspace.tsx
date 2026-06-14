@@ -473,6 +473,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
   const [workflowScheduleHolidayCalendar, setWorkflowScheduleHolidayCalendar] =
     useState<WorkflowBuilderHolidayCalendar>('none');
+  const [workflowScheduleHolidayCalendarSourceRef, setWorkflowScheduleHolidayCalendarSourceRef] = useState('');
   const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState('');
   const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>([]);
   const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
@@ -791,6 +792,9 @@ export function SlackWorkflowBuilderWorkspace({
       ...(endAt ? { endAt } : {}),
       frequency: workflowScheduleFrequency,
       ...(workflowScheduleHolidayCalendar !== 'none' ? { holidayCalendar: workflowScheduleHolidayCalendar } : {}),
+      ...(workflowScheduleHolidayCalendarSourceRef.trim()
+        ? { holidayCalendarSourceRef: workflowScheduleHolidayCalendarSourceRef.trim() }
+        : {}),
       interval: 1,
       ...(occurrenceCount && workflowScheduleFrequency !== 'cron' ? { occurrenceCount } : {}),
       ...(workflowScheduleSkipDates.length > 0 ? { skipDates: workflowScheduleSkipDates } : {}),
@@ -820,6 +824,7 @@ export function SlackWorkflowBuilderWorkspace({
     const holidayCalendarSummary = schedule.holidayCalendar
       ? workflowBuilderHolidayCalendarLabels[schedule.holidayCalendar]
       : '';
+    const externalHolidayCalendarSummary = schedule.holidayCalendarSourceRef?.trim() ?? '';
     const scheduleLead =
       schedule.frequency === 'cron' && schedule.cronExpression
         ? `计划：Cron · ${schedule.cronExpression} · ${schedule.timezone}`
@@ -832,6 +837,7 @@ export function SlackWorkflowBuilderWorkspace({
       ...(schedule.occurrenceCount ? [`最多 ${schedule.occurrenceCount} 次`] : []),
       ...(schedule.skipDates && schedule.skipDates.length > 0 ? [`跳过 ${schedule.skipDates.length} 天`] : []),
       ...(holidayCalendarSummary ? [`节假日：${holidayCalendarSummary}`] : []),
+      ...(externalHolidayCalendarSummary ? [`外部日历：${externalHolidayCalendarSummary}`] : []),
     ];
 
     return scheduleParts.join(' · ');
@@ -1845,6 +1851,16 @@ export function SlackWorkflowBuilderWorkspace({
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label>
+                    <span>外部日历源</span>
+                    <input
+                      aria-label="外部日历源"
+                      onChange={(event) => setWorkflowScheduleHolidayCalendarSourceRef(event.target.value)}
+                      placeholder="external-calendar:company-cn"
+                      type="text"
+                      value={workflowScheduleHolidayCalendarSourceRef}
+                    />
                   </label>
                   {workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly' ? (
                     <fieldset className="slack-workflow-schedule-fieldset">

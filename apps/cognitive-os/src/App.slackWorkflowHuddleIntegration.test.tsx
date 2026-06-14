@@ -260,6 +260,7 @@ describe('App Slack workflow builder and huddle integration', () => {
               endAt: '2026-09-14T11:10:00.000Z',
               frequency: 'monthly',
               holidayCalendar: 'cn_fixed_holidays',
+              holidayCalendarSourceRef: 'external-calendar:company-cn',
               interval: 1,
               occurrenceCount: 3,
               skipDates: ['2026-07-03'],
@@ -316,6 +317,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(scheduleDialog).getByLabelText('周五'));
     await userEvent.selectOptions(within(scheduleDialog).getByLabelText('第几周'), '1');
     await userEvent.selectOptions(within(scheduleDialog).getByLabelText('节假日规则集'), 'cn_fixed_holidays');
+    await userEvent.type(within(scheduleDialog).getByLabelText('外部日历源'), 'external-calendar:company-cn');
     await userEvent.clear(within(scheduleDialog).getByLabelText('时区'));
     await userEvent.type(within(scheduleDialog).getByLabelText('时区'), 'Asia/Shanghai');
     await userEvent.type(within(scheduleDialog).getByLabelText('结束日期'), '2026-09-14');
@@ -326,7 +328,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(
       within(builderWorkspace).getByText(
-        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 1 天 · 节假日：中国固定节假日',
+        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 1 天 · 节假日：中国固定节假日 · 外部日历：external-calendar:company-cn',
       ),
     ).toBeTruthy();
 
@@ -356,6 +358,7 @@ describe('App Slack workflow builder and huddle integration', () => {
           endAt: '2026-09-14T11:10:00.000Z',
           frequency: 'monthly',
           holidayCalendar: 'cn_fixed_holidays',
+          holidayCalendarSourceRef: 'external-calendar:company-cn',
           interval: 1,
           occurrenceCount: 3,
           skipDates: ['2026-07-03'],

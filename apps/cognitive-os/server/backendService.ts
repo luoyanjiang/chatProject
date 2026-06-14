@@ -762,6 +762,36 @@ const isValidationExperimentCard = (value: unknown): value is ExperimentCard => 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+const normalizeSchedulerHolidayCalendarDates = (value: unknown): Record<string, string[]> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([sourceRef, dates]) => {
+      const normalizedSourceRef = sourceRef.trim();
+
+      if (!normalizedSourceRef || !Array.isArray(dates)) {
+        return [];
+      }
+
+      const normalizedDates = uniqueStrings(
+        dates.flatMap((item) => {
+          if (typeof item !== 'string') {
+            return [];
+          }
+
+          const date = new Date(item.trim());
+
+          return Number.isNaN(date.getTime()) ? [] : [date.toISOString().slice(0, 10)];
+        }),
+      );
+
+      return normalizedDates.length > 0 ? [[normalizedSourceRef, normalizedDates]] : [];
+    }),
+  );
+};
+
 const channelListItemStatuses: ChannelListItem['status'][] = ['open', 'in_progress', 'done', 'archived'];
 
 const isChannelListItemStatus = (value: unknown): value is ChannelListItem['status'] =>
@@ -10946,6 +10976,7 @@ export function createCognitiveOsBackendService(
         const body = (await readJsonBody<{
           actorId?: string;
           actorName?: string;
+          holidayCalendarDates?: Record<string, unknown>;
           inputVariables?: Record<string, unknown>;
           scheduledAt?: string;
         }>(request)) ?? {};
@@ -10953,11 +10984,25 @@ export function createCognitiveOsBackendService(
         const eventTime = now();
         const scheduledAt = body.scheduledAt?.trim() || eventTime;
         const actorId = body.actorId?.trim() || 'workflow-scheduler';
-        const dueScheduledDrafts = snapshot.channelWorkflowDrafts.filter(
+        const holidayCalendarDates = normalizeSchedulerHolidayCalendarDates(body.holidayCalendarDates);
+        const scheduledDraftCandidates = snapshot.channelWorkflowDrafts.filter(
           (draft) =>
             draft.status === 'published' &&
             draft.trigger === '按时间表' &&
             isChannelWorkflowScheduleDue(draft.schedule, scheduledAt),
+        );
+        const dueScheduledDrafts = scheduledDraftCandidates.filter((draft) =>
+          isChannelWorkflowScheduleDue(draft.schedule, scheduledAt, { holidayCalendarDates }),
+        );
+        const skippedHolidayDrafts = scheduledDraftCandidates.filter(
+          (draft) =>
+            draft.schedule?.holidayCalendarSourceRef &&
+            !isChannelWorkflowScheduleDue(draft.schedule, scheduledAt, { holidayCalendarDates }),
+        );
+        const holidayCalendarSourceRefs = uniqueStrings(
+          scheduledDraftCandidates.flatMap((draft) =>
+            draft.schedule?.holidayCalendarSourceRef ? [draft.schedule.holidayCalendarSourceRef] : [],
+          ),
         );
         const scheduledRefForDraft = (draftId: string) => `channel-workflow-schedule:${draftId}:${scheduledAt}`;
         const existingRuns = dueScheduledDrafts.flatMap((draft) =>
@@ -11132,11 +11177,16 @@ export function createCognitiveOsBackendService(
           metadata: {
             dueDraftIds: dueScheduledDrafts.map((draft) => draft.id),
             generatedMessageIds: allCreatedMessages.map((message) => message.id),
+            ...(holidayCalendarSourceRefs.length > 0 ? { holidayCalendarSourceRefs } : {}),
             scheduledAt,
             scheduledRunIds: allRuns.map((run) => run.id),
+            ...(holidayCalendarSourceRefs.length > 0
+              ? { skippedHolidayDraftIds: skippedHolidayDrafts.map((draft) => draft.id) }
+              : {}),
             sourceRefs: uniqueStrings([
               `workspace:${workspaceId}`,
               ...dueScheduledDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
+              ...skippedHolidayDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
               ...allRuns.map((run) => `channel-workflow-run:${run.id}`),
             ]),
             triggeredBy: actorId,
