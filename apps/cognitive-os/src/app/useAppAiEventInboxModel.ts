@@ -17,6 +17,10 @@ import type {
   Signal,
 } from '../domain/types';
 import type { OpportunityRadarRow } from '../domain/opportunityRadar';
+import {
+  buildSignalHubReadStateOverview,
+  getVisibleSignalHubChannels,
+} from '../domain/signalHubReadState';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
 
@@ -29,10 +33,10 @@ export function getVisibleReminderChannels({
   channels: Channel[];
   userChannelPreferences: Record<string, UserChannelPreference>;
 }) {
-  return channels.filter((candidate) => {
-    const preference = userChannelPreferences[candidate.id];
-
-    return candidate.id === activeChannel.id || preference?.isJoined || preference?.isFollowed;
+  return getVisibleSignalHubChannels({
+    activeChannel,
+    channels,
+    userChannelPreferences,
   });
 }
 
@@ -86,8 +90,16 @@ export function useAppAiEventInboxModel({
     channels,
     userChannelPreferences,
   });
+  const activeActorId = channelActor?.id ?? '';
+  const signalHubReadStateOverview = buildSignalHubReadStateOverview({
+    activeActorId,
+    activeChannel: channel,
+    channels,
+    threads,
+    userChannelPreferences,
+  });
   const signalHubInboxItems = buildSignalHubInboxItems({
-    activeActorId: channelActor?.id ?? '',
+    activeActorId,
     activeWorkflowOpportunity,
     aiEvent: aiEventPanelState.latestEvent,
     auditEvents,
@@ -112,6 +124,7 @@ export function useAppAiEventInboxModel({
     aiEventPanelState,
     shouldShowAiEventDrawer,
     shouldShowAiEventToast,
+    signalHubReadStateOverview,
     signalHubInboxItems,
   };
 }

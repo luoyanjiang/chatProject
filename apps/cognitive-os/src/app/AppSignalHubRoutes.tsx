@@ -71,6 +71,7 @@ export function AppSignalHubRoutes({
     selectedChannel,
     selectedOpportunityRow,
     signalHubInboxItems,
+    signalHubReadStateOverview,
     signalHubSearchIndex,
     visibleActions,
   } = models;
@@ -208,6 +209,7 @@ export function AppSignalHubRoutes({
             );
           }}
           onOpenItem={handleOpenInboxItem}
+          readStateOverview={signalHubReadStateOverview}
         />
       )}
       {activeView === 'search' && (

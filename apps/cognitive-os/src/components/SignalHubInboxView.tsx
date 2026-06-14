@@ -11,6 +11,7 @@ import {
   Sparkles,
   Workflow,
 } from 'lucide-react';
+import type { SignalHubReadStateOverview } from '../domain/signalHubReadState';
 
 export type SignalHubInboxItemKind =
   | 'mention'
@@ -187,6 +188,7 @@ export function SignalHubInboxView({
   onFilterChange,
   onOpenItem,
   onMarkHandled,
+  readStateOverview,
 }: {
   activeFilter: SignalHubInboxFilterKey;
   handledItemIds: string[];
@@ -194,6 +196,7 @@ export function SignalHubInboxView({
   onFilterChange: (filter: SignalHubInboxFilterKey) => void;
   onOpenItem?: (item: SignalHubInboxItem) => void;
   onMarkHandled: (itemId: string) => void;
+  readStateOverview?: SignalHubReadStateOverview;
 }) {
   const handledIdSet = new Set(handledItemIds);
   const visibleItems = filterInboxItems(items, handledIdSet, activeFilter);
@@ -237,6 +240,32 @@ export function SignalHubInboxView({
           <small>{`已清理 ${handledCount}`}</small>
         </div>
       </div>
+
+      {readStateOverview && (
+        <section className="signalhub-read-state-overview" aria-label="跨频道未读总览">
+          <div>
+            <span>Read state</span>
+            <strong>跨频道未读</strong>
+            <small>{`${readStateOverview.visibleChannelCount} 个可见频道`}</small>
+          </div>
+          <div className="signalhub-read-state-metrics">
+            <ReadStateMetric label="未读频道" value={readStateOverview.unreadChannelCount} />
+            <ReadStateMetric label="未读线程" value={readStateOverview.unreadThreadCount} />
+            <ReadStateMetric label="关注线程" value={readStateOverview.followedUnreadThreadCount} />
+          </div>
+          {readStateOverview.channelSummaries[0] && (
+            <div className="signalhub-read-state-latest">
+              <span>最近未读</span>
+              <strong>{readStateOverview.channelSummaries[0].channelLabel}</strong>
+              <small>
+                {`${readStateOverview.channelSummaries[0].latestThreadTitle ?? '未命名线程'} · ${
+                  readStateOverview.channelSummaries[0].unreadThreadCount
+                } 条未读线程`}
+              </small>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="signalhub-inbox-summary-grid" aria-label="收件箱分类统计">
         <InboxSummaryCard label="提及我" value={mentionCount} />
@@ -330,6 +359,15 @@ export function SignalHubInboxView({
 function InboxSummaryCard({ label, value }: { label: string; value: number }) {
   return (
     <div className="signalhub-inbox-summary-card">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function ReadStateMetric({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="signalhub-read-state-card">
       <span>{label}</span>
       <strong>{value}</strong>
     </div>
