@@ -305,11 +305,14 @@ describe('App Slack workflow builder and huddle integration', () => {
       'once',
       'hourly',
       'daily',
-      'weekly',
-      'monthly',
-      'yearly',
-    ]);
-    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'monthly');
+	      'weekly',
+	      'monthly',
+	      'yearly',
+	      'cron',
+	    ]);
+	    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'cron');
+	    expect(within(scheduleDialog).getByLabelText('Cron 表达式')).toBeTruthy();
+	    await userEvent.selectOptions(within(scheduleDialog).getByLabelText('重复频率'), 'monthly');
     await userEvent.click(within(scheduleDialog).getByLabelText('周五'));
     await userEvent.selectOptions(within(scheduleDialog).getByLabelText('第几周'), '1');
     await userEvent.selectOptions(within(scheduleDialog).getByLabelText('节假日规则集'), 'cn_fixed_holidays');
