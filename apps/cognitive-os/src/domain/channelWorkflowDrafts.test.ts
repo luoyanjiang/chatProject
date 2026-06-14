@@ -1085,6 +1085,174 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('recursively evaluates nested Workflow Builder conditional branches and skips inactive child paths', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-12T10:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            conditionBranch: {
+              condition: {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+              elseStepLabels: ['发送普通记录'],
+              nestedBranches: [
+                {
+                  children: [
+                    {
+                      condition: {
+                        operator: 'equals',
+                        value: 'required',
+                        variableRef: 'security.review',
+                      },
+                      elseStepLabels: ['负责人直接确认'],
+                      id: 'nested-branch-security',
+                      label: '判断是否需要安全复核',
+                      parentPath: 'then',
+                      thenStepLabels: ['安全负责人复核'],
+                    },
+                  ],
+                  condition: {
+                    operator: 'equals',
+                    value: 'yes',
+                    variableRef: 'approval.required',
+                  },
+                  elseStepLabels: ['直接发送高优先级提醒'],
+                  id: 'nested-branch-approval',
+                  label: '判断是否需要负责人确认',
+                  parentPath: 'then',
+                  thenStepLabels: ['请求负责人确认'],
+                },
+              ],
+              thenStepLabels: ['请求负责人确认', '直接发送高优先级提醒'],
+            },
+            sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],
+          },
+          id: 'step-branch-priority',
+          label: '判断高优先级',
+          type: 'condition_branch',
+        },
+      ],
+      steps: [
+        '筛选频道消息',
+        '判断高优先级',
+        '请求负责人确认',
+        '负责人直接确认',
+        '安全负责人复核',
+        '直接发送高优先级提醒',
+        '发送普通记录',
+      ],
+      trigger: 'Webhook 传入',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & {
+      stepDetails: Array<{
+        config: {
+          conditionBranch: {
+            condition: {
+              operator: string;
+              value: string;
+              variableRef: string;
+            };
+            elseStepLabels: string[];
+            nestedBranches: Array<{
+              children: Array<{
+                condition: {
+                  operator: string;
+                  value: string;
+                  variableRef: string;
+                };
+                elseStepLabels: string[];
+                id: string;
+                label: string;
+                parentPath: string;
+                thenStepLabels: string[];
+              }>;
+              condition: {
+                operator: string;
+                value: string;
+                variableRef: string;
+              };
+              elseStepLabels: string[];
+              id: string;
+              label: string;
+              parentPath: string;
+              thenStepLabels: string[];
+            }>;
+            thenStepLabels: string[];
+          };
+          sourceRefs: string[];
+        };
+        id: string;
+        label: string;
+        type: string;
+      }>;
+    });
+
+    const result = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'approval.required': 'yes',
+        'security.review': 'not_required',
+        'trigger.priority': 'P0',
+      },
+      now: '2026-06-12T10:06:00.000Z',
+      status: 'complete',
+    } as Parameters<typeof buildChannelWorkflowRunRecord>[0] & {
+      inputVariables: Record<string, string>;
+    });
+
+    expect(result.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({ status: 'complete', step: '判断高优先级' }),
+      expect.objectContaining({ status: 'complete', step: '请求负责人确认' }),
+      expect.objectContaining({ status: 'complete', step: '负责人直接确认' }),
+      expect.objectContaining({ status: 'skipped', step: '安全负责人复核' }),
+      expect.objectContaining({ status: 'skipped', step: '直接发送高优先级提醒' }),
+      expect.objectContaining({ status: 'skipped', step: '发送普通记录' }),
+    ]);
+    expect(result.auditEvent.metadata).toMatchObject({
+      conditionBranchDecisions: [
+        {
+          matched: true,
+          skippedStepLabels: ['发送普通记录'],
+          stepId: 'step-branch-priority',
+          stepLabel: '判断高优先级',
+          variableRef: 'trigger.priority',
+        },
+        {
+          branchId: 'nested-branch-approval',
+          branchLabel: '判断是否需要负责人确认',
+          matched: true,
+          parentPath: 'then',
+          skippedStepLabels: ['直接发送高优先级提醒'],
+          stepId: 'step-branch-priority',
+          variableRef: 'approval.required',
+        },
+        {
+          branchId: 'nested-branch-security',
+          branchLabel: '判断是否需要安全复核',
+          matched: false,
+          parentPath: 'then',
+          skippedStepLabels: ['安全负责人复核'],
+          stepId: 'step-branch-priority',
+          variableRef: 'security.review',
+        },
+      ],
+      inputVariableRefs: ['approval.required', 'security.review', 'trigger.priority'],
+      stepTypes: ['condition_branch'],
+    });
+  });
+
   it('retries a failed workflow run with audit context for the previous error', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
