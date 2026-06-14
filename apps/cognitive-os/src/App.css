@@ -2301,6 +2301,177 @@
   line-height: 1.5;
 }
 
+.signalhub-context-hub {
+  display: grid;
+  gap: 14px;
+}
+
+.signalhub-context-hub-header,
+.signalhub-context-hub-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.signalhub-context-hub-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+}
+
+.signalhub-context-hub-header h2 {
+  margin: 8px 0 6px;
+  color: var(--text-strong);
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: 0;
+}
+
+.signalhub-context-hub-header p {
+  max-width: 760px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.signalhub-context-hub-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.signalhub-context-hub-metrics span {
+  min-width: 78px;
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #effaf7;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: right;
+}
+
+.signalhub-context-hub-metrics strong {
+  color: #0f766e;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.signalhub-context-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.signalhub-context-hub-section {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+}
+
+.signalhub-context-hub-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signalhub-context-hub-section-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.signalhub-context-hub-section-heading span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.signalhub-context-hub-group {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  background: #fbfdfe;
+}
+
+.signalhub-context-hub-group > strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.signalhub-context-hub-record-list {
+  display: grid;
+  gap: 8px;
+}
+
+.signalhub-context-hub-record {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.signalhub-context-hub-record span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.signalhub-context-hub-record strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.signalhub-context-hub-record p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.signalhub-context-hub-pills,
+.signalhub-context-hub-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.signalhub-context-hub-pills span,
+.signalhub-context-hub-meta span,
+.signalhub-context-hub-meta a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef6f5;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 760;
+  text-decoration: none;
+}
+
 .signalhub-dms {
   display: grid;
   gap: 14px;

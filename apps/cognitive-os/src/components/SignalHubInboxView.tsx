@@ -5,6 +5,7 @@ import {
   Inbox,
   ListChecks,
   MessageCircle,
+  Network,
   ShieldCheck,
   Sparkles,
   Workflow,
@@ -18,6 +19,12 @@ export type SignalHubInboxItemKind =
   | 'list_assignment'
   | 'agent_request'
   | 'workflow_generation_review'
+  | 'context_signal_critical'
+  | 'context_subscription_error'
+  | 'agent_evaluation_request'
+  | 'agent_improvement_update'
+  | 'agent_recommendation_adopted'
+  | 'personal_agent_review'
   | 'opportunity'
   | 'system';
 
@@ -48,9 +55,15 @@ export interface SignalHubInboxItem {
 
 const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   agent_request: 'Agent 请求',
+  agent_evaluation_request: 'Agent 评价',
+  agent_improvement_update: 'Agent 改进',
+  agent_recommendation_adopted: 'Agent 推荐',
+  context_signal_critical: '关键上下文',
+  context_subscription_error: '订阅异常',
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
+  personal_agent_review: '个人 Agent',
   workflow_generation_review: 'Workflow 生成',
   thread_artifact: '线程沉淀',
   thread_reply: '线程回复',
@@ -60,9 +73,15 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
 
 const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> = {
   agent_request: Bot,
+  agent_evaluation_request: Bot,
+  agent_improvement_update: Bot,
+  agent_recommendation_adopted: Bot,
+  context_signal_critical: Network,
+  context_subscription_error: ShieldCheck,
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
+  personal_agent_review: Bot,
   workflow_generation_review: Workflow,
   thread_artifact: FileText,
   thread_reply: MessageCircle,
@@ -119,14 +138,20 @@ function filterInboxItems(
     }
 
     if (activeFilter === 'agent') {
-      return item.kind === 'agent_request';
+      return (
+        item.kind === 'agent_request' ||
+        item.kind === 'agent_evaluation_request' ||
+        item.kind === 'agent_improvement_update' ||
+        item.kind === 'agent_recommendation_adopted' ||
+        item.kind === 'personal_agent_review'
+      );
     }
 
     if (activeFilter === 'opportunities') {
       return item.kind === 'opportunity';
     }
 
-    return item.kind === 'system';
+    return item.kind === 'system' || item.kind === 'context_signal_critical' || item.kind === 'context_subscription_error';
   });
 }
 
@@ -169,9 +194,19 @@ export function SignalHubInboxView({
     (item) => item.kind === 'document_comment' || item.kind === 'thread_reply',
   ).length;
   const listCount = openItems.filter((item) => item.kind === 'list_assignment').length;
-  const agentCount = openItems.filter((item) => item.kind === 'agent_request').length;
+  const agentCount = openItems.filter(
+    (item) =>
+      item.kind === 'agent_request' ||
+      item.kind === 'agent_evaluation_request' ||
+      item.kind === 'agent_improvement_update' ||
+      item.kind === 'agent_recommendation_adopted' ||
+      item.kind === 'personal_agent_review',
+  ).length;
   const opportunityCount = openItems.filter((item) => item.kind === 'opportunity').length;
-  const systemCount = openItems.filter((item) => item.kind === 'system').length;
+  const systemCount = openItems.filter(
+    (item) =>
+      item.kind === 'system' || item.kind === 'context_signal_critical' || item.kind === 'context_subscription_error',
+  ).length;
   const pendingCount = openItems.filter((item) => item.requiresAction).length;
 
   return (

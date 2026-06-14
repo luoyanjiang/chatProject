@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { buildOpportunityRadarRows } from '../domain/opportunityRadar';
 import { createInitialCognitiveOsSnapshot } from '../domain/mockApi';
 import type {
+  AuditEvent,
   ChannelCanvas,
   ChannelList,
   ChannelListItem,
   ChannelMessage,
   ChannelThread,
+  ContextSignalProjection,
   Signal,
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
@@ -306,5 +308,117 @@ describe('buildSignalHubInboxItems', () => {
     expect(artifactItem?.summary).toContain('文档：Idea 验证文档');
     expect(artifactItem?.summary).toContain('List：项目任务表');
     expect(artifactItem?.summary).toContain('机会信号：预算委员会 ROI 材料机会信号');
+  });
+
+  it('surfaces context subscription errors and critical context signals in activity', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const criticalSignal: ContextSignalProjection = {
+      actorId: activeActorId,
+      channelId: channel.id,
+      createdAt: '2026-06-14T09:10:00.000Z',
+      id: 'context-signal-payment-jira',
+      idempotencyKey: 'context-signal-payment-jira',
+      metadata: {
+        permissionScope: [`channel:${channel.id}`],
+        sourceRecordId: 'PAY-100',
+        sourceSystem: 'Jira',
+        topicId: 'topic-payment-rebuild',
+        topicName: '支付重构',
+      },
+      severity: 'critical',
+      sourceRefs: [`channel:${channel.id}`, 'jira:PAY-100', 'topic:topic-payment-rebuild'],
+      status: 'received',
+      summary: 'Jira PAY-100 显示支付重构回调超时风险正在升级。',
+      title: '支付重构回调超时风险',
+    };
+    const hiddenSignal: ContextSignalProjection = {
+      ...criticalSignal,
+      channelId: 'channel-private-risk',
+      id: 'context-signal-private-margin',
+      idempotencyKey: 'context-signal-private-margin',
+      metadata: {
+        permissionScope: ['channel:channel-private-risk'],
+        sourceSystem: 'Jira',
+        topicName: 'secretMargin',
+      },
+      sourceRefs: ['channel:channel-private-risk', 'jira:FIN-9'],
+      summary: 'secretMargin 私有风险。',
+      title: 'secretMargin 私有风险',
+    };
+    const subscriptionErrorEvent: AuditEvent = {
+      action: 'context_topic.subscription_error' as AuditEvent['action'],
+      actor: 'Context Fabric',
+      channelId: channel.id,
+      createdAt: '2026-06-14T09:15:00.000Z',
+      id: 'audit-context-subscription-error',
+      metadata: {
+        error: 'signature mismatch',
+        sourceRecordId: 'payment-service',
+        sourceSystem: 'GitHub',
+        topicName: '支付重构',
+      },
+      permissionScope: [`channel:${channel.id}`],
+      sourceRefs: [`channel:${channel.id}`, 'subscription:github-payment-service', 'topic:topic-payment-rebuild'],
+      summary: 'GitHub 支付重构订阅同步失败：signature mismatch',
+      targetId: 'subscription-github-payment-service',
+      targetType: 'ContextTopicSubscription',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: snapshot.opportunities,
+      signals: snapshot.signals,
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      activeWorkflowOpportunity: snapshot.opportunities[0],
+      auditEvents: [subscriptionErrorEvent],
+      canvases: [],
+      channel,
+      contextSignals: [criticalSignal, hiddenSignal],
+      lists: [],
+      listItems: [],
+      messages: [],
+      opportunityRows,
+      selectedOpportunityRow: opportunityRows[0],
+      summaryUpdatedAt: '2026-06-14T09:20:00.000Z',
+      threads: [],
+      workflowOutboxItems: [],
+    });
+
+    const criticalItem = items.find((item) => item.kind === 'context_signal_critical');
+    expect(criticalItem).toMatchObject({
+      actionLabel: '打开上下文',
+      channelLabel: channel.name,
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: 'Jira',
+      title: '关键上下文信号需要确认',
+    });
+    expect(criticalItem?.summary).toContain('支付重构回调超时风险');
+    expect(criticalItem?.sourceRefs).toEqual(
+      expect.arrayContaining([`channel:${channel.id}`, 'jira:PAY-100', 'topic:topic-payment-rebuild']),
+    );
+    expect(items.some((item) => item.summary.includes('secretMargin'))).toBe(false);
+
+    const errorItem = items.find((item) => item.kind === 'context_subscription_error');
+    expect(errorItem).toMatchObject({
+      actionLabel: '查看订阅健康',
+      channelLabel: channel.name,
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: 'GitHub',
+      title: '上下文订阅异常',
+    });
+    expect(errorItem?.summary).toContain('支付重构');
+    expect(errorItem?.summary).toContain('signature mismatch');
+    expect(errorItem?.sourceRefs).toEqual(
+      expect.arrayContaining([`channel:${channel.id}`, 'subscription:github-payment-service']),
+    );
   });
 });

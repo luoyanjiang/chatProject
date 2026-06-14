@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bot, FileText, ListChecks, MessageSquareText, Paperclip, Search, Workflow } from 'lucide-react';
+import { Bot, FileText, ListChecks, MessageSquareText, Network, Paperclip, Search, Workflow } from 'lucide-react';
 import {
   buildSignalHubSearchAnswer,
   searchSignalHub,
@@ -11,7 +11,11 @@ import {
 const resultKindLabels: Record<SignalHubSearchResultKind, string> = {
   approval: '审批',
   agent_output: 'Agent 输出',
+  agent_recommendation: 'Agent 推荐',
   channel: '频道',
+  context_signal: '上下文信号',
+  context_snapshot: '上下文快照',
+  context_topic: '上下文主题',
   document: '文档',
   file: '文件',
   list: 'Lists',
@@ -27,9 +31,13 @@ const resultKindOrder: SignalHubSearchResultKind[] = [
   'document',
   'file',
   'list',
+  'context_topic',
+  'context_signal',
+  'context_snapshot',
   'opportunity',
   'workflow_generation',
   'agent_output',
+  'agent_recommendation',
   'approval',
   'channel',
 ];
@@ -37,7 +45,11 @@ const resultKindOrder: SignalHubSearchResultKind[] = [
 const resultKindIconByKind: Record<SignalHubSearchResultKind, typeof MessageSquareText> = {
   approval: FileText,
   agent_output: Bot,
+  agent_recommendation: Bot,
   channel: MessageSquareText,
+  context_signal: Network,
+  context_snapshot: FileText,
+  context_topic: Network,
   document: FileText,
   file: Paperclip,
   list: ListChecks,
@@ -47,7 +59,12 @@ const resultKindIconByKind: Record<SignalHubSearchResultKind, typeof MessageSqua
   workflow_generation: Workflow,
 };
 
-type SignalHubSearchResultAction = 'insert_document' | 'create_list_item' | 'create_opportunity';
+type SignalHubSearchResultAction =
+  | 'create_list_item'
+  | 'create_opportunity'
+  | 'insert_document'
+  | 'open_context'
+  | 'request_agent_analysis';
 
 interface SignalHubSearchActionStatus {
   action: SignalHubSearchResultAction;
@@ -61,7 +78,16 @@ interface SignalHubSearchViewProps {
   onCreateListItemFromResult?: (result: SignalHubSearchRecord) => boolean;
   onCreateOpportunityFromResult?: (result: SignalHubSearchRecord) => boolean;
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
+  onOpenContextHub?: (result: SignalHubSearchRecord) => void;
+  onRequestAgentAnalysisFromResult?: (result: SignalHubSearchRecord) => boolean;
 }
+
+const isContextSearchResult = (result: SignalHubSearchRecord) =>
+  result.kind === 'context_topic' ||
+  result.kind === 'context_signal' ||
+  result.kind === 'context_snapshot' ||
+  result.kind === 'agent_output' ||
+  result.kind === 'agent_recommendation';
 
 export function SignalHubSearchView({
   initialQuery = '',
@@ -69,6 +95,8 @@ export function SignalHubSearchView({
   onCreateListItemFromResult,
   onCreateOpportunityFromResult,
   onInsertResultToDocument,
+  onOpenContextHub,
+  onRequestAgentAnalysisFromResult,
 }: SignalHubSearchViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [answer, setAnswer] = useState<SignalHubSearchAnswer | undefined>();
@@ -113,6 +141,19 @@ export function SignalHubSearchView({
         failureMessage: '未找到可写入的文档',
         onAction: onInsertResultToDocument,
         successMessage: '已插入文档',
+      },
+      open_context: {
+        failureMessage: '未打开上下文',
+        onAction: (target: SignalHubSearchRecord) => {
+          onOpenContextHub?.(target);
+          return Boolean(onOpenContextHub);
+        },
+        successMessage: '已打开上下文',
+      },
+      request_agent_analysis: {
+        failureMessage: '未请求 Agent 分析',
+        onAction: onRequestAgentAnalysisFromResult,
+        successMessage: '已请求 Agent 分析',
       },
     } satisfies Record<
       SignalHubSearchResultAction,
@@ -232,6 +273,16 @@ export function SignalHubSearchView({
                       <button onClick={() => handleResultAction('create_opportunity', result)} type="button">
                         创建机会
                       </button>
+                      {isContextSearchResult(result) && (
+                        <button onClick={() => handleResultAction('open_context', result)} type="button">
+                          打开上下文
+                        </button>
+                      )}
+                      {isContextSearchResult(result) && (
+                        <button onClick={() => handleResultAction('request_agent_analysis', result)} type="button">
+                          请求 Agent 分析
+                        </button>
+                      )}
                     </div>
                     {actionStatuses
                       .filter((status) => status.sourceRef === result.sourceRef)

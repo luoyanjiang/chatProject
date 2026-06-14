@@ -604,6 +604,7 @@ export function useAppSnapshotState() {
     agentMemories,
     agentModelProviders,
     agentModelRoutes,
+    agentRecommendationProposals,
     agentRuntimeRuns,
     agentSkills,
     applySnapshotToState,

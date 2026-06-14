@@ -7,6 +7,7 @@ import type {
   ChannelListItem,
   ChannelMessage,
   ChannelThread,
+  ContextSignalProjection,
   Opportunity,
   Signal,
 } from '../domain/types';
@@ -26,6 +27,7 @@ export interface BuildSignalHubInboxItemsInput {
   auditEvents?: AuditEvent[];
   canvases: ChannelCanvas[];
   channel: Channel;
+  contextSignals?: ContextSignalProjection[];
   lists: ChannelList[];
   listItems: ChannelListItem[];
   messages: ChannelMessage[];
@@ -54,6 +56,49 @@ const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const metadataString = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+};
+
+const metadataStringArray = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+  return isStringArray(value) ? value : [];
+};
+
+const channelRefsFrom = (sourceRefs: string[] = []) =>
+  sourceRefs
+    .filter((sourceRef) => sourceRef.startsWith('channel:'))
+    .map((sourceRef) => sourceRef.slice('channel:'.length));
+
+const isContextSignalVisibleInChannel = (record: ContextSignalProjection, channelId: string) => {
+  const channelRef = `channel:${channelId}`;
+  const permissionScope = metadataStringArray(record.metadata, 'permissionScope');
+
+  return (
+    record.channelId === channelId ||
+    record.sourceRefs.includes(channelRef) ||
+    permissionScope.includes(channelRef)
+  );
+};
+
+const isAuditEventVisibleInChannel = (event: AuditEvent, channelId: string) => {
+  const channelRef = `channel:${channelId}`;
+  const scopedChannelIds = [
+    event.channelId,
+    ...channelRefsFrom(event.sourceRefs),
+    ...channelRefsFrom(event.permissionScope),
+  ].filter((id): id is string => Boolean(id));
+
+  return event.channelId === channelId || event.sourceRefs?.includes(channelRef) || event.permissionScope?.includes(channelRef) || scopedChannelIds.includes(channelId);
+};
+
+const contextSourceLabelFrom = (metadata: Record<string, unknown> | undefined, sourceRefs: string[]) =>
+  metadataString(metadata, 'sourceSystem') ??
+  metadataString(metadata, 'source') ??
+  sourceRefs.find((sourceRef) => !sourceRef.startsWith('channel:'))?.split(':')[0] ??
+  'Context Fabric';
 
 const isWorkflowGenerationInboxCandidate = (value: unknown): value is WorkflowGenerationInboxCandidate => {
   if (!isObjectRecord(value)) {
@@ -163,6 +208,7 @@ export function buildSignalHubInboxItems({
   auditEvents = [],
   canvases,
   channel,
+  contextSignals = [],
   lists,
   listItems,
   messages,
@@ -235,6 +281,49 @@ export function buildSignalHubInboxItems({
         sourceRefs: candidate.sourceRefs,
         summary: `${reviewMessage} · 风险 ${riskLevel} · ${validationMessage} · ${candidate.prompt} · ${candidate.trigger}`,
         title: candidate.title,
+      };
+    });
+  const contextSignalInboxItems: SignalHubInboxItem[] = contextSignals
+    .filter((record) => record.severity === 'critical')
+    .filter((record) => isContextSignalVisibleInChannel(record, channel.id))
+    .map((record) => {
+      const sourceLabel = contextSourceLabelFrom(record.metadata, record.sourceRefs);
+      const topicName = metadataString(record.metadata, 'topicName') ?? metadataString(record.metadata, 'topic');
+
+      return {
+        actionLabel: '打开上下文',
+        channelLabel: channel.name,
+        createdAt: record.createdAt,
+        id: `inbox-context-signal-${record.id}`,
+        kind: 'context_signal_critical' as const,
+        priority: 'P0' as const,
+        requiresAction: true,
+        sourceLabel,
+        sourceRefs: record.sourceRefs,
+        summary: `${topicName ? `${topicName} · ` : ''}${record.title} · ${record.summary}`,
+        title: '关键上下文信号需要确认',
+      };
+    });
+  const contextSubscriptionErrorItems: SignalHubInboxItem[] = auditEvents
+    .filter((event) => event.action === 'context_topic.subscription_error')
+    .filter((event) => isAuditEventVisibleInChannel(event, channel.id))
+    .map((event) => {
+      const sourceLabel = contextSourceLabelFrom(event.metadata, event.sourceRefs ?? []);
+      const topicName = metadataString(event.metadata, 'topicName') ?? metadataString(event.metadata, 'topic');
+      const error = metadataString(event.metadata, 'error') ?? event.result;
+
+      return {
+        actionLabel: '查看订阅健康',
+        channelLabel: channel.name,
+        createdAt: event.createdAt,
+        id: `inbox-context-subscription-error-${event.id}`,
+        kind: 'context_subscription_error' as const,
+        priority: 'P1' as const,
+        requiresAction: true,
+        sourceLabel,
+        sourceRefs: event.sourceRefs,
+        summary: [topicName, event.summary, error].filter(Boolean).join(' · '),
+        title: '上下文订阅异常',
       };
     });
   const threadArtifactActivities = buildThreadArtifactActivities({
@@ -360,6 +449,8 @@ export function buildSignalHubInboxItems({
       summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
       title: '写入文档前需要确认',
     },
+    ...contextSignalInboxItems,
+    ...contextSubscriptionErrorItems,
     {
       actionLabel: '进入机会',
       channelLabel: pendingOpportunityRow?.channelNames[0] ?? channel.name,

@@ -7,6 +7,7 @@ import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
 import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
+import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
 import type {
@@ -40,8 +41,13 @@ export function AppSignalHubRoutes({
 }: AppSignalHubRoutesProps) {
   const {
     activeView,
+    agentRecommendationProposals,
+    agentRuntimeRuns,
+    auditEvents,
     channelMemberRows,
     channelRows,
+    contextSignals,
+    contextSnapshots,
     cognitiveDiffRows,
     handledSignalHubInboxItemIds,
     organizationScope,
@@ -97,6 +103,13 @@ export function AppSignalHubRoutes({
     handleGenerateHuddleOpportunityDraft,
     handleInsertSearchResultToDocument,
   } = channelWorkspaceActions;
+  const visibleContextChannelIds = channelRows
+    .filter((channel) => {
+      const preference = userChannelPreferences[channel.id];
+
+      return channel.id === selectedChannelId || preference?.isJoined || preference?.isFollowed;
+    })
+    .map((channel) => channel.id);
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
     const threadId =
@@ -205,6 +218,18 @@ export function AppSignalHubRoutes({
           onCreateListItemFromResult={handleCreateListItemFromSearchResult}
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}
+          onOpenContextHub={() => runtimeActions.openWorkspaceView('context')}
+        />
+      )}
+      {activeView === 'context' && (
+        <SignalHubContextHubView
+          agentRecommendationProposals={agentRecommendationProposals}
+          agentRuntimeRuns={agentRuntimeRuns}
+          auditEvents={auditEvents}
+          channels={channelRows}
+          contextSignals={contextSignals}
+          contextSnapshots={contextSnapshots}
+          visibleChannelIds={visibleContextChannelIds}
         />
       )}
       {activeView === 'channelManagement' && (

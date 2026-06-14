@@ -8,6 +8,7 @@ export type WorkspaceViewKey =
   | 'directory'
   | 'inbox'
   | 'search'
+  | 'context'
   | 'diff'
   | 'radar'
   | 'actions'
@@ -376,7 +377,7 @@ export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): Primary
     return 'directory';
   }
 
-  if (view === 'search') {
+  if (view === 'search' || view === 'context') {
     return 'search';
   }
 

@@ -12,6 +12,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   ChannelThread,
+  ContextSignalProjection,
   Opportunity,
   Signal,
 } from '../domain/types';
@@ -24,6 +25,7 @@ export function useAppAiEventInboxModel({
   canvases,
   channel,
   channelActor,
+  contextSignals,
   isAiEventPanelDismissed,
   isAiEventPanelOpen,
   listItems,
@@ -41,6 +43,7 @@ export function useAppAiEventInboxModel({
   canvases: ChannelCanvas[];
   channel: Channel;
   channelActor: ChannelMember | undefined;
+  contextSignals: ContextSignalProjection[];
   isAiEventPanelDismissed: boolean;
   isAiEventPanelOpen: boolean;
   listItems: ChannelListItem[];
@@ -64,6 +67,7 @@ export function useAppAiEventInboxModel({
     auditEvents,
     canvases,
     channel,
+    contextSignals,
     lists,
     listItems,
     messages,

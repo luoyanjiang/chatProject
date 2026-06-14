@@ -8,7 +8,11 @@ import type {
 export type SignalHubSearchResultKind =
   | 'approval'
   | 'agent_output'
+  | 'agent_recommendation'
   | 'channel'
+  | 'context_signal'
+  | 'context_snapshot'
+  | 'context_topic'
   | 'document'
   | 'file'
   | 'list'
@@ -140,6 +144,85 @@ const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+const metadataString = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+};
+
+const metadataStringArray = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+  return isStringArray(value) ? value : [];
+};
+
+const refsWithMetadata = (sourceRefs: string[], metadata: Record<string, unknown> | undefined) => [
+  ...sourceRefs,
+  ...metadataStringArray(metadata, 'permissionScope'),
+  ...metadataStringArray(metadata, 'opportunityRefs'),
+  ...metadataStringArray(metadata, 'workflowRefs'),
+];
+
+const channelRefsFrom = (sourceRefs: string[] = []) =>
+  sourceRefs
+    .filter((sourceRef) => sourceRef.startsWith('channel:'))
+    .map((sourceRef) => sourceRef.slice('channel:'.length));
+
+const recordChannelIdsFrom = ({
+  channelId,
+  metadata,
+  sourceRefs,
+}: {
+  channelId?: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+}) => Array.from(new Set([channelId, ...channelRefsFrom(refsWithMetadata(sourceRefs, metadata))].filter(Boolean) as string[]));
+
+const isContextRecordVisible = ({
+  channelId,
+  metadata,
+  sourceRefs,
+  visibleChannelIds,
+}: {
+  channelId?: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+  visibleChannelIds: Set<string>;
+}) => {
+  const channelIds = recordChannelIdsFrom({ channelId, metadata, sourceRefs });
+  return channelIds.length === 0 || hasAnyVisibleChannel(channelIds, visibleChannelIds);
+};
+
+const permissionScopeFromContextRecord = ({
+  channelId,
+  metadata,
+  sourceRefs,
+}: {
+  channelId?: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+}) => {
+  const explicitScope = metadataStringArray(metadata, 'permissionScope');
+  if (explicitScope.length > 0) {
+    return explicitScope;
+  }
+
+  const channelIds = recordChannelIdsFrom({ channelId, metadata, sourceRefs });
+  return channelIds.map((id) => `channel:${id}`);
+};
+
+const contextTopicIdFromMetadata = (metadata: Record<string, unknown> | undefined, fallback: string) =>
+  metadataString(metadata, 'topicId') ??
+  metadataString(metadata, 'topicRef')?.replace(/^topic:/, '') ??
+  fallback.trim().toLocaleLowerCase().replace(/\s+/g, '-');
+
+const contextTopicNameFrom = (metadata: Record<string, unknown> | undefined, fallback: string) =>
+  metadataString(metadata, 'topicName') ?? metadataString(metadata, 'topic') ?? fallback;
+
+const contextSourceLabelFrom = (metadata: Record<string, unknown> | undefined, sourceRefs: string[]) =>
+  metadataString(metadata, 'sourceSystem') ??
+  metadataString(metadata, 'source') ??
+  sourceRefs.find((sourceRef) => !sourceRef.startsWith('channel:'))?.split(':')[0] ??
+  'Context Fabric';
+
 const isWorkflowGenerationSearchCandidate = (
   value: unknown,
 ): value is SignalHubSearchWorkflowGenerationCandidate => {
@@ -256,39 +339,51 @@ export function buildSignalHubSearchIndex(
     };
   };
   const auditChannelIds = (event: CognitiveOsSnapshot['auditEvents'][number]) => {
+    const scopedChannelIds = recordChannelIdsFrom({
+      channelId: event.channelId,
+      metadata: {
+        permissionScope: event.permissionScope ?? [],
+      },
+      sourceRefs: event.sourceRefs ?? [],
+    });
+    const withScopedChannelIds = (channelIds: Array<string | undefined>) =>
+      Array.from(
+        new Set([...scopedChannelIds, ...channelIds].filter((channelId): channelId is string => Boolean(channelId))),
+      );
+
     if (event.targetType === 'Channel' && channelById.has(event.targetId)) {
-      return [event.targetId];
+      return withScopedChannelIds([event.targetId]);
     }
 
     if (event.targetType === 'ChannelMessage') {
-      return [messageById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+      return withScopedChannelIds([messageById.get(event.targetId)?.channelId]);
     }
 
     if (event.targetType === 'ChannelMember') {
-      return [memberById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+      return withScopedChannelIds([memberById.get(event.targetId)?.channelId]);
     }
 
     if (event.targetType === 'ChannelCanvasBlock') {
-      return [canvasBlockById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+      return withScopedChannelIds([canvasBlockById.get(event.targetId)?.channelId]);
     }
 
     if (event.targetType === 'ChannelListItem') {
-      return [listItemById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+      return withScopedChannelIds([listItemById.get(event.targetId)?.channelId]);
     }
 
     if (event.targetType === 'ChannelHuddleNote') {
-      return [huddleNoteById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+      return withScopedChannelIds([huddleNoteById.get(event.targetId)?.channelId]);
     }
 
     if (event.targetType === 'Signal') {
-      return signalById.get(event.targetId)?.channelIds ?? [];
+      return withScopedChannelIds(signalById.get(event.targetId)?.channelIds ?? []);
     }
 
     if (event.targetType === 'Opportunity') {
-      return opportunityById.get(event.targetId)?.channelIds ?? [];
+      return withScopedChannelIds(opportunityById.get(event.targetId)?.channelIds ?? []);
     }
 
-    return [];
+    return scopedChannelIds;
   };
 
   for (const channel of snapshot.channels) {
@@ -519,6 +614,221 @@ export function buildSignalHubSearchIndex(
     );
   }
 
+  const contextTopicsById = new Map<
+    string,
+    {
+      channelIds: Set<string>;
+      domainNames: Set<string>;
+      latestUpdatedAt: string;
+      opportunityRefs: Set<string>;
+      permissionScope: Set<string>;
+      recordCount: number;
+      sourceRefs: Set<string>;
+      sourceSystems: Set<string>;
+      topicId: string;
+      topicName: string;
+      workflowRefs: Set<string>;
+    }
+  >();
+
+  const addContextTopic = ({
+    channelId,
+    createdAt,
+    metadata,
+    sourceRefs,
+    title,
+  }: {
+    channelId?: string;
+    createdAt: string;
+    metadata?: Record<string, unknown>;
+    sourceRefs: string[];
+    title: string;
+  }) => {
+    if (!isContextRecordVisible({ channelId, metadata, sourceRefs, visibleChannelIds })) {
+      return;
+    }
+
+    const topicName = contextTopicNameFrom(metadata, title);
+    const topicId = contextTopicIdFromMetadata(metadata, topicName);
+    const permissionScope = permissionScopeFromContextRecord({ channelId, metadata, sourceRefs });
+    const channelIds = recordChannelIdsFrom({ channelId, metadata, sourceRefs });
+    const current =
+      contextTopicsById.get(topicId) ?? {
+        channelIds: new Set<string>(),
+        domainNames: new Set<string>(),
+        latestUpdatedAt: createdAt,
+        opportunityRefs: new Set<string>(),
+        permissionScope: new Set<string>(),
+        recordCount: 0,
+        sourceRefs: new Set<string>(),
+        sourceSystems: new Set<string>(),
+        topicId,
+        topicName,
+        workflowRefs: new Set<string>(),
+      };
+
+    current.recordCount += 1;
+    current.latestUpdatedAt =
+      createdAt.localeCompare(current.latestUpdatedAt) > 0 ? createdAt : current.latestUpdatedAt;
+    channelIds.forEach((id) => current.channelIds.add(id));
+    permissionScope.forEach((scope) => current.permissionScope.add(scope));
+    sourceRefs.forEach((sourceRef) => current.sourceRefs.add(sourceRef));
+    metadataStringArray(metadata, 'opportunityRefs').forEach((sourceRef) => current.opportunityRefs.add(sourceRef));
+    metadataStringArray(metadata, 'workflowRefs').forEach((sourceRef) => current.workflowRefs.add(sourceRef));
+    const domainName = metadataString(metadata, 'domainName');
+    if (domainName) {
+      current.domainNames.add(domainName);
+    }
+    current.sourceSystems.add(contextSourceLabelFrom(metadata, sourceRefs));
+    contextTopicsById.set(topicId, current);
+  };
+
+  for (const signal of snapshot.contextSignals) {
+    if (!isContextRecordVisible({
+      channelId: signal.channelId,
+      metadata: signal.metadata,
+      sourceRefs: signal.sourceRefs,
+      visibleChannelIds,
+    })) {
+      continue;
+    }
+
+    addContextTopic({
+      channelId: signal.channelId,
+      createdAt: signal.createdAt,
+      metadata: signal.metadata,
+      sourceRefs: signal.sourceRefs,
+      title: signal.title,
+    });
+
+    const channelIds = recordChannelIdsFrom({
+      channelId: signal.channelId,
+      metadata: signal.metadata,
+      sourceRefs: signal.sourceRefs,
+    });
+    const channelId = visibleChannelFrom(channelIds, visibleChannelIds) ?? signal.channelId;
+    const sourceSystem = contextSourceLabelFrom(signal.metadata, signal.sourceRefs);
+
+    records.push(
+      withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
+        id: signal.id,
+        kind: 'context_signal',
+        permissionScope: permissionScopeFromContextRecord({
+          channelId: signal.channelId,
+          metadata: signal.metadata,
+          sourceRefs: signal.sourceRefs,
+        }),
+        searchableText: valuesToText(signal.metadata ?? {}),
+        sourceRef: `context-signal:${signal.id}`,
+        sourceRefs: signal.sourceRefs,
+        summary: compactText(
+          signal.summary,
+          `严重度 ${signal.severity}`,
+          sourceSystem,
+          metadataString(signal.metadata, 'sourceRecordId'),
+          metadataString(signal.metadata, 'sourceUrl'),
+          ...metadataStringArray(signal.metadata, 'opportunityRefs'),
+          ...metadataStringArray(signal.metadata, 'workflowRefs'),
+          ...signal.sourceRefs,
+        ),
+        title: signal.title,
+        updatedAt: signal.createdAt,
+        ...channelSearchMetadata(channelId),
+      }),
+    );
+  }
+
+  for (const snapshotRecord of snapshot.contextSnapshots) {
+    if (!isContextRecordVisible({
+      channelId: snapshotRecord.channelId,
+      metadata: snapshotRecord.metadata,
+      sourceRefs: snapshotRecord.sourceRefs,
+      visibleChannelIds,
+    })) {
+      continue;
+    }
+
+    addContextTopic({
+      channelId: snapshotRecord.channelId,
+      createdAt: snapshotRecord.createdAt,
+      metadata: snapshotRecord.metadata,
+      sourceRefs: snapshotRecord.sourceRefs,
+      title: snapshotRecord.title,
+    });
+
+    const channelIds = recordChannelIdsFrom({
+      channelId: snapshotRecord.channelId,
+      metadata: snapshotRecord.metadata,
+      sourceRefs: snapshotRecord.sourceRefs,
+    });
+    const channelId = visibleChannelFrom(channelIds, visibleChannelIds) ?? snapshotRecord.channelId;
+    const sourceSystem = contextSourceLabelFrom(snapshotRecord.metadata, snapshotRecord.sourceRefs);
+
+    records.push(
+      withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
+        id: snapshotRecord.id,
+        kind: 'context_snapshot',
+        permissionScope: permissionScopeFromContextRecord({
+          channelId: snapshotRecord.channelId,
+          metadata: snapshotRecord.metadata,
+          sourceRefs: snapshotRecord.sourceRefs,
+        }),
+        searchableText: valuesToText(snapshotRecord.metadata ?? {}),
+        sourceRef: `context-snapshot:${snapshotRecord.id}`,
+        sourceRefs: snapshotRecord.sourceRefs,
+        summary: compactText(
+          snapshotRecord.summary,
+          sourceSystem,
+          ...snapshotRecord.contextRefs,
+          ...metadataStringArray(snapshotRecord.metadata, 'opportunityRefs'),
+          ...metadataStringArray(snapshotRecord.metadata, 'workflowRefs'),
+          ...snapshotRecord.sourceRefs,
+        ),
+        title: snapshotRecord.title,
+        updatedAt: snapshotRecord.createdAt,
+        ...channelSearchMetadata(channelId),
+      }),
+    );
+  }
+
+  for (const topic of contextTopicsById.values()) {
+    const channelIds = [...topic.channelIds];
+    const channelId = visibleChannelFrom(channelIds, visibleChannelIds) ?? channelIds[0];
+
+    records.push(
+      withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
+        id: `context-topic-${topic.topicId}`,
+        kind: 'context_topic',
+        permissionScope: [...topic.permissionScope],
+        searchableText: compactText(
+          [...topic.domainNames].join(' '),
+          [...topic.sourceSystems].join(' '),
+          [...topic.opportunityRefs].join(' '),
+          [...topic.workflowRefs].join(' '),
+          [...topic.sourceRefs].join(' '),
+        ),
+        sourceRef: `topic:${topic.topicId}`,
+        sourceRefs: [...topic.sourceRefs],
+        summary: compactText(
+          `${topic.recordCount} 条上下文投影`,
+          [...topic.sourceSystems].length > 0 ? `来源 ${[...topic.sourceSystems].join(' / ')}` : undefined,
+          [...topic.domainNames].length > 0 ? `领域 ${[...topic.domainNames].join(' / ')}` : undefined,
+          ...[...topic.opportunityRefs],
+          ...[...topic.workflowRefs],
+        ),
+        title: topic.topicName,
+        updatedAt: topic.latestUpdatedAt,
+        ...channelSearchMetadata(channelId),
+      }),
+    );
+  }
+
   for (const run of snapshot.agentRuntimeRuns) {
     if (!isChannelVisible(run.channelId, visibleChannelIds)) {
       continue;
@@ -530,11 +840,52 @@ export function buildSignalHubSearchIndex(
         channelName: channelNameById.get(run.channelId ?? ''),
         id: run.id,
         kind: 'agent_output',
+        permissionScope: run.channelId ? [`channel:${run.channelId}`] : undefined,
         sourceRef: `agent-run:${run.id}`,
+        sourceRefs: run.outputRefs,
         summary: compactText(run.outputSummary, run.status, ...run.outputRefs),
         title: compactText(run.actor, run.taskKind),
         updatedAt: run.completedAt ?? run.startedAt,
         ...channelSearchMetadata(run.channelId),
+      }),
+    );
+  }
+
+  for (const recommendation of snapshot.agentRecommendationProposals) {
+    const channelIds = Array.from(
+      new Set([
+        ...recommendation.targetScope.channelIds,
+        ...channelRefsFrom(recommendation.sourceRefs),
+      ]),
+    );
+    if (channelIds.length > 0 && !hasAnyVisibleChannel(channelIds, visibleChannelIds)) {
+      continue;
+    }
+
+    if (channelIds.length === 0 && isExternalCollaborationContext) {
+      continue;
+    }
+
+    const channelId = visibleChannelFrom(channelIds, visibleChannelIds) ?? channelIds[0];
+    records.push(
+      withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
+        id: recommendation.id,
+        kind: 'agent_recommendation',
+        permissionScope: channelIds.map((id) => `channel:${id}`),
+        sourceRef: `agent-recommendation:${recommendation.id}`,
+        sourceRefs: recommendation.sourceRefs,
+        summary: compactText(
+          recommendation.reason,
+          `Agent ${recommendation.agentId}`,
+          `置信度 ${recommendation.confidence}`,
+          ...recommendation.targetScope.topicContext,
+          ...recommendation.sourceRefs,
+        ),
+        title: `推荐 Agent：${recommendation.agentId}`,
+        updatedAt: recommendation.createdAt,
+        ...channelSearchMetadata(channelId),
       }),
     );
   }

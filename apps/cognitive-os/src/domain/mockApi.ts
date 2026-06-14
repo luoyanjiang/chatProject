@@ -99,6 +99,7 @@ export type CognitiveOsWorkspaceView =
   | 'directory'
   | 'inbox'
   | 'search'
+  | 'context'
   | 'diff'
   | 'radar'
   | 'actions'
@@ -304,6 +305,7 @@ const workspaceViews: CognitiveOsWorkspaceView[] = [
   'directory',
   'inbox',
   'search',
+  'context',
   'diff',
   'radar',
   'actions',
