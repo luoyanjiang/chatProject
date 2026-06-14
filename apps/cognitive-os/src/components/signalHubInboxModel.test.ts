@@ -319,6 +319,137 @@ describe('buildSignalHubInboxItems', () => {
     expect(items.some((item) => item.summary.includes('secretMargin'))).toBe(false);
   });
 
+  it('surfaces unread thread activity across visible channels only', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T14:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const supportChannel = {
+      ...channel,
+      id: 'channel-support',
+      name: 'Support',
+      summary: '客户支持协作频道',
+    };
+    const hiddenChannel = {
+      ...channel,
+      id: 'channel-hidden-finance',
+      name: 'Finance',
+      summary: '财务私有频道',
+    };
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const currentRoot: ChannelMessage = {
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: channel.id,
+      content: '当前频道预算委员会 ROI 证明包。',
+      createdAt: '2026-06-14T14:01:00.000Z',
+      id: 'message-current-thread-root',
+      kind: 'message',
+    };
+    const currentReply: ChannelMessage = {
+      ...currentRoot,
+      content: '当前频道线程新回复。',
+      createdAt: '2026-06-14T14:02:00.000Z',
+      id: 'message-current-thread-reply',
+      replyToMessageId: currentRoot.id,
+    };
+    const supportRoot: ChannelMessage = {
+      ...currentRoot,
+      channelId: supportChannel.id,
+      content: 'Support 升级说明。',
+      createdAt: '2026-06-14T14:03:00.000Z',
+      id: 'message-support-thread-root',
+    };
+    const supportReply: ChannelMessage = {
+      ...supportRoot,
+      content: 'Support 可见频道线程新回复。',
+      createdAt: '2026-06-14T14:04:00.000Z',
+      id: 'message-support-thread-reply',
+      replyToMessageId: supportRoot.id,
+    };
+    const hiddenRoot: ChannelMessage = {
+      ...currentRoot,
+      channelId: hiddenChannel.id,
+      content: 'secretMargin 财务私有线程。',
+      createdAt: '2026-06-14T14:05:00.000Z',
+      id: 'message-hidden-thread-root',
+    };
+    const currentThread: ChannelThread = {
+      channelId: channel.id,
+      createdAt: '2026-06-14T14:01:00.000Z',
+      followerIds: [activeActorId],
+      id: 'thread-current-unread',
+      lastReplyAt: currentReply.createdAt,
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      participantIds: [activeActorId],
+      replyCount: 1,
+      rootMessageId: currentRoot.id,
+      status: 'active',
+      title: '当前频道 ROI 线程',
+      unreadByUserIds: [activeActorId],
+      updatedAt: currentReply.createdAt,
+    };
+    const supportThread: ChannelThread = {
+      ...currentThread,
+      channelId: supportChannel.id,
+      id: 'thread-support-unread',
+      lastReplyAt: supportReply.createdAt,
+      rootMessageId: supportRoot.id,
+      title: 'Support 升级线程',
+      updatedAt: supportReply.createdAt,
+    };
+    const hiddenThread: ChannelThread = {
+      ...currentThread,
+      channelId: hiddenChannel.id,
+      id: 'thread-hidden-unread',
+      rootMessageId: hiddenRoot.id,
+      title: 'secretMargin 私有线程',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: [],
+      signals: [],
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      auditEvents: [],
+      canvases: [],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [currentRoot, currentReply, supportRoot, supportReply, hiddenRoot],
+      opportunityRows,
+      summaryUpdatedAt: '2026-06-14T14:06:00.000Z',
+      threads: [hiddenThread, currentThread, supportThread],
+      visibleChannels: [channel, supportChannel],
+      workflowOutboxItems: [],
+    });
+
+    const threadItems = items.filter((item) => item.kind === 'thread_reply');
+    expect(threadItems.map((item) => item.id)).toEqual([
+      'inbox-thread-thread-support-unread',
+      'inbox-thread-thread-current-unread',
+    ]);
+    expect(threadItems[0]).toMatchObject({
+      actionLabel: '打开线程',
+      channelLabel: 'Support',
+      createdAt: supportReply.createdAt,
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '线程回复',
+      summary: 'Support 可见频道线程新回复。',
+      title: '线程有新回复',
+    });
+    expect(threadItems[0]?.sourceRefs).toEqual(['channel:channel-support', 'thread:thread-support-unread']);
+    expect(threadItems[1]?.sourceRefs).toEqual(['channel:channel-sales', 'thread:thread-current-unread']);
+    expect(items.some((item) => item.summary.includes('secretMargin'))).toBe(false);
+  });
+
   it('surfaces thread-linked work artifacts as thread activity', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

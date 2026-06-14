@@ -133,6 +133,8 @@ const messageMatchesNotificationKeyword = (message: ChannelMessage, keywords: st
 const sortMessagesByCreatedAt = (left: ChannelMessage, right: ChannelMessage) =>
   left.createdAt.localeCompare(right.createdAt);
 
+const threadActivityTimestamp = (thread: ChannelThread) => thread.lastReplyAt ?? thread.updatedAt ?? thread.createdAt;
+
 const addThreadArtifactLabel = (
   activitiesByThreadId: Map<string, ThreadArtifactActivity>,
   threadRef: string,
@@ -271,20 +273,39 @@ export function buildSignalHubInboxItems({
       summary: message.content,
       title: '稍后处理提醒',
     }));
-  const unreadThread = threads.find(
-    (thread) =>
-      thread.channelId === channel.id &&
-      thread.status !== 'archived' &&
-      thread.unreadByUserIds.includes(activeActorId),
-  );
-  const unreadThreadRootMessage = unreadThread
-    ? messages.find((message) => message.id === unreadThread.rootMessageId)
-    : undefined;
-  const unreadThreadLatestReply = unreadThread
-    ? messages
-        .filter((message) => message.replyToMessageId === unreadThread.rootMessageId)
-        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
-    : undefined;
+  const unreadThreads = threads
+    .filter(
+      (thread) =>
+        thread.status !== 'archived' &&
+        visibleChannelById.has(thread.channelId) &&
+        thread.unreadByUserIds.includes(activeActorId),
+    )
+    .sort((left, right) => threadActivityTimestamp(right).localeCompare(threadActivityTimestamp(left)));
+  const unreadThreadInboxItems: SignalHubInboxItem[] = unreadThreads.map((thread) => {
+    const unreadThreadRootMessage = messages.find((message) => message.id === thread.rootMessageId);
+    const unreadThreadLatestReply = messages
+      .filter((message) => message.replyToMessageId === thread.rootMessageId)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    const threadChannel = visibleChannelById.get(thread.channelId) ?? channel;
+
+    return {
+      actionLabel: '打开线程',
+      channelLabel: threadChannel.name,
+      createdAt: threadActivityTimestamp(thread),
+      id: `inbox-thread-${thread.id}`,
+      kind: 'thread_reply' as const,
+      priority: 'P1' as const,
+      requiresAction: true,
+      sourceLabel: '线程回复',
+      sourceRefs: [`channel:${thread.channelId}`, `thread:${thread.id}`],
+      summary:
+        unreadThreadLatestReply?.content ??
+        unreadThreadRootMessage?.content ??
+        thread.title ??
+        '你关注的线程有新回复，建议打开后继续处理。',
+      title: '线程有新回复',
+    };
+  });
   const notificationKeywords = channelPreference?.notificationKeywords ?? [];
   const shouldSurfaceKeywordNotifications =
     notificationKeywords.length > 0 &&
@@ -442,26 +463,7 @@ export function buildSignalHubInboxItems({
     },
     ...reminderInboxItems,
     ...keywordInboxItems,
-    ...(unreadThread
-      ? [
-          {
-            actionLabel: '打开线程',
-            channelLabel: channel.name,
-            createdAt: unreadThread.updatedAt,
-            id: `inbox-thread-${unreadThread.id}`,
-            kind: 'thread_reply' as const,
-            priority: 'P1' as const,
-            requiresAction: true,
-            sourceLabel: '线程回复',
-            summary:
-              unreadThreadLatestReply?.content ??
-              unreadThreadRootMessage?.content ??
-              unreadThread.title ??
-              '你关注的线程有新回复，建议打开后继续处理。',
-            title: '线程有新回复',
-          },
-        ]
-      : []),
+    ...unreadThreadInboxItems,
     ...threadArtifactInboxItems,
     {
       actionLabel: '打开文档',
