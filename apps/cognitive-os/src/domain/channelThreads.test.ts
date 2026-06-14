@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelMessage } from './types';
-import { buildChannelThread, followChannelThread, resolveChannelThread, unfollowChannelThread } from './channelThreads';
+import {
+  buildChannelThread,
+  followChannelThread,
+  markChannelThreadRead,
+  resolveChannelThread,
+  unfollowChannelThread,
+} from './channelThreads';
 
 const rootMessage: ChannelMessage = {
   id: 'message-root',
@@ -60,6 +66,26 @@ describe('channel thread domain', () => {
 
     expect(unfollowed.followerIds).toEqual(['user-sales']);
     expect(unfollowed.updatedAt).toBe('2026-05-28T01:07:00.000Z');
+  });
+
+  it('records a durable per-user read receipt when marking a thread read', () => {
+    const thread = {
+      ...buildChannelThread({
+        actorId: 'user-product',
+        now: '2026-05-28T01:05:00.000Z',
+        rootMessage,
+      }),
+      unreadByUserIds: ['user-product', 'user-sales'],
+    };
+
+    const readThread = markChannelThreadRead(thread, 'user-product', '2026-05-28T01:08:00.000Z');
+
+    expect(readThread.unreadByUserIds).toEqual(['user-sales']);
+    expect(readThread.readReceiptsByUserId?.['user-product']).toEqual({
+      actorId: 'user-product',
+      readAt: '2026-05-28T01:08:00.000Z',
+      threadId: 'thread-message-root',
+    });
   });
 
   it('builds an AI-style thread summary with source message citations', async () => {

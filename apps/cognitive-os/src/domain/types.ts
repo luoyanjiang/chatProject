@@ -107,6 +107,12 @@ export interface ChannelSection {
   order: number;
 }
 
+export interface ChannelThreadReadReceipt {
+  actorId: string;
+  readAt: string;
+  threadId: string;
+}
+
 export interface ChannelThread {
   id: string;
   channelId: string;
@@ -115,6 +121,7 @@ export interface ChannelThread {
   participantIds: string[];
   followerIds: string[];
   replyCount: number;
+  readReceiptsByUserId?: Record<string, ChannelThreadReadReceipt>;
   unreadByUserIds: string[];
   lastReplyAt?: string;
   status: 'active' | 'resolved' | 'archived';
