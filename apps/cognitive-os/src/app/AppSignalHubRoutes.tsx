@@ -71,6 +71,7 @@ export function AppSignalHubRoutes({
     selectedChannel,
     selectedOpportunityRow,
     signalHubInboxItems,
+    signalHubNotificationDeliverySummary,
     signalHubReadStateOverview,
     signalHubSearchIndex,
     visibleActions,
@@ -202,6 +203,7 @@ export function AppSignalHubRoutes({
           activeFilter={signalHubInboxFilter}
           handledItemIds={handledSignalHubInboxItemIds}
           items={signalHubInboxItems}
+          notificationDeliverySummary={signalHubNotificationDeliverySummary}
           onFilterChange={setSignalHubInboxFilter}
           onMarkHandled={(itemId) => {
             setHandledSignalHubInboxItemIds((current) =>
