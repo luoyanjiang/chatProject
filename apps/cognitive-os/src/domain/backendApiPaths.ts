@@ -192,6 +192,26 @@ export const channelThreadReadPath = (
     channelId,
   )}/threads/${encodeURIComponent(threadId)}/read`;
 
+export const channelThreadReadReceiptEventsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  query: { limit?: number; since?: string } = {},
+) => {
+  const params = new URLSearchParams();
+  if (query.since) {
+    params.set('since', query.since);
+  }
+  if (query.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  const queryString = params.toString();
+
+  return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/read-receipts/events${queryString ? `?${queryString}` : ''}`;
+};
+
 export const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,

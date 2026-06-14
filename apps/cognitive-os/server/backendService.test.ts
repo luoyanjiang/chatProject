@@ -11640,11 +11640,27 @@ describe('cognitive os backend service', () => {
       }),
     );
     const readPayload = await readJson<{
-      auditEvent: { action: string; targetId: string; targetType: string };
+      auditEvent: { action: string; id: string; targetId: string; targetType: string };
       receipt?: { id: string; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
       thread: ChannelThread;
     }>(readResponse);
+    const readReceiptEventsResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-thread-state/channels/channel-sales/read-receipts/events?since=2026-05-25T14:09:00.000Z&limit=20`,
+      ),
+    );
+    const readReceiptEventsPayload = await readJson<{
+      events: Array<{
+        actorId: string;
+        actorName: string;
+        auditEventId: string;
+        channelId: string;
+        readAt: string;
+        sourceRefs: string[];
+        threadId: string;
+      }>;
+    }>(readReceiptEventsResponse);
     const resourceThreads = await resourceRepository.list('ws-channel-thread-state', 'channel_threads');
     const resourceAuditEvents = await resourceRepository.list('ws-channel-thread-state', 'audit_events');
 
@@ -11674,6 +11690,16 @@ describe('cognitive os backend service', () => {
     expect(readPayload.receipt).toMatchObject({
       id: `resource-batch-channel-thread-read-${thread.id}`,
       status: 'succeeded',
+    });
+    expect(readReceiptEventsResponse.status).toBe(200);
+    expect(readReceiptEventsPayload.events[0]).toMatchObject({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      auditEventId: readPayload.auditEvent.id,
+      channelId: 'channel-sales',
+      readAt: '2026-05-25T14:10:00.000Z',
+      sourceRefs: [`channel:channel-sales`, `channel-thread:${thread.id}`, 'channel-member:member-sales-owner'],
+      threadId: thread.id,
     });
     expect(resourceThreads.find((item) => item.id === thread.id)).toMatchObject({
       followerIds: ['member-sales-owner'],
@@ -18808,6 +18834,7 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/operations/innovation',
         'GET /api/workspaces/:workspaceId/metrics',
         'GET /api/workspaces/:workspaceId/audit/export',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/read-receipts/events',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
         'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),
