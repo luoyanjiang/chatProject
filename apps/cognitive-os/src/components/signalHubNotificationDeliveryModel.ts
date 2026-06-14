@@ -32,6 +32,55 @@ export interface BuildSignalHubNotificationDeliverySummaryInput {
   userChannelPreferences: Record<string, UserChannelPreference>;
 }
 
+export type SignalHubNotificationDeliveryIntentStatus = 'queued' | 'scheduled';
+export type SignalHubNotificationDeliveryReceiptStatus =
+  | 'delivered'
+  | 'queued'
+  | 'scheduled'
+  | 'suppressed';
+
+export interface SignalHubNotificationDeliveryIntent {
+  id: string;
+  channelId?: string;
+  createdAt: string;
+  deliveryItemId: string;
+  deliveryMode: Exclude<SignalHubNotificationDeliveryMode, 'suppressed'>;
+  idempotencyKey: string;
+  inboxItemId: string;
+  scheduledFor?: string;
+  sourceRefs: string[];
+  status: SignalHubNotificationDeliveryIntentStatus;
+  title: string;
+}
+
+export interface SignalHubNotificationDeliveryReceipt {
+  id: string;
+  channelId?: string;
+  deliveryItemId: string;
+  deliveryMode: SignalHubNotificationDeliveryMode;
+  idempotencyKey: string;
+  inboxItemId: string;
+  intentId?: string;
+  reason?: SignalHubNotificationDeliveryItem['reason'];
+  recordedAt: string;
+  sourceRefs: string[];
+  status: SignalHubNotificationDeliveryReceiptStatus;
+}
+
+export interface BuildSignalHubNotificationDeliveryBatchInput {
+  digestScheduledFor?: string;
+  existingReceipts?: SignalHubNotificationDeliveryReceipt[];
+  items: SignalHubNotificationDeliveryItem[];
+  now: string;
+}
+
+export interface SignalHubNotificationDeliveryBatch {
+  intents: SignalHubNotificationDeliveryIntent[];
+  receipts: SignalHubNotificationDeliveryReceipt[];
+  replayedReceipts: SignalHubNotificationDeliveryReceipt[];
+  skippedCount: number;
+}
+
 const channelIdFromSourceRefs = (sourceRefs: string[] = []) =>
   sourceRefs.find((sourceRef) => sourceRef.startsWith('channel:'))?.slice('channel:'.length);
 
@@ -40,6 +89,21 @@ const isImmediateMentionOrThread = (item: SignalHubInboxItem) =>
 
 const latestTimestamp = (values: string[]) =>
   values.length > 0 ? [...values].sort((left, right) => right.localeCompare(left))[0] : undefined;
+
+const deliveryIdempotencyKey = (item: SignalHubNotificationDeliveryItem) =>
+  `signalhub-notification-delivery:${item.deliveryMode}:${item.inboxItemId}`;
+
+const deliveryIntentStatus = (
+  mode: Exclude<SignalHubNotificationDeliveryMode, 'suppressed'>,
+): SignalHubNotificationDeliveryIntentStatus => (mode === 'digest' ? 'scheduled' : 'queued');
+
+const deliveryReceiptStatus = (item: SignalHubNotificationDeliveryItem): SignalHubNotificationDeliveryReceiptStatus => {
+  if (item.deliveryMode === 'suppressed') {
+    return 'suppressed';
+  }
+
+  return item.deliveryMode === 'digest' ? 'scheduled' : 'queued';
+};
 
 export function buildSignalHubNotificationDeliverySummary({
   inboxItems,
@@ -124,5 +188,80 @@ export function buildSignalHubNotificationDeliverySummary({
     latestImmediateAt: latestTimestamp(immediateItems.map((item) => item.createdAt)),
     suppressedCount: items.filter((item) => item.deliveryMode === 'suppressed').length,
     totalCount: items.length,
+  };
+}
+
+export function buildSignalHubNotificationDeliveryBatch({
+  digestScheduledFor,
+  existingReceipts = [],
+  items,
+  now,
+}: BuildSignalHubNotificationDeliveryBatchInput): SignalHubNotificationDeliveryBatch {
+  const existingReceiptByKey = new Map(existingReceipts.map((receipt) => [receipt.idempotencyKey, receipt]));
+  const intents: SignalHubNotificationDeliveryIntent[] = [];
+  const receipts: SignalHubNotificationDeliveryReceipt[] = [];
+  const replayedReceipts: SignalHubNotificationDeliveryReceipt[] = [];
+
+  for (const item of items) {
+    const idempotencyKey = deliveryIdempotencyKey(item);
+    const existingReceipt = existingReceiptByKey.get(idempotencyKey);
+
+    if (existingReceipt) {
+      replayedReceipts.push(existingReceipt);
+      continue;
+    }
+
+    const receiptId = `notification-delivery-receipt-${item.inboxItemId}`;
+
+    if (item.deliveryMode === 'suppressed') {
+      receipts.push({
+        id: receiptId,
+        channelId: item.channelId,
+        deliveryItemId: item.id,
+        deliveryMode: item.deliveryMode,
+        idempotencyKey,
+        inboxItemId: item.inboxItemId,
+        reason: item.reason,
+        recordedAt: now,
+        sourceRefs: item.sourceRefs,
+        status: 'suppressed',
+      });
+      continue;
+    }
+
+    const intentId = `notification-delivery-intent-${item.inboxItemId}`;
+    const status = deliveryIntentStatus(item.deliveryMode);
+    intents.push({
+      id: intentId,
+      channelId: item.channelId,
+      createdAt: now,
+      deliveryItemId: item.id,
+      deliveryMode: item.deliveryMode,
+      idempotencyKey,
+      inboxItemId: item.inboxItemId,
+      ...(item.deliveryMode === 'digest' ? { scheduledFor: digestScheduledFor ?? now } : {}),
+      sourceRefs: item.sourceRefs,
+      status,
+      title: item.title,
+    });
+    receipts.push({
+      id: receiptId,
+      channelId: item.channelId,
+      deliveryItemId: item.id,
+      deliveryMode: item.deliveryMode,
+      idempotencyKey,
+      inboxItemId: item.inboxItemId,
+      intentId,
+      recordedAt: now,
+      sourceRefs: item.sourceRefs,
+      status: deliveryReceiptStatus(item),
+    });
+  }
+
+  return {
+    intents,
+    receipts,
+    replayedReceipts,
+    skippedCount: replayedReceipts.length,
   };
 }
