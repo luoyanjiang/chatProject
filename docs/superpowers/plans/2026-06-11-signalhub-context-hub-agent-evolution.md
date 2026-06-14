@@ -363,7 +363,7 @@ git commit -m "Add channel context subscription panel"
 - Test: `apps/cognitive-os/src/components/signalHubInboxModel.test.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Write failing search and inbox tests**
+- [x] **Step 1: Write failing search and inbox tests**
 
 Search test:
 
@@ -383,11 +383,11 @@ UI test:
 it('opens the Context Hub workspace grouped by topic domain opportunity and workflow')
 ```
 
-- [ ] **Step 2: Add primary or secondary navigation for `上下文`**
+- [x] **Step 2: Add primary or secondary navigation for `上下文`**
 
 If left navigation becomes crowded, place `上下文` as a primary workspace only when product review confirms. Otherwise expose it from Search, channel context panel, and Agent workspace. Keep left navigation stable.
 
-- [ ] **Step 3: Implement `SignalHubContextHubView`**
+- [x] **Step 3: Implement `SignalHubContextHubView`**
 
 Views:
 
@@ -411,7 +411,7 @@ source refs
 linked messages/docs/List/opportunity refs
 ```
 
-- [ ] **Step 4: Integrate with search**
+- [x] **Step 4: Integrate with search**
 
 Add grouped search result types:
 
@@ -433,7 +433,7 @@ Actions:
 请求 Agent 分析
 ```
 
-- [ ] **Step 5: Integrate with inbox**
+- [x] **Step 5: Integrate with inbox**
 
 Inbox item types:
 
@@ -446,7 +446,7 @@ agent_recommendation_adopted
 personal_agent_review
 ```
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 ```bash
 npm test -- src/domain/signalHubSearch.test.ts src/components/signalHubInboxModel.test.ts
@@ -455,7 +455,7 @@ npm test -- src/App.channelSuite.test.tsx -t "Context Hub"
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add apps/cognitive-os/src/components/SignalHubContextHubView.tsx apps/cognitive-os/src/domain/workspaceNavigation.ts apps/cognitive-os/src/domain/signalHubSearch.ts apps/cognitive-os/src/components/signalHubInboxModel.ts apps/cognitive-os/src/app/AppSignalHubRoutes.tsx apps/cognitive-os/src/domain/signalHubSearch.test.ts apps/cognitive-os/src/components/signalHubInboxModel.test.ts apps/cognitive-os/src/App.channelSuite.test.tsx
@@ -565,7 +565,7 @@ recommend button
 
 No action executes silently. Action suggestions enter existing human-confirmed SignalHub flows.
 
-- [ ] **Step 4: Wire channel and document agent outputs**
+- [x] **Step 4: Wire channel and document agent outputs**
 
 Use `AgentOutputCard` in:
 
@@ -573,7 +573,7 @@ Use `AgentOutputCard` in:
 - document `/Agent` panel
 - context snapshot agent invocation
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 npm test -- src/domain/agentUsage.test.ts
@@ -582,7 +582,7 @@ npm test -- src/App.channelSuite.test.tsx -t "Agent output|Agent evaluation|Agen
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add apps/cognitive-os/src/domain/agentUsage.ts apps/cognitive-os/src/domain/agentUsage.test.ts apps/cognitive-os/src/components/AgentOutputCard.tsx apps/cognitive-os/src/components/ChannelCanvasAgentChatPanel.tsx apps/cognitive-os/src/components/ChannelsView.tsx apps/cognitive-os/src/App.channelSuite.test.tsx

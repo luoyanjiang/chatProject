@@ -1082,6 +1082,66 @@ describe('App channel collaboration suite', () => {
     expect(within(contextPanel).queryByText('高管私有扫描')).toBeNull();
   });
 
+  it('opens context snapshot Agent output with Agent evaluation and recommendation controls', async () => {
+    const contextSignals: ContextSignalProjection[] = [
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:00:00.000Z',
+        id: 'context-signal-payment-jira',
+        idempotencyKey: 'context-signal-payment-jira',
+        metadata: {
+          sourceSystem: 'Jira',
+          topicName: '支付重构',
+        },
+        severity: 'critical',
+        sourceRefs: ['channel:channel-sales', 'jira:PAY-100'],
+        status: 'received',
+        summary: 'Jira 风险显示支付超时影响 B2C 结算。',
+        title: '支付重构 Jira 风险',
+      },
+    ];
+    const contextSnapshots: ContextSnapshotProjection[] = [
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        contextRefs: ['context-signal:context-signal-payment-jira'],
+        createdAt: '2026-06-14T09:10:00.000Z',
+        id: 'context-snapshot-payment',
+        idempotencyKey: 'context-snapshot-payment',
+        metadata: {
+          sourceSystem: 'Context Fabric',
+          topicName: '支付重构',
+        },
+        sourceRefs: ['channel:channel-sales', 'jira:PAY-100'],
+        status: 'created',
+        summary: '支付重构快照覆盖 Jira 与频道讨论证据。',
+        title: '支付重构上下文快照',
+      },
+    ];
+
+    await renderChannelSuiteApp({ contextSignals, contextSnapshots });
+
+    await userEvent.click(screen.getByRole('button', { name: /频道上下文/ }));
+    const contextPanel = await screen.findByRole('region', { name: '频道上下文' });
+    await userEvent.click(within(contextPanel).getByRole('button', { name: '注入给 Agent' }));
+
+    const agentOutput = await within(contextPanel).findByRole('article', {
+      name: 'Agent 输出：支付重构上下文快照分析',
+    });
+    expect(within(agentOutput).getByText('Context Analyst Agent')).toBeTruthy();
+    expect(within(agentOutput).getByText('context-snapshot:context-snapshot-payment')).toBeTruthy();
+    expect(within(agentOutput).getByText('jira:PAY-100')).toBeTruthy();
+
+    await userEvent.click(within(agentOutput).getByRole('button', { name: /评价：采纳/ }));
+    expect(await within(contextPanel).findByText('已记录上下文 Agent 输出评价：accepted')).toBeTruthy();
+    await userEvent.click(within(agentOutput).getByRole('button', { name: '推荐此 Agent' }));
+    expect(await within(contextPanel).findByText('已推荐 Context Analyst Agent')).toBeTruthy();
+    await userEvent.type(within(agentOutput).getByRole('textbox', { name: '改进建议' }), '补充 Jira 反证和影响范围');
+    await userEvent.click(within(agentOutput).getByRole('button', { name: '提交改进建议' }));
+    expect(await within(contextPanel).findByText(/已记录上下文 Agent 改进建议/)).toBeTruthy();
+  });
+
   it('opens the Context Hub workspace grouped by topic domain opportunity and workflow', async () => {
     const contextSignals: ContextSignalProjection[] = [
       {

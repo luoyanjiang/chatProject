@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 
 import { Badge } from './commonUi';
+import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
+import { AgentOutputCard } from './AgentOutputCard';
 import type { Channel, ContextSignalProjection, ContextSnapshotProjection } from '../domain/types';
 
 type ContextSourceKey = 'jira' | 'github' | 'ontocore' | 'deliveryhub' | 'scan' | 'custom';
@@ -83,6 +85,9 @@ const groupedByTopic = (records: ContextSignalProjection[], channel: Channel) =>
     .sort((left, right) => right.signals.length - left.signals.length || left.topicName.localeCompare(right.topicName));
 };
 
+const snapshotVisibleInChannel = (record: ContextSnapshotProjection, channelId: string) =>
+  record.channelId === channelId || record.sourceRefs.includes(`channel:${channelId}`);
+
 export function ChannelContextPanel({
   channel,
   contextSignals,
@@ -94,6 +99,7 @@ export function ChannelContextPanel({
 }) {
   const [timeRange, setTimeRange] = useState<ContextTimeRange>('all');
   const [localStatus, setLocalStatus] = useState('');
+  const [isContextAgentOutputVisible, setIsContextAgentOutputVisible] = useState(false);
   const visibleSignals = useMemo(
     () =>
       contextSignals
@@ -121,8 +127,49 @@ export function ChannelContextPanel({
     [visibleSignals],
   );
   const channelSnapshotCount = contextSnapshots.filter(
-    (record) => record.channelId === channel.id || record.sourceRefs.includes(`channel:${channel.id}`),
+    (record) => snapshotVisibleInChannel(record, channel.id),
   ).length;
+  const latestSnapshot = useMemo(
+    () =>
+      contextSnapshots
+        .filter((record) => snapshotVisibleInChannel(record, channel.id))
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0],
+    [channel.id, contextSnapshots],
+  );
+  const contextAgentOutput = useMemo(() => {
+    const primaryTopic =
+      latestSnapshot?.metadata && typeof latestSnapshot.metadata.topicName === 'string'
+        ? latestSnapshot.metadata.topicName
+        : topicGroups[0]?.topicName ?? channel.name;
+    const sourceRefs = latestSnapshot
+      ? [`context-snapshot:${latestSnapshot.id}`, ...latestSnapshot.sourceRefs, ...latestSnapshot.contextRefs]
+      : visibleSignals.flatMap((record) => [`context-signal:${record.id}`, ...record.sourceRefs]);
+
+    return {
+      contextUsed: [
+        `频道：${channel.name}`,
+        `主题：${primaryTopic}`,
+        latestSnapshot ? `快照：${latestSnapshot.title}` : `信号：${visibleSignals.length}`,
+      ],
+      content:
+        latestSnapshot?.summary ??
+        (visibleSignals.length > 0
+          ? `已基于 ${visibleSignals.length} 条可见上下文信号生成 Agent 分析草稿。`
+          : '当前频道暂无可见上下文信号，Agent 只能基于频道元数据给出空状态判断。'),
+      id: `context-agent-output-${latestSnapshot?.id ?? channel.id}`,
+      sourceRefs: Array.from(new Set(sourceRefs)),
+      title: `${primaryTopic}上下文快照分析`,
+    };
+  }, [channel.id, channel.name, latestSnapshot, topicGroups, visibleSignals]);
+  const handleEvaluateContextAgentOutput = (payload: AgentOutputEvaluationPayload) => {
+    setLocalStatus(`已记录上下文 Agent 输出评价：${payload.adoptionStatus}`);
+  };
+  const handleRecommendContextAgent = () => {
+    setLocalStatus('已推荐 Context Analyst Agent');
+  };
+  const handleSuggestContextAgentImprovement = (payload: { outputId: string; summary: string }) => {
+    setLocalStatus(`已记录上下文 Agent 改进建议：${payload.summary}`);
+  };
 
   return (
     <section className="channel-card channel-context-panel" role="region" aria-label="频道上下文">
@@ -144,7 +191,13 @@ export function ChannelContextPanel({
         <button type="button" onClick={() => setLocalStatus('已准备创建 SignalHub 本地上下文快照。')}>
           创建快照
         </button>
-        <button type="button" onClick={() => setLocalStatus('已把当前可见快照准备注入给 Agent。')}>
+        <button
+          type="button"
+          onClick={() => {
+            setIsContextAgentOutputVisible(true);
+            setLocalStatus('已把当前可见快照准备注入给 Agent。');
+          }}
+        >
           注入给 Agent
         </button>
       </div>
@@ -176,6 +229,54 @@ export function ChannelContextPanel({
 
       {localStatus && <p className="empty-note">{localStatus}</p>}
       <p className="empty-note">已创建快照 {channelSnapshotCount} 个，SignalHub 仅保存投影与本地操作记录。</p>
+
+      {isContextAgentOutputVisible && (
+        <AgentOutputCard
+          actionSuggestions={[
+            {
+              description: '把该上下文分析转成待判断机会草稿，仍需频道负责人确认。',
+              id: `${contextAgentOutput.id}-opportunity-draft`,
+              label: '形成待判断机会',
+              riskLevel: 'L2',
+              status: 'pending_confirmation',
+            },
+            {
+              description: '请求 Agent 继续补充反证、影响范围和后续问题。',
+              id: `${contextAgentOutput.id}-follow-up-analysis`,
+              label: '请求后续分析',
+              riskLevel: 'L1',
+              status: 'pending_confirmation',
+            },
+          ]}
+          agent={{
+            capabilities: ['上下文快照分析', '来源引用整理', '机会草稿建议'],
+            dataAccessLevel: 'read_permitted',
+            description: '基于 SignalHub 可见上下文投影生成可审阅分析。',
+            id: 'context-analyst-agent',
+            maintainerId: 'signalhub-context-fabric',
+            name: 'Context Analyst Agent',
+            permissionScope: contextAgentOutput.sourceRefs.filter((sourceRef) => sourceRef.startsWith('channel:')),
+            source: 'internal',
+            status: 'active',
+            supportedActions: ['create_opportunity_draft', 'request_follow_up_analysis'],
+            supportedContextTypes: ['context_snapshot', 'context_signal', 'channel'],
+            supportedOutputTypes: ['context_analysis'],
+            version: 'signalhub-local',
+          }}
+          confirmationState="pending_human_confirmation"
+          contextUsed={contextAgentOutput.contextUsed}
+          output={{
+            content: contextAgentOutput.content,
+            id: contextAgentOutput.id,
+            title: contextAgentOutput.title,
+          }}
+          sourceRefs={contextAgentOutput.sourceRefs}
+          onConfirmAction={() => setLocalStatus('已确认上下文 Agent 建议动作，等待写入人工确认流。')}
+          onEvaluate={handleEvaluateContextAgentOutput}
+          onRecommend={handleRecommendContextAgent}
+          onSuggestImprovement={handleSuggestContextAgentImprovement}
+        />
+      )}
 
       {topicGroups.length === 0 ? (
         <p className="empty-note">当前频道暂无可见上下文信号。</p>
