@@ -2127,7 +2127,7 @@ describe('App channel collaboration suite', () => {
     const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
     await userEvent.click(within(inbox).getByRole('button', { name: '待处理' }));
 
-    expect(within(inbox).getByText('稍后处理消息')).toBeTruthy();
+    expect(within(inbox).getByText('稍后处理提醒')).toBeTruthy();
     expect(within(inbox).getByText(suiteMessage.content)).toBeTruthy();
 
     await waitFor(() => {

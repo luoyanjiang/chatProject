@@ -38,6 +38,7 @@ export interface BuildSignalHubInboxItemsInput {
   signals?: Signal[];
   summaryUpdatedAt: string;
   threads: ChannelThread[];
+  visibleChannels?: Channel[];
   workflowOutboxItems: WorkflowOutboxItem[];
 }
 
@@ -128,6 +129,9 @@ const messageMatchesNotificationKeyword = (message: ChannelMessage, keywords: st
 
   return keywords.find((keyword) => normalizedContent.includes(normalizeKeyword(keyword)));
 };
+
+const sortMessagesByCreatedAt = (left: ChannelMessage, right: ChannelMessage) =>
+  left.createdAt.localeCompare(right.createdAt);
 
 const addThreadArtifactLabel = (
   activitiesByThreadId: Map<string, ThreadArtifactActivity>,
@@ -228,6 +232,7 @@ export function buildSignalHubInboxItems({
   signals = [],
   summaryUpdatedAt,
   threads,
+  visibleChannels,
   workflowOutboxItems,
 }: BuildSignalHubInboxItemsInput): SignalHubInboxItem[] {
   const mentionedMessage = messages.find(
@@ -240,9 +245,32 @@ export function buildSignalHubInboxItems({
   const activeListItem = activeList
     ? listItems.find((item) => item.listId === activeList.id)
     : listItems[0];
-  const laterMessage = messages.find(
-    (message) => message.channelId === channel.id && message.laterByUserIds?.includes(activeActorId),
+  const visibleChannelById = new Map(
+    [...(visibleChannels ?? []), channel]
+      .filter((item) => item.status !== 'Archived')
+      .map((item) => [item.id, item]),
   );
+  const reminderInboxItems: SignalHubInboxItem[] = messages
+    .filter((message) => message.laterByUserIds?.includes(activeActorId))
+    .map((message) => ({
+      channel: visibleChannelById.get(message.channelId),
+      message,
+    }))
+    .filter((item): item is { channel: Channel; message: ChannelMessage } => Boolean(item.channel))
+    .sort((left, right) => sortMessagesByCreatedAt(left.message, right.message))
+    .map(({ channel: reminderChannel, message }) => ({
+      actionLabel: '打开消息',
+      channelLabel: reminderChannel.name,
+      createdAt: message.createdAt,
+      id: `inbox-reminder-${message.id}`,
+      kind: 'reminder' as const,
+      priority: 'P1' as const,
+      requiresAction: true,
+      sourceLabel: '提醒队列',
+      sourceRefs: [`channel:${reminderChannel.id}`, `message:${message.id}`],
+      summary: message.content,
+      title: '稍后处理提醒',
+    }));
   const unreadThread = threads.find(
     (thread) =>
       thread.channelId === channel.id &&
@@ -412,22 +440,7 @@ export function buildSignalHubInboxItems({
         '频道中有新的提及和讨论需要你确认，处理后可继续沉淀为文档或机会线索。',
       title: mentionedMessage ? '频道消息提及你' : '频道消息需要你回应',
     },
-    ...(laterMessage
-      ? [
-          {
-            actionLabel: '打开消息',
-            channelLabel: channel.name,
-            createdAt: laterMessage.createdAt,
-            id: `inbox-later-${laterMessage.id}`,
-            kind: 'mention' as const,
-            priority: 'P1' as const,
-            requiresAction: true,
-            sourceLabel: '稍后处理',
-            summary: laterMessage.content,
-            title: '稍后处理消息',
-          },
-        ]
-      : []),
+    ...reminderInboxItems,
     ...keywordInboxItems,
     ...(unreadThread
       ? [

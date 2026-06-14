@@ -1,6 +1,7 @@
 import {
   Bot,
   CheckCircle2,
+  Clock3,
   FileText,
   Inbox,
   ListChecks,
@@ -13,6 +14,7 @@ import {
 
 export type SignalHubInboxItemKind =
   | 'mention'
+  | 'reminder'
   | 'thread_reply'
   | 'thread_artifact'
   | 'document_comment'
@@ -31,6 +33,7 @@ export type SignalHubInboxItemKind =
 export type SignalHubInboxFilterKey =
   | 'all'
   | 'mentions'
+  | 'reminders'
   | 'pending'
   | 'threads'
   | 'comments'
@@ -63,6 +66,7 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
+  reminder: '提醒队列',
   personal_agent_review: '个人 Agent',
   workflow_generation_review: 'Workflow 生成',
   thread_artifact: '线程沉淀',
@@ -81,6 +85,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
+  reminder: Clock3,
   personal_agent_review: Bot,
   workflow_generation_review: Workflow,
   thread_artifact: FileText,
@@ -92,6 +97,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
 const filterOptions: Array<{ key: SignalHubInboxFilterKey; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'mentions', label: '提及我' },
+  { key: 'reminders', label: '提醒' },
   { key: 'pending', label: '待处理' },
   { key: 'threads', label: '线程' },
   { key: 'comments', label: '评论' },
@@ -123,6 +129,10 @@ function filterInboxItems(
 
     if (activeFilter === 'mentions') {
       return item.kind === 'mention';
+    }
+
+    if (activeFilter === 'reminders') {
+      return item.kind === 'reminder';
     }
 
     if (activeFilter === 'pending') {
@@ -190,6 +200,7 @@ export function SignalHubInboxView({
   const openItems = items.filter((item) => !handledIdSet.has(item.id));
   const handledCount = handledItemIds.length;
   const mentionCount = openItems.filter((item) => item.kind === 'mention').length;
+  const reminderCount = openItems.filter((item) => item.kind === 'reminder').length;
   const commentCount = openItems.filter(
     (item) => item.kind === 'document_comment' || item.kind === 'thread_reply',
   ).length;
@@ -229,6 +240,7 @@ export function SignalHubInboxView({
 
       <div className="signalhub-inbox-summary-grid" aria-label="收件箱分类统计">
         <InboxSummaryCard label="提及我" value={mentionCount} />
+        <InboxSummaryCard label="提醒队列" value={reminderCount} />
         <InboxSummaryCard label="文档批注" value={commentCount} />
         <InboxSummaryCard label="List 分配" value={listCount} />
         <InboxSummaryCard label="Agent 请求" value={agentCount} />

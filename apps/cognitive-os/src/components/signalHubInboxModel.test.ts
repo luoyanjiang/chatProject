@@ -151,7 +151,7 @@ describe('buildSignalHubInboxItems', () => {
 
     expect(items.map((item) => item.kind)).toEqual([
       'mention',
-      'mention',
+      'reminder',
       'thread_reply',
       'document_comment',
       'list_assignment',
@@ -236,6 +236,87 @@ describe('buildSignalHubInboxItems', () => {
       title: '关键词消息需要确认',
     });
     expect(keywordItem?.sourceRefs).toEqual(['channel:channel-sales', 'message:message-keyword-roi']);
+  });
+
+  it('projects user later-marked messages into a visible reminder queue', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T13:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const supportChannel = {
+      ...channel,
+      id: 'channel-support',
+      name: 'Support',
+      summary: '客户支持协作频道',
+    };
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const olderReminder: ChannelMessage = {
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: channel.id,
+      content: '稍后检查 ROI 证明包是否补齐。',
+      createdAt: '2026-06-14T13:01:00.000Z',
+      id: 'message-reminder-roi',
+      kind: 'message',
+      laterByUserIds: [activeActorId],
+    };
+    const newerReminder: ChannelMessage = {
+      ...olderReminder,
+      channelId: supportChannel.id,
+      content: '稍后回复客户支持升级说明。',
+      createdAt: '2026-06-14T13:03:00.000Z',
+      id: 'message-reminder-support',
+    };
+    const hiddenReminder: ChannelMessage = {
+      ...olderReminder,
+      channelId: 'channel-hidden-finance',
+      content: 'secretMargin 稍后处理。',
+      createdAt: '2026-06-14T13:04:00.000Z',
+      id: 'message-reminder-hidden',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: [],
+      signals: [],
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      auditEvents: [],
+      canvases: [],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [newerReminder, hiddenReminder, olderReminder],
+      opportunityRows,
+      summaryUpdatedAt: '2026-06-14T13:05:00.000Z',
+      threads: [],
+      visibleChannels: [channel, supportChannel],
+      workflowOutboxItems: [],
+    });
+
+    const reminderItems = items.filter((item) => item.kind === 'reminder');
+    expect(reminderItems).toHaveLength(2);
+    expect(reminderItems.map((item) => item.id)).toEqual([
+      'inbox-reminder-message-reminder-roi',
+      'inbox-reminder-message-reminder-support',
+    ]);
+    expect(reminderItems[0]).toMatchObject({
+      actionLabel: '打开消息',
+      channelLabel: channel.name,
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '提醒队列',
+      summary: '稍后检查 ROI 证明包是否补齐。',
+      title: '稍后处理提醒',
+    });
+    expect(reminderItems[0]?.sourceRefs).toEqual(['channel:channel-sales', 'message:message-reminder-roi']);
+    expect(reminderItems[1]?.channelLabel).toBe('Support');
+    expect(reminderItems[1]?.sourceRefs).toEqual(['channel:channel-support', 'message:message-reminder-support']);
+    expect(items.some((item) => item.summary.includes('secretMargin'))).toBe(false);
   });
 
   it('surfaces thread-linked work artifacts as thread activity', () => {
