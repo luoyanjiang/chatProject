@@ -4902,9 +4902,15 @@
 
 .slack-workflow-schedule-calendar-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
+}
+
+.slack-workflow-schedule-calendar-heading > div {
+  display: grid;
+  justify-items: center;
   min-width: 0;
 }
 
@@ -4912,6 +4918,27 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+.slack-workflow-schedule-calendar-nav {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #dbe4ec;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+}
+
+.slack-workflow-schedule-calendar-nav:hover,
+.slack-workflow-schedule-calendar-nav:focus-visible {
+  border-color: #5bbdb4;
+  background: #f0fdfa;
+  color: #0f766e;
+  outline: none;
 }
 
 .slack-workflow-schedule-calendar-weekdays,
