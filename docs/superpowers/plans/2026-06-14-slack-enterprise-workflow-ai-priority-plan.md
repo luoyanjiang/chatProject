@@ -66,7 +66,7 @@ A generated workflow is never published automatically. The model can propose `tr
 - Create: `apps/cognitive-os/src/domain/workflowGeneration.test.ts`
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 
-- [ ] **Step 1: Write failing tests for generated workflow candidates**
+- [x] **Step 1: Write failing tests for generated workflow candidates**
 
 Create `apps/cognitive-os/src/domain/workflowGeneration.test.ts`:
 
@@ -217,7 +217,7 @@ npm test -- src/domain/workflowGeneration.test.ts
 
 Expected: FAIL because `workflowGeneration.ts` does not exist.
 
-- [ ] **Step 2: Implement the domain module**
+- [x] **Step 2: Implement the domain module**
 
 Create `apps/cognitive-os/src/domain/workflowGeneration.ts`:
 
@@ -420,7 +420,7 @@ export function toWorkflowDraftSaveInput(candidate: WorkflowGenerationCandidate)
 }
 ```
 
-- [ ] **Step 3: Run the focused domain test**
+- [x] **Step 3: Run the focused domain test**
 
 Run:
 
@@ -430,7 +430,7 @@ npm test -- src/domain/workflowGeneration.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit the domain contract**
+- [x] **Step 4: Commit the domain contract**
 
 ```bash
 git add apps/cognitive-os/src/domain/workflowGeneration.ts apps/cognitive-os/src/domain/workflowGeneration.test.ts apps/cognitive-os/src/domain/types.ts
