@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { channels } from './sampleData';
+import type { ChannelThread } from './types';
 import {
   buildChannelNavigationGroups,
+  buildChannelNavigationTree,
   channelNavigationGroups,
   defaultChannelTreeExpansion,
   resolveChannelNavigationGroup,
@@ -54,5 +56,78 @@ describe('channel navigation grouping', () => {
 
     expect(groups.domain.map((channel) => channel.id)).not.toContain('channel-archived-b2c');
     expect(groups.department.every((channel) => channel.status !== 'Archived')).toBe(true);
+  });
+
+  it('adds actor-scoped unread badges to channel tree nodes without duplicating counts on child shortcuts', () => {
+    const threads: ChannelThread[] = [
+      {
+        id: 'thread-sales-roi',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-sales-roi',
+        participantIds: ['member-sales-owner'],
+        followerIds: ['member-sales-owner'],
+        replyCount: 2,
+        unreadByUserIds: ['member-sales-owner'],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-06-14T09:00:00.000Z',
+        updatedAt: '2026-06-14T09:05:00.000Z',
+      },
+      {
+        id: 'thread-sales-budget',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-sales-budget',
+        participantIds: ['member-sales-owner'],
+        followerIds: [],
+        replyCount: 1,
+        unreadByUserIds: ['member-sales-owner'],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-06-14T09:10:00.000Z',
+        updatedAt: '2026-06-14T09:12:00.000Z',
+      },
+      {
+        id: 'thread-sales-archived',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-sales-archived',
+        participantIds: ['member-sales-owner'],
+        followerIds: [],
+        replyCount: 1,
+        unreadByUserIds: ['member-sales-owner'],
+        status: 'archived',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-06-14T09:20:00.000Z',
+        updatedAt: '2026-06-14T09:25:00.000Z',
+      },
+      {
+        id: 'thread-other-actor',
+        channelId: 'channel-owned',
+        rootMessageId: 'message-owned',
+        participantIds: ['member-owned-owner'],
+        followerIds: [],
+        replyCount: 1,
+        unreadByUserIds: ['member-owned-owner'],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-06-14T09:30:00.000Z',
+        updatedAt: '2026-06-14T09:35:00.000Z',
+      },
+    ];
+
+    const tree = buildChannelNavigationTree(channels, {
+      activeActorId: 'member-sales-owner',
+      threads,
+    });
+
+    const salesNode = tree.domain.find((node) => node.channelId === 'channel-sales');
+    const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
+
+    expect(salesNode?.unreadBadgeCount).toBe(2);
+    expect(salesNode?.children?.map((child) => child.unreadBadgeCount)).toEqual([undefined, undefined]);
+    expect(ownedNode?.unreadBadgeCount).toBeUndefined();
   });
 });

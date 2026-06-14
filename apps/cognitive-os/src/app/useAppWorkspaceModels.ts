@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { buildIdeaDetailViewModel } from '../domain/ideaDetailView';
+import { buildChannelNavigationTree } from '../domain/channelNavigation';
 import { getActionItemsByRisk } from '../domain/selectors';
 import { buildSignalHubSearchViewModel } from './appSignalHubSearchModel';
 import { initialSnapshot } from './appRuntime';
@@ -195,6 +196,14 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     userChannelPreferences,
     workOrderLearningEntries: projectDelivery.workOrderLearningEntries,
   });
+  const channelNavigationTree = useMemo(
+    () =>
+      buildChannelNavigationTree(channelRows, {
+        activeActorId: channelOperating.channelActor?.id ?? '',
+        threads: channelThreads,
+      }),
+    [channelOperating.channelActor?.id, channelRows, channelThreads],
+  );
   const currentSnapshot = buildCurrentSnapshot();
 
   const operationsOverview = useAppOperationsOverviewModel({
@@ -238,6 +247,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
 
   return {
     ...workspaceSelection,
+    channelNavigationTree,
     ...projectDelivery,
     ...connectorOperations,
     ...postLaunchReview,

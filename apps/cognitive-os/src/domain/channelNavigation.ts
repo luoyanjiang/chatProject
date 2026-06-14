@@ -1,4 +1,4 @@
-import type { Channel } from './types';
+import type { Channel, ChannelThread } from './types';
 
 export type ChannelNavigationGroupKey = 'domain' | 'department' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
@@ -16,6 +16,7 @@ export interface ChannelNavigationNode {
   label: string;
   channelId?: string;
   children?: ChannelNavigationNode[];
+  unreadBadgeCount?: number;
 }
 
 export type ChannelNavigationTree = Record<ChannelListNavigationGroupKey, ChannelNavigationNode[]>;
@@ -44,6 +45,11 @@ export const defaultChannelTreeExpansion: ChannelTreeExpansionState = {
 };
 
 export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[]>;
+
+export interface BuildChannelNavigationTreeOptions {
+  activeActorId?: string;
+  threads?: ChannelThread[];
+}
 
 const channelNavigationDisplayById: Record<
   string,
@@ -133,10 +139,52 @@ export function buildChannelNavigationGroups(channels: Channel[]): ChannelNaviga
   );
 }
 
-export function buildChannelNavigationTree(channels: Channel[]): ChannelNavigationTree {
+export function buildChannelUnreadBadgeCounts({
+  activeActorId,
+  channels,
+  threads = [],
+}: {
+  activeActorId?: string;
+  channels: Channel[];
+  threads?: ChannelThread[];
+}) {
+  if (!activeActorId) {
+    return new Map<string, number>();
+  }
+
+  const visibleChannelIds = new Set(channels.filter(isVisibleNavigationChannel).map((channel) => channel.id));
+
+  return threads.reduce<Map<string, number>>((counts, thread) => {
+    if (
+      thread.status === 'archived' ||
+      !visibleChannelIds.has(thread.channelId) ||
+      !thread.unreadByUserIds.includes(activeActorId)
+    ) {
+      return counts;
+    }
+
+    counts.set(thread.channelId, (counts.get(thread.channelId) ?? 0) + 1);
+    return counts;
+  }, new Map());
+}
+
+const resolveUnreadBadgeCount = (counts: Map<string, number>, channelId: string) => {
+  const count = counts.get(channelId) ?? 0;
+  return count > 0 ? count : undefined;
+};
+
+export function buildChannelNavigationTree(
+  channels: Channel[],
+  options: BuildChannelNavigationTreeOptions = {},
+): ChannelNavigationTree {
   const activeChannels = channels.filter(isVisibleNavigationChannel);
   const channelById = new Map(activeChannels.map((channel) => [channel.id, channel]));
   const activeChannelIds = new Set(activeChannels.map((channel) => channel.id));
+  const unreadBadgeCounts = buildChannelUnreadBadgeCounts({
+    activeActorId: options.activeActorId,
+    channels,
+    threads: options.threads,
+  });
 
   const domainNodes = ['channel-sales', 'channel-owned', 'channel-c2b']
     .filter((channelId) => activeChannelIds.has(channelId))
@@ -151,6 +199,7 @@ export function buildChannelNavigationTree(channels: Channel[]): ChannelNavigati
           label,
         })),
         label: getChannelNavigationLabel(channel),
+        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
       };
     });
 
@@ -162,6 +211,7 @@ export function buildChannelNavigationTree(channels: Channel[]): ChannelNavigati
         id: `nav-${channelId}`,
         channelId,
         label: getChannelNavigationLabel(channel),
+        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
       };
     });
 
@@ -176,6 +226,7 @@ export function buildChannelNavigationTree(channels: Channel[]): ChannelNavigati
       id: `nav-${channel.id}`,
       channelId: channel.id,
       label: getChannelNavigationLabel(channel),
+      unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channel.id),
     };
     if (group === 'department') {
       departmentNodes.push(node);
