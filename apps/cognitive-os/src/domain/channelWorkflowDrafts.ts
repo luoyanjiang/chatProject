@@ -6,6 +6,7 @@ import type {
   ChannelWorkflowFormAnswer,
   ChannelWorkflowFormResponse,
   ChannelWorkflowContextScope,
+  ChannelWorkflowConditionBranchPath,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
@@ -1457,12 +1458,18 @@ const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'wor
 type ChannelWorkflowInputVariables = Record<string, unknown>;
 
 interface ChannelWorkflowConditionBranchDecision {
+  branchId?: string;
+  branchLabel?: string;
   matched: boolean;
+  parentPath?: ChannelWorkflowConditionBranchPath;
   skippedStepLabels: string[];
   stepId: string;
   stepLabel: string;
   variableRef: string;
 }
+
+type ChannelWorkflowConditionBranch = NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>;
+type ChannelWorkflowNestedConditionBranch = NonNullable<ChannelWorkflowConditionBranch['nestedBranches']>[number];
 
 const getCollectFormStepDetails = (draft: ChannelWorkflowDraft) =>
   (draft.stepDetails ?? []).filter((step) => step.type === 'collect_form' && step.config.form);
@@ -1539,6 +1546,79 @@ const evaluateWorkflowCondition = (
   }
 };
 
+const getWorkflowConditionBranchPathLabels = (
+  branch: Pick<ChannelWorkflowConditionBranch, 'elseStepLabels' | 'thenStepLabels'>,
+  path: ChannelWorkflowConditionBranchPath,
+) => (path === 'then' ? branch.thenStepLabels : branch.elseStepLabels ?? []);
+
+const getAllWorkflowNestedBranchStepLabels = (
+  branches: ChannelWorkflowNestedConditionBranch[] = [],
+): string[] =>
+  uniqueStrings(
+    branches.flatMap((branch) => [
+      ...branch.thenStepLabels,
+      ...(branch.elseStepLabels ?? []),
+      ...getAllWorkflowNestedBranchStepLabels(branch.children),
+    ]),
+  );
+
+const getInactiveWorkflowNestedBranchStepLabels = (
+  branches: ChannelWorkflowNestedConditionBranch[] = [],
+  activePath: ChannelWorkflowConditionBranchPath,
+): string[] =>
+  uniqueStrings(
+    branches.flatMap((branch) =>
+      branch.parentPath === activePath ? [] : getAllWorkflowNestedBranchStepLabels([branch]),
+    ),
+  );
+
+const getWorkflowNestedConditionBranchDecisions = ({
+  activeParentPath,
+  branches = [],
+  inputVariables,
+  stepId,
+  stepLabel,
+}: {
+  activeParentPath: ChannelWorkflowConditionBranchPath;
+  branches?: ChannelWorkflowNestedConditionBranch[];
+  inputVariables: ChannelWorkflowInputVariables;
+  stepId: string;
+  stepLabel: string;
+}): ChannelWorkflowConditionBranchDecision[] =>
+  branches.flatMap((branch) => {
+    if (branch.parentPath !== activeParentPath) {
+      return [];
+    }
+
+    const matched = evaluateWorkflowCondition(branch.condition, inputVariables);
+    const activePath: ChannelWorkflowConditionBranchPath = matched ? 'then' : 'else';
+    const inactivePath: ChannelWorkflowConditionBranchPath = matched ? 'else' : 'then';
+    const skippedStepLabels = uniqueStrings([
+      ...getWorkflowConditionBranchPathLabels(branch, inactivePath),
+      ...getInactiveWorkflowNestedBranchStepLabels(branch.children, activePath),
+    ]);
+
+    return [
+      {
+        branchId: branch.id,
+        branchLabel: branch.label,
+        matched,
+        parentPath: branch.parentPath,
+        skippedStepLabels,
+        stepId,
+        stepLabel,
+        variableRef: branch.condition.variableRef,
+      },
+      ...getWorkflowNestedConditionBranchDecisions({
+        activeParentPath: activePath,
+        branches: branch.children,
+        inputVariables,
+        stepId,
+        stepLabel,
+      }),
+    ];
+  });
+
 const getWorkflowConditionBranchDecisions = (
   draft: ChannelWorkflowDraft,
   inputVariables: ChannelWorkflowInputVariables,
@@ -1551,7 +1631,12 @@ const getWorkflowConditionBranchDecisions = (
     }
 
     const matched = evaluateWorkflowCondition(branch.condition, inputVariables);
-    const skippedStepLabels = matched ? branch.elseStepLabels ?? [] : branch.thenStepLabels;
+    const activePath: ChannelWorkflowConditionBranchPath = matched ? 'then' : 'else';
+    const inactivePath: ChannelWorkflowConditionBranchPath = matched ? 'else' : 'then';
+    const skippedStepLabels = uniqueStrings([
+      ...getWorkflowConditionBranchPathLabels(branch, inactivePath),
+      ...getInactiveWorkflowNestedBranchStepLabels(branch.nestedBranches, activePath),
+    ]);
 
     return [
       {
@@ -1561,6 +1646,13 @@ const getWorkflowConditionBranchDecisions = (
         stepLabel: step.label,
         variableRef: branch.condition.variableRef,
       },
+      ...getWorkflowNestedConditionBranchDecisions({
+        activeParentPath: activePath,
+        branches: branch.nestedBranches,
+        inputVariables,
+        stepId: step.id,
+        stepLabel: step.label,
+      }),
     ];
   });
 

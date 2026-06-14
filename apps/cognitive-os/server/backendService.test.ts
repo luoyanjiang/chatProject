@@ -12593,6 +12593,115 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowRuns[0]).toEqual(payload.run);
   });
 
+  it('evaluates nested Workflow Builder conditional branch paths through the backend run boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    let currentTime = '2026-06-12T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-nested-branch-runtime': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-nested-branch-runtime/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              conditionBranch: {
+                condition: {
+                  operator: 'equals',
+                  value: 'P0',
+                  variableRef: 'trigger.priority',
+                },
+                elseStepLabels: ['发送普通记录'],
+                nestedBranches: [
+                  {
+                    condition: {
+                      operator: 'equals',
+                      value: 'yes',
+                      variableRef: 'approval.required',
+                    },
+                    elseStepLabels: ['直接发送高优先级提醒'],
+                    id: 'nested-branch-approval',
+                    label: '判断是否需要负责人确认',
+                    parentPath: 'then',
+                    thenStepLabels: ['请求负责人确认'],
+                  },
+                ],
+                thenStepLabels: ['请求负责人确认', '直接发送高优先级提醒'],
+              },
+              sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],
+            },
+            id: 'step-branch-priority',
+            label: '判断高优先级',
+            type: 'condition_branch',
+          },
+        ],
+        steps: ['筛选频道消息', '判断高优先级', '请求负责人确认', '直接发送高优先级提醒', '发送普通记录'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: { id: string };
+    }>(draftResponse);
+
+    currentTime = '2026-06-12T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-nested-branch-runtime/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          inputVariables: {
+            'approval.required': 'no',
+            'trigger.priority': 'P0',
+          },
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      run: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-nested-branch-runtime');
+
+    expect(runResponse.status).toBe(200);
+    expect(payload.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({ status: 'complete', step: '判断高优先级' }),
+      expect.objectContaining({ status: 'skipped', step: '请求负责人确认' }),
+      expect.objectContaining({ status: 'complete', step: '直接发送高优先级提醒' }),
+      expect.objectContaining({ status: 'skipped', step: '发送普通记录' }),
+    ]);
+    expect(payload.auditEvent.metadata).toMatchObject({
+      conditionBranchDecisions: [
+        {
+          matched: true,
+          skippedStepLabels: ['发送普通记录'],
+          stepId: 'step-branch-priority',
+        },
+        {
+          branchId: 'nested-branch-approval',
+          matched: false,
+          parentPath: 'then',
+          skippedStepLabels: ['请求负责人确认'],
+          stepId: 'step-branch-priority',
+        },
+      ],
+      inputVariableRefs: ['approval.required', 'trigger.priority'],
+      stepTypes: ['condition_branch'],
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0]).toEqual(payload.run);
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.run);
+  });
+
   it('persists collect-form Workflow Builder steps and pauses runs for user input', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

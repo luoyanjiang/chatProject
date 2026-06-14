@@ -224,8 +224,8 @@ Connector step rule:
 Conditional branch rule:
 
 - A `condition_branch` step stores `conditionBranch.condition.variableRef`, `operator`, optional `value`, `thenStepLabels`, optional `elseStepLabels`, and optional `nestedBranches` visual graph metadata. Each nested branch carries `id`, `label`, `parentPath`, `condition`, `thenStepLabels`, optional `elseStepLabels`, and optional recursive `children`.
-- Run creation accepts `inputVariables`. If the condition does not match, SignalHub marks the `thenStepLabels` as `skipped`; if it matches, SignalHub marks the `elseStepLabels` as `skipped`. The branch decision and input variable refs are recorded in the run audit metadata.
-- This v1 contract supports equals, not-equals, contains, exists, not-exists, greater-than, and less-than operators. Nested branch data is currently a Workflow Builder graph and draft metadata surface; the v1 runtime still evaluates the root branch against the current linear run record, with branch labels as the compatibility boundary.
+- Run creation accepts `inputVariables`. If a condition does not match, SignalHub marks the `thenStepLabels` as `skipped`; if it matches, SignalHub marks the `elseStepLabels` as `skipped`. Nested branches are evaluated recursively only when their `parentPath` is active; inactive child subtrees have all descendant path labels marked `skipped`.
+- This v1 contract supports equals, not-equals, contains, exists, not-exists, greater-than, and less-than operators. Branch decisions, nested branch ids, branch labels, parent paths, skipped labels, and input variable refs are recorded in run audit metadata. The runtime compatibility boundary remains the current linear run record and step-label matching, not a separately persisted graph execution DAG.
 
 Send-message variable rule:
 
