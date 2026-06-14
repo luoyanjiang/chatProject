@@ -298,6 +298,9 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(scheduleDialog).getByLabelText('开始日期'), '2026-06-12');
     await userEvent.clear(within(scheduleDialog).getByLabelText('执行时间'));
     await userEvent.type(within(scheduleDialog).getByLabelText('执行时间'), '11:10');
+    expect(within(scheduleDialog).getByLabelText('预览运行时间').textContent).toContain(
+      '2026-06-12 11:10',
+    );
     expect(
       within(within(scheduleDialog).getByLabelText('重复频率')).getAllByRole('option').map((option) =>
         option.getAttribute('value'),

@@ -402,9 +402,14 @@ const normalizeWorkflowScheduleHolidayCalendarSourceRef = (value: unknown) => {
   return ref && ref.length <= 160 ? ref : undefined;
 };
 
-type ChannelWorkflowScheduleDueOptions = {
+export type ChannelWorkflowScheduleDueOptions = {
   holidayCalendarDates?: Record<string, unknown>;
 };
+
+interface ChannelWorkflowSchedulePreviewOptions extends ChannelWorkflowScheduleDueOptions {
+  from?: string;
+  limit?: number;
+}
 
 const normalizeWorkflowScheduleExternalHolidayDates = (value: unknown) =>
   new Set(normalizeWorkflowScheduleSkipDates(value) ?? []);
@@ -593,6 +598,53 @@ export const isChannelWorkflowScheduleDue = (
     weekDiff % interval === 0 &&
     isWithinScheduleOccurrenceCount(schedule, weekDiff / interval)
   );
+};
+
+const addWorkflowSchedulePreviewStep = (value: Date, schedule: ChannelWorkflowScheduleConfig) => {
+  if (schedule.frequency === 'cron') {
+    return new Date(value.getTime() + 60000);
+  }
+
+  if (schedule.frequency === 'hourly') {
+    return new Date(value.getTime() + 3600000);
+  }
+
+  return new Date(value.getTime() + 86400000);
+};
+
+export const buildChannelWorkflowSchedulePreviewTicks = (
+  schedule: ChannelWorkflowScheduleConfig | undefined,
+  options: ChannelWorkflowSchedulePreviewOptions = {},
+) => {
+  const requestedLimit = Math.floor(options.limit ?? 3);
+
+  if (!schedule || requestedLimit <= 0) {
+    return [];
+  }
+
+  const startAt = parseValidDate(schedule.startAt);
+  const from = options.from ? parseValidDate(options.from) : undefined;
+
+  if (!startAt || (options.from && !from)) {
+    return [];
+  }
+
+  const limit = Math.min(requestedLimit, 10);
+  const previewTicks: string[] = [];
+  let cursor = new Date(startAt);
+
+  for (let index = 0; index < 20000 && previewTicks.length < limit; index += 1) {
+    if (
+      (!from || cursor.getTime() >= from.getTime()) &&
+      isChannelWorkflowScheduleDue(schedule, cursor.toISOString(), options)
+    ) {
+      previewTicks.push(cursor.toISOString());
+    }
+
+    cursor = addWorkflowSchedulePreviewStep(cursor, schedule);
+  }
+
+  return previewTicks;
 };
 
 const normalizeWorkflowStepButtons = (value: unknown) =>

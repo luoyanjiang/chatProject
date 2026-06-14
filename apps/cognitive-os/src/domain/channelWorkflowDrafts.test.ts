@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildChannelWorkflowSchedulePreviewTicks,
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
@@ -231,6 +232,30 @@ describe('channel workflow drafts', () => {
         },
       }),
     ).toBe(true);
+  });
+
+  it('previews upcoming scheduled Workflow Builder ticks with skip and holiday gates', () => {
+    const schedule = {
+      frequency: 'daily' as const,
+      holidayCalendarSourceRef: 'external-calendar:company-cn',
+      interval: 1,
+      skipDates: ['2026-06-13'],
+      startAt: '2026-06-12T11:10:00.000Z',
+      timezone: 'Asia/Shanghai',
+    };
+
+    expect(
+      buildChannelWorkflowSchedulePreviewTicks(schedule, {
+        holidayCalendarDates: {
+          'external-calendar:company-cn': ['2026-06-14'],
+        },
+        limit: 3,
+      }),
+    ).toEqual([
+      '2026-06-12T11:10:00.000Z',
+      '2026-06-15T11:10:00.000Z',
+      '2026-06-16T11:10:00.000Z',
+    ]);
   });
 
   it('matches cron scheduled Workflow Builder ticks by expression fields', () => {
