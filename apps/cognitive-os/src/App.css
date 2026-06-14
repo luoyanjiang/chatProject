@@ -4890,6 +4890,102 @@
   padding: 5px 9px;
 }
 
+.slack-workflow-schedule-calendar {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe4ec;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.slack-workflow-schedule-calendar-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.slack-workflow-schedule-calendar-heading small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.slack-workflow-schedule-calendar-weekdays,
+.slack-workflow-schedule-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.slack-workflow-schedule-calendar-weekdays span {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 820;
+  text-align: center;
+}
+
+.slack-workflow-schedule-calendar-blank,
+.slack-workflow-schedule-calendar-day {
+  min-width: 0;
+  min-height: 38px;
+}
+
+.slack-workflow-schedule-calendar-day {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+  border: 1px solid #dbe4ec;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 2px;
+}
+
+.slack-workflow-schedule-calendar-day strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.slack-workflow-schedule-calendar-day small {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 760;
+  line-height: 1;
+}
+
+.slack-workflow-schedule-calendar-day:hover,
+.slack-workflow-schedule-calendar-day:focus-visible {
+  border-color: #5bbdb4;
+  background: #f0fdfa;
+  outline: none;
+}
+
+.slack-workflow-schedule-calendar-day.is-start {
+  border-color: #0f766e;
+}
+
+.slack-workflow-schedule-calendar-day.is-preview {
+  background: #ecfeff;
+}
+
+.slack-workflow-schedule-calendar-day.is-skipped {
+  border-color: #f3a8a8;
+  background: #fff1f2;
+}
+
+.slack-workflow-schedule-calendar-day.is-skipped small {
+  color: #be123c;
+}
+
 .slack-workflow-schedule-preview {
   display: grid;
   gap: 6px;

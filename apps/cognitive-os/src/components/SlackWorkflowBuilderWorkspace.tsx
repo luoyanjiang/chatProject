@@ -190,6 +190,32 @@ const workflowBuilderScheduleWeekdays = [
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
 
+const workflowScheduleCalendarWeekdays = ['日', '一', '二', '三', '四', '五', '六'] as const;
+
+const buildWorkflowScheduleCalendarCells = (value: string) => {
+  const fallbackDate = getDefaultWorkflowScheduleDate();
+  const anchor = new Date(`${value || fallbackDate}T00:00:00.000Z`);
+  const monthAnchor = Number.isNaN(anchor.getTime())
+    ? new Date(`${fallbackDate}T00:00:00.000Z`)
+    : anchor;
+  const year = monthAnchor.getUTCFullYear();
+  const month = monthAnchor.getUTCMonth();
+  const firstDay = new Date(Date.UTC(year, month, 1));
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const leadingBlankCount = firstDay.getUTCDay();
+  const monthLabel = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const dates = Array.from({ length: daysInMonth }, (_, index) => {
+    const day = index + 1;
+
+    return `${monthLabel}-${String(day).padStart(2, '0')}`;
+  });
+
+  return {
+    cells: [...Array.from({ length: leadingBlankCount }, () => ''), ...dates],
+    monthLabel,
+  };
+};
+
 const formatWorkflowSchedulePreviewTick = (value: string) => {
   const date = new Date(value);
 
@@ -761,6 +787,12 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowScheduleSkipDates((current) => current.filter((item) => item !== date));
   };
 
+  const toggleWorkflowScheduleSkipDate = (date: string) => {
+    setWorkflowScheduleSkipDates((current) =>
+      current.includes(date) ? current.filter((item) => item !== date) : [...current, date].sort(),
+    );
+  };
+
   const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
     const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
     const scheduleTime = workflowScheduleTime || '09:00';
@@ -856,6 +888,8 @@ export function SlackWorkflowBuilderWorkspace({
   const workflowSchedulePreviewTicks = buildChannelWorkflowSchedulePreviewTicks(workflowSchedulePreviewConfig, {
     limit: 3,
   });
+  const workflowSchedulePreviewDates = new Set(workflowSchedulePreviewTicks.map((tick) => tick.slice(0, 10)));
+  const workflowScheduleCalendar = buildWorkflowScheduleCalendarCells(workflowScheduleDate);
 
   const handleSaveScheduleTrigger = () => {
     const schedule = buildWorkflowScheduleConfig();
@@ -1967,6 +2001,55 @@ export function SlackWorkflowBuilderWorkspace({
                       </div>
                     ) : null}
                   </fieldset>
+                </div>
+                <div className="slack-workflow-schedule-calendar" aria-label="可视化日历规则">
+                  <div className="slack-workflow-schedule-calendar-heading">
+                    <span>{workflowScheduleCalendar.monthLabel}</span>
+                    <small>点击日期切换跳过规则</small>
+                  </div>
+                  <div className="slack-workflow-schedule-calendar-weekdays" aria-hidden="true">
+                    {workflowScheduleCalendarWeekdays.map((weekday) => (
+                      <span key={weekday}>{weekday}</span>
+                    ))}
+                  </div>
+                  <div className="slack-workflow-schedule-calendar-grid">
+                    {workflowScheduleCalendar.cells.map((date, index) => {
+                      if (!date) {
+                        return (
+                          <span
+                            aria-hidden="true"
+                            className="slack-workflow-schedule-calendar-blank"
+                            key={`blank-${index}`}
+                          />
+                        );
+                      }
+
+                      const isSkipped = workflowScheduleSkipDates.includes(date);
+                      const isPreview = workflowSchedulePreviewDates.has(date);
+                      const isStartDate = date === workflowScheduleDate;
+                      const className = [
+                        'slack-workflow-schedule-calendar-day',
+                        isSkipped ? 'is-skipped' : '',
+                        isPreview ? 'is-preview' : '',
+                        isStartDate ? 'is-start' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+
+                      return (
+                        <button
+                          aria-label={`${date} ${isSkipped ? '已跳过' : '可运行'}`}
+                          className={className}
+                          key={date}
+                          onClick={() => toggleWorkflowScheduleSkipDate(date)}
+                          type="button"
+                        >
+                          <strong>{Number(date.slice(8))}</strong>
+                          {isSkipped ? <small>跳过</small> : isPreview ? <small>预览</small> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="slack-workflow-schedule-preview" aria-label="预览运行时间">
                   <span>预览运行时间</span>
