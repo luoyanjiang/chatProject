@@ -66,7 +66,7 @@ A generated workflow is never published automatically. The model can propose `tr
 - Create: `apps/cognitive-os/src/domain/workflowGeneration.test.ts`
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 
-- [ ] **Step 1: Write failing tests for generated workflow candidates**
+- [x] **Step 1: Write failing tests for generated workflow candidates**
 
 Create `apps/cognitive-os/src/domain/workflowGeneration.test.ts`:
 
@@ -217,7 +217,7 @@ npm test -- src/domain/workflowGeneration.test.ts
 
 Expected: FAIL because `workflowGeneration.ts` does not exist.
 
-- [ ] **Step 2: Implement the domain module**
+- [x] **Step 2: Implement the domain module**
 
 Create `apps/cognitive-os/src/domain/workflowGeneration.ts`:
 
@@ -420,7 +420,7 @@ export function toWorkflowDraftSaveInput(candidate: WorkflowGenerationCandidate)
 }
 ```
 
-- [ ] **Step 3: Run the focused domain test**
+- [x] **Step 3: Run the focused domain test**
 
 Run:
 
@@ -430,7 +430,7 @@ npm test -- src/domain/workflowGeneration.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit the domain contract**
+- [x] **Step 4: Commit the domain contract**
 
 ```bash
 git add apps/cognitive-os/src/domain/workflowGeneration.ts apps/cognitive-os/src/domain/workflowGeneration.test.ts apps/cognitive-os/src/domain/types.ts
@@ -445,7 +445,7 @@ git commit -m "Add workflow generation domain contract"
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 
-- [ ] **Step 1: Write failing backend tests**
+- [x] **Step 1: Write failing backend tests**
 
 Add tests to `apps/cognitive-os/server/backendService.test.ts` near existing Workflow Builder tests:
 
@@ -541,7 +541,7 @@ npm test -- server/backendService.test.ts -t "Workflow Builder generation"
 
 Expected: FAIL because the route does not exist.
 
-- [ ] **Step 2: Add backend API path and client method**
+- [x] **Step 2: Add backend API path and client method**
 
 Add to `backendApiPaths.ts`:
 
@@ -574,7 +574,7 @@ generateChannelWorkflowDraftCandidate: async (channelId, input) => {
 
 Import `channelWorkflowGenerationPath` from `backendApiPaths` and add `CognitiveOsBackendChannelWorkflowGenerationResponse` plus the command API method type in `backendApi.ts`.
 
-- [ ] **Step 3: Implement deterministic generation endpoint**
+- [x] **Step 3: Implement deterministic generation endpoint**
 
 In `backendService.ts`, add route handling before the draft-save route:
 
@@ -744,7 +744,7 @@ if (channelWorkflowGenerationMatch && request.method === 'POST') {
 
 Keep this first implementation deterministic. Replace the deterministic branch later with a governed model provider adapter; do not add provider secrets to SignalHub.
 
-- [ ] **Step 4: Run the focused backend test**
+- [x] **Step 4: Run the focused backend test**
 
 Run:
 
@@ -754,7 +754,7 @@ npm test -- server/backendService.test.ts -t "Workflow Builder generation"
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit backend endpoint**
+- [x] **Step 5: Commit backend endpoint**
 
 ```bash
 git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/backendService.test.ts
@@ -768,7 +768,7 @@ git commit -m "Add workflow generation backend candidate endpoint"
 - Modify: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 - Modify: `apps/cognitive-os/src/app/AppChannelsRoute.tsx`
 
-- [ ] **Step 1: Write failing UI regression test**
+- [x] **Step 1: Write failing UI regression test**
 
 Add to `App.slackWorkflowHuddleIntegration.test.tsx`:
 
@@ -883,7 +883,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "generates a work
 
 Expected: FAIL because the AI generation button and modal do not exist.
 
-- [ ] **Step 2: Add Workflow Builder generation controls**
+- [x] **Step 2: Add Workflow Builder generation controls**
 
 In `SlackWorkflowBuilderWorkspace.tsx`:
 
@@ -919,7 +919,7 @@ const applyWorkflowGenerationCandidate = (candidate: WorkflowGenerationCandidate
 
 - Do not call publish from the generation modal.
 
-- [ ] **Step 3: Wire the backend callback through `AppChannelsRoute`**
+- [x] **Step 3: Wire the backend callback through `AppChannelsRoute`**
 
 Add a prop on `SlackWorkflowBuilderWorkspace`:
 
@@ -944,7 +944,7 @@ onGenerateWorkflowCandidate={(input) =>
 
 Only define this callback when `commandApi && workflowDraftActor` is true, matching `handleSaveWorkflowDraft`, `handleRecordWorkflowRun`, and `handleRunWorkflowLink`.
 
-- [ ] **Step 4: Run the focused UI test**
+- [x] **Step 4: Run the focused UI test**
 
 Run:
 
@@ -954,7 +954,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "generates a work
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit UI generation slice**
+- [x] **Step 5: Commit UI generation slice**
 
 ```bash
 git add apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/app/AppChannelsRoute.tsx apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx
@@ -969,7 +969,7 @@ git commit -m "Add AI workflow generation UI"
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 - Create or extend: `apps/cognitive-os/server/workflowRunOperations.ts`
 
-- [ ] **Step 1: Add failing reliability tests**
+- [x] **Step 1: Add failing reliability tests**
 
 Add tests that prove:
 
@@ -988,7 +988,7 @@ npm test -- server/backendService.test.ts -t "generated workflow|catch-up|dead l
 
 Expected: FAIL until the reliability logic is implemented.
 
-- [ ] **Step 2: Implement reliability records**
+- [x] **Step 2: Implement reliability records**
 
 Add records that support:
 
@@ -1009,7 +1009,7 @@ interface WorkflowReliabilityRecord {
 
 Keep the first implementation in snapshot state if no Postgres repository exists for the exact object yet. Add a migration-backed repository in the later Postgres hardening slice.
 
-- [ ] **Step 3: Add operator-facing remediation metadata**
+- [x] **Step 3: Add operator-facing remediation metadata**
 
 Every workflow failure response must include:
 
@@ -1024,7 +1024,7 @@ Every workflow failure response must include:
 }
 ```
 
-- [ ] **Step 4: Run reliability tests and commit**
+- [x] **Step 4: Run reliability tests and commit**
 
 ```bash
 npm test -- server/backendService.test.ts -t "generated workflow|catch-up|dead letter|external receipts"
@@ -1148,7 +1148,7 @@ git commit -m "Index generated workflow candidates"
 - Modify: `docs/signalhub-requirements/13-slack-gap-product-plan.md`
 - Modify: `docs/superpowers/plans/2026-06-14-slack-enterprise-workflow-ai-priority-plan.md`
 
-- [ ] **Step 1: Keep the workflow contract synchronized**
+- [x] **Step 1: Keep the workflow contract synchronized**
 
 Maintain the `Model-Assisted Workflow Generation` section in `docs/contracts/channel-workflow-agent-orchestration-v1.md` so it states:
 
@@ -1160,11 +1160,11 @@ Generated external writes require human_checkpoint before external_action_reques
 Generated Agent steps must preserve sourceRefs, permissionScope, riskLevel, modelRunId, and auditEvent refs.
 ```
 
-- [ ] **Step 2: Update the Slack gap requirements doc**
+- [x] **Step 2: Update the Slack gap requirements doc**
 
 Add this plan to section 15.5 as the active implementation plan and mark P0-2 as `大模型辅助生成 Workflow`.
 
-- [ ] **Step 3: Commit docs**
+- [x] **Step 3: Commit docs**
 
 ```bash
 git add docs/contracts/channel-workflow-agent-orchestration-v1.md docs/signalhub-requirements/13-slack-gap-product-plan.md docs/superpowers/plans/2026-06-14-slack-enterprise-workflow-ai-priority-plan.md

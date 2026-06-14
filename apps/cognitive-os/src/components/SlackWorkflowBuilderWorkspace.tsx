@@ -32,6 +32,11 @@ import type {
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
+import type {
+  WorkflowGenerationCandidate,
+  WorkflowGenerationRiskSummary,
+  WorkflowGenerationValidationIssue,
+} from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import { PersonalAgentBuilderView } from './PersonalAgentBuilderView';
 
@@ -47,6 +52,7 @@ const workflowBuilderTriggerOptions = [
 
 type WorkflowBuilderModal =
   | 'trigger-picker'
+  | 'workflow-generation'
   | 'webhook-trigger'
   | 'schedule-trigger'
   | 'step-picker'
@@ -64,6 +70,10 @@ type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
 type WorkflowBuilderHolidayCalendar = ChannelWorkflowHolidayCalendar | 'none';
+type WorkflowGenerationCandidatePreview = WorkflowGenerationCandidate & {
+  riskSummary?: WorkflowGenerationRiskSummary;
+  validationIssues?: WorkflowGenerationValidationIssue[];
+};
 type WorkflowBuilderAgentStepType = Extract<
   ChannelWorkflowStepDetail['type'],
   | 'context_injector'
@@ -458,6 +468,10 @@ interface SlackWorkflowBuilderWorkspaceProps {
     },
   ) => Promise<void> | void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
+  onGenerateWorkflowCandidate?: (input: {
+    prompt: string;
+    sourceRefs: string[];
+  }) => Promise<WorkflowGenerationCandidatePreview> | WorkflowGenerationCandidatePreview;
   onRetryRun?: (runId: string) => Promise<void> | void;
   onRunWorkflowLink?: (draftId: string) => Promise<void> | void;
   onRunAgentStep?: (runId: string, stepId: string) => Promise<void> | void;
@@ -494,6 +508,7 @@ export function SlackWorkflowBuilderWorkspace({
   onClose,
   onCollectAgentEvaluation,
   onDecideCheckpoint,
+  onGenerateWorkflowCandidate,
   onRecordRun,
   onRetryRun,
   onRunWorkflowLink,
@@ -547,6 +562,10 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowEvaluationRecommendToChannel, setWorkflowEvaluationRecommendToChannel] = useState(false);
   const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
   const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
+  const [workflowGenerationPrompt, setWorkflowGenerationPrompt] = useState('');
+  const [workflowGenerationCandidate, setWorkflowGenerationCandidate] =
+    useState<WorkflowGenerationCandidatePreview | null>(null);
+  const [workflowGenerationStatus, setWorkflowGenerationStatus] = useState('');
   const latestWorkflowDraft = workflowDrafts[0];
   const filteredWorkflowRuns =
     workflowActivityFilter === 'all'
@@ -1263,6 +1282,48 @@ export function SlackWorkflowBuilderWorkspace({
         setWorkflowBuilderSaveStatus('发布审核已提交');
       })
       .catch(() => setWorkflowBuilderSaveStatus('发布审核提交失败，请稍后重试'));
+  };
+
+  const handleGenerateWorkflowCandidate = () => {
+    const prompt = workflowGenerationPrompt.trim();
+
+    if (!prompt) {
+      setWorkflowGenerationStatus('请输入工作流目标');
+      return;
+    }
+
+    if (!onGenerateWorkflowCandidate) {
+      setWorkflowGenerationStatus('工作流生成入口暂不可用');
+      return;
+    }
+
+    setWorkflowGenerationStatus('正在生成候选草稿...');
+    Promise.resolve(
+      onGenerateWorkflowCandidate({
+        prompt,
+        sourceRefs: [`channel:${channelId}`],
+      }),
+    )
+      .then((candidate) => {
+        setWorkflowGenerationCandidate(candidate);
+        setWorkflowGenerationStatus('候选草稿已生成');
+      })
+      .catch(() => setWorkflowGenerationStatus('候选草稿生成失败，请稍后重试'));
+  };
+
+  const handleApplyWorkflowGenerationCandidate = () => {
+    if (!workflowGenerationCandidate) {
+      return;
+    }
+
+    setWorkflowBuilderTitle(workflowGenerationCandidate.title);
+    setSelectedWorkflowBuilderTrigger(workflowGenerationCandidate.trigger);
+    setWorkflowBuilderSteps(workflowGenerationCandidate.steps);
+    setWorkflowBuilderStepDetails(workflowGenerationCandidate.stepDetails ?? []);
+    setWorkflowScheduleConfig(workflowGenerationCandidate.schedule);
+    setWorkflowBuilderSaveStatus('候选草稿已应用，可继续编辑后保存。');
+    setWorkflowGenerationStatus('候选草稿已应用');
+    setActiveWorkflowBuilderModal(null);
   };
 
   const handleRecordWorkflowRun = () => {
@@ -2143,6 +2204,98 @@ export function SlackWorkflowBuilderWorkspace({
       );
     }
 
+    if (activeWorkflowBuilderModal === 'workflow-generation') {
+      const candidateRiskLevel = workflowGenerationCandidate?.riskSummary?.highestRiskLevel ?? 'L0';
+      const validationIssues = workflowGenerationCandidate?.validationIssues ?? [];
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="AI 生成工作流"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Workflow AI</span>
+                <h2>AI 生成工作流</h2>
+              </div>
+              <button
+                aria-label="关闭 AI 生成工作流"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <label className="slack-workflow-form-field">
+                <span>工作流目标</span>
+                <textarea
+                  aria-label="工作流目标"
+                  onChange={(event) => setWorkflowGenerationPrompt(event.target.value)}
+                  placeholder="描述触发条件、需要读取的频道上下文、审批点和最终动作"
+                  value={workflowGenerationPrompt}
+                />
+              </label>
+              <section className="slack-workflow-detail-card">
+                <span>生成边界</span>
+                <p>生成结果只会成为候选草稿，需要应用到构建器并通过正常保存或发布审核流程。</p>
+                <div className="slack-workflow-variable-row">
+                  <code>scope</code>
+                  <small>channel:{channelId}</small>
+                </div>
+              </section>
+              {workflowGenerationCandidate ? (
+                <section className="slack-workflow-detail-card">
+                  <span>候选草稿</span>
+                  <strong>{workflowGenerationCandidate.title}</strong>
+                  <p>
+                    {workflowGenerationCandidate.trigger} · {workflowGenerationCandidate.steps.join('、')}
+                  </p>
+                  <div className="slack-workflow-variable-row">
+                    <code>风险：{candidateRiskLevel}</code>
+                    <small>
+                      {workflowGenerationCandidate.riskSummary?.requiresHumanReview ? '需要人工审阅' : '可编辑后保存'}
+                    </small>
+                  </div>
+                  {validationIssues.length > 0 ? (
+                    <div className="slack-workflow-variable-row">
+                      <code>validation</code>
+                      <small>{validationIssues.map((issue) => issue.message).join('；')}</small>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              {workflowGenerationStatus ? <p className="channel-tool-draft-status">{workflowGenerationStatus}</p> : null}
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                取消
+              </button>
+              <button className="secondary-action compact" onClick={handleGenerateWorkflowCandidate} type="button">
+                生成候选草稿
+              </button>
+              <button
+                className="primary-action compact"
+                disabled={!workflowGenerationCandidate}
+                onClick={handleApplyWorkflowGenerationCandidate}
+                type="button"
+              >
+                应用到构建器
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
     if (activeWorkflowBuilderModal === 'step-picker') {
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -2949,6 +3102,14 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
             ) : (
               <>
+                <button
+                  className="ghost-action compact-action"
+                  onClick={() => setActiveWorkflowBuilderModal('workflow-generation')}
+                  type="button"
+                >
+                  <Zap size={14} aria-hidden="true" />
+                  AI 生成工作流
+                </button>
                 <button
                   className="ghost-action compact-action"
                   onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}

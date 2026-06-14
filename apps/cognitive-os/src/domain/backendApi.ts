@@ -20,6 +20,11 @@ import type { ProjectManagementStatusCallback } from './projectManagementStatusC
 import type { ConnectorRemediationActionOptions } from './connectorRemediation';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
+  WorkflowGenerationCandidate,
+  WorkflowGenerationRiskSummary,
+  WorkflowGenerationValidationIssue,
+} from './workflowGeneration';
+import type {
   AgentModelDryRunRequest,
   AgentModelDryRunResult,
   AgentModelProviderCatalogItem,
@@ -467,6 +472,22 @@ export interface CognitiveOsBackendChannelWorkflowDraftResponse {
   draft: ChannelWorkflowDraft;
 }
 
+export interface CognitiveOsBackendChannelWorkflowGenerationRequest {
+  actorId: string;
+  prompt: string;
+  sourceRefs?: string[];
+}
+
+export interface CognitiveOsBackendChannelWorkflowGenerationResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  candidate: WorkflowGenerationCandidate & {
+    riskSummary: WorkflowGenerationRiskSummary;
+    validationIssues: WorkflowGenerationValidationIssue[];
+  };
+  idempotentReplay?: boolean;
+}
+
 export interface CognitiveOsBackendChannelWorkflowRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -841,6 +862,10 @@ export interface CognitiveOsBackendCommandApi {
       trigger: string;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowDraftResponse>;
+  generateChannelWorkflowDraftCandidate: (
+    channelId: string,
+    input: CognitiveOsBackendChannelWorkflowGenerationRequest,
+  ) => Promise<CognitiveOsBackendChannelWorkflowGenerationResponse>;
   recordChannelWorkflowRun: (
     channelId: string,
     draftId: string,

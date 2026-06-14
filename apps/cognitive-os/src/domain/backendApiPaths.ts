@@ -207,6 +207,11 @@ export const channelWorkflowDraftPath = (baseUrl: string, workspaceId: string, c
     channelId,
   )}/workflow-drafts`;
 
+export const channelWorkflowGenerationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-generations`;
+
 export const channelWorkflowDraftRunPath = (
   baseUrl: string,
   workspaceId: string,

@@ -212,6 +212,130 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
   }, 10000);
 
+  it('generates a workflow candidate from natural language and applies it to the builder before saving', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-ai-generation');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-ai-generation/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-ai-generation/channels/channel-sales/workflow-generations') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.generation_candidate_created',
+            actor: '销售负责人',
+            createdAt: '2026-06-14T09:05:00.000Z',
+            id: 'audit-channel-workflow-generation-generated-workflow-sales-digest',
+            summary: '销售负责人生成 每日销售风险摘要 工作流程候选草稿。',
+            targetId: 'generated-workflow-sales-digest',
+            targetType: 'ChannelWorkflowGenerationCandidate',
+          },
+          candidate: {
+            id: 'generated-workflow-sales-digest',
+            modelRunId: 'model-run-ui-001',
+            prompt: '每天 9 点总结销售频道高优先级消息并发到频道。',
+            riskSummary: {
+              hasAgentSteps: false,
+              hasExternalActions: false,
+              highestRiskLevel: 'L1',
+              requiresHumanReview: false,
+            },
+            sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-ui-001'],
+            stepDetails: [
+              {
+                config: {
+                  message: '每日销售风险摘要：{{event.message_text}}',
+                  sourceRefs: ['channel:channel-sales'],
+                  variables: ['event.message_text'],
+                },
+                id: 'step-generated-send-message',
+                label: '向频道发送消息',
+                type: 'send_message',
+              },
+            ],
+            steps: ['筛选频道消息', '向频道发送消息'],
+            title: '每日销售风险摘要',
+            trigger: '按时间表',
+            validationIssues: [],
+          },
+          snapshot,
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-ai-generation/channels/channel-sales/workflow-drafts') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            createdAt: '2026-06-14T09:06:00.000Z',
+            id: 'audit-channel-workflow-draft-generated',
+            summary: '销售负责人保存 每日销售风险摘要。',
+            targetId: 'workflow-draft-channel-sales-generated',
+            targetType: 'ChannelWorkflowDraft',
+          },
+          draft: body,
+          snapshot,
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: 'AI 生成工作流' }));
+    await userEvent.type(
+      await screen.findByLabelText('工作流目标'),
+      '每天 9 点总结销售频道高优先级消息并发到频道。',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '生成候选草稿' }));
+
+    expect(await screen.findByText('每日销售风险摘要')).toBeTruthy();
+    expect(screen.getByText('风险：L1')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '应用到构建器' }));
+    expect(within(builderWorkspace).getByDisplayValue('每日销售风险摘要')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('向频道发送消息')).toBeTruthy();
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        status: 'draft',
+        title: '每日销售风险摘要',
+        trigger: '按时间表',
+      });
+    });
+  }, 10000);
+
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-connector-step');
