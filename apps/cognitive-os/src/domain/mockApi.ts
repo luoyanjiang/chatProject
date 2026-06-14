@@ -272,6 +272,7 @@ const defaultUserChannelPreferences: Record<string, UserChannelPreference> = {
     isFollowed: false,
     isPinned: true,
     lastVisitedAt: '2026-05-21T08:00:00.000Z',
+    notificationLevel: 'all',
   },
   'channel-customer-insight': {
     channelId: 'channel-customer-insight',
@@ -279,6 +280,7 @@ const defaultUserChannelPreferences: Record<string, UserChannelPreference> = {
     isFollowed: true,
     isPinned: false,
     lastVisitedAt: '2026-05-21T07:30:00.000Z',
+    notificationLevel: 'mentions',
   },
   'channel-review': {
     channelId: 'channel-review',
@@ -286,6 +288,7 @@ const defaultUserChannelPreferences: Record<string, UserChannelPreference> = {
     isFollowed: false,
     isPinned: false,
     lastVisitedAt: '2026-05-20T11:00:00.000Z',
+    notificationLevel: 'digest',
   },
 };
 

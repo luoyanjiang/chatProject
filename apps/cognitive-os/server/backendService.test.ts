@@ -11683,6 +11683,55 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists channel notification preferences with audit evidence', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T11:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-notification-preference': snapshot,
+      },
+      now: () => '2026-06-14T11:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T11:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-notification-preference/channels/channel-sales/notification-preference', {
+        actorId: 'member-sales-owner',
+        notificationLevel: 'mentions',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      preference: {
+        channelId: string;
+        notificationLevel: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-notification-preference');
+
+    expect(response.status).toBe(200);
+    expect(payload.preference).toMatchObject({
+      channelId: 'channel-sales',
+      notificationLevel: 'mentions',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.notification_preference_updated',
+      targetId: 'channel-sales',
+      targetType: 'UserChannelPreference',
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      actorId: 'member-sales-owner',
+      notificationLevel: 'mentions',
+      sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+    });
+    expect(payload.snapshot.userChannelPreferences['channel-sales'].notificationLevel).toBe('mentions');
+    expect(persisted.userChannelPreferences['channel-sales'].notificationLevel).toBe('mentions');
+    expect(persisted.auditEvents.map((event) => event.action)).toContain('channel.notification_preference_updated');
+  });
+
   it('creates channel list items from messages through a list command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

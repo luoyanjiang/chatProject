@@ -72,12 +72,15 @@ export type OrganizationScope =
       channelId: string;
     };
 
+export type ChannelNotificationLevel = 'all' | 'mentions' | 'digest' | 'mute';
+
 export interface UserChannelPreference {
   channelId: string;
   isJoined: boolean;
   isFollowed: boolean;
   isPinned: boolean;
   lastVisitedAt?: string;
+  notificationLevel?: ChannelNotificationLevel;
 }
 
 export interface ChannelWorkspaceTab {
@@ -418,6 +421,7 @@ export function createDefaultChannelPreference(channelId: string): UserChannelPr
     isJoined: false,
     isFollowed: false,
     isPinned: false,
+    notificationLevel: 'all',
   };
 }
 

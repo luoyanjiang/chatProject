@@ -18,6 +18,7 @@ import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type { ConnectorRemediationActionOptions } from './connectorRemediation';
+import type { ChannelNotificationLevel, UserChannelPreference } from './workspaceNavigation';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
   WorkflowGenerationCandidate,
@@ -443,6 +444,18 @@ export interface CognitiveOsBackendChannelThreadResponse {
   thread: ChannelThread;
 }
 
+export interface CognitiveOsBackendChannelNotificationPreferenceRequest {
+  actorId: string;
+  notificationLevel: ChannelNotificationLevel;
+}
+
+export interface CognitiveOsBackendChannelNotificationPreferenceResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  preference: UserChannelPreference;
+}
+
 export interface CognitiveOsBackendChannelDiscussionResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -824,6 +837,10 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  updateChannelNotificationPreference: (
+    channelId: string,
+    input: CognitiveOsBackendChannelNotificationPreferenceRequest,
+  ) => Promise<CognitiveOsBackendChannelNotificationPreferenceResponse>;
   createChannelDiscussion: (
     channelId: string,
     input: {

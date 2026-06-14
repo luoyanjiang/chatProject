@@ -1,10 +1,11 @@
 import { AtSign, Bell, BellOff, Clock3, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import type { ChannelNotificationLevel } from '../domain/workspaceNavigation';
 
 type ChannelNotificationPreference = {
   description: string;
   icon: LucideIcon;
-  id: 'all' | 'mentions' | 'digest' | 'mute';
+  id: ChannelNotificationLevel;
   label: string;
   status: string;
 };
@@ -41,17 +42,30 @@ const channelNotificationPreferences: ChannelNotificationPreference[] = [
 ];
 
 export function SlackChannelNotificationMenu({
+  activePreferenceId: activePreferenceIdFromProps = 'all',
   channelDisplayName,
   onClose,
+  onPreferenceChange,
 }: {
+  activePreferenceId?: ChannelNotificationLevel;
   channelDisplayName: string;
   onClose: () => void;
+  onPreferenceChange?: (notificationLevel: ChannelNotificationLevel) => Promise<string | undefined> | string | undefined;
 }) {
-  const [activePreferenceId, setActivePreferenceId] = useState<ChannelNotificationPreference['id']>('all');
+  const [activePreferenceId, setActivePreferenceId] = useState<ChannelNotificationLevel>(activePreferenceIdFromProps);
   const [status, setStatus] = useState('频道通知菜单已打开。');
-  const handlePreferenceSelect = (preference: ChannelNotificationPreference) => {
+
+  const handlePreferenceSelect = async (preference: ChannelNotificationPreference) => {
     setActivePreferenceId(preference.id);
-    setStatus(preference.status);
+
+    if (!onPreferenceChange) {
+      setStatus(preference.status);
+      return;
+    }
+
+    setStatus('正在保存频道通知偏好...');
+    const error = await onPreferenceChange(preference.id);
+    setStatus(error ?? `已保存频道通知偏好：${preference.label}。`);
   };
 
   return (

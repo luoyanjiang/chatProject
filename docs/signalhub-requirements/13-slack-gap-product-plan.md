@@ -374,7 +374,7 @@ Slack 官方参考：
 | 条件分支 | 条件分支、最多 15 分支、主分支下嵌套、编辑/重排/复制/删除 | 领域模型可保存并递归计算 nested branches，UI 有图预览 | 还缺完整拖拽编排、节点级操作、branch copy/delete/reorder、复杂变量格式化 | 把分支从 label matching 升级为可编辑图模型，但运行态仍保持兼容线性 step results |
 | 表单与 Lists | 表单可收集信息、写入 List，List 有字段/视图/评论/权限 | collect-form 可暂停续跑，List 更新可触发工作流 | 缺 form response CSV、form-to-list 一体化、List subtasks、保存视图、权限共享和评论线程深度 | 补 List item 详情、字段视图和 form-to-list workflow 模板 |
 | Canvas / 文档 | 文档/Canvas 支持协作、版本、评论、保留/DLP/Discovery | 文档协作需求清楚，部分本地写入和 Agent route 已有 | 块编辑、版本、批注、权限、导出、恢复、DLP/Discovery 还不足 | 先做频道文档目录 + 版本/评论/权限，再接审计导出 |
-| Activity / 未读 / 通知 | 统一 activity、mentions、threads、频道/关键字通知 | 文档已规划收件箱，当前实现还偏频道/工作流局部 | 未读状态、thread subscription、通知偏好、提醒、关键字、移动端/push 不完整 | P0 建 Activity 聚合模型和 read-state/notification preference |
+| Activity / 未读 / 通知 | 统一 activity、mentions、threads、频道/关键字通知 | Inbox 已聚合提及、线程未读、工作流/Agent/上下文事项；线程 read/follow 和频道通知偏好已进入后端命令边界并写审计 | Activity 聚合仍偏频道/工作流局部；关键字规则、提醒、移动端/push、跨频道 read-state 总览不完整 | P0 继续扩展 Activity 聚合模型、read-state 总览、keyword notification preference 和提醒队列 |
 | 搜索与 AI 问答 | 分组搜索、过滤语法、AI answers、企业搜索 | 文档有目标，当前主要靠本地可见对象和引用 | 缺权限感知索引、增量更新、附件检索、查询语法、引用质量和部分失败处理 | 建 permission-filtered search index 和 context-answer trace |
 | Slack Connect / Enterprise Grid | 跨组织 shared channels、多 workspace、外部组织权限 | 有外部协作需求，尚未形成企业组织级模型 | 缺 org/workspace 层级、外部成员生命周期、跨组织保留边界、共享频道审计 | 先建 tenant/workspace/org/member/group/service-account 基础模型 |
 
@@ -404,7 +404,7 @@ Slack 官方参考：
 | P0-2 | 大模型辅助生成 Workflow | 把自然语言协作意图转为可验证、可编辑、可审计的 Workflow Builder 候选草稿 | generation prompt/context refs、结构化 candidate、风险/权限校验、候选预览、应用到 Builder、人工保存/发布审核 |
 | P0-3 | 权限与审计闭环 | 所有 Slack-like 操作都能解释“谁能看、谁能做、为什么、留下了什么证据” | tenant/workspace/user/group/service-account、RBAC matrix tests、audit export schema、permission-filtered search |
 | P0-4 | 企业级协作数据平面 | 让消息、线程、文档、Lists、workflow、audit 不再只在 demo snapshot 中可靠 | Postgres repository 覆盖核心对象、分页 API、read/write scopes、migration/seed、备份恢复脚本 |
-| P1-S | Slack 日常使用闭环 | 让频道协作达到真实团队每天可用 | Activity/unread、thread subscription、notification preference、search filters、message-to-list/doc/opportunity flows |
+| P1-S | Slack 日常使用闭环 | 让频道协作达到真实团队每天可用 | Activity/unread、thread subscription、audited notification preference、keyword preferences、search filters、message-to-list/doc/opportunity flows |
 | P1-S | Workflow Builder parity | 对齐 Slack 的 authoring、管理和可维护性 | 模板库、workflow managers、复制/共享、test run、version history、branch node operations、connector approval |
 | P1-S | Lists/Canvas 深度协作 | 让 Lists/Canvas 成为可治理协作对象 | List views/subtasks/comments、Canvas blocks/comments/version/export、retention/DLP hooks |
 | P2-C | 企业合规与跨组织 | 支撑大客户采购和跨组织协作 | data residency、legal hold、DLP/eDiscovery、EKM/KMS 接口、Slack Connect-like external org policy |

@@ -157,6 +157,11 @@ export const channelMessageUserFlagPath = (
     channelId,
   )}/messages/${encodeURIComponent(messageId)}/user-flags`;
 
+export const channelNotificationPreferencePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/notification-preference`;
+
 export const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
