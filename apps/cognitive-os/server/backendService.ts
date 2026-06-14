@@ -170,6 +170,7 @@ import {
 } from './workflowRunOperations';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
+import { buildChannelThreadReadReceiptEvents } from '../src/domain/readReceiptEvents';
 import { createDefaultChannelPreference, type ChannelNotificationLevel } from '../src/domain/workspaceNavigation';
 import {
   createChannelCanvasBlockFromDiscussion,
@@ -9307,6 +9308,75 @@ export function createCognitiveOsBackendService(
         });
 
         return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+      }
+
+      const channelReadReceiptEventsMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/read-receipts\/events$/,
+      );
+      if (channelReadReceiptEventsMatch && request.method === 'GET') {
+        const [workspaceId, channelId] = [channelReadReceiptEventsMatch[1], channelReadReceiptEventsMatch[2]];
+        const since = url.searchParams.get('since')?.trim() || undefined;
+        const limitValue = url.searchParams.get('limit')?.trim();
+        const limit = limitValue === undefined || limitValue === '' ? undefined : Number(limitValue);
+
+        if (since && Number.isNaN(Date.parse(since))) {
+          return jsonResponse({ error: 'since must be an ISO timestamp.' }, 400);
+        }
+
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+          return jsonResponse({ error: 'limit must be a positive integer.' }, 400);
+        }
+
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const eventLimit = limit === undefined ? undefined : Math.min(limit, 200);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body: {
+            limit: eventLimit,
+            since,
+          },
+          idempotencyKey:
+            request.headers.get('idempotency-key') ??
+            `channel-thread-read-receipts:${channelId}:${since ?? 'latest'}:${eventLimit ?? 'default'}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse({
+          events: buildChannelThreadReadReceiptEvents({
+            auditEvents: snapshot.auditEvents,
+            channelId,
+            limit: eventLimit,
+            since,
+            threads: snapshot.channelThreads,
+          }),
+        });
       }
 
       const dailyCognitiveDiffCreateMatch = pathname.match(

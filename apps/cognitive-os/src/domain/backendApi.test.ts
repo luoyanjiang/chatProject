@@ -2187,6 +2187,26 @@ describe('cognitive os backend api client', () => {
             snapshot,
           });
         }
+        if (
+          String(input).endsWith(
+            '/channels/channel-sales/read-receipts/events?since=2026-06-14T09%3A45%3A00.000Z&limit=20',
+          )
+        ) {
+          return jsonResponse({
+            events: [
+              {
+                id: 'read-receipt:audit-sales-read',
+                actorId: 'member-sales-owner',
+                actorName: '销售负责人',
+                auditEventId: 'audit-sales-read',
+                channelId: 'channel-sales',
+                readAt: '2026-06-14T10:00:00.000Z',
+                sourceRefs: ['channel:channel-sales', 'channel-thread:thread-sales', 'channel-member:member-sales-owner'],
+                threadId: 'thread-sales',
+              },
+            ],
+          });
+        }
         if (String(input).endsWith('/worker-operations')) {
           return jsonResponse({
             backendWorkerCycles: [],
@@ -2274,6 +2294,10 @@ describe('cognitive os backend api client', () => {
     const createdDiff = await resourceApi.createDailyCognitiveDiff('channel-sales', {
       actorId: 'member-sales-owner',
     });
+    const readReceiptEvents = await resourceApi.listChannelThreadReadReceiptEvents('channel-sales', {
+      limit: 20,
+      since: '2026-06-14T09:45:00.000Z',
+    });
     const workerOperations = await resourceApi.listWorkerOperations();
     const innovationOperations = await resourceApi.listInnovationOperations();
 
@@ -2293,6 +2317,14 @@ describe('cognitive os backend api client', () => {
       channelId: 'channel-sales',
       id: 'diff-channel-sales-2026-05-21',
     });
+    expect(readReceiptEvents).toEqual([
+      expect.objectContaining({
+        actorId: 'member-sales-owner',
+        auditEventId: 'audit-sales-read',
+        channelId: 'channel-sales',
+        threadId: 'thread-sales',
+      }),
+    ]);
     expect(workerOperations).toEqual({
       backendWorkerCycles: [],
       connectorJobs: [],
@@ -2355,6 +2387,10 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
         },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/read-receipts/events?since=2026-06-14T09%3A45%3A00.000Z&limit=20',
+        method: 'GET',
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',

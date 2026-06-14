@@ -17,6 +17,7 @@ import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
+import type { ChannelThreadReadReceiptEvent } from './readReceiptEvents';
 import type { ConnectorRemediationActionOptions } from './connectorRemediation';
 import type { ChannelNotificationLevel, UserChannelPreference } from './workspaceNavigation';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
@@ -1304,6 +1305,13 @@ export interface CognitiveOsBackendResourceApi {
   listChannelMembers: (channelId: string) => Promise<ChannelMember[]>;
   listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
+  listChannelThreadReadReceiptEvents: (
+    channelId: string,
+    query?: {
+      limit?: number;
+      since?: string;
+    },
+  ) => Promise<ChannelThreadReadReceiptEvent[]>;
   createChannelMessage: (
     channelId: string,
     input: {

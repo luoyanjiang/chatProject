@@ -6,6 +6,7 @@ import {
   apiContractPath,
   backendHealthPath,
   backendReadinessPath,
+  channelThreadReadReceiptEventsPath,
   channelMessagePath,
   dailyCognitiveDiffPath,
   defaultWorkspaceId,
@@ -19,6 +20,7 @@ import {
 } from './backendApiPaths';
 import { readJson, writeJson } from './backendHttp';
 import type { AdminApprovalToken } from './identityAccess';
+import type { ChannelThreadReadReceiptEvent } from './readReceiptEvents';
 import type {
   AgentRuntimeRun,
   AgentTrace,
@@ -84,6 +86,10 @@ export function createCognitiveOsBackendResourceApi(
     listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
       load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
+    listChannelThreadReadReceiptEvents: async (channelId, query = {}) =>
+      readJson<{ events: ChannelThreadReadReceiptEvent[] }>(
+        await fetchFn(channelThreadReadReceiptEventsPath(options.baseUrl, workspaceId, channelId, query)),
+      ).then((payload) => payload.events),
     createChannelMessage: async (channelId, input) =>
       readJson<CognitiveOsBackendChannelMessageResponse>(
         await fetchFn(channelMessagePath(options.baseUrl, workspaceId, channelId), {
