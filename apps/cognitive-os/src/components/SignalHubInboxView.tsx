@@ -7,6 +7,7 @@ import {
   MessageCircle,
   ShieldCheck,
   Sparkles,
+  Workflow,
 } from 'lucide-react';
 
 export type SignalHubInboxItemKind =
@@ -16,6 +17,7 @@ export type SignalHubInboxItemKind =
   | 'document_comment'
   | 'list_assignment'
   | 'agent_request'
+  | 'workflow_generation_review'
   | 'opportunity'
   | 'system';
 
@@ -38,9 +40,10 @@ export interface SignalHubInboxItem {
   sourceLabel: string;
   channelLabel?: string;
   createdAt: string;
-  priority: 'P0' | 'P1' | 'P2';
+  priority: 'P0' | 'P1' | 'P2' | 'high' | 'normal';
   requiresAction: boolean;
   actionLabel: string;
+  sourceRefs?: string[];
 }
 
 const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
@@ -48,6 +51,7 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
+  workflow_generation_review: 'Workflow 生成',
   thread_artifact: '线程沉淀',
   thread_reply: '线程回复',
   opportunity: '机会待处理',
@@ -59,6 +63,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
+  workflow_generation_review: Workflow,
   thread_artifact: FileText,
   thread_reply: MessageCircle,
   opportunity: Sparkles,
@@ -232,6 +237,7 @@ export function SignalHubInboxView({
                   <div className="signalhub-inbox-meta">
                     <span>{item.sourceLabel}</span>
                     {item.channelLabel && <span>{item.channelLabel}</span>}
+                    {item.sourceRefs?.map((sourceRef) => <span key={`${item.id}-${sourceRef}`}>{sourceRef}</span>)}
                     <span>{formatInboxTime(item.createdAt)}</span>
                   </div>
                 </div>

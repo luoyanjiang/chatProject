@@ -44,6 +44,70 @@ const suiteMessage: ChannelMessage = {
 
 const getComposerText = (element: HTMLElement) => element.textContent ?? '';
 
+const buildWorkflowGenerationAuditEvents = (): AuditEvent[] => [
+  {
+    action: 'channel_workflow.generation_candidate_created',
+    actor: '销售负责人',
+    createdAt: '2026-06-14T09:05:00.000Z',
+    id: 'audit-workflow-generation-sales-digest',
+    metadata: {
+      candidate: {
+        id: 'generated-workflow-sales-digest',
+        modelRunId: 'model-run-search-001',
+        prompt: '每天 9 点总结销售频道高优先级消息并发到频道。',
+        riskSummary: {
+          hasAgentSteps: false,
+          hasExternalActions: false,
+          highestRiskLevel: 'L1',
+          requiresHumanReview: false,
+        },
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-search-001'],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        title: '每日销售风险摘要',
+        trigger: '按时间表',
+        validationIssues: [],
+      },
+    },
+    summary: '销售负责人生成 每日销售风险摘要 工作流程候选草稿。',
+    targetId: 'generated-workflow-sales-digest',
+    targetType: 'ChannelWorkflowGenerationCandidate',
+  },
+  {
+    action: 'channel_workflow.generation_candidate_created',
+    actor: '销售负责人',
+    createdAt: '2026-06-14T09:08:00.000Z',
+    id: 'audit-workflow-generation-jira-risk',
+    metadata: {
+      candidate: {
+        id: 'generated-workflow-jira-risk',
+        modelRunId: 'model-run-risk-002',
+        prompt: '收到客户风险消息后生成 Jira 草稿并等待负责人确认。',
+        riskSummary: {
+          hasAgentSteps: false,
+          hasExternalActions: true,
+          highestRiskLevel: 'L3',
+          requiresHumanReview: true,
+        },
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-risk-002'],
+        steps: ['识别客户风险', '提交 Jira 建单意图'],
+        title: '客户风险 Jira 建单',
+        trigger: '消息发布',
+        validationIssues: [
+          {
+            code: 'missing_required_checkpoint',
+            message: '外部动作缺少负责人审批步骤。',
+            severity: 'error',
+            stepId: 'step-generated-jira-action',
+          },
+        ],
+      },
+    },
+    summary: '销售负责人生成 客户风险 Jira 建单 工作流程候选草稿。',
+    targetId: 'generated-workflow-jira-risk',
+    targetType: 'ChannelWorkflowGenerationCandidate',
+  },
+];
+
 type ChannelSuiteSnapshotOverrides = Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>>;
 
 async function renderChannelSuiteShell(
@@ -600,6 +664,24 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('indexes generated workflow candidates by prompt title trigger and source refs for workflow search', async () => {
+    await renderChannelSuiteShell({
+      auditEvents: buildWorkflowGenerationAuditEvents(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), '高优先级消息');
+
+    expect(within(searchWorkspace).getByRole('heading', { name: 'Workflow' })).toBeTruthy();
+    const result = await within(searchWorkspace).findByRole('article', {
+      name: '搜索结果：每日销售风险摘要',
+    });
+    expect(within(result).getByText(/每天 9 点总结销售频道高优先级消息并发到频道/)).toBeTruthy();
+    expect(within(result).getByText('workflow-generation:model-run-search-001')).toBeTruthy();
+    expect(within(result).getByText(/按时间表/)).toBeTruthy();
+  });
+
   it('opens a SignalHub inbox that aggregates mentions, document comments, list work, agent requests, opportunities, and system approvals', async () => {
     await renderChannelSuiteShell();
 
@@ -619,6 +701,37 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(inbox).getByRole('button', { name: /标记已处理/ }));
     expect(within(inbox).getAllByText('已清理 1').length).toBeGreaterThan(0);
+  });
+
+  it('adds generated workflow candidates and validation failures to the inbox', async () => {
+    await renderChannelSuiteShell({
+      auditEvents: buildWorkflowGenerationAuditEvents(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+
+    expect(within(inbox).getAllByText('Workflow 生成').length).toBeGreaterThan(0);
+    expect(within(inbox).getByText('每日销售风险摘要')).toBeTruthy();
+    expect(within(inbox).getByText('客户风险 Jira 建单')).toBeTruthy();
+    expect(within(inbox).getByText(/外部动作缺少负责人审批步骤/)).toBeTruthy();
+    expect(within(inbox).getByText('workflow-generation:model-run-risk-002')).toBeTruthy();
+  });
+
+  it('notifies workflow managers when generated drafts require high-risk review', async () => {
+    await renderChannelSuiteShell({
+      auditEvents: buildWorkflowGenerationAuditEvents(),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+    await userEvent.click(within(inbox).getByRole('button', { name: '待处理' }));
+
+    const highRiskItem = within(inbox).getByText('客户风险 Jira 建单').closest('article');
+    expect(highRiskItem).toBeTruthy();
+    expect(within(highRiskItem as HTMLElement).getByText('high')).toBeTruthy();
+    expect(within(highRiskItem as HTMLElement).getByText(/需要 workflow manager 复核/)).toBeTruthy();
+    expect(within(highRiskItem as HTMLElement).getByRole('button', { name: '打开 Workflow Builder' })).toBeTruthy();
   });
 
   it('opens SignalHub direct messages with AI and group conversations that can be forwarded to the current channel', async () => {

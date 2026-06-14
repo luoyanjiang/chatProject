@@ -1088,7 +1088,7 @@ git commit -m "Add workflow dashboard manager controls"
 - Modify: `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx`
 - Modify: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Add failing integration tests**
+- [x] **Step 1: Add failing integration tests**
 
 Add tests:
 
@@ -1106,7 +1106,7 @@ npm test -- src/App.channelSuite.test.tsx -t "generated workflow|workflow manage
 
 Expected: FAIL until inbox/search integration exists.
 
-- [ ] **Step 2: Implement searchable and actionable records**
+- [x] **Step 2: Implement searchable and actionable records**
 
 Index fields:
 
@@ -1133,7 +1133,7 @@ Inbox event shape:
 }
 ```
 
-- [ ] **Step 3: Commit search and activity slice**
+- [x] **Step 3: Commit search and activity slice**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "generated workflow|workflow manager|workflow search"

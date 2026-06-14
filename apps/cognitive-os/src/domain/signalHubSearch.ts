@@ -1,4 +1,9 @@
 import type { CognitiveOsSnapshot } from './mockApi';
+import type {
+  WorkflowGenerationCandidate,
+  WorkflowGenerationRiskSummary,
+  WorkflowGenerationValidationIssue,
+} from './workflowGeneration';
 
 export type SignalHubSearchResultKind =
   | 'approval'
@@ -9,7 +14,8 @@ export type SignalHubSearchResultKind =
   | 'list'
   | 'message'
   | 'opportunity'
-  | 'thread';
+  | 'thread'
+  | 'workflow_generation';
 
 export interface SignalHubSearchRecord {
   id: string;
@@ -21,10 +27,17 @@ export interface SignalHubSearchRecord {
   channelId?: string;
   channelName?: string;
   permissionNotice?: string;
+  permissionScope?: string[];
+  sourceRefs?: string[];
   updatedAt?: string;
   searchableText: string;
   score?: number;
 }
+
+type SignalHubSearchWorkflowGenerationCandidate = WorkflowGenerationCandidate & {
+  riskSummary?: WorkflowGenerationRiskSummary;
+  validationIssues?: WorkflowGenerationValidationIssue[];
+};
 
 export interface SignalHubSearchAnswer {
   summary: string;
@@ -120,6 +133,37 @@ const visibleChannelFrom = (channelIds: string[], visibleChannelIds: Set<string>
   channelIds.find((channelId) => visibleChannelIds.has(channelId));
 
 const threadRefsFrom = (sourceRefs: string[] = []) => sourceRefs.filter((sourceRef) => sourceRef.startsWith('thread:'));
+
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isWorkflowGenerationSearchCandidate = (
+  value: unknown,
+): value is SignalHubSearchWorkflowGenerationCandidate => {
+  if (!isObjectRecord(value)) {
+    return false;
+  }
+
+  return (
+    typeof value.id === 'string' &&
+    typeof value.modelRunId === 'string' &&
+    typeof value.prompt === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.trigger === 'string' &&
+    isStringArray(value.sourceRefs) &&
+    isStringArray(value.steps)
+  );
+};
+
+const channelIdFromSourceRefs = (sourceRefs: string[] = []) =>
+  sourceRefs.find((sourceRef) => sourceRef.startsWith('channel:'))?.slice('channel:'.length);
+
+const workflowGenerationSourceRefFrom = (candidate: SignalHubSearchWorkflowGenerationCandidate) =>
+  candidate.sourceRefs.find((sourceRef) => sourceRef.startsWith('workflow-generation:')) ??
+  `workflow-generation:${candidate.modelRunId}`;
 
 const addThreadRelatedLabel = (labelsByThreadRef: Map<string, Set<string>>, threadRef: string, label: string) => {
   const trimmedLabel = label.trim();
@@ -491,6 +535,50 @@ export function buildSignalHubSearchIndex(
         title: compactText(run.actor, run.taskKind),
         updatedAt: run.completedAt ?? run.startedAt,
         ...channelSearchMetadata(run.channelId),
+      }),
+    );
+  }
+
+  for (const event of snapshot.auditEvents) {
+    if (event.action !== 'channel_workflow.generation_candidate_created') {
+      continue;
+    }
+
+    const candidate = event.metadata?.candidate;
+    if (!isWorkflowGenerationSearchCandidate(candidate)) {
+      continue;
+    }
+
+    const channelId = channelIdFromSourceRefs(candidate.sourceRefs);
+    if (!isChannelVisible(channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    const validationMessages = (candidate.validationIssues ?? [])
+      .map((issue) => issue.message)
+      .filter(Boolean);
+    const riskLevel = candidate.riskSummary?.highestRiskLevel ?? 'L0';
+
+    records.push(
+      withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
+        id: candidate.id,
+        kind: 'workflow_generation',
+        permissionScope: channelId ? [`channel:${channelId}`] : undefined,
+        sourceRef: workflowGenerationSourceRefFrom(candidate),
+        sourceRefs: candidate.sourceRefs,
+        summary: compactText(
+          candidate.prompt,
+          candidate.trigger,
+          candidate.steps.join(' '),
+          `风险 ${riskLevel}`,
+          validationMessages.length > 0 ? `校验问题 ${validationMessages.join(' ')}` : undefined,
+          ...candidate.sourceRefs,
+        ),
+        title: candidate.title,
+        updatedAt: event.createdAt,
+        ...channelSearchMetadata(channelId),
       }),
     );
   }

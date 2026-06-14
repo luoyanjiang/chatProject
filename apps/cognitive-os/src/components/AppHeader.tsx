@@ -41,6 +41,7 @@ const commandSearchResultKindLabel: Record<SignalHubSearchRecord['kind'], string
   message: '消息',
   opportunity: '机会',
   thread: '线程',
+  workflow_generation: 'Workflow',
 };
 
 type CommandSearchAction = {
