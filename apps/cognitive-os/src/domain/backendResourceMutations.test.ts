@@ -25,6 +25,7 @@ import {
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
+  persistSignalHubNotificationDeliveryBatchResources,
   runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
@@ -388,6 +389,78 @@ describe('backend resource mutations', () => {
             resourceId: result.auditEvent.id,
             row: result.auditEvent,
             tableName: 'audit_events',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('persists SignalHub notification delivery intents and receipts through one resource mutation batch', async () => {
+    const intent = {
+      id: 'notification-delivery-intent-inbox-thread-support',
+      channelId: 'channel-support',
+      createdAt: '2026-06-14T15:10:00.000Z',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest' as const,
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      scheduledFor: '2026-06-14T16:00:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled' as const,
+      title: 'Thread has a new reply',
+    };
+    const receipt = {
+      id: 'notification-delivery-receipt-inbox-thread-support',
+      channelId: 'channel-support',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest' as const,
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      intentId: intent.id,
+      recordedAt: '2026-06-14T15:10:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled' as const,
+    };
+    const { api, batchRequests, fallbackCalls } = createBatchEndpointRecordingApi();
+
+    const batchReceipt = await persistSignalHubNotificationDeliveryBatchResources(
+      api,
+      {
+        intents: [intent],
+        receipts: [receipt],
+      },
+      {
+        startedAt: '2026-06-14T15:10:00.000Z',
+      },
+    );
+
+    expect(fallbackCalls).toEqual([]);
+    expect(batchReceipt).toMatchObject({
+      id: 'resource-batch-notification-delivery-notification-delivery-intent-inbox-thread-support',
+      status: 'succeeded',
+      succeededCount: 2,
+    });
+    expect(batchRequests).toEqual([
+      {
+        id: 'resource-batch-notification-delivery-notification-delivery-intent-inbox-thread-support',
+        idempotencyKey:
+          'resource-batch:notification-delivery:signalhub-notification-delivery:digest:inbox-thread-support',
+        operation: '持久化 SignalHub 通知投递批次',
+        startedAt: '2026-06-14T15:10:00.000Z',
+        steps: [
+          {
+            id: `upsert-notification-delivery-intent-${intent.id}`,
+            operation: 'upsert',
+            resourceId: intent.id,
+            row: intent,
+            tableName: 'notification_delivery_intents',
+          },
+          {
+            id: `upsert-notification-delivery-receipt-${receipt.id}`,
+            operation: 'upsert',
+            resourceId: receipt.id,
+            row: receipt,
+            tableName: 'notification_delivery_receipts',
           },
         ],
       },

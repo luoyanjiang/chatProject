@@ -18,6 +18,10 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
   });
 
+const isCommandFallbackResourceMutationBatch = (request: { body?: unknown; url: string }) =>
+  request.url.endsWith('/resource-mutations/run-batch') &&
+  (request.body as { operation?: string } | undefined)?.operation !== '持久化 SignalHub 通知投递批次';
+
 describe('App backend research playbook task queue', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -116,6 +120,6 @@ describe('App backend research playbook task queue', () => {
         skillId: 'market-landscape-research',
       }),
     });
-    expect(requests.some((request) => request.url.endsWith('/resource-mutations/run-batch'))).toBe(false);
+    expect(requests.some(isCommandFallbackResourceMutationBatch)).toBe(false);
   });
 });

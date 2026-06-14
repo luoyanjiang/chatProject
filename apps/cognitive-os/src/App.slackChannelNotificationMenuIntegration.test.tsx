@@ -115,6 +115,48 @@ describe('App Slack channel notification menu integration', () => {
         });
       }
 
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-channel-notification-persistence/resource-mutations/run-batch',
+        ) &&
+        method === 'POST'
+      ) {
+        const batch = body as {
+          id: string;
+          idempotencyKey: string;
+          operation: string;
+          startedAt?: string;
+          steps: Array<{
+            id: string;
+            operation: 'delete' | 'patch' | 'upsert';
+            resourceId?: string;
+            tableName: string;
+          }>;
+        };
+
+        return jsonResponse({
+          receipt: {
+            id: batch.id,
+            idempotencyKey: batch.idempotencyKey,
+            operation: batch.operation,
+            status: 'succeeded',
+            startedAt: batch.startedAt ?? '2026-06-14T11:00:00.000Z',
+            completedAt: batch.startedAt ?? '2026-06-14T11:00:00.000Z',
+            succeededCount: batch.steps.length,
+            failedCount: 0,
+            skippedCount: 0,
+            steps: batch.steps.map((step) => ({
+              id: step.id,
+              operation: step.operation,
+              resourceId: step.resourceId,
+              tableName: step.tableName,
+              status: 'succeeded',
+              completedAt: batch.startedAt ?? '2026-06-14T11:00:00.000Z',
+            })),
+          },
+        });
+      }
+
       if (url.endsWith('/api/health') || url.endsWith('/api/readiness')) {
         return jsonResponse({ ok: true });
       }

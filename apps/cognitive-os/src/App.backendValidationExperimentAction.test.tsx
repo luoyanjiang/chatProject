@@ -13,6 +13,10 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
   });
 
+const isCommandFallbackResourceMutationBatch = (request: { body?: unknown; url: string }) =>
+  request.url.endsWith('/resource-mutations/run-batch') &&
+  (request.body as { operation?: string } | undefined)?.operation !== '持久化 SignalHub 通知投递批次';
+
 describe('App backend validation experiment action queue', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -129,6 +133,6 @@ describe('App backend validation experiment action queue', () => {
         title: '验证假设：销售能稳定记录审批结果',
       }),
     });
-    expect(requests.some((request) => request.url.endsWith('/resource-mutations/run-batch'))).toBe(false);
+    expect(requests.some(isCommandFallbackResourceMutationBatch)).toBe(false);
   });
 });
