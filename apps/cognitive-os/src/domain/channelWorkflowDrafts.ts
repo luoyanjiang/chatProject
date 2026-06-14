@@ -1347,6 +1347,7 @@ export function buildChannelWorkflowDraftSave({
   existingDrafts,
   now = new Date(0).toISOString(),
   schedule,
+  sourceRefs: inputSourceRefs = [],
   status,
   stepDetails,
   steps,
@@ -1358,6 +1359,7 @@ export function buildChannelWorkflowDraftSave({
   existingDrafts: ChannelWorkflowDraft[];
   now?: string;
   schedule?: ChannelWorkflowScheduleConfig;
+  sourceRefs?: string[];
   status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
@@ -1373,7 +1375,11 @@ export function buildChannelWorkflowDraftSave({
   const formTitles = uniqueStrings(
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
-  const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
+  const sourceRefs = uniqueStrings([
+    `channel:${channel.id}`,
+    `channel-member:${actor.id}`,
+    ...inputSourceRefs.map((sourceRef) => sourceRef.trim()).filter(Boolean),
+  ]);
   const draftId = title?.trim()
     ? `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTitle)}-${compactDraftIdPart(normalizedTrigger)}`
     : `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;

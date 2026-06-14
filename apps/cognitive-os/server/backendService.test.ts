@@ -12226,6 +12226,50 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('preserves workflow generation source refs when saving generated drafts through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-generated-draft': snapshot,
+      },
+      now: () => '2026-06-14T09:16:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:16:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-generated-draft/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-ui-001'],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        title: '每日销售风险摘要',
+        trigger: '按时间表',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { sourceRefs?: string[] } };
+      draft: { id: string; sourceRefs: string[] };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-generated-draft');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.sourceRefs).toEqual([
+      'channel:channel-sales',
+      'channel-member:member-sales-owner',
+      'workflow-generation:model-run-ui-001',
+    ]);
+    expect(payload.auditEvent.metadata?.sourceRefs).toEqual(payload.draft.sourceRefs);
+    expect(payload.snapshot.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.sourceRefs).toEqual(
+      payload.draft.sourceRefs,
+    );
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.sourceRefs).toEqual(
+      payload.draft.sourceRefs,
+    );
+  });
+
   it('generates a validated Workflow Builder generation draft candidate without saving a draft', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const store = new MemoryWorkspaceStore({

@@ -47,6 +47,31 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
   });
 
+  it('preserves AI generation source refs when saving a generated Workflow Builder draft', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:15:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-ui-001'],
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售风险摘要',
+      trigger: '按时间表',
+    });
+
+    expect(result.draft.sourceRefs).toEqual([
+      'channel:channel-sales',
+      'channel-member:member-sales-owner',
+      'workflow-generation:model-run-ui-001',
+    ]);
+    expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
+  });
+
   it('preserves disabled Workflow Builder drafts for manager controls', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
