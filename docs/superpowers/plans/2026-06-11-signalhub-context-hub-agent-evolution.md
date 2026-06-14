@@ -121,7 +121,7 @@ Canonical writes must be submitted as proposals or action requests:
 - Create: `apps/cognitive-os/src/domain/contextFabric.test.ts`
 - Modify: `apps/cognitive-os/src/domain/types.ts` only for shared audit/source-ref union values that cannot stay inside `contextFabric.ts`.
 
-- [ ] **Step 1: Write failing tests for context topic, subscription, signal, and snapshot selectors**
+- [x] **Step 1: Write failing tests for context topic, subscription, signal, and snapshot selectors**
 
 Add tests named:
 
@@ -156,7 +156,7 @@ npm test -- src/domain/contextFabric.test.ts
 
 Expected: FAIL because the module does not exist.
 
-- [ ] **Step 2: Implement focused domain types and selectors**
+- [x] **Step 2: Implement focused domain types and selectors**
 
 Create `contextFabric.ts` with these exported types and functions:
 
@@ -258,7 +258,7 @@ export function summarizeSubscriptionHealth(subscriptions: DataSubscription[]): 
 }>;
 ```
 
-- [ ] **Step 3: Run domain tests**
+- [x] **Step 3: Run domain tests**
 
 Run:
 
@@ -268,7 +268,7 @@ npm test -- src/domain/contextFabric.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add apps/cognitive-os/src/domain/contextFabric.ts apps/cognitive-os/src/domain/contextFabric.test.ts apps/cognitive-os/src/domain/types.ts
