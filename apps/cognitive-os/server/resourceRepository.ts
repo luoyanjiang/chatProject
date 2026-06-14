@@ -53,6 +53,8 @@ import type {
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
   WorkOrderLearningEntry,
 } from '../src/domain/types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
@@ -99,6 +101,8 @@ export const resourceTableNames = [
   'connector_remediation_records',
   'backend_worker_cycles',
   'backend_resource_mutation_receipts',
+  'notification_delivery_intents',
+  'notification_delivery_receipts',
   'agent_runtime_runs',
   'agent_traces',
   'agent_skills',
@@ -152,6 +156,8 @@ export type ResourceRowByTable = {
   connector_remediation_records: ConnectorRemediationRecord;
   backend_worker_cycles: BackendWorkerCycleRun;
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
+  notification_delivery_intents: SignalHubNotificationDeliveryIntent;
+  notification_delivery_receipts: SignalHubNotificationDeliveryReceipt;
   agent_runtime_runs: AgentRuntimeRun;
   agent_traces: AgentTrace;
   agent_skills: AgentSkillDefinition;
@@ -376,6 +382,14 @@ export function buildResourceDatabaseFromSnapshot({
         'backend_resource_mutation_receipts',
         resources.backendResourceMutationReceipts,
       ),
+      notification_delivery_intents: toTable(
+        'notification_delivery_intents',
+        resources.notificationDeliveryIntents,
+      ),
+      notification_delivery_receipts: toTable(
+        'notification_delivery_receipts',
+        resources.notificationDeliveryReceipts,
+      ),
       channel_sections: toTable('channel_sections', resources.channelSections),
       channel_threads: toTable('channel_threads', resources.channelThreads),
       channel_discussions: toTable('channel_discussions', resources.channelDiscussions),
@@ -458,6 +472,20 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: BackendResourceMutationBatchReceipt[]) => ({
       ...snapshot,
       backendResourceMutationReceipts: rows,
+    }),
+  },
+  notification_delivery_intents: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.notificationDeliveryIntents,
+    set: (snapshot: CognitiveOsSnapshot, rows: SignalHubNotificationDeliveryIntent[]) => ({
+      ...snapshot,
+      notificationDeliveryIntents: rows,
+    }),
+  },
+  notification_delivery_receipts: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.notificationDeliveryReceipts,
+    set: (snapshot: CognitiveOsSnapshot, rows: SignalHubNotificationDeliveryReceipt[]) => ({
+      ...snapshot,
+      notificationDeliveryReceipts: rows,
     }),
   },
   agent_runtime_runs: {

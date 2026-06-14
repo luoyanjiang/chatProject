@@ -190,6 +190,35 @@ describe('backend resource boundary', () => {
             ],
           },
         ],
+        notificationDeliveryIntents: [
+          {
+            id: 'notification-delivery-intent-inbox-thread-support',
+            channelId: 'channel-support',
+            createdAt: '2026-05-21T08:13:00.000Z',
+            deliveryItemId: 'notification-delivery-inbox-thread-support',
+            deliveryMode: 'digest' as const,
+            idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+            inboxItemId: 'inbox-thread-support',
+            scheduledFor: '2026-05-21T09:00:00.000Z',
+            sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+            status: 'scheduled' as const,
+            title: 'Thread has a new reply',
+          },
+        ],
+        notificationDeliveryReceipts: [
+          {
+            id: 'notification-delivery-receipt-inbox-thread-support',
+            channelId: 'channel-support',
+            deliveryItemId: 'notification-delivery-inbox-thread-support',
+            deliveryMode: 'digest' as const,
+            idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+            inboxItemId: 'inbox-thread-support',
+            intentId: 'notification-delivery-intent-inbox-thread-support',
+            recordedAt: '2026-05-21T08:13:00.000Z',
+            sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+            status: 'scheduled' as const,
+          },
+        ],
       },
       packet,
       channelObjectIndexes,
@@ -313,6 +342,14 @@ describe('backend resource boundary', () => {
       id: 'resource-batch-channel-update',
       status: 'succeeded',
       succeededCount: 2,
+    });
+    expect(resources.notificationDeliveryIntents[0]).toMatchObject({
+      id: 'notification-delivery-intent-inbox-thread-support',
+      status: 'scheduled',
+    });
+    expect(resources.notificationDeliveryReceipts[0]).toMatchObject({
+      id: 'notification-delivery-receipt-inbox-thread-support',
+      status: 'scheduled',
     });
     expect(resources.auditEvents).toEqual(snapshot.auditEvents);
   });
@@ -553,6 +590,18 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('notification_delivery_intents')).toMatchObject({
+      aggregateRoot: 'SignalHubNotificationDeliveryIntent',
+      collectionName: 'notification_delivery_intents',
+      count: 1,
+      writeModel: 'outbox_worker',
+    });
+    expect(byKey.get('notification_delivery_receipts')).toMatchObject({
+      aggregateRoot: 'SignalHubNotificationDeliveryReceipt',
+      collectionName: 'notification_delivery_receipts',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
     expect(byKey.get('role_bindings')).toMatchObject({
       aggregateRoot: 'EnterpriseRoleBinding',
       collectionName: 'role_bindings',
@@ -581,6 +630,8 @@ describe('backend resource boundary', () => {
             'channel_lists',
             'channel_list_items',
             'channel_huddle_notes',
+            'notification_delivery_intents',
+            'notification_delivery_receipts',
             'cognitive_diffs',
           ],
           endpoints: expect.arrayContaining([
@@ -602,6 +653,8 @@ describe('backend resource boundary', () => {
             'POST /api/workspaces/:workspaceId/resources/channel_list_items',
             'GET /api/workspaces/:workspaceId/resources/channel_huddle_notes',
             'POST /api/workspaces/:workspaceId/resources/channel_huddle_notes',
+            'GET /api/workspaces/:workspaceId/resources/notification_delivery_intents',
+            'GET /api/workspaces/:workspaceId/resources/notification_delivery_receipts',
             'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),

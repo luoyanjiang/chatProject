@@ -15,7 +15,12 @@ import {
   buildResourceDatabaseFromSnapshot,
   resourceTableNames,
 } from './resourceRepository';
-import type { AgentRuntimeRun, ChannelHuddleNote } from '../src/domain/types';
+import type {
+  AgentRuntimeRun,
+  ChannelHuddleNote,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
+} from '../src/domain/types';
 import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 
 describe('resource repository', () => {
@@ -41,6 +46,8 @@ describe('resource repository', () => {
         'channel_lists',
         'channel_list_items',
         'channel_huddle_notes',
+        'notification_delivery_intents',
+        'notification_delivery_receipts',
       ]),
     );
     expect(Object.keys(database.tables)).toEqual(expect.arrayContaining([...resourceTableNames]));
@@ -51,7 +58,60 @@ describe('resource repository', () => {
     expect(database.tables.agent_traces.order).toEqual([]);
     expect(database.tables.connector_configs.order).toEqual(['generic', 'plane', 'linear', 'jira', 'feishu']);
     expect(database.tables.workflow_outbox_items.order).toEqual([]);
+    expect(database.tables.notification_delivery_intents.order).toEqual([]);
+    expect(database.tables.notification_delivery_receipts.order).toEqual([]);
     expect(database.tables.role_bindings.order).toEqual([]);
+  });
+
+  it('persists SignalHub notification delivery intents and receipts as mutable backend resources', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-notification-delivery': snapshot,
+      },
+      now: () => '2026-05-21T12:07:00.000Z',
+    });
+    const repository = new SnapshotResourceRepository(store, {
+      now: () => '2026-05-21T12:07:00.000Z',
+    });
+    const intent: SignalHubNotificationDeliveryIntent = {
+      id: 'notification-delivery-intent-inbox-thread-support',
+      channelId: 'channel-support',
+      createdAt: '2026-05-21T12:07:00.000Z',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest',
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      scheduledFor: '2026-05-21T13:00:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled',
+      title: 'Thread has a new reply',
+    };
+    const receipt: SignalHubNotificationDeliveryReceipt = {
+      id: 'notification-delivery-receipt-inbox-thread-support',
+      channelId: 'channel-support',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest',
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      intentId: intent.id,
+      recordedAt: '2026-05-21T12:07:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled',
+    };
+
+    await repository.upsert('ws-notification-delivery', 'notification_delivery_intents', intent);
+    await repository.upsert('ws-notification-delivery', 'notification_delivery_receipts', receipt);
+
+    const database = await repository.loadDatabase('ws-notification-delivery');
+    const reloaded = await store.getSnapshot('ws-notification-delivery');
+
+    expect(database.tables.notification_delivery_intents.order).toEqual([intent.id]);
+    expect(database.tables.notification_delivery_receipts.order).toEqual([receipt.id]);
+    expect(await repository.list('ws-notification-delivery', 'notification_delivery_intents')).toEqual([intent]);
+    expect(await repository.list('ws-notification-delivery', 'notification_delivery_receipts')).toEqual([receipt]);
+    expect(reloaded.notificationDeliveryIntents).toEqual([intent]);
+    expect(reloaded.notificationDeliveryReceipts).toEqual([receipt]);
   });
 
   it('projects agent runtime runs into read-only agent trace tables', () => {

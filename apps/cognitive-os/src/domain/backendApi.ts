@@ -95,6 +95,8 @@ import type {
   ProjectManagementTargetSystem,
   ReviewKnowledgeIntakePackage,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
   WorkOrderLearningEntry,
   ProductionWorkOrderTransition,
 } from './types';
@@ -1152,6 +1154,8 @@ export type CognitiveOsBackendResourceTableName =
   | 'connector_worker_runs'
   | 'backend_worker_cycles'
   | 'backend_resource_mutation_receipts'
+  | 'notification_delivery_intents'
+  | 'notification_delivery_receipts'
   | 'agent_runtime_runs'
   | 'agent_traces'
   | 'agent_skills'
@@ -1236,35 +1240,39 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                 ? BackendWorkerCycleRun
                                                 : TableName extends 'backend_resource_mutation_receipts'
                                                   ? BackendResourceMutationBatchReceipt
-                                                  : TableName extends 'agent_runtime_runs'
-                                                    ? AgentRuntimeRun
-                                                    : TableName extends 'agent_traces'
-                                                      ? AgentTrace
-                                                      : TableName extends 'agent_skills'
-                                                        ? AgentSkillDefinition
-                                                        : TableName extends 'agent_memories'
-                                                          ? AgentMemoryRecord
-                                                          : TableName extends 'agent_model_providers'
-                                                            ? AgentModelProviderCatalogItem
-                                                            : TableName extends 'agent_model_routes'
-                                                              ? AgentModelRoute
-                                                              : TableName extends 'managed_agents'
-                                                                ? ManagedAgentDefinition
-                                                                : TableName extends 'service_credentials'
-                                                                  ? AgentModelServiceCredential
-                                                                  : TableName extends 'role_bindings'
-                                                                    ? EnterpriseRoleBinding
-                                                                    : TableName extends 'connector_configs'
-                                                                      ? ProjectManagementConnectorConfig
-                                                                      : TableName extends 'connector_requests'
-                                                                        ? ProjectManagementConnectorRequest
-                                                                        : TableName extends 'connector_jobs'
-                                                                          ? ProjectManagementConnectorJob
-                                                                          : TableName extends 'connector_remediation_records'
-                                                                            ? ConnectorRemediationRecord
-                                                                            : TableName extends 'audit_events'
-                                                                              ? AuditEvent
-                                                                              : unknown;
+                                                  : TableName extends 'notification_delivery_intents'
+                                                    ? SignalHubNotificationDeliveryIntent
+                                                    : TableName extends 'notification_delivery_receipts'
+                                                      ? SignalHubNotificationDeliveryReceipt
+                                                      : TableName extends 'agent_runtime_runs'
+                                                        ? AgentRuntimeRun
+                                                        : TableName extends 'agent_traces'
+                                                          ? AgentTrace
+                                                          : TableName extends 'agent_skills'
+                                                            ? AgentSkillDefinition
+                                                            : TableName extends 'agent_memories'
+                                                              ? AgentMemoryRecord
+                                                              : TableName extends 'agent_model_providers'
+                                                                ? AgentModelProviderCatalogItem
+                                                                : TableName extends 'agent_model_routes'
+                                                                  ? AgentModelRoute
+                                                                  : TableName extends 'managed_agents'
+                                                                    ? ManagedAgentDefinition
+                                                                    : TableName extends 'service_credentials'
+                                                                      ? AgentModelServiceCredential
+                                                                      : TableName extends 'role_bindings'
+                                                                        ? EnterpriseRoleBinding
+                                                                        : TableName extends 'connector_configs'
+                                                                          ? ProjectManagementConnectorConfig
+                                                                          : TableName extends 'connector_requests'
+                                                                            ? ProjectManagementConnectorRequest
+                                                                            : TableName extends 'connector_jobs'
+                                                                              ? ProjectManagementConnectorJob
+                                                                              : TableName extends 'connector_remediation_records'
+                                                                                ? ConnectorRemediationRecord
+                                                                                : TableName extends 'audit_events'
+                                                                                  ? AuditEvent
+                                                                                  : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

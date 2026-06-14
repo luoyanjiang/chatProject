@@ -84,6 +84,8 @@ import type {
   ProductionWorkOrder,
   PersonalAgentWorkflowDraftSubmissionReceipt,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
   Topic,
   WorkOrderLearningEntry,
 } from './types';
@@ -182,6 +184,8 @@ export interface CognitiveOsSnapshot {
   roleBindings: EnterpriseRoleBinding[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
+  notificationDeliveryIntents: SignalHubNotificationDeliveryIntent[];
+  notificationDeliveryReceipts: SignalHubNotificationDeliveryReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
@@ -565,6 +569,8 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     roleBindings: [],
     backendWorkerCycles: [],
     backendResourceMutationReceipts: [],
+    notificationDeliveryIntents: [],
+    notificationDeliveryReceipts: [],
     agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
@@ -680,6 +686,14 @@ export function normalizeCognitiveOsSnapshot(
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(
       input.backendResourceMutationReceipts,
       base.backendResourceMutationReceipts,
+    ),
+    notificationDeliveryIntents: arrayOr<SignalHubNotificationDeliveryIntent>(
+      input.notificationDeliveryIntents,
+      base.notificationDeliveryIntents,
+    ),
+    notificationDeliveryReceipts: arrayOr<SignalHubNotificationDeliveryReceipt>(
+      input.notificationDeliveryReceipts,
+      base.notificationDeliveryReceipts,
     ),
     agentRuntimeRuns: arrayOr<AgentRuntimeRun>(input.agentRuntimeRuns, base.agentRuntimeRuns),
     workflowOutboxItems: arrayOr<WorkflowOutboxItem>(input.workflowOutboxItems, base.workflowOutboxItems),

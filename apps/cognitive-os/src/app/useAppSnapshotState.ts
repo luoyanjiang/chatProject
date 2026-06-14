@@ -274,6 +274,12 @@ export function useAppSnapshotState() {
   const [backendResourceMutationReceipts, setBackendResourceMutationReceipts] = useState<
     BackendResourceMutationBatchReceipt[]
   >(initialSnapshot.backendResourceMutationReceipts);
+  const [notificationDeliveryIntents, setNotificationDeliveryIntents] = useState<
+    CognitiveOsSnapshot['notificationDeliveryIntents']
+  >(initialSnapshot.notificationDeliveryIntents);
+  const [notificationDeliveryReceipts, setNotificationDeliveryReceipts] = useState<
+    CognitiveOsSnapshot['notificationDeliveryReceipts']
+  >(initialSnapshot.notificationDeliveryReceipts);
   const [agentRuntimeRuns, setAgentRuntimeRuns] = useState<AgentRuntimeRun[]>(initialSnapshot.agentRuntimeRuns);
   const [workflowOutboxItems, setWorkflowOutboxItems] = useState<WorkflowOutboxItem[]>(
     initialSnapshot.workflowOutboxItems,
@@ -376,6 +382,8 @@ export function useAppSnapshotState() {
     roleBindings,
     backendWorkerCycles,
     backendResourceMutationReceipts,
+    notificationDeliveryIntents,
+    notificationDeliveryReceipts,
     agentRuntimeRuns,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -434,6 +442,8 @@ export function useAppSnapshotState() {
     knowledgeInteractionRecords,
     learningEntryOverrides,
     managedAgents,
+    notificationDeliveryIntents,
+    notificationDeliveryReceipts,
     opportunityRows,
     personalAgentSubmissionReceipts,
     personalAgentWorkflowDrafts,
@@ -510,6 +520,8 @@ export function useAppSnapshotState() {
       setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
       setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
+      setNotificationDeliveryIntents(snapshot.notificationDeliveryIntents);
+      setNotificationDeliveryReceipts(snapshot.notificationDeliveryReceipts);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);

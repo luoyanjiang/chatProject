@@ -6274,6 +6274,8 @@ const enterpriseResourceWriteTarget = (
     tableName === 'workflow_outbox_worker_runs' ||
     tableName === 'connector_worker_runs' ||
     tableName === 'backend_worker_cycles' ||
+    tableName === 'notification_delivery_intents' ||
+    tableName === 'notification_delivery_receipts' ||
     tableName === 'agent_runtime_runs'
   ) {
     return {
@@ -6607,6 +6609,8 @@ const enterpriseResourceReadTarget = (
     tableName === 'connector_worker_runs' ||
     tableName === 'backend_worker_cycles' ||
     tableName === 'backend_resource_mutation_receipts' ||
+    tableName === 'notification_delivery_intents' ||
+    tableName === 'notification_delivery_receipts' ||
     tableName === 'agent_runtime_runs' ||
     tableName === 'agent_traces'
   ) {
@@ -6908,6 +6912,8 @@ const enterpriseResourceReadTargetsForRow = async (
     (tableName === 'channel_members' ||
       tableName === 'channel_messages' ||
       tableName === 'channel_knowledge_packets' ||
+      tableName === 'notification_delivery_intents' ||
+      tableName === 'notification_delivery_receipts' ||
       tableName === 'cognitive_diffs') &&
     typeof row.channelId === 'string'
   ) {
@@ -7094,6 +7100,8 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_members' ||
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||
+  tableName === 'notification_delivery_intents' ||
+  tableName === 'notification_delivery_receipts' ||
   tableName === 'cognitive_diffs' ||
   tableName === 'actions' ||
   tableName === 'ideas' ||

@@ -330,6 +330,35 @@ describe('backend resource hydration', () => {
         updatedAt: '2026-05-24T08:30:00.000Z',
       },
     ];
+    snapshot.notificationDeliveryIntents = [
+      {
+        id: 'notification-delivery-intent-inbox-thread-support',
+        channelId: 'channel-support',
+        createdAt: '2026-05-21T12:02:00.000Z',
+        deliveryItemId: 'notification-delivery-inbox-thread-support',
+        deliveryMode: 'digest',
+        idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+        inboxItemId: 'inbox-thread-support',
+        scheduledFor: '2026-05-21T13:00:00.000Z',
+        sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+        status: 'scheduled',
+        title: 'Thread has a new reply',
+      },
+    ];
+    snapshot.notificationDeliveryReceipts = [
+      {
+        id: 'notification-delivery-receipt-inbox-thread-support',
+        channelId: 'channel-support',
+        deliveryItemId: 'notification-delivery-inbox-thread-support',
+        deliveryMode: 'digest',
+        idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+        inboxItemId: 'inbox-thread-support',
+        intentId: 'notification-delivery-intent-inbox-thread-support',
+        recordedAt: '2026-05-21T12:02:00.000Z',
+        sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+        status: 'scheduled',
+      },
+    ];
     const requestedTables: CognitiveOsBackendResourceTableName[] = [];
     const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listInnovationOperations' | 'listWorkerOperations'> = {
       listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) => {
@@ -356,6 +385,8 @@ describe('backend resource hydration', () => {
           managed_agents: snapshot.managedAgents,
           service_credentials: snapshot.serviceCredentials,
           backend_resource_mutation_receipts: [resourceMutationReceipt],
+          notification_delivery_intents: snapshot.notificationDeliveryIntents,
+          notification_delivery_receipts: snapshot.notificationDeliveryReceipts,
           external_information_scan_runs: snapshot.externalInformationScanRuns,
           external_information_sources: snapshot.externalInformationSources,
           external_scanner_jobs: snapshot.externalScannerJobs,
@@ -449,6 +480,8 @@ describe('backend resource hydration', () => {
     expect(
       (resources as { backendResourceMutationReceipts?: unknown[] }).backendResourceMutationReceipts,
     ).toEqual([resourceMutationReceipt]);
+    expect(resources.notificationDeliveryIntents).toEqual(snapshot.notificationDeliveryIntents);
+    expect(resources.notificationDeliveryReceipts).toEqual(snapshot.notificationDeliveryReceipts);
     expect(resources.innovationOperations?.failureSignals[0]).toMatchObject({
       id: 'knowledge-interaction-failed',
       ownerRole: '知识库联络人',
@@ -488,6 +521,8 @@ describe('backend resource hydration', () => {
       'service_credentials',
       'role_bindings',
       'backend_resource_mutation_receipts',
+      'notification_delivery_intents',
+      'notification_delivery_receipts',
     ]);
   });
 });

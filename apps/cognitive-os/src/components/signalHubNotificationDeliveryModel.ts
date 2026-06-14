@@ -1,8 +1,24 @@
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
 import type { SignalHubInboxItem } from './SignalHubInboxView';
+import type {
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryIntentStatus,
+  SignalHubNotificationDeliveryMode,
+  SignalHubNotificationDeliveryReceipt,
+  SignalHubNotificationDeliveryReceiptStatus,
+  SignalHubNotificationDeliveryStatus,
+  SignalHubNotificationDeliverySuppressionReason,
+} from '../domain/types';
 
-export type SignalHubNotificationDeliveryMode = 'digest' | 'immediate' | 'suppressed';
-export type SignalHubNotificationDeliveryStatus = 'queued' | 'scheduled' | 'suppressed';
+export type {
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryIntentStatus,
+  SignalHubNotificationDeliveryMode,
+  SignalHubNotificationDeliveryReceipt,
+  SignalHubNotificationDeliveryReceiptStatus,
+  SignalHubNotificationDeliveryStatus,
+  SignalHubNotificationDeliverySuppressionReason,
+} from '../domain/types';
 
 export interface SignalHubNotificationDeliveryItem {
   id: string;
@@ -12,7 +28,7 @@ export interface SignalHubNotificationDeliveryItem {
   deliveryMode: SignalHubNotificationDeliveryMode;
   inboxItemId: string;
   priority: SignalHubInboxItem['priority'];
-  reason?: 'channel_muted' | 'mentions_only';
+  reason?: SignalHubNotificationDeliverySuppressionReason;
   sourceRefs: string[];
   status: SignalHubNotificationDeliveryStatus;
   title: string;
@@ -30,41 +46,6 @@ export interface SignalHubNotificationDeliverySummary {
 export interface BuildSignalHubNotificationDeliverySummaryInput {
   inboxItems: SignalHubInboxItem[];
   userChannelPreferences: Record<string, UserChannelPreference>;
-}
-
-export type SignalHubNotificationDeliveryIntentStatus = 'queued' | 'scheduled';
-export type SignalHubNotificationDeliveryReceiptStatus =
-  | 'delivered'
-  | 'queued'
-  | 'scheduled'
-  | 'suppressed';
-
-export interface SignalHubNotificationDeliveryIntent {
-  id: string;
-  channelId?: string;
-  createdAt: string;
-  deliveryItemId: string;
-  deliveryMode: Exclude<SignalHubNotificationDeliveryMode, 'suppressed'>;
-  idempotencyKey: string;
-  inboxItemId: string;
-  scheduledFor?: string;
-  sourceRefs: string[];
-  status: SignalHubNotificationDeliveryIntentStatus;
-  title: string;
-}
-
-export interface SignalHubNotificationDeliveryReceipt {
-  id: string;
-  channelId?: string;
-  deliveryItemId: string;
-  deliveryMode: SignalHubNotificationDeliveryMode;
-  idempotencyKey: string;
-  inboxItemId: string;
-  intentId?: string;
-  reason?: SignalHubNotificationDeliveryItem['reason'];
-  recordedAt: string;
-  sourceRefs: string[];
-  status: SignalHubNotificationDeliveryReceiptStatus;
 }
 
 export interface BuildSignalHubNotificationDeliveryBatchInput {

@@ -41,6 +41,8 @@ import type {
   ProjectHandoffPayload,
   ProjectInitiationPackage,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
   WorkOrderLearningEntry,
 } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
@@ -144,6 +146,8 @@ export interface BackendResourceProjection {
   connectorRemediationRecords: ConnectorRemediationRecord[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
+  notificationDeliveryIntents: SignalHubNotificationDeliveryIntent[];
+  notificationDeliveryReceipts: SignalHubNotificationDeliveryReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraces: AgentTrace[];
   agentSkills: AgentSkillDefinition[];
@@ -230,6 +234,8 @@ export function projectBackendResources(
     connectorRemediationRecords: snapshot.connectorRemediationRecords,
     backendWorkerCycles: snapshot.backendWorkerCycles,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
+    notificationDeliveryIntents: snapshot.notificationDeliveryIntents ?? [],
+    notificationDeliveryReceipts: snapshot.notificationDeliveryReceipts ?? [],
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     agentTraces,
     agentSkills: snapshot.agentSkills,
@@ -769,6 +775,34 @@ export function buildBackendResourceCatalog(
       persistenceNote: '资源批次写入 receipt 记录幂等键、每个资源步骤状态、部分失败和跳过步骤，供后台运营追踪。',
     },
     {
+      key: 'notification_delivery_intents',
+      aggregateRoot: 'SignalHubNotificationDeliveryIntent',
+      collectionName: 'notification_delivery_intents',
+      parentKey: 'channel_messages',
+      count: resources.notificationDeliveryIntents.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/notification_delivery_intents',
+        detail: '/api/workspaces/:workspaceId/resources/notification_delivery_intents/:intentId',
+        create: '/api/workspaces/:workspaceId/resource-mutations/run-batch',
+      },
+      writeModel: 'outbox_worker',
+      persistenceNote: '通知投递 intent 保存 SignalHub 本地 inbox 到即时或摘要投递的幂等队列事实，实际外部通知通道仍由后续 worker/adapter 执行。',
+    },
+    {
+      key: 'notification_delivery_receipts',
+      aggregateRoot: 'SignalHubNotificationDeliveryReceipt',
+      collectionName: 'notification_delivery_receipts',
+      parentKey: 'notification_delivery_intents',
+      count: resources.notificationDeliveryReceipts.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/notification_delivery_receipts',
+        detail: '/api/workspaces/:workspaceId/resources/notification_delivery_receipts/:receiptId',
+        create: '/api/workspaces/:workspaceId/resource-mutations/run-batch',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '通知投递 receipt 记录 queued、scheduled、suppressed 或 delivered 的本地处理结果，用于幂等回放、运营排障和用户通知偏好审计。',
+    },
+    {
       key: 'agent_model_providers',
       aggregateRoot: 'AgentModelProvider',
       collectionName: 'agent_model_providers',
@@ -881,6 +915,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'channel_lists',
         'channel_list_items',
         'channel_huddle_notes',
+        'notification_delivery_intents',
+        'notification_delivery_receipts',
         'cognitive_diffs',
       ],
       endpoints: [
@@ -905,6 +941,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'POST /api/workspaces/:workspaceId/resources/channel_list_items',
         'GET /api/workspaces/:workspaceId/resources/channel_huddle_notes',
         'POST /api/workspaces/:workspaceId/resources/channel_huddle_notes',
+        'GET /api/workspaces/:workspaceId/resources/notification_delivery_intents',
+        'GET /api/workspaces/:workspaceId/resources/notification_delivery_receipts',
         'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
         'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],

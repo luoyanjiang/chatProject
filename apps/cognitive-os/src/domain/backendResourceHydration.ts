@@ -47,6 +47,8 @@ import type {
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
 } from './types';
 
 export interface BackendResourceHydrationInput {
@@ -87,6 +89,8 @@ export interface BackendResourceHydrationInput {
   serviceCredentials?: AgentModelServiceCredential[];
   roleBindings?: EnterpriseRoleBinding[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
+  notificationDeliveryIntents?: SignalHubNotificationDeliveryIntent[];
+  notificationDeliveryReceipts?: SignalHubNotificationDeliveryReceipt[];
   innovationOperations?: CognitiveOsBackendInnovationOperations;
   workerOperations?: CognitiveOsBackendWorkerOperations;
 }
@@ -130,6 +134,8 @@ const resourceStartupTables = [
   'service_credentials',
   'role_bindings',
   'backend_resource_mutation_receipts',
+  'notification_delivery_intents',
+  'notification_delivery_receipts',
 ] as const satisfies CognitiveOsBackendResourceTableName[];
 
 const connectorKeyFromRequest = (request: ProjectManagementConnectorRequest) => {
@@ -218,6 +224,8 @@ export async function loadBackendResourceHydrationInput(
     serviceCredentials,
     roleBindings,
     backendResourceMutationReceipts,
+    notificationDeliveryIntents,
+    notificationDeliveryReceipts,
   ] = resourceRows as [
     Channel[],
     ChannelSection[],
@@ -252,6 +260,8 @@ export async function loadBackendResourceHydrationInput(
     AgentModelServiceCredential[],
     EnterpriseRoleBinding[],
     BackendResourceMutationBatchReceipt[],
+    SignalHubNotificationDeliveryIntent[],
+    SignalHubNotificationDeliveryReceipt[],
   ];
 
   return {
@@ -288,6 +298,8 @@ export async function loadBackendResourceHydrationInput(
     opportunities,
     signals,
     backendResourceMutationReceipts,
+    notificationDeliveryIntents,
+    notificationDeliveryReceipts,
     innovationOperations,
     workerOperations,
   };
@@ -360,5 +372,7 @@ export function hydrateSnapshotWithBackendResources(
       resources.backendResourceMutationReceipts ??
       resources.workerOperations?.backendResourceMutationReceipts ??
       snapshot.backendResourceMutationReceipts,
+    notificationDeliveryIntents: resources.notificationDeliveryIntents ?? snapshot.notificationDeliveryIntents,
+    notificationDeliveryReceipts: resources.notificationDeliveryReceipts ?? snapshot.notificationDeliveryReceipts,
   };
 }
