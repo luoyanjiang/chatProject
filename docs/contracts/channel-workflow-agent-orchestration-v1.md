@@ -689,6 +689,7 @@ Rules:
 - Generated `external_action_request` or `output_router` routes to `action_request` / `agent_management_submission` must include a prior or paired `human_checkpoint`.
 - Generated Agent nodes must include `sourceRefs`, `permissionScope`, `riskLevel`, visible context refs, and output review rules.
 - SignalHub validates trigger names, step types, schedule config, source refs, risk, and checkpoint requirements before the candidate can be applied to the builder.
+- Any generated draft that still has error-level validation issues is blocked at execution time and produces a workflow reliability record with remediation action `edit_draft`.
 - Publishing remains the normal Workflow Builder publish review path. Model generation cannot publish, disable, run, or mutate external records.
 - Model routing, provider credentials, canonical model policy, and model lifecycle remain outside SignalHub. SignalHub stores only the generation request, candidate, validation result, source refs, model run ref, user apply/save action, and audit trail.
 

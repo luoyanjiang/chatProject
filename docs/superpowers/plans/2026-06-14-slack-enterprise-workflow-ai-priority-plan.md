@@ -1148,7 +1148,7 @@ git commit -m "Index generated workflow candidates"
 - Modify: `docs/signalhub-requirements/13-slack-gap-product-plan.md`
 - Modify: `docs/superpowers/plans/2026-06-14-slack-enterprise-workflow-ai-priority-plan.md`
 
-- [ ] **Step 1: Keep the workflow contract synchronized**
+- [x] **Step 1: Keep the workflow contract synchronized**
 
 Maintain the `Model-Assisted Workflow Generation` section in `docs/contracts/channel-workflow-agent-orchestration-v1.md` so it states:
 
@@ -1160,11 +1160,11 @@ Generated external writes require human_checkpoint before external_action_reques
 Generated Agent steps must preserve sourceRefs, permissionScope, riskLevel, modelRunId, and auditEvent refs.
 ```
 
-- [ ] **Step 2: Update the Slack gap requirements doc**
+- [x] **Step 2: Update the Slack gap requirements doc**
 
 Add this plan to section 15.5 as the active implementation plan and mark P0-2 as `大模型辅助生成 Workflow`.
 
-- [ ] **Step 3: Commit docs**
+- [x] **Step 3: Commit docs**
 
 ```bash
 git add docs/contracts/channel-workflow-agent-orchestration-v1.md docs/signalhub-requirements/13-slack-gap-product-plan.md docs/superpowers/plans/2026-06-14-slack-enterprise-workflow-ai-priority-plan.md
