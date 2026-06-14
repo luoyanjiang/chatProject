@@ -69,6 +69,7 @@ import {
   transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
   type WorkflowOutboxTargetSystem,
+  type WorkflowOutboxWorkerOutcome,
 } from '../src/domain/workflowOutbox';
 import {
   applyActionDecision,
@@ -161,6 +162,11 @@ import {
   type WorkflowGenerationCandidate,
   type WorkflowGenerationModelOutput,
 } from '../src/domain/workflowGeneration';
+import {
+  buildWorkflowFailureRemediation,
+  buildWorkflowReliabilityRecord,
+  upsertWorkflowReliabilityRecord,
+} from './workflowRunOperations';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -1075,6 +1081,45 @@ const findChannelWorkflowRunMessages = ({
 
   return messages.filter((message) => (message.sourceRefs ?? []).some((sourceRef) => runRefs.has(sourceRef)));
 };
+
+const workflowGenerationRefPrefix = 'workflow-generation:';
+
+const getWorkflowDraftGenerationSourceRefs = (draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number]) =>
+  uniqueStrings([
+    ...draft.sourceRefs,
+    ...(draft.stepDetails ?? []).flatMap((step) => step.config.sourceRefs ?? []),
+  ]);
+
+const getWorkflowDraftGenerationModelRunId = (draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number]) =>
+  getWorkflowDraftGenerationSourceRefs(draft)
+    .find((sourceRef) => sourceRef.startsWith(workflowGenerationRefPrefix))
+    ?.slice(workflowGenerationRefPrefix.length);
+
+const validateGeneratedWorkflowDraftForExecution = (
+  draft: CognitiveOsSnapshot['channelWorkflowDrafts'][number],
+) => {
+  const modelRunId = getWorkflowDraftGenerationModelRunId(draft);
+
+  if (!modelRunId) {
+    return [];
+  }
+
+  return validateGeneratedWorkflowCandidate({
+    id: draft.id,
+    modelRunId,
+    prompt: draft.title,
+    ...(draft.schedule ? { schedule: draft.schedule } : {}),
+    sourceRefs: getWorkflowDraftGenerationSourceRefs(draft),
+    stepDetails: draft.stepDetails,
+    steps: draft.steps,
+    title: draft.title,
+    trigger: draft.trigger,
+  });
+};
+
+const generatedWorkflowValidationFailureReason = (
+  validationIssues: ReturnType<typeof validateGeneratedWorkflowCandidate>,
+) => `Generated workflow draft has validation errors: ${validationIssues.map((issue) => issue.code).join(', ')}`;
 
 interface ChannelWorkflowEventRunnerRequest {
   actorId?: string;
@@ -10950,6 +10995,54 @@ export function createCognitiveOsBackendService(
         }
 
         const eventTime = now();
+        const generatedWorkflowValidationIssues = validateGeneratedWorkflowDraftForExecution(draft);
+        const generatedWorkflowValidationErrors = generatedWorkflowValidationIssues.filter(
+          (issue) => issue.severity === 'error',
+        );
+
+        if (generatedWorkflowValidationErrors.length > 0) {
+          const sourceRefs = uniqueStrings([
+            `channel:${channelId}`,
+            `channel-workflow-draft:${draft.id}`,
+            ...getWorkflowDraftGenerationSourceRefs(draft),
+          ]);
+          const failureReason = generatedWorkflowValidationFailureReason(generatedWorkflowValidationErrors);
+          const reliabilityRecord = buildWorkflowReliabilityRecord({
+            createdAt: eventTime,
+            idempotencyKey: `workflow-generation-validation:${workspaceId}:${draft.id}`,
+            kind: 'generation_validation',
+            sourceRefs,
+            status: 'failed',
+            updatedAt: eventTime,
+            workflowDraftId: draft.id,
+            workspaceId,
+          });
+          const nextSnapshot = await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+              snapshot.workflowReliabilityRecords,
+              reliabilityRecord,
+            ),
+          });
+
+          return jsonResponse(
+            {
+              error: 'Generated workflow draft has validation errors.',
+              reliabilityRecord,
+              remediation: buildWorkflowFailureRemediation({
+                failureReason,
+                remediationAction: 'edit_draft',
+                retryAvailable: false,
+                sourceRefs,
+                workflowDraftId: draft.id,
+              }),
+              snapshot: nextSnapshot,
+              validationIssues: generatedWorkflowValidationIssues,
+            },
+            422,
+          );
+        }
+
         const runStatus = (body.status ?? 'complete') as Parameters<typeof buildChannelWorkflowRunRecord>[0]['status'];
         const { auditEvent, run } = buildChannelWorkflowRunRecord({
           actor,
@@ -11184,6 +11277,8 @@ export function createCognitiveOsBackendService(
         const body = (await readJsonBody<{
           actorId?: string;
           actorName?: string;
+          catchUpFrom?: string;
+          catchUpTo?: string;
           holidayCalendarDates?: Record<string, unknown>;
           inputVariables?: Record<string, unknown>;
           scheduledAt?: string;
@@ -11221,6 +11316,25 @@ export function createCognitiveOsBackendService(
         );
         const auditEventId = `audit-channel-workflow-scheduled-batch-${compactResourceBatchId(workspaceId)}-${compactResourceBatchId(scheduledAt)}`;
         const existingAuditEvent = snapshot.auditEvents.find((event) => event.id === auditEventId);
+        const scheduledReliabilityIdempotencyKey = `workflow-scheduled-tick:${workspaceId}:${scheduledAt}`;
+        const buildScheduledReliabilityRecord = (status: 'recorded' | 'replayed') =>
+          buildWorkflowReliabilityRecord({
+            createdAt: eventTime,
+            idempotencyKey: scheduledReliabilityIdempotencyKey,
+            kind: 'scheduled_tick',
+            sourceRefs: uniqueStrings([
+              `workspace:${workspaceId}`,
+              `channel-workflow-schedule:${scheduledAt}`,
+              ...(body.catchUpFrom && body.catchUpTo
+                ? [`channel-workflow-catch-up:${body.catchUpFrom}:${body.catchUpTo}`]
+                : []),
+              ...dueScheduledDrafts.map((draft) => `channel-workflow-draft:${draft.id}`),
+            ]),
+            status,
+            updatedAt: eventTime,
+            ...(dueScheduledDrafts[0]?.id ? { workflowDraftId: dueScheduledDrafts[0].id } : {}),
+            workspaceId,
+          });
 
         if (pendingDrafts.length === 0 && existingAuditEvent) {
           const existingCreatedMessages = findChannelWorkflowRunMessages({
@@ -11230,14 +11344,23 @@ export function createCognitiveOsBackendService(
           const existingExternalReceipts = snapshot.workflowOutboxItems.filter((item) =>
             existingRuns.some((run) => item.sourceId === run.id),
           );
+          const reliabilityRecord = buildScheduledReliabilityRecord('replayed');
+          const replaySnapshot = await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+              snapshot.workflowReliabilityRecords,
+              reliabilityRecord,
+            ),
+          });
 
           return jsonResponse({
             auditEvent: existingAuditEvent,
             createdMessages: existingCreatedMessages,
             externalReceipts: existingExternalReceipts,
             idempotentReplay: true,
+            reliabilityRecord,
             runs: existingRuns,
-            snapshot,
+            snapshot: replaySnapshot,
           });
         }
 
@@ -11403,6 +11526,7 @@ export function createCognitiveOsBackendService(
           targetId: `channel-workflow-schedule:${workspaceId}:${scheduledAt}`,
           targetType: 'ChannelWorkflowSchedule',
         };
+        const reliabilityRecord = buildScheduledReliabilityRecord('recorded');
         const nextSnapshot =
           createdRuns.length > 0 || !existingAuditEvent
             ? await store.putSnapshot(workspaceId, {
@@ -11426,6 +11550,10 @@ export function createCognitiveOsBackendService(
                     (item) => !externalReceipts.some((receipt) => receipt.id === item.id),
                   ),
                 ],
+                workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+                  snapshot.workflowReliabilityRecords,
+                  reliabilityRecord,
+                ),
               })
             : snapshot;
 
@@ -11433,6 +11561,7 @@ export function createCognitiveOsBackendService(
           auditEvent: batchAuditEvent,
           createdMessages: allCreatedMessages,
           externalReceipts: allExternalReceipts,
+          reliabilityRecord,
           runs: allRuns,
           snapshot: nextSnapshot,
         });
@@ -12965,13 +13094,32 @@ export function createCognitiveOsBackendService(
 
             return message ? [message] : [];
           });
+          const reliabilityRecord = buildWorkflowReliabilityRecord({
+            createdAt: eventTime,
+            idempotencyKey: `workflow-external-receipt:${workspaceId}:${run.id}:${outboxItem.id}:${receiptStatus}`,
+            kind: 'receipt_replay',
+            sourceRefs: [`channel:${channelId}`, `channel-workflow-run:${run.id}`, `workflow-outbox:${outboxItem.id}`],
+            status: 'replayed',
+            updatedAt: eventTime,
+            workflowDraftId: draft.id,
+            workflowRunId: run.id,
+            workspaceId,
+          });
+          const replaySnapshot = await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+              snapshot.workflowReliabilityRecords,
+              reliabilityRecord,
+            ),
+          });
 
           return jsonResponse({
             ...(existingAuditEvent ? { auditEvent: existingAuditEvent } : {}),
             createdMessages: existingCreatedMessages,
             idempotentReplay: true,
             outboxItem,
-            snapshot,
+            reliabilityRecord,
+            snapshot: replaySnapshot,
             workflowRun: run,
           });
         }
@@ -13220,6 +13368,22 @@ export function createCognitiveOsBackendService(
           targetId: run.id,
           targetType: 'ChannelWorkflowRun',
         };
+        const reliabilityRecord = buildWorkflowReliabilityRecord({
+          createdAt: eventTime,
+          idempotencyKey: `workflow-external-receipt:${workspaceId}:${run.id}:${outboxItem.id}:${receiptStatus}`,
+          kind: 'receipt_replay',
+          sourceRefs: uniqueStrings([
+            `channel:${channelId}`,
+            `channel-workflow-run:${run.id}`,
+            `workflow-outbox:${outboxItem.id}`,
+            ...receiptSendMessageEffects.flatMap((effect) => effect.sourceRefs),
+          ]),
+          status: 'recorded',
+          updatedAt: eventTime,
+          workflowDraftId: draft.id,
+          workflowRunId: run.id,
+          workspaceId,
+        });
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: [auditEvent, ...receiptMessageResults.map((result) => result.auditEvent), ...snapshot.auditEvents],
@@ -13234,12 +13398,17 @@ export function createCognitiveOsBackendService(
             ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
           ],
           workflowOutboxItems: nextWorkflowOutboxItems,
+          workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+            snapshot.workflowReliabilityRecords,
+            reliabilityRecord,
+          ),
         });
 
         return jsonResponse({
           auditEvent,
           createdMessages: receiptMessageResults.map((result) => result.message),
           outboxItem: transitionedOutboxItem,
+          reliabilityRecord,
           snapshot: nextSnapshot,
           workflowRun,
         });
@@ -19123,8 +19292,26 @@ export function createCognitiveOsBackendService(
       }
 
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
-        const body = await readJsonBody<{ workspaceId?: string; triggeredBy?: string }>(request);
+        const body = await readJsonBody<{
+          defaultOutcome?: WorkflowOutboxWorkerOutcome;
+          outcomesByIdempotencyKey?: Record<string, WorkflowOutboxWorkerOutcome>;
+          workspaceId?: string;
+          triggeredBy?: string;
+        }>(request) ?? {};
         const workspaceId = getWorkspaceId(undefined, body);
+        const defaultOutcome =
+          body.defaultOutcome === 'success' || body.defaultOutcome === 'fail' || body.defaultOutcome === 'block'
+            ? body.defaultOutcome
+            : undefined;
+        const outcomesByIdempotencyKey =
+          body.outcomesByIdempotencyKey && typeof body.outcomesByIdempotencyKey === 'object'
+            ? Object.fromEntries(
+                Object.entries(body.outcomesByIdempotencyKey).filter(
+                  (entry): entry is [string, WorkflowOutboxWorkerOutcome] =>
+                    entry[1] === 'success' || entry[1] === 'fail' || entry[1] === 'block',
+                ),
+              )
+            : undefined;
         const authorization = await authorizeEnterpriseRequestAction({
           action: 'operations.manage',
           body,
@@ -19154,7 +19341,9 @@ export function createCognitiveOsBackendService(
 
         const workflowOutboxItems = await resourceRepository.list(workspaceId, 'workflow_outbox_items');
         const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
+          ...(defaultOutcome ? { defaultOutcome } : {}),
           now: now(),
+          ...(outcomesByIdempotencyKey ? { outcomesByIdempotencyKey } : {}),
           triggeredBy: resolveCommandActor({
             authorization,
             body,
@@ -19164,6 +19353,25 @@ export function createCognitiveOsBackendService(
           }),
         });
         const batchId = `resource-batch-workflow-outbox-${result.run.id}-${workspaceId}`;
+        const reliabilityRecords = result.items
+          .filter((item) => item.status === 'dead_letter' && item.deadLetteredAt === result.run.completedAt)
+          .map((item) =>
+            buildWorkflowReliabilityRecord({
+              createdAt: result.run.completedAt,
+              idempotencyKey: `workflow-outbox-dead-letter:${workspaceId}:${item.id}`,
+              kind: 'dead_letter',
+              sourceRefs: [
+                `workspace:${workspaceId}`,
+                `workflow-outbox:${item.id}`,
+                ...(item.sourceType === 'ChannelWorkflowRun' ? [`channel-workflow-run:${item.sourceId}`] : []),
+              ],
+              status: 'dead_lettered',
+              updatedAt: result.run.completedAt,
+              ...(item.sourceType === 'ChannelWorkflowRun' ? { workflowRunId: item.sourceId } : {}),
+              ...(typeof item.payload.workflowDraftId === 'string' ? { workflowDraftId: item.payload.workflowDraftId } : {}),
+              workspaceId,
+            }),
+          );
 
         try {
           const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(resourceRepository, workspaceId), {
@@ -19190,10 +19398,23 @@ export function createCognitiveOsBackendService(
           });
 
           await persistResourceMutationReceipt(resourceRepository, workspaceId, receipt);
+          if (reliabilityRecords.length > 0) {
+            const snapshot = await store.getSnapshot(workspaceId);
+            const nextReliabilityRecords = reliabilityRecords.reduce(
+              (records, record) => upsertWorkflowReliabilityRecord(records, record),
+              snapshot.workflowReliabilityRecords,
+            );
+
+            await store.putSnapshot(workspaceId, {
+              ...snapshot,
+              workflowReliabilityRecords: nextReliabilityRecords,
+            });
+          }
 
           return jsonResponse({
             ...result,
             receipt,
+            reliabilityRecords,
           });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {

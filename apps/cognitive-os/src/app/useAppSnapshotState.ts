@@ -143,6 +143,9 @@ export function useAppSnapshotState() {
   const [channelWorkflowRuns, setChannelWorkflowRuns] = useState<CognitiveOsSnapshot['channelWorkflowRuns']>(
     initialSnapshot.channelWorkflowRuns,
   );
+  const [workflowReliabilityRecords, setWorkflowReliabilityRecords] = useState<
+    CognitiveOsSnapshot['workflowReliabilityRecords']
+  >(initialSnapshot.workflowReliabilityRecords);
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
   const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
@@ -330,6 +333,7 @@ export function useAppSnapshotState() {
     channelHuddleNotes,
     channelWorkflowDrafts,
     channelWorkflowRuns,
+    workflowReliabilityRecords,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,
@@ -399,6 +403,7 @@ export function useAppSnapshotState() {
     channelHuddleNotes,
     channelWorkflowDrafts,
     channelWorkflowRuns,
+    workflowReliabilityRecords,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -460,6 +465,7 @@ export function useAppSnapshotState() {
       setChannelHuddleNotes(snapshot.channelHuddleNotes);
       setChannelWorkflowDrafts(snapshot.channelWorkflowDrafts);
       setChannelWorkflowRuns(snapshot.channelWorkflowRuns);
+      setWorkflowReliabilityRecords(snapshot.workflowReliabilityRecords);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -754,6 +760,7 @@ export function useAppSnapshotState() {
     setUserChannelPreferences,
     setWorkflowOutboxItems,
     setWorkflowOutboxWorkerRuns,
+    setWorkflowReliabilityRecords,
     setWorkOrderOverrides,
     setWorkOrderStatusFilter,
     signalHubInboxFilter,
@@ -762,6 +769,7 @@ export function useAppSnapshotState() {
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
+    workflowReliabilityRecords,
     workOrderOverrides,
     workOrderStatusFilter,
   };

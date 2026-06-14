@@ -969,7 +969,7 @@ git commit -m "Add AI workflow generation UI"
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 - Create or extend: `apps/cognitive-os/server/workflowRunOperations.ts`
 
-- [ ] **Step 1: Add failing reliability tests**
+- [x] **Step 1: Add failing reliability tests**
 
 Add tests that prove:
 
@@ -988,7 +988,7 @@ npm test -- server/backendService.test.ts -t "generated workflow|catch-up|dead l
 
 Expected: FAIL until the reliability logic is implemented.
 
-- [ ] **Step 2: Implement reliability records**
+- [x] **Step 2: Implement reliability records**
 
 Add records that support:
 
@@ -1009,7 +1009,7 @@ interface WorkflowReliabilityRecord {
 
 Keep the first implementation in snapshot state if no Postgres repository exists for the exact object yet. Add a migration-backed repository in the later Postgres hardening slice.
 
-- [ ] **Step 3: Add operator-facing remediation metadata**
+- [x] **Step 3: Add operator-facing remediation metadata**
 
 Every workflow failure response must include:
 
@@ -1024,7 +1024,7 @@ Every workflow failure response must include:
 }
 ```
 
-- [ ] **Step 4: Run reliability tests and commit**
+- [x] **Step 4: Run reliability tests and commit**
 
 ```bash
 npm test -- server/backendService.test.ts -t "generated workflow|catch-up|dead letter|external receipts"

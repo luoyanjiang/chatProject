@@ -523,6 +523,37 @@ export interface ChannelWorkflowRun {
   formResponses?: ChannelWorkflowFormResponse[];
 }
 
+export type WorkflowReliabilityRecordKind =
+  | 'generation_validation'
+  | 'scheduled_tick'
+  | 'outbox_retry'
+  | 'dead_letter'
+  | 'receipt_replay';
+
+export type WorkflowReliabilityRecordStatus = 'recorded' | 'replayed' | 'failed' | 'dead_lettered';
+
+export interface WorkflowReliabilityRecord {
+  id: string;
+  workspaceId: string;
+  workflowRunId?: string;
+  workflowDraftId?: string;
+  kind: WorkflowReliabilityRecordKind;
+  idempotencyKey: string;
+  status: WorkflowReliabilityRecordStatus;
+  createdAt: string;
+  updatedAt: string;
+  sourceRefs: string[];
+}
+
+export interface WorkflowFailureRemediation {
+  workflowRunId?: string;
+  workflowDraftId?: string;
+  failureReason: string;
+  retryAvailable: boolean;
+  remediationAction: 'retry_run' | 'replay_outbox' | 'inspect_receipt' | 'edit_draft';
+  sourceRefs: string[];
+}
+
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';

@@ -41,6 +41,7 @@ import type {
   ChannelMessage,
   ChannelPinnedItem,
   ChannelThread,
+  ChannelWorkflowDraft,
   CognitiveDiff,
   KnowledgeInteractionRecord,
   Opportunity,
@@ -12109,6 +12110,384 @@ describe('cognitive os backend service', () => {
     expect(secondPayload.auditEvent.id).toBe(firstPayload.auditEvent.id);
     expect(
       persisted.auditEvents.filter((event) => event.action === 'channel_workflow.generation_candidate_created'),
+    ).toHaveLength(1);
+  });
+
+  it('does not execute generated workflow drafts with validation errors', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:00:00.000Z');
+    const invalidGeneratedDraft: ChannelWorkflowDraft = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-14T10:01:00.000Z',
+      id: 'workflow-draft-generated-invalid-jira',
+      sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-invalid-jira'],
+      status: 'published',
+      stepDetails: [
+        {
+          config: {
+            externalAction: {
+              operation: 'jira.issue.create',
+              payloadSchemaRef: 'jira.issue.create.v1',
+              receiptSchemaRef: 'jira.issue.receipt.v1',
+              targetSystem: 'jira',
+            },
+            humanCheckpointRequired: true,
+            riskLevel: 'L3',
+            sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-invalid-jira'],
+          },
+          id: 'step-generated-jira-action',
+          label: '提交 Jira 建单意图',
+          type: 'external_action_request',
+        },
+      ],
+      steps: ['识别客户风险', '提交 Jira 建单意图'],
+      title: '无审批 Jira 建单',
+      trigger: '消息发布',
+      updatedAt: '2026-06-14T10:01:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-generated-workflow-validation-gate': {
+          ...snapshot,
+          channelWorkflowDrafts: [invalidGeneratedDraft],
+        },
+      },
+      now: () => '2026-06-14T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-generated-workflow-validation-gate/channels/channel-sales/workflow-drafts/${invalidGeneratedDraft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      error: string;
+      reliabilityRecord: {
+        idempotencyKey: string;
+        kind: string;
+        status: string;
+        workflowDraftId?: string;
+      };
+      remediation: {
+        failureReason: string;
+        remediationAction: string;
+        workflowDraftId: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      validationIssues: Array<{ code: string; severity: string }>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-generated-workflow-validation-gate');
+
+    expect(response.status).toBe(422);
+    expect(payload.error).toContain('validation errors');
+    expect(payload.validationIssues).toContainEqual(
+      expect.objectContaining({
+        code: 'missing_required_checkpoint',
+        severity: 'error',
+      }),
+    );
+    expect(payload.reliabilityRecord).toMatchObject({
+      idempotencyKey: `workflow-generation-validation:ws-generated-workflow-validation-gate:${invalidGeneratedDraft.id}`,
+      kind: 'generation_validation',
+      status: 'failed',
+      workflowDraftId: invalidGeneratedDraft.id,
+    });
+    expect(payload.remediation).toMatchObject({
+      remediationAction: 'edit_draft',
+      workflowDraftId: invalidGeneratedDraft.id,
+    });
+    expect(payload.remediation.failureReason).toContain('missing_required_checkpoint');
+    expect(payload.snapshot.channelWorkflowRuns).toHaveLength(0);
+    expect(payload.snapshot.workflowReliabilityRecords).toContainEqual(payload.reliabilityRecord);
+    expect(persisted.channelWorkflowRuns).toHaveLength(0);
+    expect(persisted.workflowReliabilityRecords).toContainEqual(payload.reliabilityRecord);
+  });
+
+  it('records scheduler catch-up windows without duplicate scheduled runs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T11:00:00.000Z');
+    let currentTime = '2026-06-14T11:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scheduler-catch-up-reliability': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-scheduler-catch-up-reliability/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        schedule: {
+          frequency: 'daily',
+          interval: 1,
+          startAt: '2026-06-14T11:10:00.000Z',
+          timezone: 'Asia/Shanghai',
+        },
+        status: 'published',
+        steps: ['筛选频道消息', '写入审批队列'],
+        trigger: '按时间表',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T11:10:00.000Z';
+    const firstResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-scheduler-catch-up-reliability/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        catchUpFrom: '2026-06-14T11:00:00.000Z',
+        catchUpTo: '2026-06-14T11:10:00.000Z',
+        scheduledAt: '2026-06-14T11:10:00.000Z',
+      }),
+    );
+    const firstPayload = await readJson<{
+      reliabilityRecord: { idempotencyKey: string; kind: string; status: string; workflowDraftId?: string };
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstResponse);
+
+    currentTime = '2026-06-14T11:11:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-scheduler-catch-up-reliability/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        catchUpFrom: '2026-06-14T11:00:00.000Z',
+        catchUpTo: '2026-06-14T11:10:00.000Z',
+        scheduledAt: '2026-06-14T11:10:00.000Z',
+      }),
+    );
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      reliabilityRecord: { idempotencyKey: string; kind: string; status: string; workflowDraftId?: string };
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const persisted = await store.getSnapshot('ws-scheduler-catch-up-reliability');
+
+    expect(firstResponse.status).toBe(200);
+    expect(firstPayload.runs).toHaveLength(1);
+    expect(firstPayload.reliabilityRecord).toMatchObject({
+      idempotencyKey: 'workflow-scheduled-tick:ws-scheduler-catch-up-reliability:2026-06-14T11:10:00.000Z',
+      kind: 'scheduled_tick',
+      status: 'recorded',
+      workflowDraftId: draftPayload.draft.id,
+    });
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.runs).toEqual(firstPayload.runs);
+    expect(replayPayload.reliabilityRecord).toMatchObject({
+      idempotencyKey: firstPayload.reliabilityRecord.idempotencyKey,
+      kind: 'scheduled_tick',
+      status: 'replayed',
+      workflowDraftId: draftPayload.draft.id,
+    });
+    expect(persisted.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+    expect(
+      persisted.workflowReliabilityRecords.filter(
+        (record) => record.idempotencyKey === firstPayload.reliabilityRecord.idempotencyKey,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('moves failed workflow outbox items to dead letter after retry exhaustion', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T12:00:00.000Z');
+    const queuedOutboxItem: WorkflowOutboxItem = {
+      attempts: 2,
+      createdAt: '2026-06-14T12:01:00.000Z',
+      id: 'workflow-outbox-dead-letter-generated-action',
+      idempotencyKey: 'external-action:generated-action',
+      kind: 'external_action',
+      maxAttempts: 3,
+      payload: {
+        channelId: 'channel-sales',
+        workflowDraftId: 'workflow-draft-generated-action',
+        workflowRunId: 'workflow-run-generated-action',
+      },
+      sourceId: 'workflow-run-generated-action',
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      summary: 'Generated workflow external action should dead-letter after exhaustion.',
+      targetSystem: 'external-action',
+      updatedAt: '2026-06-14T12:01:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-workflow-outbox-dead-letter-reliability': {
+          ...snapshot,
+          workflowOutboxItems: [queuedOutboxItem],
+        },
+      },
+      now: () => '2026-06-14T12:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T12:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        defaultOutcome: 'fail',
+        workspaceId: 'ws-workflow-outbox-dead-letter-reliability',
+      }),
+    );
+    const payload = await readJson<{
+      reliabilityRecords: Array<{ idempotencyKey: string; kind: string; status: string; workflowRunId?: string }>;
+      summary: { deadLetter: number };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-workflow-outbox-dead-letter-reliability');
+
+    expect(response.status).toBe(200);
+    expect(payload.summary.deadLetter).toBe(1);
+    expect(payload.reliabilityRecords).toContainEqual(
+      expect.objectContaining({
+        idempotencyKey: `workflow-outbox-dead-letter:ws-workflow-outbox-dead-letter-reliability:${queuedOutboxItem.id}`,
+        kind: 'dead_letter',
+        status: 'dead_lettered',
+        workflowRunId: 'workflow-run-generated-action',
+      }),
+    );
+    expect(persisted.workflowOutboxItems[0]).toMatchObject({
+      attempts: 3,
+      deadLetteredAt: '2026-06-14T12:05:00.000Z',
+      status: 'dead_letter',
+    });
+    expect(persisted.workflowReliabilityRecords).toEqual(expect.arrayContaining(payload.reliabilityRecords));
+  });
+
+  it('replays accepted external receipts without duplicate generated messages', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T13:00:00.000Z');
+    let currentTime = '2026-06-14T13:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-external-receipts-replay-reliability': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-external-receipts-replay-reliability/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              externalAction: {
+                operation: 'jira.issue.create',
+                payloadSchemaRef: 'jira.issue.create.v1',
+                receiptSchemaRef: 'external-action-receipt.v1',
+                targetSystem: 'connector',
+              },
+              humanCheckpointRequired: false,
+              riskLevel: 'L2',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-external-action',
+            label: '提交外部动作',
+            type: 'external_action_request',
+          },
+          {
+            config: {
+              message: '外部回执：{{external.status}}',
+              sourceRefs: ['channel:channel-sales'],
+              variables: ['external.status'],
+            },
+            id: 'step-receipt-message',
+            label: '通知频道结果',
+            type: 'send_message',
+          },
+        ],
+        steps: ['提交外部动作', '通知频道结果'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-external-receipts-replay-reliability/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const runPayload = await readJson<{
+      externalReceipts: WorkflowOutboxItem[];
+      run: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(runResponse);
+
+    currentTime = '2026-06-14T13:06:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-external-receipts-replay-reliability/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          runPayload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'external-action-123',
+          resultSummary: 'OntoCore accepted the generated action.',
+          status: 'accepted',
+        },
+      ),
+    );
+    const receiptPayload = await readJson<{
+      createdMessages: ChannelMessage[];
+      outboxItem: WorkflowOutboxItem;
+      reliabilityRecord: { idempotencyKey: string; kind: string; status: string; workflowRunId?: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(receiptResponse);
+
+    currentTime = '2026-06-14T13:07:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-external-receipts-replay-reliability/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          runPayload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          externalRecordId: 'external-action-123',
+          resultSummary: 'OntoCore accepted the generated action.',
+          status: 'accepted',
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      createdMessages: ChannelMessage[];
+      idempotentReplay?: boolean;
+      reliabilityRecord: { idempotencyKey: string; kind: string; status: string; workflowRunId?: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const persisted = await store.getSnapshot('ws-external-receipts-replay-reliability');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(receiptPayload.createdMessages).toHaveLength(1);
+    expect(receiptPayload.reliabilityRecord).toMatchObject({
+      kind: 'receipt_replay',
+      status: 'recorded',
+      workflowRunId: runPayload.run.id,
+    });
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.createdMessages).toEqual(receiptPayload.createdMessages);
+    expect(replayPayload.reliabilityRecord).toMatchObject({
+      idempotencyKey: receiptPayload.reliabilityRecord.idempotencyKey,
+      kind: 'receipt_replay',
+      status: 'replayed',
+      workflowRunId: runPayload.run.id,
+    });
+    expect(persisted.channelMessages.filter((message) => message.id === receiptPayload.createdMessages[0].id)).toHaveLength(1);
+    expect(
+      persisted.workflowReliabilityRecords.filter(
+        (record) => record.idempotencyKey === receiptPayload.reliabilityRecord.idempotencyKey,
+      ),
     ).toHaveLength(1);
   });
 
