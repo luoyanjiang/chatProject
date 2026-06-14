@@ -628,11 +628,76 @@ Message sequencing rule:
 
 - `send_message` effects never cross an unfinished non-message step. Agent output can trigger a directly following message, but a message placed after `human_checkpoint`, `collect_form`, `evaluation_collector`, or `external_action_request` waits until that node has completed and supplied its variables.
 
-## 11. Idempotency
+## 11. Model-Assisted Workflow Generation
+
+SignalHub can use a governed large-model route to generate Workflow Builder candidate drafts from a user prompt. This capability belongs to the Workflow Builder surface, not to the canonical Agent registry or external action systems.
+
+Generation request:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "prompt": "每天 9 点总结销售频道高优先级消息并发到频道。",
+  "sourceRefs": ["channel:channel-sales", "channel-message:message-price-gap"],
+  "contextRefs": ["channel:channel-sales"],
+  "modelProviderRef": "agent-management:model-route:workflow-drafter"
+}
+```
+
+Required candidate response:
+
+```json
+{
+  "id": "generated-workflow-sales-digest",
+  "modelRunId": "model-run-001",
+  "title": "每日销售风险摘要",
+  "trigger": "按时间表",
+  "schedule": {
+    "frequency": "daily",
+    "interval": 1,
+    "startAt": "2026-06-15T09:00:00.000Z",
+    "timezone": "Asia/Shanghai"
+  },
+  "steps": ["筛选频道消息", "向频道发送消息"],
+  "stepDetails": [
+    {
+      "id": "step-generated-send-message",
+      "type": "send_message",
+      "label": "向频道发送消息",
+      "config": {
+        "message": "每日销售风险摘要：{{event.message_text}}",
+        "variables": ["event.message_text"],
+        "sourceRefs": ["channel:channel-sales", "workflow-generation:model-run-001"]
+      }
+    }
+  ],
+  "sourceRefs": ["channel:channel-sales", "workflow-generation:model-run-001"],
+  "validationIssues": [],
+  "riskSummary": {
+    "hasAgentSteps": false,
+    "hasExternalActions": false,
+    "highestRiskLevel": "L1",
+    "requiresHumanReview": false
+  }
+}
+```
+
+Rules:
+
+- The model output is a candidate, not a draft, until a human applies it to the builder and saves through the existing `/workflow-drafts` command boundary.
+- Generated candidates must preserve `prompt`, `modelRunId`, `sourceRefs`, `contextRefs`, validation issues, risk summary, and audit event refs.
+- Generated `external_action_request` or `output_router` routes to `action_request` / `agent_management_submission` must include a prior or paired `human_checkpoint`.
+- Generated Agent nodes must include `sourceRefs`, `permissionScope`, `riskLevel`, visible context refs, and output review rules.
+- SignalHub validates trigger names, step types, schedule config, source refs, risk, and checkpoint requirements before the candidate can be applied to the builder.
+- Publishing remains the normal Workflow Builder publish review path. Model generation cannot publish, disable, run, or mutate external records.
+- Model routing, provider credentials, canonical model policy, and model lifecycle remain outside SignalHub. SignalHub stores only the generation request, candidate, validation result, source refs, model run ref, user apply/save action, and audit trail.
+
+## 12. Idempotency
 
 Default keys:
 
 ```text
+channel-workflow-generation:{workspaceId}:{channelId}:{actorId}:{promptHash}
 channel-workflow-agent-run:{workspaceId}:{channelId}:{runId}:{stepId}:{actorId}
 channel-workflow-checkpoint:{workspaceId}:{runId}:{checkpointId}:{actorId}:{decision}
 channel-workflow-output-route:{workspaceId}:{runId}:{stepId}:{routeId}
@@ -641,13 +706,15 @@ channel-workflow-external-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
 channel-workflow-agent-management-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
 ```
 
-Duplicate requests return the original receipt or command result instead of writing duplicate messages, Canvas blocks, List items, action intents, or audit events.
+Duplicate requests return the original receipt or command result instead of writing duplicate workflow candidates, messages, Canvas blocks, List items, action intents, or audit events.
 
-## 12. Audit Events
+## 13. Audit Events
 
 Required actions:
 
 ```text
+channel_workflow.generation_candidate_created
+channel_workflow.generation_candidate_applied
 channel_workflow.agent_node_requested
 channel_workflow.agent_node_queued
 channel_workflow.agent_node_completed
@@ -673,11 +740,13 @@ actorId
 sourceRefs
 permissionScope
 riskLevel where applicable
+modelRunId where applicable
+generationCandidateId where applicable
 agentRunId where applicable
 externalReceiptId where applicable
 ```
 
-## 13. Implementation Order
+## 14. Implementation Order
 
 1. Extend workflow domain types and normalization with draft-only Agent node configs.
 2. Add focused tests for agent node normalization, invalid context refs, and high-risk checkpoint requirements.
@@ -687,10 +756,13 @@ externalReceiptId where applicable
 6. Add route execution for SignalHub-local message, Canvas, List, and opportunity draft writes.
 7. Add external action intent submission and receipt display.
 8. Add Agent evaluation collection and agent-management proposal receipts.
+9. Add model-assisted workflow generation as candidate-only output, then apply candidates through the existing builder state and draft-save boundary.
 
-## 14. Acceptance Criteria
+## 15. Acceptance Criteria
 
 - Workflow Builder can save and reopen Agent orchestration nodes with structured config.
+- Workflow Builder can turn a natural-language workflow request into a validated candidate draft without saving or publishing automatically.
+- Generated workflow candidates show prompt, model run ref, source refs, validation issues, risk summary, and checkpoint requirements before a human applies them.
 - Running an Agent workflow node never hides the current channel/workspace UI.
 - Agent output is shown as a workflow activity card with source refs, run id, risk, confidence, and suggested actions.
 - High-risk or external actions stop at a checkpoint until a human approves them.
