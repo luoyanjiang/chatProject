@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import type { ChannelWorkflowDraft } from './domain/types';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -12,7 +13,7 @@ const jsonResponse = (body: unknown, status = 200) =>
     status,
   });
 
-const buildWorkflowDashboardFixture = (workspaceId: string) => {
+const buildWorkflowDashboardFixture = (workspaceId: string, selectedChannelId = 'channel-sales') => {
   const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
   const dailyDraft = {
     actorId: 'member-sales-owner',
@@ -55,6 +56,31 @@ const buildWorkflowDashboardFixture = (workspaceId: string) => {
     title: 'Webhook 客户线索',
     trigger: 'Webhook 传入',
     updatedAt: '2026-06-14T08:25:00.000Z',
+  };
+  const personalReadOnlyDraft = {
+    actorId: 'member-personal-sales-owner',
+    approval: {
+      requiredApproverRole: 'self',
+      status: 'not_required',
+    },
+    channelId: 'channel-personal-member-sales-owner',
+    createdAt: '2026-06-14T08:10:00.000Z',
+    id: 'workflow-draft-personal-b2c-readonly',
+    scope: {
+      approvalRequired: false,
+      channelIds: ['personal-channel:member-personal-sales-owner'],
+      kind: 'personal',
+      label: '个人频道内私有工作流',
+      readChannelIds: ['channel-sales'],
+      requiredApproverRole: 'self',
+      visibility: 'private',
+    },
+    sourceRefs: ['channel:channel-personal-member-sales-owner', 'channel-member:member-personal-sales-owner'],
+    status: 'published',
+    steps: ['读取 B2C 最新消息', '向个人频道发送消息'],
+    title: '我的 B2C 消息摘要',
+    trigger: '消息发布',
+    updatedAt: '2026-06-14T08:15:00.000Z',
   };
   const failedRun = {
     actorId: 'member-sales-owner',
@@ -137,12 +163,12 @@ const buildWorkflowDashboardFixture = (workspaceId: string) => {
   const baseSnapshot = {
     ...snapshot,
     auditEvents: [generationCandidateAuditEvent],
-    channelWorkflowDrafts: [dailyDraft, webhookDraft],
+    channelWorkflowDrafts: [dailyDraft, webhookDraft, personalReadOnlyDraft],
     channelWorkflowRuns: [failedRun, waitingRun],
     uiState: {
       ...snapshot.uiState,
       activeView: 'channels',
-      selectedChannelId: 'channel-sales',
+      selectedChannelId,
     },
     workflowOutboxItems: [waitingOutboxItem],
   };
@@ -182,7 +208,7 @@ const buildWorkflowDashboardFixture = (workspaceId: string) => {
       };
       currentSnapshot = {
         ...currentSnapshot,
-        channelWorkflowDrafts: [updatedDraft, webhookDraft],
+        channelWorkflowDrafts: [updatedDraft, webhookDraft, personalReadOnlyDraft],
       };
 
       return jsonResponse({
@@ -207,7 +233,7 @@ const buildWorkflowDashboardFixture = (workspaceId: string) => {
     return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
   });
 
-  return { fetchMock, requests };
+  return { fetchMock, requests, snapshot: baseSnapshot };
 };
 
 describe('App Slack workflow builder and huddle integration', () => {
@@ -667,6 +693,30 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(savedWorkflows).queryByText('Webhook 客户线索')).toBeNull();
   }, 10000);
 
+  it('shows workflow scope governance summaries in the workflow dashboard', async () => {
+    const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-scope-summary');
+    const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={snapshot.channelMembers}
+        workflowDrafts={
+          snapshot.channelWorkflowDrafts.filter(
+            (draft) => draft.channelId === 'channel-personal-member-sales-owner',
+          ) as ChannelWorkflowDraft[]
+        }
+      />,
+    );
+
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(savedWorkflows).getByText('我的 B2C 消息摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('执行：仅个人频道内生效')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('读取：可只读 1 个有访问权限的频道：channel-sales')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('审批：个人私有，无需管理员审批')).toBeTruthy();
+  }, 10000);
+
   it('shows generated workflow candidates separately from saved drafts in the workflow dashboard', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-candidates');
@@ -721,7 +771,7 @@ describe('App Slack workflow builder and huddle integration', () => {
         ),
       ).toBe(true);
     });
-    expect(within(savedWorkflows).getByText('已禁用')).toBeTruthy();
+    expect(within(savedWorkflows).getAllByText('已禁用').length).toBeGreaterThan(0);
     expect(within(savedWorkflows).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
   }, 10000);
 

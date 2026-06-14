@@ -1,5 +1,6 @@
 import { AlertTriangle, Copy, ExternalLink, LayoutDashboard, PauseCircle, Search, Workflow, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { buildChannelWorkflowScopeGovernanceSummary } from '../domain/channelWorkflowDrafts';
 import type {
   AuditEvent,
   ChannelMember,
@@ -99,25 +100,6 @@ const getDraftStatusLabel = (draft: ChannelWorkflowDraft, isLocallyDisabled: boo
   }
 
   return dashboardStatusLabels[draft.status] ?? draft.status;
-};
-
-const workflowScopeLabelByKind: Record<NonNullable<ChannelWorkflowDraft['scope']>['kind'], string> = {
-  channel: '当前频道',
-  personal: '个人私有',
-  public: '公开跨频道',
-};
-
-const approvalRoleLabelByRole: Record<NonNullable<ChannelWorkflowDraft['approval']>['requiredApproverRole'], string> = {
-  channel_admin: '频道管理员',
-  self: '无需管理员',
-  super_admin: '超级管理员',
-};
-
-const approvalStatusLabelByStatus: Record<NonNullable<ChannelWorkflowDraft['approval']>['status'], string> = {
-  approved: '已批准',
-  not_required: '不需要审批',
-  pending: '待审批',
-  rejected: '已拒绝',
 };
 
 const isWorkflowDraftActive = (draft: ChannelWorkflowDraft) =>
@@ -306,6 +288,7 @@ export function SignalHubWorkflowDashboard({
                 const waitingRun = getWaitingRunForDraft(draft, workflowRuns, workflowOutboxItems);
                 const recentRun = getRecentRunForDraft(draft, workflowRuns);
                 const isLocallyDisabled = disabledDraftIds.has(draft.id);
+                const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
 
                 return (
                   <article className="slack-workflow-activity-row" key={draft.id}>
@@ -317,15 +300,23 @@ export function SignalHubWorkflowDashboard({
                       <p>
                         {draft.trigger} · {memberNamesById.get(draft.actorId) ?? draft.actorId} · {draft.updatedAt}
                       </p>
-                      {draft.scope || draft.approval ? (
-                        <p>
-                          作用范围：{draft.scope ? workflowScopeLabelByKind[draft.scope.kind] : '当前频道'} · 审批：
-                          {draft.approval
-                            ? `${approvalRoleLabelByRole[draft.approval.requiredApproverRole]} ${approvalStatusLabelByStatus[draft.approval.status]}`
-                            : '频道管理员 待确认'}
-                          {draft.scope?.readChannelIds.length ? ` · 只读 ${draft.scope.readChannelIds.join('、')}` : ''}
-                        </p>
-                      ) : null}
+                      <div className="slack-workflow-agent-activity" aria-label={`${draft.title} 治理范围摘要`}>
+                        <div className="slack-workflow-agent-card">
+                          <span>执行</span>
+                          <strong>执行：{scopeGovernanceSummary.effectScopeLabel}</strong>
+                          <small>{scopeGovernanceSummary.runStateLabel}</small>
+                        </div>
+                        <div className="slack-workflow-agent-card">
+                          <span>读取</span>
+                          <strong>读取：{scopeGovernanceSummary.readScopeLabel}</strong>
+                          <small>按成员访问权限过滤</small>
+                        </div>
+                        <div className="slack-workflow-agent-card">
+                          <span>审批</span>
+                          <strong>审批：{scopeGovernanceSummary.approvalLabel}</strong>
+                          <small>{draft.scope?.label ?? '当前频道工作流'}</small>
+                        </div>
+                      </div>
                       {failedRun?.failureReason ? (
                         <p className="slack-workflow-run-error">{failedRun.failureReason}</p>
                       ) : null}

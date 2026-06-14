@@ -4,6 +4,7 @@ import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
+  buildChannelWorkflowScopeGovernanceSummary,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowScheduleDue,
   retryChannelWorkflowRun,
@@ -225,6 +226,33 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata).toMatchObject({
       workflowReadChannelIds: ['channel-sales'],
       workflowScopeKind: 'personal',
+    });
+  });
+
+  it('summarizes personal read-only workflow scope for governance review', () => {
+    const summary = buildChannelWorkflowScopeGovernanceSummary({
+      approval: {
+        requiredApproverRole: 'self',
+        status: 'not_required',
+      },
+      channelId: 'channel-personal-member-sales-owner',
+      scope: {
+        approvalRequired: false,
+        channelIds: ['personal-channel:member-personal-sales-owner'],
+        kind: 'personal',
+        label: '个人频道内私有工作流',
+        readChannelIds: ['channel-sales', 'channel-review'],
+        requiredApproverRole: 'self',
+        visibility: 'private',
+      },
+      status: 'published',
+    });
+
+    expect(summary).toEqual({
+      approvalLabel: '个人私有，无需管理员审批',
+      effectScopeLabel: '仅个人频道内生效',
+      readScopeLabel: '可只读 2 个有访问权限的频道：channel-sales、channel-review',
+      runStateLabel: '已发布，可运行',
     });
   });
 

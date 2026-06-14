@@ -411,6 +411,108 @@ export const channelWorkflowDraftCanObserveChannel = (
   draft.channelId === channelId ||
   (draft.scope?.kind === 'personal' && draft.scope.readChannelIds.includes(channelId));
 
+export interface ChannelWorkflowScopeGovernanceSummary {
+  approvalLabel: string;
+  effectScopeLabel: string;
+  readScopeLabel: string;
+  runStateLabel: string;
+}
+
+const workflowApprovalStatusLabels: Record<ChannelWorkflowApprovalState['status'], string> = {
+  approved: '已批准',
+  not_required: '不需要审批',
+  pending: '待审批',
+  rejected: '已拒绝',
+};
+
+const workflowApprovalRoleLabels: Record<ChannelWorkflowScope['requiredApproverRole'], string> = {
+  channel_admin: '频道管理员',
+  self: '个人私有',
+  super_admin: '超级管理员',
+};
+
+const joinWorkflowChannelIds = (channelIds: string[]) => channelIds.join('、');
+
+const buildWorkflowRunStateLabel = (
+  draft: Pick<ChannelWorkflowDraft, 'approval' | 'status'>,
+): ChannelWorkflowScopeGovernanceSummary['runStateLabel'] => {
+  if (draft.approval?.status === 'pending') {
+    return '等待审批后可运行';
+  }
+
+  if (draft.approval?.status === 'rejected') {
+    return '审批已拒绝';
+  }
+
+  if (draft.status === 'published') {
+    return '已发布，可运行';
+  }
+
+  if (draft.status === 'disabled') {
+    return '已禁用';
+  }
+
+  if (draft.status === 'archived') {
+    return '已归档';
+  }
+
+  return '草稿，尚未运行';
+};
+
+const buildWorkflowApprovalLabel = ({
+  approval,
+  scope,
+}: Pick<ChannelWorkflowDraft, 'approval' | 'scope'>): ChannelWorkflowScopeGovernanceSummary['approvalLabel'] => {
+  if (scope?.kind === 'personal') {
+    return '个人私有，无需管理员审批';
+  }
+
+  const requiredApproverRole = approval?.requiredApproverRole ?? scope?.requiredApproverRole ?? 'channel_admin';
+  const approvalStatus = approval?.status ?? 'pending';
+
+  return `${workflowApprovalRoleLabels[requiredApproverRole]}审批，${workflowApprovalStatusLabels[approvalStatus]}`;
+};
+
+export function buildChannelWorkflowScopeGovernanceSummary(
+  draft: Pick<ChannelWorkflowDraft, 'approval' | 'channelId' | 'scope' | 'status'>,
+): ChannelWorkflowScopeGovernanceSummary {
+  const scope = draft.scope;
+
+  if (scope?.kind === 'personal') {
+    return {
+      approvalLabel: buildWorkflowApprovalLabel(draft),
+      effectScopeLabel: '仅个人频道内生效',
+      readScopeLabel:
+        scope.readChannelIds.length > 0
+          ? `可只读 ${scope.readChannelIds.length} 个有访问权限的频道：${joinWorkflowChannelIds(scope.readChannelIds)}`
+          : '仅读取个人频道',
+      runStateLabel: buildWorkflowRunStateLabel(draft),
+    };
+  }
+
+  if (scope?.kind === 'public') {
+    return {
+      approvalLabel: buildWorkflowApprovalLabel(draft),
+      effectScopeLabel:
+        scope.channelIds.length > 1
+          ? `跨 ${scope.channelIds.length} 个频道公开生效：${joinWorkflowChannelIds(scope.channelIds)}`
+          : '工作区公开生效',
+      readScopeLabel: '读取公开作用范围内频道',
+      runStateLabel: buildWorkflowRunStateLabel(draft),
+    };
+  }
+
+  return {
+    approvalLabel: buildWorkflowApprovalLabel(draft),
+    effectScopeLabel:
+      scope && scope.channelIds.length > 1
+        ? `仅 ${scope.channelIds.length} 个频道内生效：${joinWorkflowChannelIds(scope.channelIds)}`
+        : '仅当前频道内生效',
+    readScopeLabel: '读取当前频道',
+    runStateLabel: buildWorkflowRunStateLabel(draft),
+  };
+}
+
 const parseValidDate = (value: string) => {
   const date = new Date(value);
 
