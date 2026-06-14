@@ -135,7 +135,12 @@ export function AppChannelsRoute({
   );
   const channelNotificationLevel =
     snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationLevel ?? 'all';
-  const handleUpdateChannelNotificationPreference = async (notificationLevel: ChannelNotificationLevel) => {
+  const channelNotificationKeywords =
+    snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationKeywords ?? [];
+  const handleUpdateChannelNotificationPreference = async (input: {
+    notificationKeywords: string[];
+    notificationLevel: ChannelNotificationLevel;
+  }) => {
     if (!workflowDraftActor) {
       return '当前频道缺少可用操作者，无法保存通知偏好。';
     }
@@ -143,7 +148,8 @@ export function AppChannelsRoute({
     if (commandApi) {
       const response = await commandApi.updateChannelNotificationPreference(channelWorkspace.channel.id, {
         actorId: workflowDraftActor.id,
-        notificationLevel,
+        notificationKeywords: input.notificationKeywords,
+        notificationLevel: input.notificationLevel,
       });
       snapshotState.applySnapshotToState(response.snapshot);
       return undefined;
@@ -159,7 +165,8 @@ export function AppChannelsRoute({
           isPinned: false,
         }),
         channelId: channelWorkspace.channel.id,
-        notificationLevel,
+        notificationKeywords: input.notificationKeywords,
+        notificationLevel: input.notificationLevel,
       },
     }));
     return undefined;
@@ -364,6 +371,7 @@ export function AppChannelsRoute({
       managedAgents={managedAgents}
       signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
+      channelNotificationKeywords={channelNotificationKeywords}
       channelNotificationLevel={channelNotificationLevel}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}

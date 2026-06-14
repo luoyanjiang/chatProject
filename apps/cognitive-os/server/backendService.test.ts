@@ -11732,6 +11732,51 @@ describe('cognitive os backend service', () => {
     expect(persisted.auditEvents.map((event) => event.action)).toContain('channel.notification_preference_updated');
   });
 
+  it('persists channel notification keywords with preference audit evidence', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-notification-keywords': snapshot,
+      },
+      now: () => '2026-06-14T12:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T12:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-notification-keywords/channels/channel-sales/notification-preference', {
+        actorId: 'member-sales-owner',
+        notificationKeywords: [' ROI ', '预算委员会', 'ROI', ''],
+        notificationLevel: 'mentions',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      preference: {
+        channelId: string;
+        notificationKeywords?: string[];
+        notificationLevel: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-notification-keywords');
+
+    expect(response.status).toBe(200);
+    expect(payload.preference).toMatchObject({
+      channelId: 'channel-sales',
+      notificationKeywords: ['ROI', '预算委员会'],
+      notificationLevel: 'mentions',
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      notificationKeywords: ['ROI', '预算委员会'],
+      notificationLevel: 'mentions',
+    });
+    expect(payload.snapshot.userChannelPreferences['channel-sales'].notificationKeywords).toEqual(['ROI', '预算委员会']);
+    expect(persisted.userChannelPreferences['channel-sales'].notificationKeywords).toEqual(['ROI', '预算委员会']);
+  });
+
   it('creates channel list items from messages through a list command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

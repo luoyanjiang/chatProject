@@ -18,6 +18,7 @@ import type {
 } from '../domain/types';
 import type { OpportunityRadarRow } from '../domain/opportunityRadar';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
+import type { UserChannelPreference } from '../domain/workspaceNavigation';
 
 export function useAppAiEventInboxModel({
   activeWorkflowOpportunity,
@@ -36,6 +37,7 @@ export function useAppAiEventInboxModel({
   signals,
   summaryUpdatedAt,
   threads,
+  userChannelPreferences,
   workflowOutboxItems,
 }: {
   activeWorkflowOpportunity?: Opportunity;
@@ -54,6 +56,7 @@ export function useAppAiEventInboxModel({
   signals: Signal[];
   summaryUpdatedAt: string;
   threads: ChannelThread[];
+  userChannelPreferences: Record<string, UserChannelPreference>;
   workflowOutboxItems: WorkflowOutboxItem[];
 }) {
   const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
@@ -67,6 +70,7 @@ export function useAppAiEventInboxModel({
     auditEvents,
     canvases,
     channel,
+    channelPreference: userChannelPreferences[channel.id],
     contextSignals,
     lists,
     listItems,

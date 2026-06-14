@@ -888,6 +888,9 @@ const allowedChannelNotificationLevels = new Set<ChannelNotificationLevel>([
   'mute',
 ]);
 
+const normalizeChannelNotificationKeywords = (values: string[]) =>
+  uniqueStrings(values.map((value) => value.trim()).filter(Boolean)).slice(0, 20);
+
 type WorkflowOutputRoute = NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number];
 
 interface WorkflowRouteSelection {
@@ -14442,6 +14445,7 @@ export function createCognitiveOsBackendService(
       if (channelNotificationPreferenceMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actorId?: string;
+          notificationKeywords?: unknown;
           notificationLevel?: unknown;
         }>(request);
 
@@ -14456,8 +14460,20 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'notificationLevel must be all, mentions, digest, or mute.' }, 400);
         }
 
+        if (
+          body.notificationKeywords !== undefined &&
+          (!Array.isArray(body.notificationKeywords) ||
+            !body.notificationKeywords.every((keyword) => typeof keyword === 'string'))
+        ) {
+          return jsonResponse({ error: 'notificationKeywords must be an array of strings.' }, 400);
+        }
+
         const [workspaceId, channelId] = [channelNotificationPreferenceMatch[1], channelNotificationPreferenceMatch[2]];
         const notificationLevel = body.notificationLevel as ChannelNotificationLevel;
+        const requestedNotificationKeywords =
+          body.notificationKeywords === undefined
+            ? undefined
+            : normalizeChannelNotificationKeywords(body.notificationKeywords);
         const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
         const actor = snapshot.channelMembers.find(
@@ -14477,9 +14493,13 @@ export function createCognitiveOsBackendService(
         }
 
         const sourceRefs = [`channel:${channelId}`, `channel-member:${actor.id}`];
+        const previousPreference = snapshot.userChannelPreferences[channelId] ?? createDefaultChannelPreference(channelId);
+        const notificationKeywords = requestedNotificationKeywords ?? previousPreference.notificationKeywords ?? [];
         const idempotencyKey =
           request.headers.get('idempotency-key') ??
-          `channel-notification-preference:${workspaceId}:${channelId}:${actor.id}:${notificationLevel}`;
+          `channel-notification-preference:${workspaceId}:${channelId}:${actor.id}:${notificationLevel}:${compactResourceBatchId(
+            notificationKeywords.join('|') || 'no-keywords',
+          )}`;
         const existingAuditEvent = snapshot.auditEvents.find(
           (event) =>
             event.action === 'channel.notification_preference_updated' &&
@@ -14524,10 +14544,10 @@ export function createCognitiveOsBackendService(
         }
 
         const eventTime = now();
-        const previousPreference = snapshot.userChannelPreferences[channelId] ?? createDefaultChannelPreference(channelId);
         const preference = {
           ...previousPreference,
           channelId,
+          notificationKeywords,
           notificationLevel,
         };
         const auditEvent = withAuditSourceRefs(
@@ -14539,8 +14559,10 @@ export function createCognitiveOsBackendService(
             metadata: {
               actorId: actor.id,
               idempotencyKey,
+              notificationKeywords,
               notificationLevel,
               preference,
+              previousNotificationKeywords: previousPreference.notificationKeywords ?? [],
               previousNotificationLevel: previousPreference.notificationLevel ?? 'all',
               sourceRefs,
             },

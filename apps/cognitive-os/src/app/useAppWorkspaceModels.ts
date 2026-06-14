@@ -224,6 +224,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     signals: signalRows,
     summaryUpdatedAt: channelOperating.channelSummary.updatedAt,
     threads: channelThreads,
+    userChannelPreferences,
     workflowOutboxItems,
   });
 

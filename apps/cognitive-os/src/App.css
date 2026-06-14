@@ -13823,6 +13823,36 @@
   line-height: 1.45;
 }
 
+.channel-notification-keywords {
+  display: grid;
+  gap: 6px;
+}
+
+.channel-notification-keywords span {
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.channel-notification-keywords textarea {
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.channel-notification-keywords textarea:focus {
+  border-color: #0f766e;
+  outline: 2px solid rgb(20 184 166 / 0.18);
+}
+
 .channel-notification-preference-list {
   display: grid;
   gap: 6px;

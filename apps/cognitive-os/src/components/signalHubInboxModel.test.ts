@@ -12,6 +12,7 @@ import type {
   Signal,
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
+import type { UserChannelPreference } from '../domain/workspaceNavigation';
 import { buildSignalHubInboxItems } from './signalHubInboxModel';
 
 describe('buildSignalHubInboxItems', () => {
@@ -167,6 +168,74 @@ describe('buildSignalHubInboxItems', () => {
     expect(items.find((item) => item.kind === 'list_assignment')?.summary).toContain('补齐 ROI 证据字段');
     expect(items.find((item) => item.kind === 'agent_request')?.id).toBe('inbox-agent-audit-agent-request');
     expect(items.find((item) => item.kind === 'opportunity')?.id).toBe(`inbox-opportunity-${opportunityRows[0].id}`);
+  });
+
+  it('surfaces keyword notification matches as inbox activity', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T12:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const firstMessage: ChannelMessage = {
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: channel.id,
+      content: '今天先同步常规客户跟进。',
+      createdAt: '2026-06-14T12:01:00.000Z',
+      id: 'message-keyword-normal',
+      kind: 'message',
+    };
+    const keywordMessage: ChannelMessage = {
+      ...firstMessage,
+      content: '预算委员会要求补齐 ROI 证明包。',
+      createdAt: '2026-06-14T12:02:00.000Z',
+      id: 'message-keyword-roi',
+    };
+    const channelPreference: UserChannelPreference = {
+      channelId: channel.id,
+      isFollowed: false,
+      isJoined: true,
+      isPinned: true,
+      notificationKeywords: ['ROI', '预算委员会'],
+      notificationLevel: 'mentions',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: [],
+      signals: [],
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      auditEvents: [],
+      canvases: [],
+      channel,
+      channelPreference,
+      lists: [],
+      listItems: [],
+      messages: [firstMessage, keywordMessage],
+      opportunityRows,
+      summaryUpdatedAt: '2026-06-14T12:03:00.000Z',
+      threads: [],
+      workflowOutboxItems: [],
+    });
+
+    const keywordItem = items.find((item) => item.id === 'inbox-keyword-message-keyword-roi');
+    expect(keywordItem).toMatchObject({
+      actionLabel: '打开消息',
+      channelLabel: channel.name,
+      createdAt: keywordMessage.createdAt,
+      kind: 'mention',
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '关键词命中',
+      summary: '预算委员会要求补齐 ROI 证明包。',
+      title: '关键词消息需要确认',
+    });
+    expect(keywordItem?.sourceRefs).toEqual(['channel:channel-sales', 'message:message-keyword-roi']);
   });
 
   it('surfaces thread-linked work artifacts as thread activity', () => {
