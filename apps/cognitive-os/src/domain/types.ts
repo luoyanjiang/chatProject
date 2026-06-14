@@ -113,6 +113,44 @@ export interface ChannelThreadReadReceipt {
   threadId: string;
 }
 
+export type SignalHubNotificationDeliveryMode = 'digest' | 'immediate' | 'suppressed';
+export type SignalHubNotificationDeliveryStatus = 'queued' | 'scheduled' | 'suppressed';
+export type SignalHubNotificationDeliveryIntentStatus = 'queued' | 'scheduled';
+export type SignalHubNotificationDeliveryReceiptStatus =
+  | 'delivered'
+  | 'queued'
+  | 'scheduled'
+  | 'suppressed';
+export type SignalHubNotificationDeliverySuppressionReason = 'channel_muted' | 'mentions_only';
+
+export interface SignalHubNotificationDeliveryIntent {
+  id: string;
+  channelId?: string;
+  createdAt: string;
+  deliveryItemId: string;
+  deliveryMode: Exclude<SignalHubNotificationDeliveryMode, 'suppressed'>;
+  idempotencyKey: string;
+  inboxItemId: string;
+  scheduledFor?: string;
+  sourceRefs: string[];
+  status: SignalHubNotificationDeliveryIntentStatus;
+  title: string;
+}
+
+export interface SignalHubNotificationDeliveryReceipt {
+  id: string;
+  channelId?: string;
+  deliveryItemId: string;
+  deliveryMode: SignalHubNotificationDeliveryMode;
+  idempotencyKey: string;
+  inboxItemId: string;
+  intentId?: string;
+  reason?: SignalHubNotificationDeliverySuppressionReason;
+  recordedAt: string;
+  sourceRefs: string[];
+  status: SignalHubNotificationDeliveryReceiptStatus;
+}
+
 export interface ChannelThread {
   id: string;
   channelId: string;

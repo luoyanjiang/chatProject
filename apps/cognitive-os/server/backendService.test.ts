@@ -48,6 +48,8 @@ import type {
   ProjectManagementConnectorJob,
   ProjectInitiationPackage,
   Signal,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
 } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
@@ -4391,6 +4393,89 @@ describe('cognitive os backend service', () => {
         },
       ],
     });
+  });
+
+  it('persists SignalHub notification delivery resources through mutation batches', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-notification-delivery-batch': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:14:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:14:00.000Z' });
+    const intent: SignalHubNotificationDeliveryIntent = {
+      id: 'notification-delivery-intent-inbox-thread-support',
+      channelId: 'channel-support',
+      createdAt: '2026-05-21T12:14:00.000Z',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest',
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      scheduledFor: '2026-05-21T13:00:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled',
+      title: 'Thread has a new reply',
+    };
+    const receipt: SignalHubNotificationDeliveryReceipt = {
+      id: 'notification-delivery-receipt-inbox-thread-support',
+      channelId: 'channel-support',
+      deliveryItemId: 'notification-delivery-inbox-thread-support',
+      deliveryMode: 'digest',
+      idempotencyKey: 'signalhub-notification-delivery:digest:inbox-thread-support',
+      inboxItemId: 'inbox-thread-support',
+      intentId: intent.id,
+      recordedAt: '2026-05-21T12:14:00.000Z',
+      sourceRefs: ['channel:channel-support', 'thread:thread-support-1'],
+      status: 'scheduled',
+    };
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-notification-delivery-batch/resource-mutations/run-batch', {
+        id: 'resource-batch-notification-delivery',
+        idempotencyKey: 'resource-batch:notification-delivery:inbox-thread-support',
+        operation: 'Persist SignalHub notification delivery intent and receipt',
+        startedAt: '2026-05-21T12:14:00.000Z',
+        steps: [
+          {
+            id: 'upsert-notification-delivery-intent',
+            operation: 'upsert',
+            tableName: 'notification_delivery_intents',
+            resourceId: intent.id,
+            row: intent,
+          },
+          {
+            id: 'upsert-notification-delivery-receipt',
+            operation: 'upsert',
+            tableName: 'notification_delivery_receipts',
+            resourceId: receipt.id,
+            row: receipt,
+          },
+        ],
+      }),
+    );
+    const payload = await readJson<{
+      receipt: {
+        status: string;
+        succeededCount: number;
+      };
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-notification-delivery-batch');
+    const intentsResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-notification-delivery-batch/resources/notification_delivery_intents'),
+    );
+    const receiptsResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-notification-delivery-batch/resources/notification_delivery_receipts'),
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.receipt).toMatchObject({
+      status: 'succeeded',
+      succeededCount: 2,
+    });
+    expect(reloaded.notificationDeliveryIntents).toEqual([intent]);
+    expect(reloaded.notificationDeliveryReceipts).toEqual([receipt]);
+    expect(await readJson<SignalHubNotificationDeliveryIntent[]>(intentsResponse)).toEqual([intent]);
+    expect(await readJson<SignalHubNotificationDeliveryReceipt[]>(receiptsResponse)).toEqual([receipt]);
   });
 
   it('returns existing resource mutation receipts for duplicate idempotency keys without replaying writes', async () => {
