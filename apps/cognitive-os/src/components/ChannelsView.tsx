@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 
 import { ChannelDiscussionGroupCards } from './ChannelDiscussionGroupCards';
+import { ChannelContextPanel } from './ChannelContextPanel';
 import {
   ChannelHeaderPanel,
   type ChannelAiRoleRequest,
@@ -82,6 +83,7 @@ import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import {
+  channelRightPanelEntries,
   isChannelToolTab,
   type ChannelLifecycleStageKey,
   type ChannelToolDraftKey,
@@ -106,6 +108,8 @@ import type {
   ChannelSummarySnapshot,
   ChannelThread,
   ChannelWorkspace,
+  ContextSignalProjection,
+  ContextSnapshotProjection,
   ExternalInformationScanDigest,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -346,6 +350,8 @@ export function ChannelsView({
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
   currentActorId,
+  contextSignals,
+  contextSnapshots,
   setActiveSmartLink,
   summary,
   workspace,
@@ -439,6 +445,8 @@ export function ChannelsView({
   }>;
   signalLinkedChannelMessageIds: Set<string>;
   currentActorId: string;
+  contextSignals: ContextSignalProjection[];
+  contextSnapshots: ContextSnapshotProjection[];
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
@@ -577,6 +585,7 @@ export function ChannelsView({
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
   const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
+  const [isChannelContextPanelOpen, setIsChannelContextPanelOpen] = useState(false);
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
   const [folderDraftName, setFolderDraftName] = useState('频道资料');
   const [channelFolders, setChannelFolders] = useState([
@@ -1579,6 +1588,15 @@ export function ChannelsView({
             <button onClick={() => setIsChannelSearchOpen(true)} type="button">
               <Search size={15} aria-hidden="true" />
               搜索频道
+            </button>
+            <button
+              className={isChannelContextPanelOpen ? 'active' : undefined}
+              onClick={() => setIsChannelContextPanelOpen((current) => !current)}
+              title={channelRightPanelEntries[0]?.description}
+              type="button"
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              {channelRightPanelEntries[0]?.label ?? '频道上下文'}
             </button>
             <button
               className={isSlackFilesOpen ? 'active' : undefined}
@@ -2693,6 +2711,13 @@ export function ChannelsView({
 
       {!isToolFullscreenTab && (
       <aside className="channel-context" aria-label="频道上下文">
+        {isChannelContextPanelOpen && (
+          <ChannelContextPanel
+            channel={workspace.channel}
+            contextSignals={contextSignals}
+            contextSnapshots={contextSnapshots}
+          />
+        )}
         {activeTab === 'discussion' && (
           <ChannelDiscussionGroupCards
             activeGroup={activeDiscussionGroup}

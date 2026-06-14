@@ -284,7 +284,7 @@ git commit -m "Add SignalHub context fabric domain model"
 - Modify: `apps/cognitive-os/src/app/AppChannelsRoute.tsx`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Write failing UI test**
+- [x] **Step 1: Write failing UI test**
 
 Add a test named:
 
@@ -313,11 +313,11 @@ npm test -- src/App.channelSuite.test.tsx -t "channel context panel"
 
 Expected: FAIL because the panel does not exist.
 
-- [ ] **Step 2: Add `context` as a channel tab or right-panel entry**
+- [x] **Step 2: Add `context` as a channel tab or right-panel entry**
 
 Prefer a right-panel entry first to avoid increasing top-tab density. Add a stable button labelled `频道上下文` near existing channel header or smart panel controls. Do not replace existing discussion, document, Lists, lifecycle, or governance tabs.
 
-- [ ] **Step 3: Implement `ChannelContextPanel`**
+- [x] **Step 3: Implement `ChannelContextPanel`**
 
 Render:
 
@@ -336,7 +336,7 @@ Rules:
 - `创建快照` creates a SignalHub `ContextSnapshot`.
 - `注入给 Agent` opens agent invocation with selected snapshot.
 
-- [ ] **Step 4: Run targeted UI test**
+- [x] **Step 4: Run targeted UI test**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "channel context panel"
@@ -344,7 +344,7 @@ npm test -- src/App.channelSuite.test.tsx -t "channel context panel"
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cognitive-os/src/components/ChannelContextPanel.tsx apps/cognitive-os/src/components/ChannelsView.tsx apps/cognitive-os/src/domain/workspaceNavigation.ts apps/cognitive-os/src/app/AppChannelsRoute.tsx apps/cognitive-os/src/App.channelSuite.test.tsx

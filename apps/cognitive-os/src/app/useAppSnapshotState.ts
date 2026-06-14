@@ -643,6 +643,8 @@ export function useAppSnapshotState() {
     connectorRemediationRecords,
     connectorRequests,
     connectorWorkerRuns,
+    contextSignals,
+    contextSnapshots,
     externalInformationScanRunRows,
     externalInformationSourceRows,
     externalScannerJobRows,

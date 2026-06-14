@@ -19,6 +19,7 @@ import type {
   ChannelThread,
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
+  ContextSignalProjection,
   IdeaRecord,
   KnowledgeCandidate,
   Signal,
@@ -1008,6 +1009,76 @@ describe('App channel collaboration suite', () => {
     const roleMenu = within(discussionAi).getByRole('menu', { name: '讨论群可加入的 AI' });
     await userEvent.click(within(roleMenu).getByRole('menuitem', { name: '数据分析师 Agent' }));
     expect(within(discussionAi).getByText('数据分析师 Agent')).toBeTruthy();
+  });
+
+  it('opens a channel context panel with topic subscriptions and source-linked signals', async () => {
+    const contextSignals: ContextSignalProjection[] = [
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:00:00.000Z',
+        id: 'context-signal-payment-jira',
+        idempotencyKey: 'context-signal-payment-jira',
+        metadata: {
+          importance: 'critical',
+          source: 'jira',
+          sourceUrl: 'https://jira.example.com/browse/PAY-100',
+          topicName: '支付重构',
+        },
+        severity: 'critical',
+        sourceRefs: ['channel:channel-sales', 'jira:PAY-100'],
+        status: 'received',
+        summary: 'Jira 风险显示支付超时影响 B2C 结算。',
+        title: '支付重构 Jira 风险',
+      },
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:05:00.000Z',
+        id: 'context-signal-payment-github',
+        idempotencyKey: 'context-signal-payment-github',
+        metadata: {
+          importance: 'high',
+          source: 'github',
+          sourceUrl: 'https://github.example.com/payment/pull/77',
+          topicName: '支付重构',
+        },
+        severity: 'warning',
+        sourceRefs: ['channel:channel-sales', 'github:payment/pull/77'],
+        status: 'received',
+        summary: 'GitHub PR 正在调整支付网关重试策略。',
+        title: '支付网关重试策略 PR',
+      },
+      {
+        actorId: 'member-executive',
+        channelId: 'channel-executive',
+        createdAt: '2026-06-14T09:10:00.000Z',
+        id: 'context-signal-hidden',
+        idempotencyKey: 'context-signal-hidden',
+        metadata: {
+          source: 'scan',
+          topicName: '高管私有扫描',
+        },
+        severity: 'info',
+        sourceRefs: ['channel:channel-executive', 'scan:private'],
+        status: 'received',
+        summary: '不应显示到销售频道。',
+        title: '高管私有扫描',
+      },
+    ];
+
+    await renderChannelSuiteApp({ contextSignals });
+
+    expect(screen.getByRole('button', { name: /频道上下文/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /频道上下文/ }));
+
+    const contextPanel = await screen.findByRole('region', { name: '频道上下文' });
+    expect(within(contextPanel).getByText('支付重构')).toBeTruthy();
+    expect(within(contextPanel).getAllByText(/Jira/).length).toBeGreaterThan(0);
+    expect(within(contextPanel).getAllByText(/GitHub/).length).toBeGreaterThan(0);
+    expect(within(contextPanel).getByRole('button', { name: '新建订阅' })).toBeTruthy();
+    expect(within(contextPanel).getByRole('button', { name: '管理主题' })).toBeTruthy();
+    expect(within(contextPanel).queryByText('高管私有扫描')).toBeNull();
   });
 
   it('opens channel documents through a channel-scoped directory and supports maximized editing', async () => {
