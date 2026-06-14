@@ -164,6 +164,18 @@ const workflowBuilderHolidayCalendarOptions: Array<{ label: string; value: Workf
   { label: workflowBuilderHolidayCalendarLabels.cn_fixed_holidays, value: 'cn_fixed_holidays' },
   { label: workflowBuilderHolidayCalendarLabels.us_fixed_holidays, value: 'us_fixed_holidays' },
 ];
+const workflowBuilderDefaultNestedBranch = {
+  condition: {
+    operator: 'equals' as const,
+    value: 'yes',
+    variableRef: 'approval.required',
+  },
+  elseStepLabels: ['直接发送高优先级提醒'],
+  id: 'nested-branch-approval',
+  label: '判断是否需要负责人确认',
+  parentPath: 'then' as const,
+  thenStepLabels: ['请求负责人确认'],
+};
 
 const workflowBuilderScheduleWeekdays = [
   { label: '周日', value: 0 },
@@ -474,6 +486,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
   const [workflowBranchConditionValue, setWorkflowBranchConditionValue] = useState('P0');
+  const [workflowBranchNestedEnabled, setWorkflowBranchNestedEnabled] = useState(false);
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
   const [selectedWorkflowEvaluationRunId, setSelectedWorkflowEvaluationRunId] = useState<string | null>(null);
@@ -895,6 +908,7 @@ export function SlackWorkflowBuilderWorkspace({
     const branchLabel = '判断高优先级';
     const thenLabel = `${branchLabel}：命中`;
     const elseLabel = `${branchLabel}：否则`;
+    const nestedBranches = workflowBranchNestedEnabled ? [workflowBuilderDefaultNestedBranch] : undefined;
     const detail: ChannelWorkflowStepDetail = {
       config: {
         conditionBranch: {
@@ -904,6 +918,7 @@ export function SlackWorkflowBuilderWorkspace({
             variableRef: 'trigger.priority',
           },
           elseStepLabels: [elseLabel],
+          ...(nestedBranches ? { nestedBranches } : {}),
           thenStepLabels: [thenLabel],
         },
         permissionScope: [channelRef],
@@ -918,6 +933,13 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderStepDetails((current) => [...current, detail]);
     setActiveWorkflowBuilderModal(null);
   };
+
+  const workflowNestedBranchGraphs = workflowBuilderStepDetails.flatMap((step) =>
+    (step.config.conditionBranch?.nestedBranches ?? []).map((branch) => ({
+      branch,
+      rootLabel: step.label,
+    })),
+  );
 
   const appendSendMessageVariable = (variable: string) => {
     setSendMessageBody((current) => `${current}{{${variable}}}`);
@@ -2590,6 +2612,24 @@ export function SlackWorkflowBuilderWorkspace({
                   <small>条件不满足时继续。</small>
                 </div>
               </section>
+              <section className="slack-workflow-detail-card">
+                <span>嵌套分支图</span>
+                <label className="slack-workflow-checkbox-row">
+                  <input
+                    aria-label="在命中路径添加嵌套分支"
+                    checked={workflowBranchNestedEnabled}
+                    onChange={(event) => setWorkflowBranchNestedEnabled(event.target.checked)}
+                    type="checkbox"
+                  />
+                  <span>在命中路径添加嵌套分支</span>
+                </label>
+                {workflowBranchNestedEnabled ? (
+                  <div className="slack-workflow-branch-graph-preview">
+                    <strong>{workflowBuilderDefaultNestedBranch.label}</strong>
+                    <small>当 approval.required 等于 yes 时进入请求确认路径，否则直接继续。</small>
+                  </div>
+                ) : null}
+              </section>
             </div>
             <footer className="slack-workflow-detail-footer">
               <button
@@ -2841,6 +2881,23 @@ export function SlackWorkflowBuilderWorkspace({
                   </li>
                 ))}
               </ol>
+              {workflowNestedBranchGraphs.length > 0 ? (
+                <div className="slack-workflow-branch-graph" aria-label="嵌套分支图">
+                  <span>嵌套分支图</span>
+                  {workflowNestedBranchGraphs.map(({ branch, rootLabel }) => (
+                    <div className="slack-workflow-branch-graph-node" key={`${rootLabel}-${branch.id}`}>
+                      <strong>{rootLabel}</strong>
+                      <small>命中路径</small>
+                      <div>
+                        <strong>{branch.label}</strong>
+                        <small>
+                          {branch.condition.variableRef} {branch.condition.operator} {branch.condition.value}
+                        </small>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {workflowBuilderSaveStatus && (
                 <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
               )}

@@ -471,8 +471,13 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(branchConfig).getByText('Only continue if')).toBeTruthy();
     await userEvent.clear(within(branchConfig).getByRole('textbox', { name: '条件值' }));
     await userEvent.type(within(branchConfig).getByRole('textbox', { name: '条件值' }), 'P0');
+    expect(within(branchConfig).getByText('嵌套分支图')).toBeTruthy();
+    await userEvent.click(within(branchConfig).getByLabelText('在命中路径添加嵌套分支'));
+    expect(within(branchConfig).getByText('判断是否需要负责人确认')).toBeTruthy();
     await userEvent.click(within(branchConfig).getByRole('button', { name: '保存分支' }));
-    expect(within(builderWorkspace).getByText('判断高优先级')).toBeTruthy();
+    expect(within(builderWorkspace).getAllByText('判断高优先级').length).toBeGreaterThan(0);
+    const branchGraph = within(builderWorkspace).getByLabelText('嵌套分支图');
+    expect(within(branchGraph).getByText('判断是否需要负责人确认')).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
@@ -489,6 +494,20 @@ describe('App Slack workflow builder and huddle integration', () => {
                   variableRef: 'trigger.priority',
                 },
                 elseStepLabels: ['判断高优先级：否则'],
+                nestedBranches: [
+                  {
+                    condition: {
+                      operator: 'equals',
+                      value: 'yes',
+                      variableRef: 'approval.required',
+                    },
+                    elseStepLabels: ['直接发送高优先级提醒'],
+                    id: 'nested-branch-approval',
+                    label: '判断是否需要负责人确认',
+                    parentPath: 'then',
+                    thenStepLabels: ['请求负责人确认'],
+                  },
+                ],
                 thenStepLabels: ['判断高优先级：命中'],
               },
               sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],

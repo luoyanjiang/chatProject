@@ -74,6 +74,7 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
   'agent_management_submission',
 ]);
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
+const workflowConditionBranchPaths = ['then', 'else'] as const;
 const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = [
   'once',
   'hourly',
@@ -187,6 +188,9 @@ const isWorkflowCheckpointDecision = (value: unknown): value is (typeof workflow
 
 const isWorkflowConditionOperator = (value: unknown): value is (typeof workflowConditionOperators)[number] =>
   typeof value === 'string' && workflowConditionOperators.includes(value as (typeof workflowConditionOperators)[number]);
+
+const isWorkflowConditionBranchPath = (value: unknown): value is (typeof workflowConditionBranchPaths)[number] =>
+  typeof value === 'string' && workflowConditionBranchPaths.includes(value as (typeof workflowConditionBranchPaths)[number]);
 
 const isWorkflowOutputRouteTarget = (value: unknown): value is (typeof workflowOutputRouteTargets)[number] =>
   typeof value === 'string' &&
@@ -835,6 +839,68 @@ const normalizeWorkflowExternalActionConfig = (
     : undefined;
 };
 
+const normalizeWorkflowConditionRule = (
+  value: unknown,
+): NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>['condition'] | undefined => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const variableRef = toTrimmedString(candidate.variableRef);
+
+  if (!variableRef || !isWorkflowConditionOperator(candidate.operator)) {
+    return undefined;
+  }
+
+  const valueRef = toTrimmedString(candidate.value);
+
+  return {
+    operator: candidate.operator,
+    ...(valueRef ? { value: valueRef } : {}),
+    variableRef,
+  };
+};
+
+const normalizeWorkflowNestedConditionBranches = (
+  value: unknown,
+  depth = 0,
+): NonNullable<ChannelWorkflowStepDetail['config']['conditionBranch']>['nestedBranches'] => {
+  if (!Array.isArray(value) || depth > 4) {
+    return undefined;
+  }
+
+  const branches = value.flatMap((item) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as Record<string, unknown>;
+    const condition = normalizeWorkflowConditionRule(candidate.condition);
+    const elseStepLabels = toStringArray(candidate.elseStepLabels);
+    const id = toTrimmedString(candidate.id);
+    const label = toTrimmedString(candidate.label);
+    const thenStepLabels = toStringArray(candidate.thenStepLabels);
+    const children = normalizeWorkflowNestedConditionBranches(candidate.children, depth + 1);
+
+    return id && label && isWorkflowConditionBranchPath(candidate.parentPath) && condition && thenStepLabels.length > 0
+      ? [
+          {
+            ...(children && children.length > 0 ? { children } : {}),
+            condition,
+            ...(elseStepLabels.length > 0 ? { elseStepLabels } : {}),
+            id,
+            label,
+            parentPath: candidate.parentPath,
+            thenStepLabels,
+          },
+        ]
+      : [];
+  });
+
+  return branches.length > 0 ? branches : undefined;
+};
+
 const normalizeWorkflowConditionBranchConfig = (
   value: unknown,
 ): ChannelWorkflowStepDetail['config']['conditionBranch'] => {
@@ -843,27 +909,19 @@ const normalizeWorkflowConditionBranchConfig = (
   }
 
   const candidate = value as Record<string, unknown>;
-  const conditionCandidate =
-    candidate.condition && typeof candidate.condition === 'object'
-      ? (candidate.condition as Record<string, unknown>)
-      : {};
-  const variableRef = toTrimmedString(conditionCandidate.variableRef);
+  const condition = normalizeWorkflowConditionRule(candidate.condition);
   const thenStepLabels = toStringArray(candidate.thenStepLabels);
   const elseStepLabels = toStringArray(candidate.elseStepLabels);
+  const nestedBranches = normalizeWorkflowNestedConditionBranches(candidate.nestedBranches);
 
-  if (!variableRef || !isWorkflowConditionOperator(conditionCandidate.operator) || thenStepLabels.length === 0) {
+  if (!condition || thenStepLabels.length === 0) {
     return undefined;
   }
 
-  const valueRef = toTrimmedString(conditionCandidate.value);
-
   return {
-    condition: {
-      operator: conditionCandidate.operator,
-      ...(valueRef ? { value: valueRef } : {}),
-      variableRef,
-    },
+    condition,
     ...(elseStepLabels.length > 0 ? { elseStepLabels } : {}),
+    ...(nestedBranches && nestedBranches.length > 0 ? { nestedBranches } : {}),
     thenStepLabels,
   };
 };
