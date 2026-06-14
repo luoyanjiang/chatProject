@@ -396,12 +396,38 @@ const normalizeWorkflowScheduleHolidayCalendar = (value: unknown) =>
     ? (value as ChannelWorkflowHolidayCalendar)
     : undefined;
 
-const isWorkflowScheduleHoliday = (schedule: ChannelWorkflowScheduleConfig, scheduledAt: Date) => {
-  const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(schedule.holidayCalendar);
+const normalizeWorkflowScheduleHolidayCalendarSourceRef = (value: unknown) => {
+  const ref = toTrimmedString(value);
 
-  return holidayCalendar
-    ? workflowFixedHolidayMonthDays[holidayCalendar].includes(scheduledAt.toISOString().slice(5, 10))
-    : false;
+  return ref && ref.length <= 160 ? ref : undefined;
+};
+
+type ChannelWorkflowScheduleDueOptions = {
+  holidayCalendarDates?: Record<string, unknown>;
+};
+
+const normalizeWorkflowScheduleExternalHolidayDates = (value: unknown) =>
+  new Set(normalizeWorkflowScheduleSkipDates(value) ?? []);
+
+const isWorkflowScheduleHoliday = (
+  schedule: ChannelWorkflowScheduleConfig,
+  scheduledAt: Date,
+  options: ChannelWorkflowScheduleDueOptions = {},
+) => {
+  const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(schedule.holidayCalendar);
+  const scheduledDate = scheduledAt.toISOString().slice(0, 10);
+
+  if (holidayCalendar && workflowFixedHolidayMonthDays[holidayCalendar].includes(scheduledDate.slice(5, 10))) {
+    return true;
+  }
+
+  if (!schedule.holidayCalendarSourceRef) {
+    return false;
+  }
+
+  return normalizeWorkflowScheduleExternalHolidayDates(
+    options.holidayCalendarDates?.[schedule.holidayCalendarSourceRef],
+  ).has(scheduledDate);
 };
 
 export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelWorkflowScheduleConfig | undefined => {
@@ -415,6 +441,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     endAt?: unknown;
     frequency?: unknown;
     holidayCalendar?: unknown;
+    holidayCalendarSourceRef?: unknown;
     interval?: unknown;
     occurrenceCount?: unknown;
     skipDates?: unknown;
@@ -442,6 +469,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
   const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
   const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(candidate.holidayCalendar);
+  const holidayCalendarSourceRef = normalizeWorkflowScheduleHolidayCalendarSourceRef(candidate.holidayCalendarSourceRef);
   const occurrenceCount = normalizeScheduleOccurrenceCount(candidate.occurrenceCount);
   const skipDates = normalizeWorkflowScheduleSkipDates(candidate.skipDates);
   const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
@@ -452,6 +480,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     ...(endAt && endAt.getTime() >= startAt.getTime() ? { endAt: endAt.toISOString() } : {}),
     frequency,
     ...(holidayCalendar ? { holidayCalendar } : {}),
+    ...(holidayCalendarSourceRef ? { holidayCalendarSourceRef } : {}),
     interval: normalizeScheduleInterval(candidate.interval),
     ...(occurrenceCount && frequency !== 'cron' ? { occurrenceCount } : {}),
     ...(skipDates && skipDates.length > 0 ? { skipDates } : {}),
@@ -464,6 +493,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
 export const isChannelWorkflowScheduleDue = (
   schedule: ChannelWorkflowScheduleConfig | undefined,
   scheduledAtValue: string,
+  options: ChannelWorkflowScheduleDueOptions = {},
 ) => {
   if (!schedule) {
     return false;
@@ -485,7 +515,7 @@ export const isChannelWorkflowScheduleDue = (
     return false;
   }
 
-  if (isWorkflowScheduleHoliday(schedule, scheduledAt)) {
+  if (isWorkflowScheduleHoliday(schedule, scheduledAt, options)) {
     return false;
   }
 
@@ -1330,6 +1360,9 @@ export function buildChannelWorkflowDraftSave({
             scheduleFrequency: normalizedSchedule.frequency,
             ...(normalizedSchedule.holidayCalendar
               ? { scheduleHolidayCalendar: normalizedSchedule.holidayCalendar }
+              : {}),
+            ...(normalizedSchedule.holidayCalendarSourceRef
+              ? { scheduleHolidayCalendarSourceRef: normalizedSchedule.holidayCalendarSourceRef }
               : {}),
             ...(normalizedSchedule.occurrenceCount
               ? { scheduleOccurrenceCount: normalizedSchedule.occurrenceCount }

@@ -279,6 +279,7 @@ export interface ChannelWorkflowScheduleConfig {
   endAt?: string;
   frequency: ChannelWorkflowScheduleFrequency;
   holidayCalendar?: ChannelWorkflowHolidayCalendar;
+  holidayCalendarSourceRef?: string;
   interval: number;
   occurrenceCount?: number;
   skipDates?: string[];

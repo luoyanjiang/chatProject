@@ -14496,6 +14496,93 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
   });
 
+  it('skips scheduled Workflow Builder runs when the scheduler provides external holiday calendar dates', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T11:00:00.000Z');
+    let currentTime = '2026-06-12T11:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-external-holiday-calendar': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-external-holiday-calendar/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        schedule: {
+          frequency: 'daily',
+          holidayCalendarSourceRef: 'external-calendar:company-cn',
+          interval: 1,
+          startAt: '2026-06-12T11:10:00.000Z',
+          timezone: 'Asia/Shanghai',
+        },
+        status: 'published',
+        steps: ['筛选频道消息', '写入审批队列'],
+        trigger: '按时间表',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T11:10:00.000Z';
+    const holidayScheduleResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-external-holiday-calendar/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        holidayCalendarDates: {
+          'external-calendar:company-cn': ['2026-06-12'],
+        },
+        scheduledAt: '2026-06-12T11:10:00.000Z',
+      }),
+    );
+    const holidayPayload = await readJson<{
+      auditEvent: AuditEvent;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(holidayScheduleResponse);
+    const persistedAfterHoliday = await store.getSnapshot('ws-channel-workflow-external-holiday-calendar');
+
+    expect(holidayScheduleResponse.status).toBe(200);
+    expect(holidayPayload.runs).toEqual([]);
+    expect(holidayPayload.auditEvent.metadata).toMatchObject({
+      dueDraftIds: [],
+      holidayCalendarSourceRefs: ['external-calendar:company-cn'],
+      scheduledAt: '2026-06-12T11:10:00.000Z',
+      scheduledRunIds: [],
+      skippedHolidayDraftIds: [draftPayload.draft.id],
+    });
+    expect(holidayPayload.snapshot.channelWorkflowRuns).toHaveLength(0);
+    expect(persistedAfterHoliday.channelWorkflowRuns).toHaveLength(0);
+
+    currentTime = '2026-06-13T11:10:00.000Z';
+    const nextScheduleResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-external-holiday-calendar/channel-workflows/run-scheduled', {
+        actorId: 'workflow-scheduler',
+        holidayCalendarDates: {
+          'external-calendar:company-cn': ['2026-06-12'],
+        },
+        scheduledAt: '2026-06-13T11:10:00.000Z',
+      }),
+    );
+    const nextPayload = await readJson<{
+      auditEvent: AuditEvent;
+      runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(nextScheduleResponse);
+
+    expect(nextScheduleResponse.status).toBe(200);
+    expect(nextPayload.runs).toHaveLength(1);
+    expect(nextPayload.auditEvent.metadata).toMatchObject({
+      dueDraftIds: [draftPayload.draft.id],
+      holidayCalendarSourceRefs: ['external-calendar:company-cn'],
+      scheduledAt: '2026-06-13T11:10:00.000Z',
+      scheduledRunIds: [nextPayload.runs[0].id],
+      skippedHolidayDraftIds: [],
+    });
+  });
+
   it('executes scheduled Workflow Builder send-message steps when the scheduler tick is due', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T12:00:00.000Z');
     let currentTime = '2026-06-12T12:05:00.000Z';

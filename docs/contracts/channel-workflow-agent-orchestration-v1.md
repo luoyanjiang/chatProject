@@ -330,6 +330,9 @@ Request:
 {
   "actorId": "workflow-scheduler",
   "scheduledAt": "2026-06-12T11:10:00.000Z",
+  "holidayCalendarDates": {
+    "external-calendar:company-cn": ["2026-06-12"]
+  },
   "inputVariables": {
     "trigger.priority": "P0"
   }
@@ -346,6 +349,7 @@ Schedule config persisted on `ChannelWorkflowDraft`:
     "endAt": "2026-06-14T11:10:00.000Z",
     "frequency": "monthly",
     "holidayCalendar": "cn_fixed_holidays",
+    "holidayCalendarSourceRef": "external-calendar:company-cn",
     "interval": 1,
     "occurrenceCount": 3,
     "skipDates": ["2026-07-03"],
@@ -375,8 +379,9 @@ Rules:
 
 - The scheduler executes only `published` Workflow Builder drafts whose trigger is `按时间表` and whose persisted `schedule` is due for the incoming `scheduledAt` tick.
 - A draft without schedule config is not due. This keeps the worker boundary deterministic and prevents legacy time-based labels from running accidentally.
-- v1 supports Slack-aligned lightweight scheduled trigger cadences: `once`, `hourly`, `daily`, `weekly`, `monthly`, and `yearly` with `interval`, ISO `startAt`, optional `endAt`, optional `occurrenceCount`, optional `daysOfWeek` for weekly/monthly day selection, optional `weekOfMonth` for monthly rules, optional `skipDates` for local exception-date governance, and optional `holidayCalendar` fixed-date holiday rule sets. Supported v1 holiday calendars are `cn_fixed_holidays` and `us_fixed_holidays`; they are deterministic fixed-date skip rules, not a full statutory make-up-workday calendar. `daysOfWeek` and `weekOfMonth` are SignalHub's numeric projection of Slack's `on_days` and `on_week_num`. `endAt` and `occurrenceCount` are SignalHub's camelCase projection of Slack's scheduled trigger stop boundaries.
-- v1 also supports `frequency: "cron"` with a five-field `cronExpression` in the order minute, hour, day-of-month, month, day-of-week. The parser supports `*`, numeric values, comma lists, numeric ranges, and step syntax such as `*/15`; all five fields must match the incoming UTC `scheduledAt` tick. `startAt`, optional `endAt`, optional `skipDates`, and optional `holidayCalendar` still gate cron schedules. `occurrenceCount`, `daysOfWeek`, and `weekOfMonth` are not persisted for cron schedules in v1.
+- v1 supports Slack-aligned lightweight scheduled trigger cadences: `once`, `hourly`, `daily`, `weekly`, `monthly`, and `yearly` with `interval`, ISO `startAt`, optional `endAt`, optional `occurrenceCount`, optional `daysOfWeek` for weekly/monthly day selection, optional `weekOfMonth` for monthly rules, optional `skipDates` for local exception-date governance, optional `holidayCalendar` fixed-date holiday rule sets, and optional `holidayCalendarSourceRef` for an externally resolved holiday calendar. Supported v1 fixed calendars are `cn_fixed_holidays` and `us_fixed_holidays`; they are deterministic fixed-date skip rules, not a full statutory make-up-workday calendar. `daysOfWeek` and `weekOfMonth` are SignalHub's numeric projection of Slack's `on_days` and `on_week_num`. `endAt` and `occurrenceCount` are SignalHub's camelCase projection of Slack's scheduled trigger stop boundaries.
+- v1 also supports `frequency: "cron"` with a five-field `cronExpression` in the order minute, hour, day-of-month, month, day-of-week. The parser supports `*`, numeric values, comma lists, numeric ranges, and step syntax such as `*/15`; all five fields must match the incoming UTC `scheduledAt` tick. `startAt`, optional `endAt`, optional `skipDates`, optional `holidayCalendar`, and optional scheduler-supplied `holidayCalendarDates` for the draft's `holidayCalendarSourceRef` still gate cron schedules. `occurrenceCount`, `daysOfWeek`, and `weekOfMonth` are not persisted for cron schedules in v1.
+- `holidayCalendarSourceRef` is a SignalHub-local reference to an external calendar source, not a stored copy of that calendar. The scheduler may pass `holidayCalendarDates` as a map of source ref to ISO dates for the current evaluation window; matching dates skip due runs and are recorded in batch audit metadata as `holidayCalendarSourceRefs` and `skippedHolidayDraftIds`.
 - `timezone` is stored for UI and external scheduler coordination; non-cron due checks compare the saved ISO minute for hourly runs and the saved ISO time of day for daily, weekly, monthly, and yearly runs.
 - Due scheduled runs execute the same supported step effects as manual run creation: `send_message` creates channel messages with workflow source refs, and standalone connector `external_action_request` steps create queued external receipts and keep the run waiting for receipt.
 - Each scheduled tick writes a `channel-workflow-schedule:{draftId}:{scheduledAt}` source ref to created runs.
