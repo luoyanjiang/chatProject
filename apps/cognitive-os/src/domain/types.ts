@@ -333,6 +333,28 @@ export interface ChannelWorkflowScheduleConfig {
   weekOfMonth?: number;
 }
 
+export type ChannelWorkflowScopeKind = 'personal' | 'channel' | 'public';
+export type ChannelWorkflowScopeVisibility = 'private' | 'channel' | 'workspace';
+export type ChannelWorkflowScopeApprovalRole = 'self' | 'channel_admin' | 'super_admin';
+export type ChannelWorkflowApprovalStatus = 'not_required' | 'pending' | 'approved' | 'rejected';
+
+export interface ChannelWorkflowScope {
+  approvalRequired: boolean;
+  channelIds: string[];
+  kind: ChannelWorkflowScopeKind;
+  label: string;
+  requiredApproverRole: ChannelWorkflowScopeApprovalRole;
+  visibility: ChannelWorkflowScopeVisibility;
+}
+
+export interface ChannelWorkflowApprovalState {
+  decidedAt?: string;
+  decidedBy?: string;
+  requestedAt?: string;
+  requiredApproverRole: ChannelWorkflowScopeApprovalRole;
+  status: ChannelWorkflowApprovalStatus;
+}
+
 export interface ChannelWorkflowDraft {
   id: string;
   channelId: string;
@@ -341,6 +363,8 @@ export interface ChannelWorkflowDraft {
   schedule?: ChannelWorkflowScheduleConfig;
   steps: string[];
   stepDetails?: ChannelWorkflowStepDetail[];
+  scope?: ChannelWorkflowScope;
+  approval?: ChannelWorkflowApprovalState;
   status: 'draft' | 'published' | 'disabled' | 'archived';
   sourceRefs: string[];
   actorId: string;

@@ -876,6 +876,7 @@ export interface CognitiveOsBackendCommandApi {
     input: {
       actorId: string;
       schedule?: ChannelWorkflowScheduleConfig;
+      scope?: ChannelWorkflowDraft['scope'];
       sourceRefs?: string[];
       status?: ChannelWorkflowDraft['status'];
       stepDetails?: ChannelWorkflowStepDetail[];

@@ -91,6 +91,16 @@ export const channels: Channel[] = [
     members: 6,
     summary: '推进用户体验专项的需求澄清、交付协作、效果评估和复盘学习。',
   },
+  {
+    id: 'channel-personal-member-sales-owner',
+    name: '个人频道',
+    type: '部门型',
+    status: 'Active',
+    aiMode: '响应',
+    members: 1,
+    summary: '个人工作区频道，用于私有提醒、个人 workflow 和仅本人可见的上下文整理。',
+    visibility: 'private',
+  },
 ];
 
 export const channelMembers: ChannelMember[] = [
@@ -100,6 +110,15 @@ export const channelMembers: ChannelMember[] = [
     name: '销售负责人',
     kind: 'human',
     role: '频道创建者',
+    presence: 'online',
+    isAdmin: true,
+  },
+  {
+    id: 'member-personal-sales-owner',
+    channelId: 'channel-personal-member-sales-owner',
+    name: '销售负责人',
+    kind: 'human',
+    role: '个人频道所有者',
     presence: 'online',
     isAdmin: true,
   },

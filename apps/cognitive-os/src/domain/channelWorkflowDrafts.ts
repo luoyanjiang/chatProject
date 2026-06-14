@@ -3,6 +3,7 @@ import type {
   Channel,
   ChannelMember,
   ChannelWorkflowDraft,
+  ChannelWorkflowApprovalState,
   ChannelWorkflowFormAnswer,
   ChannelWorkflowFormResponse,
   ChannelWorkflowContextScope,
@@ -12,6 +13,8 @@ import type {
   ChannelWorkflowRunStep,
   ChannelWorkflowHolidayCalendar,
   ChannelWorkflowScheduleConfig,
+  ChannelWorkflowScope,
+  ChannelWorkflowScopeKind,
   ChannelWorkflowStepDetail,
   RiskLevel,
 } from './types';
@@ -86,6 +89,7 @@ const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] 
   'cron',
 ];
 const workflowHolidayCalendars: ChannelWorkflowHolidayCalendar[] = ['cn_fixed_holidays', 'us_fixed_holidays'];
+const workflowScopeKinds: ChannelWorkflowScopeKind[] = ['personal', 'channel', 'public'];
 const workflowFixedHolidayMonthDays: Record<ChannelWorkflowHolidayCalendar, string[]> = {
   cn_fixed_holidays: ['01-01', '05-01', '10-01'],
   us_fixed_holidays: ['01-01', '07-04', '12-25'],
@@ -180,6 +184,9 @@ const isWorkflowFormQuestionType = (value: unknown): value is (typeof workflowFo
 const isWorkflowRiskLevel = (value: unknown): value is RiskLevel =>
   typeof value === 'string' && workflowRiskLevels.includes(value as RiskLevel);
 
+const isWorkflowScopeKind = (value: unknown): value is ChannelWorkflowScopeKind =>
+  typeof value === 'string' && workflowScopeKinds.includes(value as ChannelWorkflowScopeKind);
+
 const isWorkflowAgentSource = (value: unknown): value is (typeof workflowAgentSources)[number] =>
   typeof value === 'string' && workflowAgentSources.includes(value as (typeof workflowAgentSources)[number]);
 
@@ -209,6 +216,136 @@ const toStringArray = (value: unknown) =>
     : [];
 
 const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const personalWorkflowChannelRef = (actorId: string) => `personal-channel:${actorId}`;
+
+const normalizeWorkflowScopeKind = (scope: unknown): ChannelWorkflowScopeKind => {
+  if (typeof scope === 'object' && scope !== null && isWorkflowScopeKind((scope as { kind?: unknown }).kind)) {
+    return (scope as { kind: ChannelWorkflowScopeKind }).kind;
+  }
+
+  return 'channel';
+};
+
+const normalizeWorkflowScopeChannelIds = ({
+  actor,
+  channel,
+  kind,
+  scope,
+}: {
+  actor: ChannelMember;
+  channel: Channel;
+  kind: ChannelWorkflowScopeKind;
+  scope: unknown;
+}) => {
+  if (kind === 'personal') {
+    return [personalWorkflowChannelRef(actor.id)];
+  }
+
+  const requestedChannelIds =
+    typeof scope === 'object' && scope !== null
+      ? toStringArray((scope as { channelIds?: unknown }).channelIds)
+      : [];
+
+  if (kind === 'public') {
+    return requestedChannelIds.length > 0 ? requestedChannelIds : [channel.id];
+  }
+
+  return [channel.id];
+};
+
+export function normalizeChannelWorkflowScope({
+  actor,
+  channel,
+  scope,
+}: {
+  actor: ChannelMember;
+  channel: Channel;
+  scope?: unknown;
+}): ChannelWorkflowScope {
+  const kind = normalizeWorkflowScopeKind(scope);
+  const channelIds = normalizeWorkflowScopeChannelIds({ actor, channel, kind, scope });
+
+  if (kind === 'personal') {
+    return {
+      approvalRequired: false,
+      channelIds,
+      kind,
+      label: '个人频道内私有工作流',
+      requiredApproverRole: 'self',
+      visibility: 'private',
+    };
+  }
+
+  if (kind === 'public') {
+    return {
+      approvalRequired: true,
+      channelIds,
+      kind,
+      label: channelIds.length > 1 ? '跨频道公开工作流' : '公开工作流',
+      requiredApproverRole: 'super_admin',
+      visibility: 'workspace',
+    };
+  }
+
+  return {
+    approvalRequired: true,
+    channelIds,
+    kind,
+    label: `${channel.name} 频道内工作流`,
+    requiredApproverRole: 'channel_admin',
+    visibility: 'channel',
+  };
+}
+
+const buildWorkflowApprovalState = ({
+  actor,
+  existingApproval,
+  now,
+  requestedStatus,
+  scope,
+}: {
+  actor: ChannelMember;
+  existingApproval?: ChannelWorkflowApprovalState;
+  now: string;
+  requestedStatus: ChannelWorkflowDraft['status'];
+  scope: ChannelWorkflowScope;
+}): ChannelWorkflowApprovalState => {
+  if (requestedStatus !== 'published') {
+    return (
+      existingApproval ?? {
+        requiredApproverRole: scope.requiredApproverRole,
+        status: 'not_required',
+      }
+    );
+  }
+
+  if (!scope.approvalRequired) {
+    return {
+      requiredApproverRole: scope.requiredApproverRole,
+      status: 'not_required',
+    };
+  }
+
+  if (scope.requiredApproverRole === 'channel_admin' && actor.isAdmin) {
+    return {
+      decidedAt: now,
+      decidedBy: actor.id,
+      requestedAt: now,
+      requiredApproverRole: scope.requiredApproverRole,
+      status: 'approved',
+    };
+  }
+
+  return {
+    requestedAt: now,
+    requiredApproverRole: scope.requiredApproverRole,
+    status: 'pending',
+  };
+};
+
+export const isChannelWorkflowDraftRunnable = (draft: Pick<ChannelWorkflowDraft, 'approval' | 'status'>) =>
+  draft.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
 
 const parseValidDate = (value: string) => {
   const date = new Date(value);
@@ -1347,6 +1484,7 @@ export function buildChannelWorkflowDraftSave({
   existingDrafts,
   now = new Date(0).toISOString(),
   schedule,
+  scope,
   sourceRefs: inputSourceRefs = [],
   status,
   stepDetails,
@@ -1359,6 +1497,7 @@ export function buildChannelWorkflowDraftSave({
   existingDrafts: ChannelWorkflowDraft[];
   now?: string;
   schedule?: ChannelWorkflowScheduleConfig;
+  scope?: unknown;
   sourceRefs?: string[];
   status?: ChannelWorkflowDraft['status'];
   stepDetails?: ChannelWorkflowStepDetail[];
@@ -1392,14 +1531,26 @@ export function buildChannelWorkflowDraftSave({
   ]);
   const normalizedStatus: ChannelWorkflowDraft['status'] =
     status && allowedDraftStatuses.has(status) ? status : 'draft';
+  const normalizedScope = normalizeChannelWorkflowScope({ actor, channel, scope });
+  const approval = buildWorkflowApprovalState({
+    actor,
+    existingApproval: existingDraft?.approval,
+    now,
+    requestedStatus: normalizedStatus,
+    scope: normalizedScope,
+  });
+  const effectiveStatus: ChannelWorkflowDraft['status'] =
+    normalizedStatus === 'published' && approval.status === 'pending' ? 'draft' : normalizedStatus;
   const draft: ChannelWorkflowDraft = {
     id: draftId,
+    approval,
     actorId: actor.id,
     channelId: channel.id,
     createdAt: existingDraft?.createdAt ?? now,
     sourceRefs,
     ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
-    status: normalizedStatus,
+    scope: normalizedScope,
+    status: effectiveStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
     title: normalizedTitle,
@@ -1414,7 +1565,18 @@ export function buildChannelWorkflowDraftSave({
     metadata: {
       sourceRefs,
       ...(formTitles.length > 0 ? { formTitles } : {}),
-      ...(normalizedStatus === 'published' ? { publishReview: 'submitted' } : {}),
+      publishReview:
+        normalizedStatus === 'published'
+          ? approval.status === 'pending'
+            ? 'pending'
+            : approval.status === 'not_required'
+              ? 'not_required'
+              : 'approved'
+          : 'not_submitted',
+      requiredApproverRole: normalizedScope.requiredApproverRole,
+      workflowScopeChannelIds: normalizedScope.channelIds,
+      workflowScopeKind: normalizedScope.kind,
+      workflowScopeVisibility: normalizedScope.visibility,
       ...(normalizedSchedule
         ? {
             ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),
@@ -1438,7 +1600,7 @@ export function buildChannelWorkflowDraftSave({
             ...(normalizedSchedule.weekOfMonth ? { scheduleWeekOfMonth: normalizedSchedule.weekOfMonth } : {}),
           }
         : {}),
-      status: normalizedStatus,
+      status: effectiveStatus,
       stepDetailCount: normalizedStepDetails.length,
       stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
       stepCount: normalizedSteps.length,

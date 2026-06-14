@@ -12226,6 +12226,81 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('queues public workflow publish requests for super admin approval through the backend boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-public-workflow-scope-approval': snapshot,
+      },
+      now: () => '2026-06-14T09:25:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-public-workflow-scope-approval/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        scope: {
+          channelIds: ['channel-sales', 'channel-review'],
+          kind: 'public',
+        },
+        status: 'published',
+        steps: ['汇总多个频道消息', '向频道发送消息'],
+        title: '跨频道风险同步',
+        trigger: '消息发布',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { publishReview?: string; requiredApproverRole?: string; workflowScopeKind?: string } };
+      draft: {
+        approval?: { requiredApproverRole?: string; status?: string };
+        id: string;
+        scope?: { channelIds: string[]; kind: string; requiredApproverRole?: string };
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-public-workflow-scope-approval');
+    const approvalItem = persisted.workflowOutboxItems.find(
+      (item) => item.kind === 'human_approval' && item.sourceType === 'ChannelWorkflowDraft',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.status).toBe('draft');
+    expect(payload.draft.scope).toMatchObject({
+      channelIds: ['channel-sales', 'channel-review'],
+      kind: 'public',
+      requiredApproverRole: 'super_admin',
+    });
+    expect(payload.draft.approval).toMatchObject({
+      requiredApproverRole: 'super_admin',
+      status: 'pending',
+    });
+    expect(payload.auditEvent.metadata).toMatchObject({
+      publishReview: 'pending',
+      requiredApproverRole: 'super_admin',
+      workflowScopeKind: 'public',
+    });
+    expect(approvalItem).toMatchObject({
+      kind: 'human_approval',
+      sourceId: payload.draft.id,
+      sourceType: 'ChannelWorkflowDraft',
+      status: 'queued',
+      targetSystem: 'human-approval',
+    });
+    expect(approvalItem?.payload).toMatchObject({
+      channelIds: ['channel-sales', 'channel-review'],
+      operation: 'channel_workflow_publish',
+      requiredRole: 'super_admin',
+      targetId: payload.draft.id,
+      targetType: 'ChannelWorkflowDraft',
+      workflowScopeKind: 'public',
+    });
+    expect(payload.snapshot.workflowOutboxItems.find((item) => item.id === approvalItem?.id)).toEqual(approvalItem);
+  });
+
   it('preserves workflow generation source refs when saving generated drafts through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const store = new MemoryWorkspaceStore({
@@ -12866,16 +12941,21 @@ describe('cognitive os backend service', () => {
       }),
     );
     const payload = await readJson<{
-      auditEvent: { metadata?: { publishReview?: string; status?: string }; summary: string };
-      draft: { id: string; status: string };
+      auditEvent: { metadata?: { publishReview?: string; requiredApproverRole?: string; status?: string }; summary: string };
+      draft: { approval?: { requiredApproverRole?: string; status?: string }; id: string; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const persisted = await store.getSnapshot('ws-channel-workflow-publish-review');
 
     expect(response.status).toBe(200);
     expect(payload.draft.status).toBe('published');
+    expect(payload.draft.approval).toMatchObject({
+      requiredApproverRole: 'channel_admin',
+      status: 'approved',
+    });
     expect(payload.auditEvent.metadata).toMatchObject({
-      publishReview: 'submitted',
+      publishReview: 'approved',
+      requiredApproverRole: 'channel_admin',
       status: 'published',
     });
     expect(payload.auditEvent.summary).toContain('发布审核');

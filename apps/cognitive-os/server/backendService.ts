@@ -64,6 +64,7 @@ import type {
   Signal,
 } from '../src/domain/types';
 import {
+  createChannelWorkflowPublishApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
   enqueueWorkflowOutboxItems,
   runWorkflowOutboxWorkerBatch,
@@ -150,6 +151,7 @@ import {
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   buildPersonalAgentWorkflowDraftSave,
+  isChannelWorkflowDraftRunnable,
   isChannelWorkflowScheduleDue,
   normalizeChannelWorkflowStepDetails,
   type PersonalAgentWorkflowDraftNode,
@@ -1181,7 +1183,7 @@ const runChannelWorkflowEventTriggers = async ({
   const triggerSet = new Set(uniqueStrings([trigger, ...(matchTriggers ?? [])]));
   const triggeredDrafts = snapshot.channelWorkflowDrafts.filter(
     (draft) =>
-      draft.status === 'published' &&
+      isChannelWorkflowDraftRunnable(draft) &&
       triggerSet.has(draft.trigger) &&
       draft.trigger !== '按时间表' &&
       (!draftIdSet || draftIdSet.has(draft.id)) &&
@@ -9592,7 +9594,7 @@ export function createCognitiveOsBackendService(
             channels: snapshot.channels,
           };
           const hasMessagePostedWorkflow = messageEventSnapshot.channelWorkflowDrafts.some(
-            (draft) => draft.status === 'published' && draft.channelId === channelId && draft.trigger === '消息发布',
+            (draft) => isChannelWorkflowDraftRunnable(draft) && draft.channelId === channelId && draft.trigger === '消息发布',
           );
           const workflowEvent = hasMessagePostedWorkflow
             ? await runChannelWorkflowEventTriggers({
@@ -10001,7 +10003,7 @@ export function createCognitiveOsBackendService(
             toggled.status === 'added' &&
             reactionEventSnapshot.channelWorkflowDrafts.some(
               (draft) =>
-                draft.status === 'published' &&
+                isChannelWorkflowDraftRunnable(draft) &&
                 draft.channelId === channelId &&
                 draft.trigger === '当有人使用表情回应',
             );
@@ -10911,6 +10913,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           actorId?: string;
           schedule?: ChannelWorkflowScheduleConfig;
+          scope?: unknown;
           sourceRefs?: unknown;
           status?: string;
           stepDetails?: unknown;
@@ -11004,6 +11007,7 @@ export function createCognitiveOsBackendService(
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
           ...(body.schedule ? { schedule: body.schedule } : {}),
+          scope: body.scope,
           sourceRefs: bodySourceRefs,
           status: workflowDraftStatus,
           stepDetails,
@@ -11061,6 +11065,19 @@ export function createCognitiveOsBackendService(
           );
         }
 
+        const publishApprovalOutboxItems =
+          draft.approval?.status === 'pending'
+            ? [
+                createChannelWorkflowPublishApprovalOutboxItem(
+                  draft,
+                  {
+                    actorName: actor.name,
+                    channelName: channel.name,
+                  },
+                  eventTime,
+                ),
+              ]
+            : [];
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
@@ -11068,6 +11085,7 @@ export function createCognitiveOsBackendService(
             draft,
             ...snapshot.channelWorkflowDrafts.filter((candidate) => candidate.id !== draft.id),
           ],
+          workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, publishApprovalOutboxItems),
         });
 
         return jsonResponse({
@@ -11353,7 +11371,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Workflow link runs require a 从链接启动 trigger.' }, 409);
         }
 
-        if (draft.status !== 'published') {
+        if (!isChannelWorkflowDraftRunnable(draft)) {
           return jsonResponse({ error: 'Workflow link must be published before it can run.' }, 409);
         }
 
@@ -11450,7 +11468,7 @@ export function createCognitiveOsBackendService(
         const holidayCalendarDates = normalizeSchedulerHolidayCalendarDates(body.holidayCalendarDates);
         const scheduledDraftCandidates = snapshot.channelWorkflowDrafts.filter(
           (draft) =>
-            draft.status === 'published' &&
+            isChannelWorkflowDraftRunnable(draft) &&
             draft.trigger === '按时间表' &&
             isChannelWorkflowScheduleDue(draft.schedule, scheduledAt),
         );
@@ -15290,7 +15308,8 @@ export function createCognitiveOsBackendService(
             channels: snapshot.channels,
           };
           const hasListItemUpdatedWorkflow = listItemEventSnapshot.channelWorkflowDrafts.some(
-            (draft) => draft.status === 'published' && draft.channelId === channelId && draft.trigger === 'List 项更新',
+            (draft) =>
+              isChannelWorkflowDraftRunnable(draft) && draft.channelId === channelId && draft.trigger === 'List 项更新',
           );
           const workflowEvent = hasListItemUpdatedWorkflow
             ? await runChannelWorkflowEventTriggers({
@@ -16295,7 +16314,10 @@ export function createCognitiveOsBackendService(
           const hasMemberJoinedWorkflow =
             body.decision === 'accept' &&
             memberJoinedEventSnapshot.channelWorkflowDrafts.some(
-              (draft) => draft.status === 'published' && draft.channelId === channelId && draft.trigger === '成员加入频道',
+              (draft) =>
+                isChannelWorkflowDraftRunnable(draft) &&
+                draft.channelId === channelId &&
+                draft.trigger === '成员加入频道',
             );
           const workflowEvent = hasMemberJoinedWorkflow
             ? await runChannelWorkflowEventTriggers({

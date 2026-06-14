@@ -6,6 +6,7 @@ import {
   type ChannelParticipantMutationResult,
 } from './channelParticipants';
 import type { CognitiveOsSnapshot } from './mockApi';
+import { buildWorkspaceUsersFromChannelMembers } from './identityAccess';
 import { transitionActionItem } from './selectors';
 import type { AuditEvent, ChannelMember, ChannelMessage } from './types';
 import { transitionWorkflowOutboxItem, type WorkflowOutboxItem } from './workflowOutbox';
@@ -136,6 +137,8 @@ const buildApprovalAuditEvent = ({
       ? 'KnowledgeInteractionRecord'
       : item.sourceType === 'ActionItem'
         ? 'ActionItem'
+        : item.sourceType === 'ChannelWorkflowDraft'
+          ? 'ChannelWorkflowDraft'
       : targetType === 'ChannelMember'
         ? 'ChannelMember'
         : 'Channel';
@@ -157,6 +160,7 @@ const buildApprovalAuditEvent = ({
 
 const supportedApprovalSourceTypes = new Set<WorkflowOutboxItem['sourceType']>([
   'ActionItem',
+  'ChannelWorkflowDraft',
   'GovernanceDecision',
   'KnowledgeInteractionRecord',
 ]);
@@ -230,6 +234,44 @@ const applyKnowledgeInteractionReview = (
             : signal,
         )
       : snapshot.signals,
+  };
+};
+
+const applyChannelWorkflowPublishReview = (
+  snapshot: CognitiveOsSnapshot,
+  item: WorkflowOutboxItem,
+  actor: ChannelMember,
+  decision: GovernanceApprovalDecision,
+  now: string,
+): CognitiveOsSnapshot => {
+  const draftId = payloadText(item.payload, 'targetId') ?? item.sourceId;
+  const draft = snapshot.channelWorkflowDrafts.find((candidate) => candidate.id === draftId);
+
+  if (!draft) {
+    throw new Error('Workflow draft approval target was not found.');
+  }
+
+  const nextDraft = {
+    ...draft,
+    approval: {
+      ...(draft.approval ?? {
+        requiredApproverRole: payloadText(item.payload, 'requiredRole') === 'super_admin' ? 'super_admin' : 'channel_admin',
+        status: 'pending' as const,
+      }),
+      decidedAt: now,
+      decidedBy: actor.id,
+      status: decision === 'approve' ? ('approved' as const) : ('rejected' as const),
+    },
+    status: decision === 'approve' ? ('published' as const) : ('draft' as const),
+    updatedAt: now,
+  };
+
+  return {
+    ...snapshot,
+    channelWorkflowDrafts: [
+      nextDraft,
+      ...snapshot.channelWorkflowDrafts.filter((candidate) => candidate.id !== draft.id),
+    ],
   };
 };
 
@@ -380,12 +422,21 @@ export function applyGovernanceApprovalDecision({
   const channelId =
     payloadText(item.payload, 'channelId') ??
     (item.sourceType === 'ActionItem' ? snapshot.uiState.selectedChannelId : undefined);
+  const workspaceUser = buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers).find((user) => user.id === actorId);
   const actor =
     actorOverride ??
-    snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
+    snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId) ??
+    snapshot.channelMembers.find((member) => member.id === actorId);
+  const requiredRole = payloadText(item.payload, 'requiredRole');
+  const canDecide =
+    requiredRole === 'super_admin' ? workspaceUser?.globalRole === 'workspace_admin' : actor?.isAdmin === true;
 
-  if (!actor?.isAdmin) {
-    throw new Error('Only channel admins can decide governance approval requests.');
+  if (!actor || !canDecide) {
+    throw new Error(
+      requiredRole === 'super_admin'
+        ? 'Only super admins can decide workspace workflow approval requests.'
+        : 'Only channel admins can decide governance approval requests.',
+    );
   }
 
   const reviewedItem = appendReviewPayload(item, {
@@ -435,6 +486,20 @@ export function applyGovernanceApprovalDecision({
       outboxItem: closedItem,
       snapshot: {
         ...snapshotWithKnowledgeReview,
+        workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+        auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent]),
+      },
+    };
+  }
+
+  if (item.sourceType === 'ChannelWorkflowDraft') {
+    const snapshotWithWorkflowReview = applyChannelWorkflowPublishReview(snapshot, item, actor, decision, now);
+
+    return {
+      auditEvents: [approvalAuditEvent],
+      outboxItem: closedItem,
+      snapshot: {
+        ...snapshotWithWorkflowReview,
         workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
         auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent]),
       },

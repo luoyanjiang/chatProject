@@ -1,5 +1,6 @@
 import type {
   ActionItem,
+  ChannelWorkflowDraft,
   ChannelKnowledgePacket,
   KnowledgeInteractionRecord,
   ProjectInitiationPackage,
@@ -54,6 +55,7 @@ export interface WorkflowOutboxItem {
     | 'ProductionWorkOrder'
     | 'WorkOrderLearningEntry'
     | 'ActionItem'
+    | 'ChannelWorkflowDraft'
     | 'ChannelWorkflowRun'
     | 'GovernanceDecision'
     | 'KnowledgeInteractionRecord';
@@ -343,6 +345,48 @@ export function createGovernanceApprovalOutboxItem(
       requestPayload: input.requestPayload ?? {},
       targetId: input.targetId,
       targetType: input.targetType,
+    },
+  });
+}
+
+export function createChannelWorkflowPublishApprovalOutboxItem(
+  draft: ChannelWorkflowDraft,
+  input: {
+    actorName: string;
+    channelName: string;
+  },
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  const requiredRole = draft.approval?.requiredApproverRole ?? draft.scope?.requiredApproverRole ?? 'channel_admin';
+  const scopeKind = draft.scope?.kind ?? 'channel';
+  const scopeLabel = draft.scope?.label ?? `${input.channelName} 频道内工作流`;
+
+  return createOutboxItem({
+    idSuffix: `channel-workflow-publish-${draft.id}`,
+    kind: 'human_approval',
+    sourceId: draft.id,
+    sourceType: 'ChannelWorkflowDraft',
+    targetSystem: 'human-approval',
+    summary:
+      requiredRole === 'super_admin'
+        ? `超级管理员审批公开工作流：${draft.title}`
+        : `频道管理员审批工作流：${draft.title}`,
+    idempotencyKey: `channel_workflow_publish_approval:${draft.id}`,
+    now,
+    payload: {
+      actor: input.actorName,
+      channelId: draft.channelId,
+      channelIds: draft.scope?.channelIds ?? [draft.channelId],
+      channelName: input.channelName,
+      operation: 'channel_workflow_publish',
+      reason: `${scopeLabel} 发布前需要${requiredRole === 'super_admin' ? '超级管理员' : '频道管理员'}确认。`,
+      requestedActionLabel: `发布工作流：${draft.title}`,
+      requiredRole,
+      sourceRefs: draft.sourceRefs,
+      targetId: draft.id,
+      targetType: 'ChannelWorkflowDraft',
+      workflowScopeKind: scopeKind,
+      workflowScopeVisibility: draft.scope?.visibility ?? 'channel',
     },
   });
 }

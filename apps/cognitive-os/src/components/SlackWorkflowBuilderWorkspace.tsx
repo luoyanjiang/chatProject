@@ -32,6 +32,8 @@ import type {
   ChannelWorkflowRunStepStatus,
   ChannelWorkflowRunStatus,
   ChannelWorkflowScheduleConfig,
+  ChannelWorkflowScope,
+  ChannelWorkflowScopeKind,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type {
@@ -438,8 +440,33 @@ const workflowRuntimeStepTypes = new Set<ChannelWorkflowStepDetail['type']>([
   'evaluation_collector',
 ]);
 
+const workflowScopeOptions: Array<{
+  detail: string;
+  kind: ChannelWorkflowScopeKind;
+  label: string;
+}> = [
+  {
+    detail: '只在个人频道内生效，不需要管理员审批',
+    kind: 'personal',
+    label: '个人私有',
+  },
+  {
+    detail: '只在当前频道内生效，需要频道管理员审批',
+    kind: 'channel',
+    label: '当前频道',
+  },
+  {
+    detail: '跨多个频道或工作区公开生效，需要超级管理员审批',
+    kind: 'public',
+    label: '公开跨频道',
+  },
+];
+
 const getWorkflowTestRunStatus = (draft: ChannelWorkflowDraft): ChannelWorkflowRunStatus =>
   draft.stepDetails?.some((step) => workflowRuntimeStepTypes.has(step.type)) ? 'in_progress' : 'complete';
+
+const isWorkflowDraftRunnable = (draft?: ChannelWorkflowDraft) =>
+  draft?.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
 
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
@@ -494,6 +521,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   onSaveDraft?: (draft: {
     status?: ChannelWorkflowDraft['status'];
     schedule?: ChannelWorkflowScheduleConfig;
+    scope?: ChannelWorkflowScope;
     sourceRefs?: string[];
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
@@ -527,6 +555,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
   const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(`${channelName} 工作流程草稿`);
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
+  const [workflowBuilderScopeKind, setWorkflowBuilderScopeKind] = useState<ChannelWorkflowScopeKind>('channel');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
@@ -957,6 +986,39 @@ export function SlackWorkflowBuilderWorkspace({
   const getWorkflowDraftSchedulePayload = () =>
     selectedWorkflowBuilderTrigger === '按时间表' && workflowScheduleConfig ? { schedule: workflowScheduleConfig } : {};
 
+  const getWorkflowDraftScopePayload = (): ChannelWorkflowScope => {
+    if (workflowBuilderScopeKind === 'personal') {
+      return {
+        approvalRequired: false,
+        channelIds: [`personal-channel:${channelMembers.find((member) => member.kind === 'human')?.id ?? channelId}`],
+        kind: 'personal',
+        label: '个人频道内私有工作流',
+        requiredApproverRole: 'self',
+        visibility: 'private',
+      };
+    }
+
+    if (workflowBuilderScopeKind === 'public') {
+      return {
+        approvalRequired: true,
+        channelIds: [channelId],
+        kind: 'public',
+        label: '跨频道公开工作流',
+        requiredApproverRole: 'super_admin',
+        visibility: 'workspace',
+      };
+    }
+
+    return {
+      approvalRequired: true,
+      channelIds: [channelId],
+      kind: 'channel',
+      label: `${channelName} 频道内工作流`,
+      requiredApproverRole: 'channel_admin',
+      visibility: 'channel',
+    };
+  };
+
   const handleSelectTrigger = (trigger: (typeof workflowBuilderTriggerRows)[number]) => {
     if (trigger.label === '从 webhook') {
       setActiveWorkflowBuilderModal('webhook-trigger');
@@ -1264,6 +1326,7 @@ export function SlackWorkflowBuilderWorkspace({
       onSaveDraft?.({
         ...getWorkflowDraftSchedulePayload(),
         ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
+        scope: getWorkflowDraftScopePayload(),
         status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -1281,6 +1344,7 @@ export function SlackWorkflowBuilderWorkspace({
       onSaveDraft?.({
         ...getWorkflowDraftSchedulePayload(),
         ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
+        scope: getWorkflowDraftScopePayload(),
         status: 'published',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -1300,6 +1364,7 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(
       onSaveDraft?.({
         ...(draft.schedule ? { schedule: draft.schedule } : {}),
+        ...(draft.scope ? { scope: draft.scope } : {}),
         sourceRefs: draft.sourceRefs,
         status: 'disabled',
         stepDetails: draft.stepDetails,
@@ -1373,7 +1438,7 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const handleRunWorkflowLink = () => {
-    if (!latestWorkflowDraft || latestWorkflowDraft.trigger !== '从链接启动' || latestWorkflowDraft.status !== 'published') {
+    if (!latestWorkflowDraft || latestWorkflowDraft.trigger !== '从链接启动' || !isWorkflowDraftRunnable(latestWorkflowDraft)) {
       setWorkflowBuilderSaveStatus('请先发布从链接启动的工作流程');
       return;
     }
@@ -2482,6 +2547,7 @@ export function SlackWorkflowBuilderWorkspace({
         (step) => step.config.riskLevel === 'L2' || step.config.riskLevel === 'L3' || step.config.riskLevel === 'L4',
       ).length;
       const hasHumanCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
+      const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -2511,6 +2577,14 @@ export function SlackWorkflowBuilderWorkspace({
                 <strong>确认此工作流程可以在 #{channelName} 中运行</strong>
                 <p>触发器：{selectedWorkflowBuilderTrigger}</p>
                 <p>步骤：{workflowBuilderSteps.length}</p>
+                <p>
+                  作用范围：{selectedScopeOption?.label ?? '当前频道'} ·{' '}
+                  {workflowBuilderScopeKind === 'personal'
+                    ? '无需管理员审批'
+                    : workflowBuilderScopeKind === 'public'
+                      ? '超级管理员审批'
+                      : '频道管理员审批'}
+                </p>
               </section>
               <section className="slack-workflow-detail-card">
                 <span>治理边界</span>
@@ -3191,7 +3265,7 @@ export function SlackWorkflowBuilderWorkspace({
                   发布审核
                 </button>
                 {latestWorkflowDraft?.trigger === '从链接启动' &&
-                latestWorkflowDraft.status === 'published' &&
+                isWorkflowDraftRunnable(latestWorkflowDraft) &&
                 onRunWorkflowLink ? (
                   <button className="ghost-action compact-action" onClick={handleRunWorkflowLink} type="button">
                     <PlayCircle size={14} aria-hidden="true" />
@@ -3240,6 +3314,33 @@ export function SlackWorkflowBuilderWorkspace({
                   value={workflowBuilderTitle}
                 />
               </label>
+            </section>
+            <section className="slack-workflow-builder-card" aria-label="工作流程作用范围">
+              <div className="slack-workflow-builder-card-heading">
+                <span>范围</span>
+                <h2>工作流程作用范围</h2>
+              </div>
+              <div className="channel-workflow-trigger-grid workflow-scope-grid">
+                {workflowScopeOptions.map((option) => (
+                  <button
+                    className={workflowBuilderScopeKind === option.kind ? 'active' : undefined}
+                    key={option.kind}
+                    onClick={() => setWorkflowBuilderScopeKind(option.kind)}
+                    type="button"
+                  >
+                    <strong>{option.label}</strong>
+                    <small>{option.detail}</small>
+                  </button>
+                ))}
+              </div>
+              <p className="channel-tool-draft-status">
+                已选择范围：
+                {workflowBuilderScopeKind === 'personal'
+                  ? '个人频道内私有'
+                  : workflowBuilderScopeKind === 'public'
+                    ? '公开跨频道，等待超级管理员审批'
+                    : '当前频道，等待频道管理员审批'}
+              </p>
             </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
               <div className="slack-workflow-builder-card-heading">

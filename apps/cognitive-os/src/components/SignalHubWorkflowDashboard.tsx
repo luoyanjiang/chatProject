@@ -94,8 +94,34 @@ const getDraftStatusLabel = (draft: ChannelWorkflowDraft, isLocallyDisabled: boo
     return dashboardStatusLabels.disabled;
   }
 
+  if (draft.approval?.status === 'pending') {
+    return '待审批';
+  }
+
   return dashboardStatusLabels[draft.status] ?? draft.status;
 };
+
+const workflowScopeLabelByKind: Record<NonNullable<ChannelWorkflowDraft['scope']>['kind'], string> = {
+  channel: '当前频道',
+  personal: '个人私有',
+  public: '公开跨频道',
+};
+
+const approvalRoleLabelByRole: Record<NonNullable<ChannelWorkflowDraft['approval']>['requiredApproverRole'], string> = {
+  channel_admin: '频道管理员',
+  self: '无需管理员',
+  super_admin: '超级管理员',
+};
+
+const approvalStatusLabelByStatus: Record<NonNullable<ChannelWorkflowDraft['approval']>['status'], string> = {
+  approved: '已批准',
+  not_required: '不需要审批',
+  pending: '待审批',
+  rejected: '已拒绝',
+};
+
+const isWorkflowDraftActive = (draft: ChannelWorkflowDraft) =>
+  draft.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
 
 const getRecentRunForDraft = (draft: ChannelWorkflowDraft, runs: ChannelWorkflowRun[]) =>
   runs
@@ -291,6 +317,14 @@ export function SignalHubWorkflowDashboard({
                       <p>
                         {draft.trigger} · {memberNamesById.get(draft.actorId) ?? draft.actorId} · {draft.updatedAt}
                       </p>
+                      {draft.scope || draft.approval ? (
+                        <p>
+                          作用范围：{draft.scope ? workflowScopeLabelByKind[draft.scope.kind] : '当前频道'} · 审批：
+                          {draft.approval
+                            ? `${approvalRoleLabelByRole[draft.approval.requiredApproverRole]} ${approvalStatusLabelByStatus[draft.approval.status]}`
+                            : '频道管理员 待确认'}
+                        </p>
+                      ) : null}
                       {failedRun?.failureReason ? (
                         <p className="slack-workflow-run-error">{failedRun.failureReason}</p>
                       ) : null}
@@ -308,7 +342,7 @@ export function SignalHubWorkflowDashboard({
                     </div>
                     <div className="slack-workflow-activity-row-side">
                       <span>{recentRun ? `最近运行 ${recentRun.startedAt}` : '暂无运行'}</span>
-                      {draft.status === 'published' && !isLocallyDisabled ? (
+                      {isWorkflowDraftActive(draft) && !isLocallyDisabled ? (
                         <button
                           className="ghost-action compact-action"
                           disabled={disablingDraftId === draft.id}

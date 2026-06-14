@@ -12,7 +12,12 @@ import {
 
 describe('channel navigation grouping', () => {
   it('builds the requested tree navigation under the channel root', () => {
-    expect(channelNavigationGroups.map((group) => group.label)).toEqual(['领域频道', '部门频道', '频道管理']);
+    expect(channelNavigationGroups.map((group) => group.label)).toEqual([
+      '领域频道',
+      '部门频道',
+      '个人频道',
+      '频道管理',
+    ]);
     expect(resolveChannelNavigationGroup(channels[0])).toBe('domain');
 
     const groups = buildChannelNavigationGroups(channels);
@@ -24,6 +29,7 @@ describe('channel navigation grouping', () => {
       'channel-customer-insight',
       'channel-review',
     ]);
+    expect(groups.personal.map((channel) => channel.id)).toEqual(['channel-personal-member-sales-owner']);
     expect(groups.management).toEqual([]);
   });
 
@@ -31,15 +37,23 @@ describe('channel navigation grouping', () => {
     expect(defaultChannelTreeExpansion).toEqual({
       department: true,
       domain: true,
+      personal: true,
     });
 
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'domain')).toEqual({
       department: true,
       domain: false,
+      personal: true,
     });
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'department')).toEqual({
       department: false,
       domain: true,
+      personal: true,
+    });
+    expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'personal')).toEqual({
+      department: true,
+      domain: true,
+      personal: false,
     });
   });
 
@@ -123,6 +137,7 @@ describe('channel navigation grouping', () => {
       threads,
     });
 
+    expect(tree.personal.map((node) => node.label)).toEqual(['个人频道']);
     const salesNode = tree.domain.find((node) => node.channelId === 'channel-sales');
     const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
 

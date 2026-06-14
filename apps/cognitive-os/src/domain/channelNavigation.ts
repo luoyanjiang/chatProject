@@ -1,6 +1,6 @@
 import type { Channel, ChannelThread } from './types';
 
-export type ChannelNavigationGroupKey = 'domain' | 'department' | 'management';
+export type ChannelNavigationGroupKey = 'domain' | 'department' | 'personal' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
 export type CollapsibleChannelNavigationGroupKey = ChannelListNavigationGroupKey;
 export type ChannelTreeExpansionState = Record<CollapsibleChannelNavigationGroupKey, boolean>;
@@ -33,6 +33,11 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
     description: '围绕职能团队、职责边界和跨领域协作形成的部门频道。',
   },
   {
+    key: 'personal',
+    label: '个人频道',
+    description: '只在个人工作区内生效的私有频道和个人自动化入口。',
+  },
+  {
     key: 'management',
     label: '频道管理',
     description: '系统管理人员维护频道目录、成员和治理默认值。',
@@ -42,6 +47,7 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
 export const defaultChannelTreeExpansion: ChannelTreeExpansionState = {
   department: true,
   domain: true,
+  personal: true,
 };
 
 export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[]>;
@@ -86,6 +92,10 @@ const channelNavigationDisplayById: Record<
     group: 'department',
     label: '技术部',
   },
+  'channel-personal-member-sales-owner': {
+    group: 'personal',
+    label: '个人频道',
+  },
 };
 
 const domainProjectLabelsByChannelId: Record<string, string[]> = {
@@ -113,6 +123,10 @@ export function resolveChannelNavigationGroup(
 
   const searchable = `${channel.name} ${channel.type} ${channel.status}`.toLocaleLowerCase();
 
+  if (channel.id.startsWith('channel-personal-') || searchable.includes('个人')) {
+    return 'personal';
+  }
+
   if (
     searchable.includes('技术') ||
     searchable.includes('产品') ||
@@ -135,6 +149,7 @@ export function buildChannelNavigationGroups(channels: Channel[]): ChannelNaviga
       department: [],
       domain: [],
       management: [],
+      personal: [],
     },
   );
 }
@@ -214,6 +229,17 @@ export function buildChannelNavigationTree(
         unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
       };
     });
+  const personalNodes = ['channel-personal-member-sales-owner']
+    .filter((channelId) => activeChannelIds.has(channelId))
+    .map((channelId): ChannelNavigationNode => {
+      const channel = channelById.get(channelId)!;
+      return {
+        id: `nav-${channelId}`,
+        channelId,
+        label: getChannelNavigationLabel(channel),
+        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
+      };
+    });
 
   for (const channel of activeChannels) {
     const configured = channelNavigationDisplayById[channel.id];
@@ -230,6 +256,8 @@ export function buildChannelNavigationTree(
     };
     if (group === 'department') {
       departmentNodes.push(node);
+    } else if (group === 'personal') {
+      personalNodes.push(node);
     } else {
       domainNodes.push(node);
     }
@@ -238,6 +266,7 @@ export function buildChannelNavigationTree(
   return {
     department: departmentNodes,
     domain: domainNodes,
+    personal: personalNodes,
   };
 }
 

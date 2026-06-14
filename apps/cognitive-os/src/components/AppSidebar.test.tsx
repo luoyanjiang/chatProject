@@ -20,8 +20,15 @@ describe('AppSidebar', () => {
               unreadBadgeCount: 2,
             },
           ],
+          personal: [
+            {
+              channelId: 'channel-personal-member-sales-owner',
+              id: 'nav-channel-personal-member-sales-owner',
+              label: '个人频道',
+            },
+          ],
         }}
-        channelTreeExpansion={{ department: true, domain: true }}
+        channelTreeExpansion={{ department: true, domain: true, personal: true }}
         selectedChannelId="channel-sales"
         onChannelSelect={vi.fn()}
         onChannelTreeBranchToggle={vi.fn()}
@@ -33,6 +40,7 @@ describe('AppSidebar', () => {
     const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
 
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
+    expect(within(channelTree).getAllByRole('button', { name: '个人频道' }).length).toBeGreaterThanOrEqual(2);
     expect(within(channelTree).getByLabelText('B2C业务 未读 2 条线程').textContent).toBe('2');
   });
 });

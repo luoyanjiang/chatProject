@@ -72,6 +72,124 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
   });
 
+  it('keeps channel-scoped workflow publish requests pending until a channel admin approves', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:20:00.000Z',
+      scope: {
+        kind: 'channel',
+      },
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '客户成功频道提醒',
+      trigger: '消息发布',
+    });
+
+    expect(result.draft.status).toBe('draft');
+    expect(result.draft.scope).toMatchObject({
+      approvalRequired: true,
+      channelIds: ['channel-sales'],
+      kind: 'channel',
+      requiredApproverRole: 'channel_admin',
+      visibility: 'channel',
+    });
+    expect(result.draft.approval).toMatchObject({
+      requestedAt: '2026-06-14T09:20:00.000Z',
+      requiredApproverRole: 'channel_admin',
+      status: 'pending',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      publishReview: 'pending',
+      requiredApproverRole: 'channel_admin',
+      workflowScopeKind: 'channel',
+    });
+  });
+
+  it('routes public cross-channel workflow publish requests to super admin approval', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:25:00.000Z',
+      scope: {
+        channelIds: ['channel-sales', 'channel-review'],
+        kind: 'public',
+      },
+      status: 'published',
+      steps: ['汇总多个频道消息', '向频道发送消息'],
+      title: '跨频道风险同步',
+      trigger: '消息发布',
+    });
+
+    expect(result.draft.status).toBe('draft');
+    expect(result.draft.scope).toMatchObject({
+      approvalRequired: true,
+      channelIds: ['channel-sales', 'channel-review'],
+      kind: 'public',
+      requiredApproverRole: 'super_admin',
+      visibility: 'workspace',
+    });
+    expect(result.draft.approval).toMatchObject({
+      requestedAt: '2026-06-14T09:25:00.000Z',
+      requiredApproverRole: 'super_admin',
+      status: 'pending',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      publishReview: 'pending',
+      requiredApproverRole: 'super_admin',
+      workflowScopeKind: 'public',
+    });
+  });
+
+  it('publishes personal private workflows without admin approval inside the personal channel scope', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:30:00.000Z',
+      scope: {
+        kind: 'personal',
+      },
+      status: 'published',
+      steps: ['整理我的待办', '向个人频道发送消息'],
+      title: '我的每日提醒',
+      trigger: '按时间表',
+    });
+
+    expect(result.draft.status).toBe('published');
+    expect(result.draft.scope).toMatchObject({
+      approvalRequired: false,
+      channelIds: ['personal-channel:member-cs'],
+      kind: 'personal',
+      requiredApproverRole: 'self',
+      visibility: 'private',
+    });
+    expect(result.draft.approval).toMatchObject({
+      requiredApproverRole: 'self',
+      status: 'not_required',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      publishReview: 'not_required',
+      requiredApproverRole: 'self',
+      workflowScopeKind: 'personal',
+    });
+  });
+
   it('preserves disabled Workflow Builder drafts for manager controls', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
@@ -407,15 +525,22 @@ describe('channel workflow drafts', () => {
       steps: ['筛选频道消息', '向频道发送消息'],
       trigger: '从链接启动',
     });
+    expect(result.draft.approval).toMatchObject({
+      decidedBy: actor.id,
+      requiredApproverRole: 'channel_admin',
+      status: 'approved',
+    });
     expect(result.auditEvent).toMatchObject({
       action: 'channel_workflow.draft_saved',
       targetId: result.draft.id,
       targetType: 'ChannelWorkflowDraft',
     });
     expect(result.auditEvent.metadata).toMatchObject({
-      publishReview: 'submitted',
+      publishReview: 'approved',
+      requiredApproverRole: 'channel_admin',
       sourceRefs: result.draft.sourceRefs,
       status: 'published',
+      workflowScopeKind: 'channel',
     });
   });
 

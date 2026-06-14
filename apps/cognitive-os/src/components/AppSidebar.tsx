@@ -342,7 +342,7 @@ export function AppSidebar({
           <section className="sidebar-section channel-tree-section">
             <div className="section-label">频道</div>
             <nav className="channel-tree" aria-label="频道树状导航">
-              {(['domain', 'department'] as const).map((groupKey) => {
+              {(['domain', 'department', 'personal'] as const).map((groupKey) => {
                 const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
                 const nodes = channelNavigationTree[groupKey];
 
@@ -385,7 +385,7 @@ export function AppSidebar({
                         <span>{group.label}</span>
                       </button>
                       <button
-                        aria-label={`${groupKey === 'domain' ? '领域' : '部门'}分组更多操作`}
+                        aria-label={`${groupKey === 'domain' ? '领域' : groupKey === 'department' ? '部门' : '个人'}分组更多操作`}
                         className="channel-tree-more-button"
                         onClick={openGroupMenu}
                         title={`${group.label}更多操作`}

@@ -49,7 +49,7 @@ function buildDefaultSummary(name: string, group: ChannelCreationGroup): string 
 }
 
 function buildChannelId(existingChannels: Channel[], group: ChannelCreationGroup): string {
-  const nextIndex = existingChannels.length + 1;
+  const nextIndex = existingChannels.filter((channel) => !channel.id.startsWith('channel-personal-')).length + 1;
   let candidate = `channel-${group}-${nextIndex}`;
   let suffix = nextIndex;
 

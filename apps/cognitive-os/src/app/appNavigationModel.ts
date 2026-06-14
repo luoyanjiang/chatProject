@@ -9,6 +9,7 @@ import {
   MessageSquareText,
   Network,
   Search,
+  User,
   Users,
 } from 'lucide-react';
 
@@ -45,6 +46,7 @@ export const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeo
   department: Users,
   domain: Network,
   management: Cog,
+  personal: User,
 };
 
 export const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {

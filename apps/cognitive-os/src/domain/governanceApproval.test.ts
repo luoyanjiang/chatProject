@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { applyGovernanceApprovalDecision } from './governanceApproval';
+import { buildChannelWorkflowDraftSave } from './channelWorkflowDrafts';
 import {
   createActionApprovalOutboxItem,
+  createChannelWorkflowPublishApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
   createResearchPlaybookTaskAgentRunOutboxItem,
@@ -109,6 +111,63 @@ describe('governance approval decisions', () => {
       reviewedBy: '销售负责人',
     });
     expect(result.auditEvents.map((event) => event.action)).toEqual(['governance.approval_rejected']);
+  });
+
+  it('publishes a public workflow draft after super admin approval closes the request', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:25:00.000Z',
+      scope: {
+        channelIds: ['channel-sales', 'channel-review'],
+        kind: 'public',
+      },
+      status: 'published',
+      steps: ['汇总多个频道消息', '向频道发送消息'],
+      title: '跨频道风险同步',
+      trigger: '消息发布',
+    });
+    const approvalItem = createChannelWorkflowPublishApprovalOutboxItem(
+      draft,
+      {
+        actorName: actor.name,
+        channelName: channel.name,
+      },
+      '2026-06-14T09:25:00.000Z',
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-06-14T09:35:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        channelWorkflowDrafts: [draft],
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    const publishedDraft = result.snapshot.channelWorkflowDrafts[0];
+    expect(publishedDraft).toMatchObject({
+      approval: {
+        decidedBy: 'member-sales-owner',
+        requiredApproverRole: 'super_admin',
+        status: 'approved',
+      },
+      id: draft.id,
+      status: 'published',
+    });
+    expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
+      sourceType: 'ChannelWorkflowDraft',
+      status: 'succeeded',
+    });
+    expect(result.auditEvents.map((event) => event.action)).toEqual(['governance.approval_approved']);
   });
 
   it('approves a knowledge callback review request and marks the interaction approved', () => {
