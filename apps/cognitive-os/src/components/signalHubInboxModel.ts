@@ -10,6 +10,11 @@ import type {
   Opportunity,
   Signal,
 } from '../domain/types';
+import type {
+  WorkflowGenerationCandidate,
+  WorkflowGenerationRiskSummary,
+  WorkflowGenerationValidationIssue,
+} from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 import type { SignalHubInboxItem } from './SignalHubInboxView';
@@ -18,6 +23,7 @@ export interface BuildSignalHubInboxItemsInput {
   activeActorId: string;
   activeWorkflowOpportunity?: Opportunity;
   aiEvent?: Pick<AuditEvent, 'createdAt' | 'id'>;
+  auditEvents?: AuditEvent[];
   canvases: ChannelCanvas[];
   channel: Channel;
   lists: ChannelList[];
@@ -36,7 +42,37 @@ interface ThreadArtifactActivity {
   updatedAt: string;
 }
 
+type WorkflowGenerationInboxCandidate = WorkflowGenerationCandidate & {
+  riskSummary?: WorkflowGenerationRiskSummary;
+  validationIssues?: WorkflowGenerationValidationIssue[];
+};
+
 const threadRefsFrom = (sourceRefs: string[] = []) => sourceRefs.filter((sourceRef) => sourceRef.startsWith('thread:'));
+
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isWorkflowGenerationInboxCandidate = (value: unknown): value is WorkflowGenerationInboxCandidate => {
+  if (!isObjectRecord(value)) {
+    return false;
+  }
+
+  return (
+    typeof value.id === 'string' &&
+    typeof value.modelRunId === 'string' &&
+    typeof value.prompt === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.trigger === 'string' &&
+    isStringArray(value.sourceRefs) &&
+    isStringArray(value.steps)
+  );
+};
+
+const getWorkflowGenerationIssueMessages = (candidate: WorkflowGenerationInboxCandidate) =>
+  (candidate.validationIssues ?? []).map((issue) => issue.message).filter(Boolean);
 
 const addThreadArtifactLabel = (
   activitiesByThreadId: Map<string, ThreadArtifactActivity>,
@@ -124,6 +160,7 @@ export function buildSignalHubInboxItems({
   activeActorId,
   activeWorkflowOpportunity,
   aiEvent,
+  auditEvents = [],
   canvases,
   channel,
   lists,
@@ -167,6 +204,39 @@ export function buildSignalHubInboxItems({
   const pendingOutboxItem =
     workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
     workflowOutboxItems[0];
+  const channelRef = `channel:${channel.id}`;
+  const workflowGenerationInboxItems: SignalHubInboxItem[] = auditEvents
+    .filter((event) => event.action === 'channel_workflow.generation_candidate_created')
+    .map((event) => ({
+      event,
+      candidate: event.metadata?.candidate,
+    }))
+    .filter(
+      (item): item is { candidate: WorkflowGenerationInboxCandidate; event: AuditEvent } =>
+        isWorkflowGenerationInboxCandidate(item.candidate) && item.candidate.sourceRefs.includes(channelRef),
+    )
+    .map(({ candidate, event }) => {
+      const issueMessages = getWorkflowGenerationIssueMessages(candidate);
+      const requiresHumanReview = Boolean(candidate.riskSummary?.requiresHumanReview);
+      const riskLevel = candidate.riskSummary?.highestRiskLevel ?? 'L0';
+      const reviewMessage = requiresHumanReview ? '需要 workflow manager 复核' : '可从 Workflow Builder 打开并继续编辑';
+      const validationMessage =
+        issueMessages.length > 0 ? `校验问题：${issueMessages.join('；')}` : '校验通过';
+
+      return {
+        actionLabel: '打开 Workflow Builder',
+        channelLabel: channel.name,
+        createdAt: event.createdAt,
+        id: `inbox-workflow-generation-${candidate.id}`,
+        kind: 'workflow_generation_review' as const,
+        priority: requiresHumanReview ? ('high' as const) : ('normal' as const),
+        requiresAction: requiresHumanReview || issueMessages.length > 0,
+        sourceLabel: 'Workflow 生成',
+        sourceRefs: candidate.sourceRefs,
+        summary: `${reviewMessage} · 风险 ${riskLevel} · ${validationMessage} · ${candidate.prompt} · ${candidate.trigger}`,
+        title: candidate.title,
+      };
+    });
   const threadArtifactActivities = buildThreadArtifactActivities({
     canvases,
     channel,
@@ -319,5 +389,6 @@ export function buildSignalHubInboxItems({
         : '跨频道证据复用、外部协作或连接器动作需要权限确认。',
       title: '系统审批等待处理',
     },
+    ...workflowGenerationInboxItems,
   ];
 }

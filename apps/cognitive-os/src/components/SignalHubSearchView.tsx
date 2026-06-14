@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bot, FileText, ListChecks, MessageSquareText, Paperclip, Search } from 'lucide-react';
+import { Bot, FileText, ListChecks, MessageSquareText, Paperclip, Search, Workflow } from 'lucide-react';
 import {
   buildSignalHubSearchAnswer,
   searchSignalHub,
@@ -18,6 +18,7 @@ const resultKindLabels: Record<SignalHubSearchResultKind, string> = {
   message: '消息',
   opportunity: '机会',
   thread: '线程',
+  workflow_generation: 'Workflow',
 };
 
 const resultKindOrder: SignalHubSearchResultKind[] = [
@@ -27,6 +28,7 @@ const resultKindOrder: SignalHubSearchResultKind[] = [
   'file',
   'list',
   'opportunity',
+  'workflow_generation',
   'agent_output',
   'approval',
   'channel',
@@ -42,6 +44,7 @@ const resultKindIconByKind: Record<SignalHubSearchResultKind, typeof MessageSqua
   message: MessageSquareText,
   opportunity: Search,
   thread: MessageSquareText,
+  workflow_generation: Workflow,
 };
 
 type SignalHubSearchResultAction = 'insert_document' | 'create_list_item' | 'create_opportunity';

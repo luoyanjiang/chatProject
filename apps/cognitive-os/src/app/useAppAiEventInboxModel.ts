@@ -61,6 +61,7 @@ export function useAppAiEventInboxModel({
     activeActorId: channelActor?.id ?? '',
     activeWorkflowOpportunity,
     aiEvent: aiEventPanelState.latestEvent,
+    auditEvents,
     canvases,
     channel,
     lists,
