@@ -159,6 +159,7 @@ export function createAppNavigationActions({
       view === 'inbox' ||
       view === 'jobs' ||
       view === 'search' ||
+      view === 'context' ||
       view === 'settings'
     ) {
       setIsAiEventPanelOpen(false);

@@ -52,6 +52,7 @@ export const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   agents: 'Agent',
   channelManagement: '频道管理',
   channels: '频道',
+  context: '上下文',
   directory: '目录',
   dms: '私信',
   huddles: '抱团',

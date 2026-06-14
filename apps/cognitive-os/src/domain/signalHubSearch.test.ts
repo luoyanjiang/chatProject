@@ -5,6 +5,7 @@ import {
   buildSignalHubSearchIndex,
   searchSignalHub,
 } from './signalHubSearch';
+import type { AgentRuntimeRun } from './types';
 
 describe('SignalHub global search', () => {
   it('indexes visible channel messages, documents, lists, and opportunities', () => {
@@ -347,6 +348,119 @@ describe('SignalHub global search', () => {
     expect(answer.summary).toContain('外部协作范围');
     expect(answer.summary).toContain('不引用内部私有频道内容');
     expect(answer.citations.map((citation) => citation.sourceRef)).not.toContain('message:message-private-secret-margin');
+  });
+
+  it('indexes permission-visible context topics signals snapshots and agent outputs', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const contextAgentRun: AgentRuntimeRun = {
+      actor: '风险分析 Agent',
+      approvalStatus: 'not_required',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-14T09:25:00.000Z',
+      id: 'agent-run-context-payment',
+      inputRefs: ['context-snapshot:context-snapshot-payment'],
+      outputRefs: ['context-signal:context-signal-payment-jira', 'topic:topic-payment-rebuild'],
+      outputSummary: '支付重构 Agent 输出建议优先检查 Jira PAY-100 和 GitHub payment-service 回调超时。',
+      riskLevel: 'L1',
+      startedAt: '2026-06-14T09:20:00.000Z',
+      status: 'succeeded',
+      taskKind: 'discussion_intervention',
+    };
+
+    snapshot.contextSignals = [
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:10:00.000Z',
+        id: 'context-signal-payment-jira',
+        idempotencyKey: 'context-signal-payment-jira',
+        metadata: {
+          domainName: '支付域',
+          opportunityRefs: ['opportunity:opp-budget-roi'],
+          permissionScope: ['channel:channel-sales'],
+          sourceRecordId: 'PAY-100',
+          sourceSystem: 'Jira',
+          sourceUrl: 'https://jira.example.com/browse/PAY-100',
+          topicId: 'topic-payment-rebuild',
+          topicName: '支付重构',
+          workflowRefs: ['workflow:payment-risk-sync'],
+        },
+        severity: 'critical',
+        sourceRefs: [
+          'channel:channel-sales',
+          'jira:PAY-100',
+          'github:payment-service',
+          'topic:topic-payment-rebuild',
+        ],
+        status: 'received',
+        summary: 'Jira 与 GitHub 都指向支付重构回调超时风险，需要频道确认。',
+        title: '支付重构回调超时风险',
+      },
+      {
+        actorId: 'member-private-owner',
+        channelId: 'channel-private-risk',
+        createdAt: '2026-06-14T09:12:00.000Z',
+        id: 'context-signal-private-margin',
+        idempotencyKey: 'context-signal-private-margin',
+        metadata: {
+          permissionScope: ['channel:channel-private-risk'],
+          sourceSystem: 'Jira',
+          topicId: 'topic-private-margin',
+          topicName: 'secretMargin',
+        },
+        severity: 'critical',
+        sourceRefs: ['channel:channel-private-risk', 'jira:FIN-9'],
+        status: 'received',
+        summary: 'secretMargin 只能在私有频道处理。',
+        title: 'secretMargin 私有风险',
+      },
+    ];
+    snapshot.contextSnapshots = [
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        contextRefs: ['context-signal:context-signal-payment-jira'],
+        createdAt: '2026-06-14T09:18:00.000Z',
+        id: 'context-snapshot-payment',
+        idempotencyKey: 'context-snapshot-payment',
+        metadata: {
+          domainName: '支付域',
+          permissionScope: ['channel:channel-sales'],
+          sourceSystem: 'Context Fabric',
+          topicId: 'topic-payment-rebuild',
+          topicName: '支付重构',
+        },
+        sourceRefs: [
+          'channel:channel-sales',
+          'context-signal:context-signal-payment-jira',
+          'jira:PAY-100',
+        ],
+        status: 'created',
+        summary: '支付重构周快照覆盖 Jira、GitHub 与频道讨论的风险证据。',
+        title: '支付重构上下文快照',
+      },
+    ];
+    snapshot.agentRuntimeRuns = [...snapshot.agentRuntimeRuns, contextAgentRun];
+
+    const index = buildSignalHubSearchIndex(snapshot, {
+      visibleChannelIds: ['channel-sales'],
+    });
+    const results = searchSignalHub(index, '支付重构');
+
+    expect(results.map((result) => result.kind)).toEqual(
+      expect.arrayContaining(['context_topic', 'context_signal', 'context_snapshot', 'agent_output']),
+    );
+    expect(results.some((result) => result.sourceRef === 'topic:topic-payment-rebuild')).toBe(true);
+    expect(results.some((result) => result.sourceRef === 'context-signal:context-signal-payment-jira')).toBe(true);
+    expect(results.some((result) => result.sourceRef === 'context-snapshot:context-snapshot-payment')).toBe(true);
+    expect(results.some((result) => result.sourceRef === 'agent-run:agent-run-context-payment')).toBe(true);
+    expect(results.some((result) => result.sourceRef === 'context-signal:context-signal-private-margin')).toBe(false);
+
+    const signalResult = results.find((result) => result.sourceRef === 'context-signal:context-signal-payment-jira');
+    expect(signalResult?.permissionScope).toEqual(['channel:channel-sales']);
+    expect(signalResult?.sourceRefs).toEqual(
+      expect.arrayContaining(['channel:channel-sales', 'jira:PAY-100', 'github:payment-service']),
+    );
   });
 
   it('generates an AI-style answer with explicit citations from search results', () => {

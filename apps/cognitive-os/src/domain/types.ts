@@ -1731,6 +1731,7 @@ export interface AuditEvent {
     | 'workflow_template.intent_queued'
     | 'context_topic.created'
     | 'context_topic.subscription_added'
+    | 'context_topic.subscription_error'
     | 'context_signal.received'
     | 'context_signal.linked'
     | 'context_snapshot.created'

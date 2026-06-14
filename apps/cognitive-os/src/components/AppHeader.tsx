@@ -34,7 +34,11 @@ import {
 const commandSearchResultKindLabel: Record<SignalHubSearchRecord['kind'], string> = {
   approval: '审批',
   agent_output: 'Agent',
+  agent_recommendation: 'Agent 推荐',
   channel: '频道',
+  context_signal: '上下文信号',
+  context_snapshot: '上下文快照',
+  context_topic: '上下文主题',
   document: '文档',
   file: '文件',
   list: 'List',
@@ -92,6 +96,7 @@ export function Header({
   const [isHelpMenuOpen, setIsHelpMenuOpen] = useState(false);
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
+  const isContextWorkspace = activeView === 'context';
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
   const isInboxWorkspace = activePrimaryWorkspace === 'inbox';
   const isSearchWorkspace = activePrimaryWorkspace === 'search';
@@ -117,6 +122,8 @@ export function Header({
         ? selectedChannelLabel
         : isInboxWorkspace
           ? '全部待处理事项'
+        : isContextWorkspace
+          ? '上下文图谱'
         : isSearchWorkspace
           ? '可见频道与工具'
         : isOpportunityWorkspace
@@ -131,6 +138,8 @@ export function Header({
       : selectedChannelLabel
     : isInboxWorkspace
       ? '收件箱'
+    : isContextWorkspace
+      ? 'Context Hub'
     : isSearchWorkspace
       ? '全局搜索'
     : isOpportunityWorkspace
@@ -312,6 +321,8 @@ export function Header({
               ? 'SignalHub 频道工作台'
               : isInboxWorkspace
                 ? 'SignalHub 收件箱'
+              : isContextWorkspace
+                ? 'SignalHub Context Hub'
               : isSearchWorkspace
                 ? 'SignalHub 搜索'
                 : isAgentWorkspace
@@ -325,6 +336,8 @@ export function Header({
                 ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
                 : isInboxWorkspace
                   ? '集中处理提及、线程回复、文档批注、List 分配、Agent 请求、机会待判断和系统审批。'
+                : isContextWorkspace
+                  ? '按权限查看主题、领域、机会、工作流和订阅健康的上下文投影。'
                 : isSearchWorkspace
                   ? '在权限范围内搜索消息、线程、文档、Lists、机会和 Agent 输出，并生成可追溯的引用回答。'
                 : isOpportunityWorkspace

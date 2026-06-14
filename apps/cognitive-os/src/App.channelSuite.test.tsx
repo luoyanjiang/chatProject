@@ -19,6 +19,7 @@ import type {
   ChannelThread,
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
+  ContextSnapshotProjection,
   ContextSignalProjection,
   IdeaRecord,
   KnowledgeCandidate,
@@ -1079,6 +1080,113 @@ describe('App channel collaboration suite', () => {
     expect(within(contextPanel).getByRole('button', { name: '新建订阅' })).toBeTruthy();
     expect(within(contextPanel).getByRole('button', { name: '管理主题' })).toBeTruthy();
     expect(within(contextPanel).queryByText('高管私有扫描')).toBeNull();
+  });
+
+  it('opens the Context Hub workspace grouped by topic domain opportunity and workflow', async () => {
+    const contextSignals: ContextSignalProjection[] = [
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:00:00.000Z',
+        id: 'context-signal-payment-jira',
+        idempotencyKey: 'context-signal-payment-jira',
+        metadata: {
+          domainName: '支付域',
+          opportunityRefs: ['opportunity:opp-budget-roi'],
+          permissionScope: ['channel:channel-sales'],
+          sourceRecordId: 'PAY-100',
+          sourceSystem: 'Jira',
+          sourceUrl: 'https://jira.example.com/browse/PAY-100',
+          topicId: 'topic-payment-rebuild',
+          topicName: '支付重构',
+          workflowRefs: ['workflow:payment-risk-sync'],
+        },
+        severity: 'critical',
+        sourceRefs: [
+          'channel:channel-sales',
+          'jira:PAY-100',
+          'github:payment-service',
+          'opportunity:opp-budget-roi',
+          'workflow:payment-risk-sync',
+        ],
+        status: 'received',
+        summary: 'Jira 与 GitHub 都指向支付重构回调超时风险，需要频道确认。',
+        title: '支付重构回调超时风险',
+      },
+    ];
+    const contextSnapshots: ContextSnapshotProjection[] = [
+      {
+        actorId: 'member-product-owner',
+        channelId: 'channel-sales',
+        contextRefs: ['context-signal:context-signal-payment-jira'],
+        createdAt: '2026-06-14T09:10:00.000Z',
+        id: 'context-snapshot-payment',
+        idempotencyKey: 'context-snapshot-payment',
+        metadata: {
+          domainName: '支付域',
+          permissionScope: ['channel:channel-sales'],
+          sourceSystem: 'Context Fabric',
+          topicId: 'topic-payment-rebuild',
+          topicName: '支付重构',
+          workflowRefs: ['workflow:payment-risk-sync'],
+        },
+        sourceRefs: ['channel:channel-sales', 'context-signal:context-signal-payment-jira', 'jira:PAY-100'],
+        status: 'created',
+        summary: '支付重构快照覆盖 Jira、GitHub 与频道讨论证据。',
+        title: '支付重构上下文快照',
+      },
+    ];
+    const auditEvents: AuditEvent[] = [
+      {
+        action: 'context_topic.subscription_error' as AuditEvent['action'],
+        actor: 'Context Fabric',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-14T09:15:00.000Z',
+        id: 'audit-context-subscription-error',
+        metadata: {
+          error: 'signature mismatch',
+          sourceRecordId: 'payment-service',
+          sourceSystem: 'GitHub',
+          topicName: '支付重构',
+        },
+        permissionScope: ['channel:channel-sales'],
+        sourceRefs: ['channel:channel-sales', 'subscription:github-payment-service', 'topic:topic-payment-rebuild'],
+        summary: 'GitHub 支付重构订阅同步失败：signature mismatch',
+        targetId: 'subscription-github-payment-service',
+        targetType: 'ContextTopicSubscription',
+      },
+    ];
+
+    await renderChannelSuiteApp({
+      auditEvents,
+      contextSignals,
+      contextSnapshots,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), '支付重构');
+
+    expect(within(searchWorkspace).getByRole('heading', { name: '上下文信号' })).toBeTruthy();
+    const result = await within(searchWorkspace).findByRole('article', {
+      name: '搜索结果：支付重构回调超时风险',
+    });
+    await userEvent.click(within(result).getByRole('button', { name: '打开上下文' }));
+
+    const contextHub = await screen.findByRole('region', { name: 'SignalHub Context Hub' });
+    expect(within(contextHub).getByRole('heading', { name: '主题' })).toBeTruthy();
+    expect(within(contextHub).getByRole('heading', { name: '领域' })).toBeTruthy();
+    expect(within(contextHub).getByRole('heading', { name: '机会' })).toBeTruthy();
+    expect(within(contextHub).getByRole('heading', { name: '人员/角色' })).toBeTruthy();
+    expect(within(contextHub).getByRole('heading', { name: '工作流' })).toBeTruthy();
+    expect(within(contextHub).getByRole('heading', { name: '订阅健康' })).toBeTruthy();
+    expect(within(contextHub).getAllByText('支付重构').length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText('支付域').length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText('opportunity:opp-budget-roi').length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText('workflow:payment-risk-sync').length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText('channel:channel-sales').length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText(/PAY-100/).length).toBeGreaterThan(0);
+    expect(within(contextHub).getAllByText(/signature mismatch/).length).toBeGreaterThan(0);
   });
 
   it('opens channel documents through a channel-scoped directory and supports maximized editing', async () => {
