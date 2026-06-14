@@ -263,7 +263,7 @@ describe('App Slack workflow builder and huddle integration', () => {
               holidayCalendarSourceRef: 'external-calendar:company-cn',
               interval: 1,
               occurrenceCount: 3,
-              skipDates: ['2026-06-13', '2026-07-03'],
+              skipDates: ['2026-06-13', '2026-07-03', '2026-07-04'],
               startAt: '2026-06-12T11:10:00.000Z',
               timezone: 'Asia/Shanghai',
               weekOfMonth: 1,
@@ -305,6 +305,10 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(scheduleCalendar).getByRole('button', { name: '2026-06-13 可运行' }));
     expect(within(scheduleDialog).getByLabelText('已跳过日期').textContent).toContain('2026-06-13');
     expect(within(scheduleDialog).getByLabelText('预览运行时间').textContent).not.toContain('2026-06-13 11:10');
+    await userEvent.click(within(scheduleCalendar).getByRole('button', { name: '下个月' }));
+    expect(within(scheduleCalendar).getByText('2026-07')).toBeTruthy();
+    await userEvent.click(within(scheduleCalendar).getByRole('button', { name: '2026-07-04 可运行' }));
+    expect(within(scheduleDialog).getByLabelText('已跳过日期').textContent).toContain('2026-07-04');
     expect(
       within(within(scheduleDialog).getByLabelText('重复频率')).getAllByRole('option').map((option) =>
         option.getAttribute('value'),
@@ -335,7 +339,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(
       within(builderWorkspace).getByText(
-        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 2 天 · 节假日：中国固定节假日 · 外部日历：external-calendar:company-cn',
+        '计划：每月 · 11:10 · Asia/Shanghai · 周五 · 第 1 周 · 至 2026-09-14 · 最多 3 次 · 跳过 3 天 · 节假日：中国固定节假日 · 外部日历：external-calendar:company-cn',
       ),
     ).toBeTruthy();
 
@@ -368,7 +372,7 @@ describe('App Slack workflow builder and huddle integration', () => {
           holidayCalendarSourceRef: 'external-calendar:company-cn',
           interval: 1,
           occurrenceCount: 3,
-          skipDates: ['2026-06-13', '2026-07-03'],
+          skipDates: ['2026-06-13', '2026-07-03', '2026-07-04'],
           startAt: '2026-06-12T11:10:00.000Z',
           timezone: 'Asia/Shanghai',
           weekOfMonth: 1,

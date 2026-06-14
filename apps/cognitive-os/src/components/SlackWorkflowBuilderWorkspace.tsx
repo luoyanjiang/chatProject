@@ -2,6 +2,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
+  ChevronRight,
   FileText,
   Hash,
   History,
@@ -214,6 +215,18 @@ const buildWorkflowScheduleCalendarCells = (value: string) => {
     cells: [...Array.from({ length: leadingBlankCount }, () => ''), ...dates],
     monthLabel,
   };
+};
+
+const shiftWorkflowScheduleCalendarMonthValue = (value: string, offset: number) => {
+  const fallbackDate = getDefaultWorkflowScheduleDate();
+  const anchor = new Date(`${value || fallbackDate}T00:00:00.000Z`);
+  const monthAnchor = Number.isNaN(anchor.getTime())
+    ? new Date(`${fallbackDate}T00:00:00.000Z`)
+    : anchor;
+
+  return new Date(Date.UTC(monthAnchor.getUTCFullYear(), monthAnchor.getUTCMonth() + offset, 1))
+    .toISOString()
+    .slice(0, 10);
 };
 
 const formatWorkflowSchedulePreviewTick = (value: string) => {
@@ -499,6 +512,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
+  const [workflowScheduleCalendarMonth, setWorkflowScheduleCalendarMonth] = useState('');
   const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
   const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState('');
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
@@ -793,6 +807,17 @@ export function SlackWorkflowBuilderWorkspace({
     );
   };
 
+  const updateWorkflowScheduleDate = (date: string) => {
+    setWorkflowScheduleDate(date);
+    setWorkflowScheduleCalendarMonth(date);
+  };
+
+  const moveWorkflowScheduleCalendarMonth = (offset: number) => {
+    setWorkflowScheduleCalendarMonth((current) =>
+      shiftWorkflowScheduleCalendarMonthValue(current || workflowScheduleDate, offset),
+    );
+  };
+
   const buildWorkflowScheduleConfig = (): ChannelWorkflowScheduleConfig => {
     const scheduleDate = workflowScheduleDate || getDefaultWorkflowScheduleDate();
     const scheduleTime = workflowScheduleTime || '09:00';
@@ -889,7 +914,9 @@ export function SlackWorkflowBuilderWorkspace({
     limit: 3,
   });
   const workflowSchedulePreviewDates = new Set(workflowSchedulePreviewTicks.map((tick) => tick.slice(0, 10)));
-  const workflowScheduleCalendar = buildWorkflowScheduleCalendarCells(workflowScheduleDate);
+  const workflowScheduleCalendar = buildWorkflowScheduleCalendarCells(
+    workflowScheduleCalendarMonth || workflowScheduleDate,
+  );
 
   const handleSaveScheduleTrigger = () => {
     const schedule = buildWorkflowScheduleConfig();
@@ -1830,7 +1857,7 @@ export function SlackWorkflowBuilderWorkspace({
                     <span>开始日期</span>
                     <input
                       aria-label="开始日期"
-                      onChange={(event) => setWorkflowScheduleDate(event.target.value)}
+                      onChange={(event) => updateWorkflowScheduleDate(event.target.value)}
                       type="date"
                       value={workflowScheduleDate}
                     />
@@ -2004,8 +2031,26 @@ export function SlackWorkflowBuilderWorkspace({
                 </div>
                 <div className="slack-workflow-schedule-calendar" aria-label="可视化日历规则">
                   <div className="slack-workflow-schedule-calendar-heading">
-                    <span>{workflowScheduleCalendar.monthLabel}</span>
-                    <small>点击日期切换跳过规则</small>
+                    <button
+                      aria-label="上个月"
+                      className="slack-workflow-schedule-calendar-nav"
+                      onClick={() => moveWorkflowScheduleCalendarMonth(-1)}
+                      type="button"
+                    >
+                      <ChevronLeft size={14} aria-hidden="true" />
+                    </button>
+                    <div>
+                      <span>{workflowScheduleCalendar.monthLabel}</span>
+                      <small>点击日期切换跳过规则</small>
+                    </div>
+                    <button
+                      aria-label="下个月"
+                      className="slack-workflow-schedule-calendar-nav"
+                      onClick={() => moveWorkflowScheduleCalendarMonth(1)}
+                      type="button"
+                    >
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </button>
                   </div>
                   <div className="slack-workflow-schedule-calendar-weekdays" aria-hidden="true">
                     {workflowScheduleCalendarWeekdays.map((weekday) => (
