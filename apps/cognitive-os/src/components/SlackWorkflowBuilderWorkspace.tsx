@@ -77,6 +77,8 @@ type WorkflowGenerationCandidatePreview = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
   validationIssues?: WorkflowGenerationValidationIssue[];
 };
+const hasBlockingWorkflowGenerationIssues = (candidate?: WorkflowGenerationCandidatePreview | null) =>
+  Boolean(candidate?.validationIssues?.some((issue) => issue.severity === 'error'));
 type WorkflowBuilderAgentStepType = Extract<
   ChannelWorkflowStepDetail['type'],
   | 'context_injector'
@@ -1337,6 +1339,11 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
+    if (hasBlockingWorkflowGenerationIssues(workflowGenerationCandidate)) {
+      setWorkflowGenerationStatus('候选草稿存在阻断校验，请调整目标后重新生成。');
+      return;
+    }
+
     setWorkflowBuilderTitle(workflowGenerationCandidate.title);
     setSelectedWorkflowBuilderTrigger(workflowGenerationCandidate.trigger);
     setWorkflowBuilderSteps(workflowGenerationCandidate.steps);
@@ -2228,6 +2235,7 @@ export function SlackWorkflowBuilderWorkspace({
     if (activeWorkflowBuilderModal === 'workflow-generation') {
       const candidateRiskLevel = workflowGenerationCandidate?.riskSummary?.highestRiskLevel ?? 'L0';
       const validationIssues = workflowGenerationCandidate?.validationIssues ?? [];
+      const hasBlockingValidationIssues = hasBlockingWorkflowGenerationIssues(workflowGenerationCandidate);
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -2288,6 +2296,12 @@ export function SlackWorkflowBuilderWorkspace({
                       <small>{validationIssues.map((issue) => issue.message).join('；')}</small>
                     </div>
                   ) : null}
+                  {hasBlockingValidationIssues ? (
+                    <div className="slack-workflow-variable-row">
+                      <code>blocked</code>
+                      <small>存在 error 级校验问题，需调整目标后重新生成。</small>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               {workflowGenerationStatus ? <p className="channel-tool-draft-status">{workflowGenerationStatus}</p> : null}
@@ -2305,7 +2319,7 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button
                 className="primary-action compact"
-                disabled={!workflowGenerationCandidate}
+                disabled={!workflowGenerationCandidate || hasBlockingValidationIssues}
                 onClick={handleApplyWorkflowGenerationCandidate}
                 type="button"
               >
