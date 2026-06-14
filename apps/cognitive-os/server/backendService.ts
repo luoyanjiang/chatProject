@@ -10911,6 +10911,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           actorId?: string;
           schedule?: ChannelWorkflowScheduleConfig;
+          sourceRefs?: unknown;
           status?: string;
           stepDetails?: unknown;
           steps?: unknown;
@@ -10934,6 +10935,13 @@ export function createCognitiveOsBackendService(
         );
         const steps = body.steps.filter((step): step is string => typeof step === 'string' && step.trim().length > 0);
         const stepDetails = normalizeChannelWorkflowStepDetails(body.stepDetails);
+        const bodySourceRefs = Array.isArray(body.sourceRefs)
+          ? uniqueStrings(
+              body.sourceRefs
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim()),
+            )
+          : [];
 
         if (!channel) {
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
@@ -10963,7 +10971,7 @@ export function createCognitiveOsBackendService(
             id: channelId,
             type: 'channel',
           },
-          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          sourceRefs: uniqueStrings([`channel:${channelId}`, `channel-member:${body.actorId}`, ...bodySourceRefs]),
           workspaceId,
         });
 
@@ -10996,6 +11004,7 @@ export function createCognitiveOsBackendService(
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
           ...(body.schedule ? { schedule: body.schedule } : {}),
+          sourceRefs: bodySourceRefs,
           status: workflowDraftStatus,
           stepDetails,
           steps,

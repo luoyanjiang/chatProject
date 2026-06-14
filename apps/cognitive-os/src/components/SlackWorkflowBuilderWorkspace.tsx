@@ -494,6 +494,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   onSaveDraft?: (draft: {
     status?: ChannelWorkflowDraft['status'];
     schedule?: ChannelWorkflowScheduleConfig;
+    sourceRefs?: string[];
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
     title?: string;
@@ -569,6 +570,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowEvaluationRecommendToChannel, setWorkflowEvaluationRecommendToChannel] = useState(false);
   const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
   const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
+  const [workflowBuilderSourceRefs, setWorkflowBuilderSourceRefs] = useState<string[]>([]);
   const [workflowGenerationPrompt, setWorkflowGenerationPrompt] = useState('');
   const [workflowGenerationCandidate, setWorkflowGenerationCandidate] =
     useState<WorkflowGenerationCandidatePreview | null>(null);
@@ -1261,6 +1263,7 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(
       onSaveDraft?.({
         ...getWorkflowDraftSchedulePayload(),
+        ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
         status: 'draft',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -1277,6 +1280,7 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(
       onSaveDraft?.({
         ...getWorkflowDraftSchedulePayload(),
+        ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
         status: 'published',
         stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
@@ -1296,6 +1300,7 @@ export function SlackWorkflowBuilderWorkspace({
     Promise.resolve(
       onSaveDraft?.({
         ...(draft.schedule ? { schedule: draft.schedule } : {}),
+        sourceRefs: draft.sourceRefs,
         status: 'disabled',
         stepDetails: draft.stepDetails,
         steps: draft.steps,
@@ -1348,6 +1353,7 @@ export function SlackWorkflowBuilderWorkspace({
     setSelectedWorkflowBuilderTrigger(workflowGenerationCandidate.trigger);
     setWorkflowBuilderSteps(workflowGenerationCandidate.steps);
     setWorkflowBuilderStepDetails(workflowGenerationCandidate.stepDetails ?? []);
+    setWorkflowBuilderSourceRefs(workflowGenerationCandidate.sourceRefs);
     setWorkflowScheduleConfig(workflowGenerationCandidate.schedule);
     setWorkflowBuilderSaveStatus('候选草稿已应用，可继续编辑后保存。');
     setWorkflowGenerationStatus('候选草稿已应用');

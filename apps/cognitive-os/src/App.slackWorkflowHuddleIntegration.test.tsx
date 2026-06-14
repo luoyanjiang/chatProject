@@ -527,6 +527,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
     await waitFor(() => {
       expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-ui-001'],
         status: 'draft',
         title: '每日销售风险摘要',
         trigger: '按时间表',
