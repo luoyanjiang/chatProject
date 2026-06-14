@@ -12,6 +12,7 @@ import {
   Workflow,
 } from 'lucide-react';
 import type { SignalHubReadStateOverview } from '../domain/signalHubReadState';
+import type { SignalHubNotificationDeliverySummary } from './signalHubNotificationDeliveryModel';
 
 export type SignalHubInboxItemKind =
   | 'mention'
@@ -185,6 +186,7 @@ export function SignalHubInboxView({
   activeFilter,
   handledItemIds,
   items,
+  notificationDeliverySummary,
   onFilterChange,
   onOpenItem,
   onMarkHandled,
@@ -193,6 +195,7 @@ export function SignalHubInboxView({
   activeFilter: SignalHubInboxFilterKey;
   handledItemIds: string[];
   items: SignalHubInboxItem[];
+  notificationDeliverySummary?: SignalHubNotificationDeliverySummary;
   onFilterChange: (filter: SignalHubInboxFilterKey) => void;
   onOpenItem?: (item: SignalHubInboxItem) => void;
   onMarkHandled: (itemId: string) => void;
@@ -262,6 +265,28 @@ export function SignalHubInboxView({
                   readStateOverview.channelSummaries[0].unreadThreadCount
                 } 条未读线程`}
               </small>
+            </div>
+          )}
+        </section>
+      )}
+
+      {notificationDeliverySummary && notificationDeliverySummary.totalCount > 0 && (
+        <section className="signalhub-read-state-overview" aria-label="通知投递状态">
+          <div>
+            <span>Notification delivery</span>
+            <strong>通知投递</strong>
+            <small>{`${notificationDeliverySummary.totalCount} 个投递决策`}</small>
+          </div>
+          <div className="signalhub-read-state-metrics">
+            <ReadStateMetric label="即时投递" value={notificationDeliverySummary.immediateCount} />
+            <ReadStateMetric label="摘要投递" value={notificationDeliverySummary.digestCount} />
+            <ReadStateMetric label="已抑制" value={notificationDeliverySummary.suppressedCount} />
+          </div>
+          {notificationDeliverySummary.latestImmediateAt && (
+            <div className="signalhub-read-state-latest">
+              <span>最近即时</span>
+              <strong>{formatInboxTime(notificationDeliverySummary.latestImmediateAt)}</strong>
+              <small>queued</small>
             </div>
           )}
         </section>

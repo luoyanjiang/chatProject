@@ -1,4 +1,5 @@
 import { buildSignalHubInboxItems } from '../components/signalHubInboxModel';
+import { buildSignalHubNotificationDeliverySummary } from '../components/signalHubNotificationDeliveryModel';
 import {
   buildAiEventPanelContext,
   resolveAiEventPanelState,
@@ -118,12 +119,17 @@ export function useAppAiEventInboxModel({
     visibleChannels: visibleReminderChannels,
     workflowOutboxItems,
   });
+  const signalHubNotificationDeliverySummary = buildSignalHubNotificationDeliverySummary({
+    inboxItems: signalHubInboxItems,
+    userChannelPreferences,
+  });
 
   return {
     aiEventPanelContext,
     aiEventPanelState,
     shouldShowAiEventDrawer,
     shouldShowAiEventToast,
+    signalHubNotificationDeliverySummary,
     signalHubReadStateOverview,
     signalHubInboxItems,
   };

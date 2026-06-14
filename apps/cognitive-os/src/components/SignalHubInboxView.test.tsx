@@ -47,4 +47,31 @@ describe('SignalHubInboxView', () => {
     expect(within(overview).getByText('Followed')).toBeTruthy();
     expect(within(overview).getByText(/客户回调升级/)).toBeTruthy();
   });
+
+  it('renders notification delivery status counts when provided', () => {
+    render(
+      <SignalHubInboxView
+        activeFilter="all"
+        handledItemIds={[]}
+        items={[]}
+        notificationDeliverySummary={{
+          digestCount: 2,
+          immediateCount: 3,
+          items: [],
+          latestImmediateAt: '2026-06-14T15:00:00.000Z',
+          suppressedCount: 1,
+          totalCount: 6,
+        }}
+        onFilterChange={vi.fn()}
+        onMarkHandled={vi.fn()}
+      />,
+    );
+
+    const delivery = screen.getByRole('region', { name: '通知投递状态' });
+    expect(within(delivery).getByText('Notification delivery')).toBeTruthy();
+    expect(within(delivery).getByText('即时投递')).toBeTruthy();
+    expect(within(delivery).getByText('摘要投递')).toBeTruthy();
+    expect(within(delivery).getByText('已抑制')).toBeTruthy();
+    expect(within(delivery).getByText('最近即时')).toBeTruthy();
+  });
 });
