@@ -128,6 +128,8 @@ describe('App Slack channel notification menu integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '通知提醒' }));
     const notificationMenu = await screen.findByRole('region', { name: 'Slack 式频道通知菜单' });
+    await userEvent.clear(within(notificationMenu).getByLabelText('通知关键词'));
+    await userEvent.type(within(notificationMenu).getByLabelText('通知关键词'), 'ROI\n预算委员会');
     await userEvent.click(within(notificationMenu).getByRole('button', { name: '仅提及和关键词' }));
 
     expect(
@@ -136,9 +138,10 @@ describe('App Slack channel notification menu integration', () => {
       method: 'POST',
       body: {
         actorId: 'member-sales-owner',
+        notificationKeywords: ['ROI', '预算委员会'],
         notificationLevel: 'mentions',
       },
     });
-    expect(await within(notificationMenu).findByText('已保存频道通知偏好：仅提及和关键词。')).toBeTruthy();
+    expect(await within(notificationMenu).findByText('已保存频道通知偏好：仅提及和关键词；2 个关键词。')).toBeTruthy();
   }, 10000);
 });

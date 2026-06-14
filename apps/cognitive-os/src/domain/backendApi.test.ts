@@ -1391,6 +1391,7 @@ describe('cognitive os backend api client', () => {
           preference: {
             ...snapshot.userChannelPreferences['channel-sales'],
             channelId: 'channel-sales',
+            notificationKeywords: ['ROI', '预算委员会'],
             notificationLevel: 'digest',
           },
           snapshot: {
@@ -1400,6 +1401,7 @@ describe('cognitive os backend api client', () => {
               'channel-sales': {
                 ...snapshot.userChannelPreferences['channel-sales'],
                 channelId: 'channel-sales',
+                notificationKeywords: ['ROI', '预算委员会'],
                 notificationLevel: 'digest',
               },
             },
@@ -1410,15 +1412,19 @@ describe('cognitive os backend api client', () => {
 
     const response = await commandApi.updateChannelNotificationPreference('channel-sales', {
       actorId: 'member-sales-owner',
+      notificationKeywords: ['ROI', '预算委员会'],
       notificationLevel: 'digest',
     });
 
+    expect(response.preference.notificationKeywords).toEqual(['ROI', '预算委员会']);
     expect(response.preference.notificationLevel).toBe('digest');
+    expect(response.snapshot.userChannelPreferences['channel-sales'].notificationKeywords).toEqual(['ROI', '预算委员会']);
     expect(response.snapshot.userChannelPreferences['channel-sales'].notificationLevel).toBe('digest');
     expect(requests).toEqual([
       {
         body: {
           actorId: 'member-sales-owner',
+          notificationKeywords: ['ROI', '预算委员会'],
           notificationLevel: 'digest',
         },
         method: 'POST',

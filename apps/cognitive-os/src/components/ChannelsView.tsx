@@ -350,6 +350,7 @@ export function ChannelsView({
   managedAgents,
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
+  channelNotificationKeywords = [],
   channelNotificationLevel = 'all',
   currentActorId,
   contextSignals,
@@ -447,6 +448,7 @@ export function ChannelsView({
     title: string;
   }>;
   signalLinkedChannelMessageIds: Set<string>;
+  channelNotificationKeywords?: string[];
   channelNotificationLevel?: ChannelNotificationLevel;
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
@@ -526,7 +528,10 @@ export function ChannelsView({
   onToggleMessageLater: (message: ChannelMessage) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
-    notificationLevel: ChannelNotificationLevel,
+    input: {
+      notificationKeywords: string[];
+      notificationLevel: ChannelNotificationLevel;
+    },
   ) => Promise<string | undefined> | string | undefined;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateCanvasBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
@@ -3069,6 +3074,7 @@ export function ChannelsView({
 
       {isNotificationMenuOpen && (
         <SlackChannelNotificationMenu
+          activeKeywords={channelNotificationKeywords}
           activePreferenceId={channelNotificationLevel}
           channelDisplayName={channelDisplayName}
           onClose={() => setIsNotificationMenuOpen(false)}

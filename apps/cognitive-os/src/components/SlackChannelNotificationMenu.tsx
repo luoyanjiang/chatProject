@@ -42,18 +42,33 @@ const channelNotificationPreferences: ChannelNotificationPreference[] = [
 ];
 
 export function SlackChannelNotificationMenu({
+  activeKeywords = [],
   activePreferenceId: activePreferenceIdFromProps = 'all',
   channelDisplayName,
   onClose,
   onPreferenceChange,
 }: {
+  activeKeywords?: string[];
   activePreferenceId?: ChannelNotificationLevel;
   channelDisplayName: string;
   onClose: () => void;
-  onPreferenceChange?: (notificationLevel: ChannelNotificationLevel) => Promise<string | undefined> | string | undefined;
+  onPreferenceChange?: (input: {
+    notificationKeywords: string[];
+    notificationLevel: ChannelNotificationLevel;
+  }) => Promise<string | undefined> | string | undefined;
 }) {
   const [activePreferenceId, setActivePreferenceId] = useState<ChannelNotificationLevel>(activePreferenceIdFromProps);
+  const [keywordDraft, setKeywordDraft] = useState(activeKeywords.join('\n'));
   const [status, setStatus] = useState('频道通知菜单已打开。');
+  const parseKeywordDraft = () =>
+    Array.from(
+      new Set(
+        keywordDraft
+          .split(/[\n,，]/)
+          .map((keyword) => keyword.trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 20);
 
   const handlePreferenceSelect = async (preference: ChannelNotificationPreference) => {
     setActivePreferenceId(preference.id);
@@ -64,8 +79,16 @@ export function SlackChannelNotificationMenu({
     }
 
     setStatus('正在保存频道通知偏好...');
-    const error = await onPreferenceChange(preference.id);
-    setStatus(error ?? `已保存频道通知偏好：${preference.label}。`);
+    const notificationKeywords = parseKeywordDraft();
+    const error = await onPreferenceChange({
+      notificationKeywords,
+      notificationLevel: preference.id,
+    });
+    const keywordSummary =
+      preference.id === 'mentions' && notificationKeywords.length > 0
+        ? `；${notificationKeywords.length} 个关键词`
+        : '';
+    setStatus(error ?? `已保存频道通知偏好：${preference.label}${keywordSummary}。`);
   };
 
   return (
@@ -86,6 +109,17 @@ export function SlackChannelNotificationMenu({
       <div className="channel-notification-menu-copy">
         为此频道开启通知后，SignalHub 会优先提醒新信号、审批和 AI 介入。
       </div>
+
+      <label className="channel-notification-keywords">
+        <span>通知关键词</span>
+        <textarea
+          aria-label="通知关键词"
+          onChange={(event) => setKeywordDraft(event.target.value)}
+          placeholder="每行一个关键词，例如 ROI、预算委员会"
+          rows={3}
+          value={keywordDraft}
+        />
+      </label>
 
       <div className="channel-notification-preference-list">
         {channelNotificationPreferences.map((preference) => {

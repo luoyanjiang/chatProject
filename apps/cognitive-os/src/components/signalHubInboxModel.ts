@@ -17,6 +17,7 @@ import type {
   WorkflowGenerationValidationIssue,
 } from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
+import type { UserChannelPreference } from '../domain/workspaceNavigation';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 import type { SignalHubInboxItem } from './SignalHubInboxView';
 
@@ -27,6 +28,7 @@ export interface BuildSignalHubInboxItemsInput {
   auditEvents?: AuditEvent[];
   canvases: ChannelCanvas[];
   channel: Channel;
+  channelPreference?: UserChannelPreference;
   contextSignals?: ContextSignalProjection[];
   lists: ChannelList[];
   listItems: ChannelListItem[];
@@ -119,6 +121,14 @@ const isWorkflowGenerationInboxCandidate = (value: unknown): value is WorkflowGe
 const getWorkflowGenerationIssueMessages = (candidate: WorkflowGenerationInboxCandidate) =>
   (candidate.validationIssues ?? []).map((issue) => issue.message).filter(Boolean);
 
+const normalizeKeyword = (value: string) => value.trim().toLocaleLowerCase();
+
+const messageMatchesNotificationKeyword = (message: ChannelMessage, keywords: string[]) => {
+  const normalizedContent = normalizeKeyword(message.content);
+
+  return keywords.find((keyword) => normalizedContent.includes(normalizeKeyword(keyword)));
+};
+
 const addThreadArtifactLabel = (
   activitiesByThreadId: Map<string, ThreadArtifactActivity>,
   threadRef: string,
@@ -208,6 +218,7 @@ export function buildSignalHubInboxItems({
   auditEvents = [],
   canvases,
   channel,
+  channelPreference,
   contextSignals = [],
   lists,
   listItems,
@@ -246,6 +257,33 @@ export function buildSignalHubInboxItems({
         .filter((message) => message.replyToMessageId === unreadThread.rootMessageId)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
     : undefined;
+  const notificationKeywords = channelPreference?.notificationKeywords ?? [];
+  const shouldSurfaceKeywordNotifications =
+    notificationKeywords.length > 0 &&
+    (channelPreference?.notificationLevel === 'all' || channelPreference?.notificationLevel === 'mentions');
+  const keywordInboxItems: SignalHubInboxItem[] = shouldSurfaceKeywordNotifications
+    ? messages
+        .filter((message) => message.channelId === channel.id)
+        .filter((message) => !message.mentionedUserIds?.includes(activeActorId))
+        .map((message) => ({
+          keyword: messageMatchesNotificationKeyword(message, notificationKeywords),
+          message,
+        }))
+        .filter((item): item is { keyword: string; message: ChannelMessage } => Boolean(item.keyword))
+        .map(({ message }) => ({
+          actionLabel: '打开消息',
+          channelLabel: channel.name,
+          createdAt: message.createdAt,
+          id: `inbox-keyword-${message.id}`,
+          kind: 'mention' as const,
+          priority: 'P1' as const,
+          requiresAction: true,
+          sourceLabel: '关键词命中',
+          sourceRefs: [`channel:${channel.id}`, `message:${message.id}`],
+          summary: message.content,
+          title: '关键词消息需要确认',
+        }))
+    : [];
   const pendingOpportunityRow = selectedOpportunityRow ?? opportunityRows[0];
   const pendingOutboxItem =
     workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
@@ -390,6 +428,7 @@ export function buildSignalHubInboxItems({
           },
         ]
       : []),
+    ...keywordInboxItems,
     ...(unreadThread
       ? [
           {

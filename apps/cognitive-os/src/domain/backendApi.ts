@@ -446,6 +446,7 @@ export interface CognitiveOsBackendChannelThreadResponse {
 
 export interface CognitiveOsBackendChannelNotificationPreferenceRequest {
   actorId: string;
+  notificationKeywords?: string[];
   notificationLevel: ChannelNotificationLevel;
 }
 

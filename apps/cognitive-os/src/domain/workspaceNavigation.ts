@@ -80,6 +80,7 @@ export interface UserChannelPreference {
   isFollowed: boolean;
   isPinned: boolean;
   lastVisitedAt?: string;
+  notificationKeywords?: string[];
   notificationLevel?: ChannelNotificationLevel;
 }
 
