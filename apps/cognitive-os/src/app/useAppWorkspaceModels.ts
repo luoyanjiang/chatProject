@@ -3,7 +3,12 @@ import { buildIdeaDetailViewModel } from '../domain/ideaDetailView';
 import { buildChannelNavigationTree } from '../domain/channelNavigation';
 import { getActionItemsByRisk } from '../domain/selectors';
 import { buildSignalHubSearchViewModel } from './appSignalHubSearchModel';
-import { initialSnapshot } from './appRuntime';
+import {
+  cognitiveOsApiMode,
+  cognitiveOsResourceApi,
+  initialSnapshot,
+} from './appRuntime';
+import { useSignalHubNotificationDeliveryPersistence } from './appSignalHubNotificationDeliveryPersistence';
 import { useAppAiEventInboxModel } from './useAppAiEventInboxModel';
 import { useAppChannelOperatingModel } from './useAppChannelOperatingModel';
 import { useAppConnectorOperationsModel } from './useAppConnectorOperationsModel';
@@ -58,6 +63,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     knowledgeInteractionRecords,
     learningEntryOverrides,
     learningLoopImpactMessages,
+    notificationDeliveryReceipts,
     opportunityRows,
     organizationScope,
     postLaunchReviewRefreshMessages,
@@ -68,6 +74,9 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     selectedChannelId,
     selectedIdeaId,
     selectedOpportunityId,
+    setBackendResourceMutationReceipts,
+    setNotificationDeliveryIntents,
+    setNotificationDeliveryReceipts,
     signalRows,
     topicRows,
     userChannelPreferences,
@@ -236,6 +245,16 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     threads: channelThreads,
     userChannelPreferences,
     workflowOutboxItems,
+  });
+
+  useSignalHubNotificationDeliveryPersistence({
+    existingReceipts: notificationDeliveryReceipts,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    notificationDeliverySummary: aiEventInbox.signalHubNotificationDeliverySummary,
+    resourceApi: cognitiveOsResourceApi,
+    setBackendResourceMutationReceipts,
+    setNotificationDeliveryIntents,
+    setNotificationDeliveryReceipts,
   });
 
   const { signalHubSearchIndex } = buildSignalHubSearchViewModel({

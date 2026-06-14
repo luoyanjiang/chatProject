@@ -6244,7 +6244,16 @@ describe('App channel collaboration suite', () => {
       actorId: 'member-sales-owner',
       messageId: suiteMessage.id,
     });
-    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/resource-mutations/run-batch'))).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(([input, init]) => {
+        if (!String(input).endsWith('/resource-mutations/run-batch')) {
+          return false;
+        }
+
+        const body = init?.body ? JSON.parse(String(init.body)) as { operation?: string } : undefined;
+        return body?.operation !== '持久化 SignalHub 通知投递批次';
+      }),
+    ).toBe(false);
     await waitFor(() => {
       const textboxValues = screen
         .getAllByRole('textbox')

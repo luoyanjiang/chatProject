@@ -18,6 +18,8 @@ import type {
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
+  SignalHubNotificationDeliveryIntent,
+  SignalHubNotificationDeliveryReceipt,
 } from './types';
 import type { ChannelCanvasBlockCreationResult, ChannelListItemCreationResult } from './channelWorkArtifacts';
 import type { WorkflowOutboxItem } from './workflowOutbox';
@@ -438,6 +440,53 @@ export async function persistExternalScanJobResources(
         result.job.id,
       ),
       createAuditEventStep(result.auditEvent),
+    ],
+  });
+}
+
+export interface SignalHubNotificationDeliveryBatchResources {
+  intents: SignalHubNotificationDeliveryIntent[];
+  receipts: SignalHubNotificationDeliveryReceipt[];
+}
+
+export interface SignalHubNotificationDeliveryBatchResourceOptions extends BackendResourceMutationOptions {
+  batchId?: string;
+  idempotencyKey?: string;
+}
+
+export async function persistSignalHubNotificationDeliveryBatchResources(
+  api: BackendResourceMutationApi,
+  batch: SignalHubNotificationDeliveryBatchResources,
+  options: SignalHubNotificationDeliveryBatchResourceOptions = {},
+) {
+  const rows = [...batch.intents, ...batch.receipts];
+  const primaryId = batch.intents[0]?.id ?? batch.receipts[0]?.id ?? 'empty';
+  const idempotencyKeys = [...new Set(rows.map((row) => row.idempotencyKey))].sort();
+
+  return runBackendResourceMutationBatch(api, {
+    id: options.batchId ?? `resource-batch-notification-delivery-${primaryId}`,
+    idempotencyKey:
+      options.idempotencyKey ??
+      `resource-batch:notification-delivery:${idempotencyKeys.length > 0 ? idempotencyKeys.join('|') : primaryId}`,
+    operation: '持久化 SignalHub 通知投递批次',
+    startedAt: options.startedAt,
+    steps: [
+      ...batch.intents.map((intent) =>
+        createUpsertResourceStep(
+          `upsert-notification-delivery-intent-${intent.id}`,
+          'notification_delivery_intents',
+          intent,
+          intent.id,
+        ),
+      ),
+      ...batch.receipts.map((receipt) =>
+        createUpsertResourceStep(
+          `upsert-notification-delivery-receipt-${receipt.id}`,
+          'notification_delivery_receipts',
+          receipt,
+          receipt.id,
+        ),
+      ),
     ],
   });
 }
