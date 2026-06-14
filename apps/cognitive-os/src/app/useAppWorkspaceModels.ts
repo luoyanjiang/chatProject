@@ -213,6 +213,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     canvases: channelCanvases,
     channel: workspaceSelection.selectedChannel,
     channelActor: channelOperating.channelActor,
+    channels: channelRows,
     contextSignals,
     isAiEventPanelDismissed,
     isAiEventPanelOpen,

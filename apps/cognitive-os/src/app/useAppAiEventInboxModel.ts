@@ -20,12 +20,29 @@ import type { OpportunityRadarRow } from '../domain/opportunityRadar';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
 
+export function getVisibleReminderChannels({
+  activeChannel,
+  channels,
+  userChannelPreferences,
+}: {
+  activeChannel: Channel;
+  channels: Channel[];
+  userChannelPreferences: Record<string, UserChannelPreference>;
+}) {
+  return channels.filter((candidate) => {
+    const preference = userChannelPreferences[candidate.id];
+
+    return candidate.id === activeChannel.id || preference?.isJoined || preference?.isFollowed;
+  });
+}
+
 export function useAppAiEventInboxModel({
   activeWorkflowOpportunity,
   auditEvents,
   canvases,
   channel,
   channelActor,
+  channels,
   contextSignals,
   isAiEventPanelDismissed,
   isAiEventPanelOpen,
@@ -45,6 +62,7 @@ export function useAppAiEventInboxModel({
   canvases: ChannelCanvas[];
   channel: Channel;
   channelActor: ChannelMember | undefined;
+  channels: Channel[];
   contextSignals: ContextSignalProjection[];
   isAiEventPanelDismissed: boolean;
   isAiEventPanelOpen: boolean;
@@ -63,6 +81,11 @@ export function useAppAiEventInboxModel({
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
   const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
   const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
+  const visibleReminderChannels = getVisibleReminderChannels({
+    activeChannel: channel,
+    channels,
+    userChannelPreferences,
+  });
   const signalHubInboxItems = buildSignalHubInboxItems({
     activeActorId: channelActor?.id ?? '',
     activeWorkflowOpportunity,
@@ -80,6 +103,7 @@ export function useAppAiEventInboxModel({
     signals,
     summaryUpdatedAt,
     threads,
+    visibleChannels: visibleReminderChannels,
     workflowOutboxItems,
   });
 
