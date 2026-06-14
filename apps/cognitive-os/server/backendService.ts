@@ -148,6 +148,7 @@ import {
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowFormResponseMessageContent,
+  buildChannelWorkflowManagerDecision,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   channelWorkflowDraftCanObserveChannel,
@@ -11020,6 +11021,27 @@ export function createCognitiveOsBackendService(
           title: body.title,
           trigger: body.trigger,
         });
+        const existingWorkflowDraft = snapshot.channelWorkflowDrafts.find((candidate) => candidate.id === draft.id);
+        const workflowManagerControlledStatuses = new Set<ChannelWorkflowDraft['status']>(['archived', 'disabled']);
+
+        if (existingWorkflowDraft && workflowManagerControlledStatuses.has(workflowDraftStatus)) {
+          const managerDecision = buildChannelWorkflowManagerDecision({
+            actor,
+            channelMembers: snapshot.channelMembers,
+            draft: existingWorkflowDraft,
+          });
+
+          if (!managerDecision.allowed) {
+            return jsonResponse(
+              {
+                error: managerDecision.reason,
+                requiredRole: managerDecision.requiredRoleLabel,
+              },
+              403,
+            );
+          }
+        }
+
         const unauthorizedReadChannelIds = findUnauthorizedChannelWorkflowReadChannelIds({
           actor,
           channelMembers: snapshot.channelMembers,

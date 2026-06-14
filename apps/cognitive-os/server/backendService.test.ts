@@ -19,6 +19,7 @@ import {
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
+import { buildChannelWorkflowDraftSave } from '../src/domain/channelWorkflowDrafts';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
 import { materializeChannelWorkArtifactsForTemplate } from '../src/domain/channelWorkArtifacts';
 import {
@@ -13094,6 +13095,64 @@ describe('cognitive os backend service', () => {
       'disabled',
     );
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)?.status).toBe('disabled');
+  });
+
+  it('rejects backend workflow disable requests from non-manager channel members', async () => {
+    const baseSnapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const channel = baseSnapshot.channels.find((item) => item.id === 'channel-sales') ?? baseSnapshot.channels[0];
+    const owner =
+      baseSnapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ??
+      baseSnapshot.channelMembers[0];
+    const existingDraft = buildChannelWorkflowDraftSave({
+      actor: owner,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-14T09:05:00.000Z',
+      scope: { kind: 'channel' },
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+    }).draft;
+    const snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> = {
+      ...baseSnapshot,
+      channelWorkflowDrafts: [existingDraft, ...baseSnapshot.channelWorkflowDrafts],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-disable-manager-denied': snapshot,
+      },
+      now: () => '2026-06-14T09:12:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:12:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-disable-manager-denied/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-cs',
+        status: 'disabled',
+        steps: ['筛选频道消息', '向频道发送消息'],
+        title: '每日销售摘要',
+        trigger: '按时间表',
+      }),
+    );
+    const payload = await readJson<{ error: string; requiredRole?: string }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-disable-manager-denied');
+
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      error: '只能由创建者或频道管理员管理此工作流。',
+      requiredRole: '创建者或频道管理员',
+    });
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === existingDraft.id)).toMatchObject({
+      actorId: 'member-sales-owner',
+      status: 'published',
+    });
+    expect(persisted.auditEvents.some((event) => event.actor === '客户成功' && event.targetId === existingDraft.id)).toBe(
+      false,
+    );
   });
 
   it('persists multiple named Workflow Builder drafts with the same trigger in one channel', async () => {
