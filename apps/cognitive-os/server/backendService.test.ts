@@ -12270,6 +12270,91 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('rejects publishing generated workflow drafts with validation errors', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:30:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-generated-workflow-publish-validation': snapshot,
+      },
+      now: () => '2026-06-14T09:35:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-14T09:35:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-generated-workflow-publish-validation/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-invalid-publish'],
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              externalAction: {
+                operation: 'jira.issue.create',
+                payloadSchemaRef: 'jira.issue.create.v1',
+                receiptSchemaRef: 'jira.issue.receipt.v1',
+                targetSystem: 'jira',
+              },
+              humanCheckpointRequired: true,
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-invalid-publish'],
+            },
+            id: 'step-generated-jira-action',
+            label: '提交 Jira 建单意图',
+            type: 'external_action_request',
+          },
+        ],
+        steps: ['识别客户风险', '提交 Jira 建单意图'],
+        title: '无审批 Jira 建单',
+        trigger: '消息发布',
+      }),
+    );
+    const payload = await readJson<{
+      error: string;
+      reliabilityRecord: {
+        kind: string;
+        sourceRefs: string[];
+        status: string;
+        workflowDraftId?: string;
+      };
+      remediation: {
+        failureReason: string;
+        remediationAction: string;
+        workflowDraftId: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      validationIssues: Array<{ code: string; severity: string }>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-generated-workflow-publish-validation');
+
+    expect(response.status).toBe(422);
+    expect(payload.error).toContain('validation errors');
+    expect(payload.validationIssues).toContainEqual(
+      expect.objectContaining({
+        code: 'missing_required_checkpoint',
+        severity: 'error',
+      }),
+    );
+    expect(payload.reliabilityRecord).toMatchObject({
+      kind: 'generation_validation',
+      status: 'failed',
+    });
+    expect(payload.reliabilityRecord.sourceRefs).toEqual(
+      expect.arrayContaining(['channel:channel-sales', 'workflow-generation:model-run-invalid-publish']),
+    );
+    expect(payload.remediation).toMatchObject({
+      remediationAction: 'edit_draft',
+      workflowDraftId: payload.reliabilityRecord.workflowDraftId,
+    });
+    expect(payload.remediation.failureReason).toContain('missing_required_checkpoint');
+    expect(payload.snapshot.channelWorkflowDrafts).toHaveLength(snapshot.channelWorkflowDrafts.length);
+    expect(payload.snapshot.workflowReliabilityRecords).toContainEqual(payload.reliabilityRecord);
+    expect(persisted.channelWorkflowDrafts).toHaveLength(snapshot.channelWorkflowDrafts.length);
+    expect(persisted.workflowReliabilityRecords).toContainEqual(payload.reliabilityRecord);
+  });
+
   it('generates a validated Workflow Builder generation draft candidate without saving a draft', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const store = new MemoryWorkspaceStore({

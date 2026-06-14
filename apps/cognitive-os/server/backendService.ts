@@ -11011,6 +11011,56 @@ export function createCognitiveOsBackendService(
           title: body.title,
           trigger: body.trigger,
         });
+
+        const generatedWorkflowValidationIssues =
+          workflowDraftStatus === 'published' ? validateGeneratedWorkflowDraftForExecution(draft) : [];
+        const generatedWorkflowValidationErrors = generatedWorkflowValidationIssues.filter(
+          (issue) => issue.severity === 'error',
+        );
+
+        if (generatedWorkflowValidationErrors.length > 0) {
+          const sourceRefs = uniqueStrings([
+            `channel:${channelId}`,
+            `channel-workflow-draft:${draft.id}`,
+            ...getWorkflowDraftGenerationSourceRefs(draft),
+          ]);
+          const failureReason = generatedWorkflowValidationFailureReason(generatedWorkflowValidationErrors);
+          const reliabilityRecord = buildWorkflowReliabilityRecord({
+            createdAt: eventTime,
+            idempotencyKey: `workflow-generation-validation:${workspaceId}:${draft.id}:publish`,
+            kind: 'generation_validation',
+            sourceRefs,
+            status: 'failed',
+            updatedAt: eventTime,
+            workflowDraftId: draft.id,
+            workspaceId,
+          });
+          const nextSnapshot = await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            workflowReliabilityRecords: upsertWorkflowReliabilityRecord(
+              snapshot.workflowReliabilityRecords,
+              reliabilityRecord,
+            ),
+          });
+
+          return jsonResponse(
+            {
+              error: 'Generated workflow draft has validation errors.',
+              reliabilityRecord,
+              remediation: buildWorkflowFailureRemediation({
+                failureReason,
+                remediationAction: 'edit_draft',
+                retryAvailable: false,
+                sourceRefs,
+                workflowDraftId: draft.id,
+              }),
+              snapshot: nextSnapshot,
+              validationIssues: generatedWorkflowValidationIssues,
+            },
+            422,
+          );
+        }
+
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
