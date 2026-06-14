@@ -414,9 +414,22 @@ export interface ChannelWorkflowConditionRule {
   variableRef: string;
 }
 
+export type ChannelWorkflowConditionBranchPath = 'then' | 'else';
+
+export interface ChannelWorkflowNestedConditionBranchConfig {
+  children?: ChannelWorkflowNestedConditionBranchConfig[];
+  condition: ChannelWorkflowConditionRule;
+  elseStepLabels?: string[];
+  id: string;
+  label: string;
+  parentPath: ChannelWorkflowConditionBranchPath;
+  thenStepLabels: string[];
+}
+
 export interface ChannelWorkflowConditionBranchConfig {
   condition: ChannelWorkflowConditionRule;
   elseStepLabels?: string[];
+  nestedBranches?: ChannelWorkflowNestedConditionBranchConfig[];
   thenStepLabels: string[];
 }
 

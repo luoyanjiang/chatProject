@@ -990,6 +990,101 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('preserves Workflow Builder nested conditional branch graph metadata', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-12T10:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            conditionBranch: {
+              condition: {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+              elseStepLabels: ['发送普通记录'],
+              nestedBranches: [
+                {
+                  condition: {
+                    operator: 'equals',
+                    value: 'yes',
+                    variableRef: 'approval.required',
+                  },
+                  elseStepLabels: ['直接发送高优先级提醒'],
+                  id: 'nested-branch-approval',
+                  label: '判断是否需要负责人确认',
+                  parentPath: 'then',
+                  thenStepLabels: ['请求负责人确认'],
+                },
+              ],
+              thenStepLabels: ['发送高优先级提醒'],
+            },
+            sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],
+          },
+          id: 'step-branch-priority',
+          label: '判断高优先级',
+          type: 'condition_branch',
+        },
+      ],
+      steps: ['筛选频道消息', '判断高优先级', '发送高优先级提醒', '发送普通记录'],
+      trigger: 'Webhook 传入',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & {
+      stepDetails: Array<{
+        config: {
+          conditionBranch: {
+            condition: {
+              operator: string;
+              value: string;
+              variableRef: string;
+            };
+            elseStepLabels: string[];
+            nestedBranches: Array<{
+              condition: {
+                operator: string;
+                value: string;
+                variableRef: string;
+              };
+              elseStepLabels: string[];
+              id: string;
+              label: string;
+              parentPath: string;
+              thenStepLabels: string[];
+            }>;
+            thenStepLabels: string[];
+          };
+          sourceRefs: string[];
+        };
+        id: string;
+        label: string;
+        type: string;
+      }>;
+    });
+
+    expect(draft.stepDetails?.[0]?.config.conditionBranch).toMatchObject({
+      nestedBranches: [
+        {
+          condition: {
+            operator: 'equals',
+            value: 'yes',
+            variableRef: 'approval.required',
+          },
+          elseStepLabels: ['直接发送高优先级提醒'],
+          id: 'nested-branch-approval',
+          label: '判断是否需要负责人确认',
+          parentPath: 'then',
+          thenStepLabels: ['请求负责人确认'],
+        },
+      ],
+    });
+  });
+
   it('retries a failed workflow run with audit context for the previous error', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

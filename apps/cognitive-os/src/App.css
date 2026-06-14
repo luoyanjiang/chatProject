@@ -4148,6 +4148,50 @@
   font-weight: 850;
 }
 
+.slack-workflow-branch-graph {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.slack-workflow-branch-graph > span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.slack-workflow-branch-graph-node {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.slack-workflow-branch-graph-node > div {
+  display: grid;
+  gap: 2px;
+  margin-left: 18px;
+  padding: 8px;
+  border-left: 2px solid #14b8a6;
+  background: #ffffff;
+}
+
+.slack-workflow-branch-graph-node strong,
+.slack-workflow-branch-graph-preview strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 820;
+}
+
+.slack-workflow-branch-graph-node small,
+.slack-workflow-branch-graph-preview small {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .slack-workflow-builder-page {
   min-height: 0;
   height: 100%;
@@ -5037,6 +5081,30 @@
   border: 1px solid #dbe4ec;
   border-radius: 7px;
   background: #ffffff;
+}
+
+.slack-workflow-branch-graph-preview {
+  display: grid;
+  gap: 3px;
+  padding: 11px;
+  border: 1px solid #99f6e4;
+  border-radius: 7px;
+  background: #f0fdfa;
+}
+
+.slack-workflow-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.slack-workflow-checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: #0f766e;
 }
 
 .channel-tab {
