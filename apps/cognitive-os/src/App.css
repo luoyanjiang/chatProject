@@ -1790,6 +1790,8 @@
 }
 
 .signalhub-inbox-header,
+.signalhub-read-state-overview,
+.signalhub-read-state-card,
 .signalhub-inbox-summary-card,
 .signalhub-inbox-item,
 .signalhub-inbox-empty {
@@ -1854,6 +1856,56 @@
   color: #475569;
   font-size: 12px;
   font-weight: 760;
+}
+
+.signalhub-read-state-overview {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.8fr) minmax(260px, 1.4fr) minmax(220px, 1fr);
+  gap: 10px;
+  align-items: stretch;
+  padding: 12px;
+}
+
+.signalhub-read-state-overview > div:first-child,
+.signalhub-read-state-latest {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.signalhub-read-state-overview span,
+.signalhub-read-state-overview small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.signalhub-read-state-overview strong {
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.signalhub-read-state-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.signalhub-read-state-card {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 10px;
+}
+
+.signalhub-read-state-card strong {
+  color: #0f766e;
+  font-size: 22px;
+  line-height: 1;
 }
 
 .signalhub-inbox-summary-grid {
@@ -18031,6 +18083,8 @@ button:focus-visible {
   .signalhub-directory-toolbar,
   .signalhub-directory-layout,
   .signalhub-directory-results,
+  .signalhub-read-state-overview,
+  .signalhub-read-state-metrics,
   .invite-grid,
   .composer-share-panel,
   .composer-screen-source-grid,
