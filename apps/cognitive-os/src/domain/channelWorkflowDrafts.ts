@@ -81,6 +81,7 @@ const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] 
   'weekly',
   'monthly',
   'yearly',
+  'cron',
 ];
 const workflowHolidayCalendars: ChannelWorkflowHolidayCalendar[] = ['cn_fixed_holidays', 'us_fixed_holidays'];
 const workflowFixedHolidayMonthDays: Record<ChannelWorkflowHolidayCalendar, string[]> = {
@@ -251,6 +252,115 @@ const isWithinScheduleOccurrenceCount = (schedule: ChannelWorkflowScheduleConfig
 
 const getUtcWeekOfMonth = (date: Date) => Math.floor((date.getUTCDate() - 1) / 7) + 1;
 
+interface WorkflowCronExpression {
+  daysOfMonth: Set<number>;
+  daysOfWeek: Set<number>;
+  hours: Set<number>;
+  minutes: Set<number>;
+  months: Set<number>;
+}
+
+const parseCronFieldNumber = (value: string, min: number, max: number) => {
+  if (!/^\d+$/.test(value)) {
+    return undefined;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+
+  return parsed >= min && parsed <= max ? parsed : undefined;
+};
+
+const parseCronField = (
+  field: string,
+  min: number,
+  max: number,
+  normalizeValue: (value: number) => number | undefined = (value) => value,
+) => {
+  const values = new Set<number>();
+
+  for (const part of field.split(',')) {
+    const [rangePart, stepPart, extraPart] = part.split('/');
+
+    if (!rangePart || extraPart !== undefined) {
+      return undefined;
+    }
+
+    const step = stepPart === undefined ? 1 : parseCronFieldNumber(stepPart, 1, max - min + 1);
+
+    if (step === undefined) {
+      return undefined;
+    }
+
+    const rangeBounds = rangePart.split('-');
+    let rangeStart: number | undefined;
+    let rangeEnd: number | undefined;
+
+    if (rangePart === '*') {
+      rangeStart = min;
+      rangeEnd = max;
+    } else if (rangeBounds.length === 2) {
+      rangeStart = parseCronFieldNumber(rangeBounds[0], min, max);
+      rangeEnd = parseCronFieldNumber(rangeBounds[1], min, max);
+    } else if (rangeBounds.length === 1) {
+      rangeStart = parseCronFieldNumber(rangePart, min, max);
+      rangeEnd = rangeStart;
+    }
+
+    if (rangeStart === undefined || rangeEnd === undefined || rangeStart > rangeEnd) {
+      return undefined;
+    }
+
+    for (let value = rangeStart; value <= rangeEnd; value += step) {
+      const normalized = normalizeValue(value);
+
+      if (normalized === undefined) {
+        return undefined;
+      }
+
+      values.add(normalized);
+    }
+  }
+
+  return values.size > 0 ? values : undefined;
+};
+
+const parseWorkflowCronExpression = (value: string): WorkflowCronExpression | undefined => {
+  const fields = value.trim().replace(/\s+/g, ' ').split(' ');
+
+  if (fields.length !== 5) {
+    return undefined;
+  }
+
+  const minutes = parseCronField(fields[0], 0, 59);
+  const hours = parseCronField(fields[1], 0, 23);
+  const daysOfMonth = parseCronField(fields[2], 1, 31);
+  const months = parseCronField(fields[3], 1, 12);
+  const daysOfWeek = parseCronField(fields[4], 0, 7, (day) => (day === 7 ? 0 : day));
+
+  return minutes && hours && daysOfMonth && months && daysOfWeek
+    ? { daysOfMonth, daysOfWeek, hours, minutes, months }
+    : undefined;
+};
+
+const normalizeWorkflowScheduleCronExpression = (value: unknown) => {
+  const cronExpression = toTrimmedString(value).replace(/\s+/g, ' ');
+
+  return cronExpression && parseWorkflowCronExpression(cronExpression) ? cronExpression : undefined;
+};
+
+const isWorkflowScheduleCronDue = (schedule: ChannelWorkflowScheduleConfig, scheduledAt: Date) => {
+  const cronExpression = normalizeWorkflowScheduleCronExpression(schedule.cronExpression);
+  const parsed = cronExpression ? parseWorkflowCronExpression(cronExpression) : undefined;
+
+  return parsed
+    ? parsed.minutes.has(scheduledAt.getUTCMinutes()) &&
+        parsed.hours.has(scheduledAt.getUTCHours()) &&
+        parsed.daysOfMonth.has(scheduledAt.getUTCDate()) &&
+        parsed.months.has(scheduledAt.getUTCMonth() + 1) &&
+        parsed.daysOfWeek.has(scheduledAt.getUTCDay())
+    : false;
+};
+
 const normalizeWorkflowScheduleDaysOfWeek = (value: unknown) =>
   Array.isArray(value)
     ? uniqueStrings(
@@ -295,6 +405,7 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   }
 
   const candidate = value as {
+    cronExpression?: unknown;
     daysOfWeek?: unknown;
     endAt?: unknown;
     frequency?: unknown;
@@ -317,6 +428,12 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
     return undefined;
   }
 
+  const cronExpression = normalizeWorkflowScheduleCronExpression(candidate.cronExpression);
+
+  if (frequency === 'cron' && !cronExpression) {
+    return undefined;
+  }
+
   const daysOfWeek = normalizeWorkflowScheduleDaysOfWeek(candidate.daysOfWeek);
   const endAt = typeof candidate.endAt === 'string' ? parseValidDate(candidate.endAt.trim()) : undefined;
   const holidayCalendar = normalizeWorkflowScheduleHolidayCalendar(candidate.holidayCalendar);
@@ -325,12 +442,13 @@ export const normalizeChannelWorkflowScheduleConfig = (value: unknown): ChannelW
   const weekOfMonth = normalizeScheduleWeekOfMonth(candidate.weekOfMonth);
 
   return {
+    ...(frequency === 'cron' && cronExpression ? { cronExpression } : {}),
     ...(daysOfWeek && daysOfWeek.length > 0 ? { daysOfWeek } : {}),
     ...(endAt && endAt.getTime() >= startAt.getTime() ? { endAt: endAt.toISOString() } : {}),
     frequency,
     ...(holidayCalendar ? { holidayCalendar } : {}),
     interval: normalizeScheduleInterval(candidate.interval),
-    ...(occurrenceCount ? { occurrenceCount } : {}),
+    ...(occurrenceCount && frequency !== 'cron' ? { occurrenceCount } : {}),
     ...(skipDates && skipDates.length > 0 ? { skipDates } : {}),
     startAt: startAt.toISOString(),
     timezone: typeof candidate.timezone === 'string' && candidate.timezone.trim() ? candidate.timezone.trim() : 'UTC',
@@ -364,6 +482,10 @@ export const isChannelWorkflowScheduleDue = (
 
   if (isWorkflowScheduleHoliday(schedule, scheduledAt)) {
     return false;
+  }
+
+  if (schedule.frequency === 'cron') {
+    return isWorkflowScheduleCronDue(schedule, scheduledAt);
   }
 
   if (schedule.frequency === 'once') {
@@ -1142,6 +1264,9 @@ export function buildChannelWorkflowDraftSave({
       ...(normalizedSchedule
         ? {
             ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),
+            ...(normalizedSchedule.cronExpression
+              ? { scheduleCronExpression: normalizedSchedule.cronExpression }
+              : {}),
             ...(normalizedSchedule.endAt ? { scheduleEndAt: normalizedSchedule.endAt } : {}),
             scheduleFrequency: normalizedSchedule.frequency,
             ...(normalizedSchedule.holidayCalendar

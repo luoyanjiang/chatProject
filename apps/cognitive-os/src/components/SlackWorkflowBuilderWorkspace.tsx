@@ -147,6 +147,7 @@ const workflowBuilderAgentManagementReceiptMessageVariables = [
 ] as const;
 
 const workflowBuilderScheduleFrequencyLabels: Record<WorkflowBuilderScheduleFrequency, string> = {
+  cron: 'Cron',
   daily: '每天',
   hourly: '每小时',
   monthly: '每月',
@@ -455,6 +456,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState('');
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
     useState<WorkflowBuilderScheduleFrequency>('daily');
+  const [workflowScheduleCronExpression, setWorkflowScheduleCronExpression] = useState('0 9 * * 1-5');
   const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
   const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
   const [workflowScheduleHolidayCalendar, setWorkflowScheduleHolidayCalendar] =
@@ -767,6 +769,9 @@ export function SlackWorkflowBuilderWorkspace({
         : 1;
 
     return {
+      ...(workflowScheduleFrequency === 'cron'
+        ? { cronExpression: workflowScheduleCronExpression.trim().replace(/\s+/g, ' ') }
+        : {}),
       ...(workflowScheduleFrequency === 'weekly' || workflowScheduleFrequency === 'monthly'
         ? { daysOfWeek: scheduleDaysOfWeek }
         : {}),
@@ -774,7 +779,7 @@ export function SlackWorkflowBuilderWorkspace({
       frequency: workflowScheduleFrequency,
       ...(workflowScheduleHolidayCalendar !== 'none' ? { holidayCalendar: workflowScheduleHolidayCalendar } : {}),
       interval: 1,
-      ...(occurrenceCount ? { occurrenceCount } : {}),
+      ...(occurrenceCount && workflowScheduleFrequency !== 'cron' ? { occurrenceCount } : {}),
       ...(workflowScheduleSkipDates.length > 0 ? { skipDates: workflowScheduleSkipDates } : {}),
       startAt,
       timezone: workflowScheduleTimezone.trim() || 'Asia/Shanghai',
@@ -802,8 +807,12 @@ export function SlackWorkflowBuilderWorkspace({
     const holidayCalendarSummary = schedule.holidayCalendar
       ? workflowBuilderHolidayCalendarLabels[schedule.holidayCalendar]
       : '';
+    const scheduleLead =
+      schedule.frequency === 'cron' && schedule.cronExpression
+        ? `计划：Cron · ${schedule.cronExpression} · ${schedule.timezone}`
+        : `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`;
     const scheduleParts = [
-      `计划：${workflowBuilderScheduleFrequencyLabels[schedule.frequency]} · ${scheduleTime} · ${schedule.timezone}`,
+      scheduleLead,
       ...(weekdaySummary ? [weekdaySummary] : []),
       ...(schedule.frequency === 'monthly' && schedule.weekOfMonth ? [`第 ${schedule.weekOfMonth} 周`] : []),
       ...(endDate ? [`至 ${endDate}`] : []),
@@ -1774,8 +1783,21 @@ export function SlackWorkflowBuilderWorkspace({
                       <option value="weekly">每周</option>
                       <option value="monthly">每月</option>
                       <option value="yearly">每年</option>
+                      <option value="cron">Cron 表达式</option>
                     </select>
                   </label>
+                  {workflowScheduleFrequency === 'cron' ? (
+                    <label>
+                      <span>Cron 表达式</span>
+                      <input
+                        aria-label="Cron 表达式"
+                        onChange={(event) => setWorkflowScheduleCronExpression(event.target.value)}
+                        placeholder="10 11 * * 1-5"
+                        type="text"
+                        value={workflowScheduleCronExpression}
+                      />
+                    </label>
+                  ) : null}
                   <label>
                     <span>时区</span>
                     <input
