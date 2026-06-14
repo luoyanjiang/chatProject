@@ -768,7 +768,7 @@ git commit -m "Add workflow generation backend candidate endpoint"
 - Modify: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 - Modify: `apps/cognitive-os/src/app/AppChannelsRoute.tsx`
 
-- [ ] **Step 1: Write failing UI regression test**
+- [x] **Step 1: Write failing UI regression test**
 
 Add to `App.slackWorkflowHuddleIntegration.test.tsx`:
 
@@ -883,7 +883,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "generates a work
 
 Expected: FAIL because the AI generation button and modal do not exist.
 
-- [ ] **Step 2: Add Workflow Builder generation controls**
+- [x] **Step 2: Add Workflow Builder generation controls**
 
 In `SlackWorkflowBuilderWorkspace.tsx`:
 
@@ -919,7 +919,7 @@ const applyWorkflowGenerationCandidate = (candidate: WorkflowGenerationCandidate
 
 - Do not call publish from the generation modal.
 
-- [ ] **Step 3: Wire the backend callback through `AppChannelsRoute`**
+- [x] **Step 3: Wire the backend callback through `AppChannelsRoute`**
 
 Add a prop on `SlackWorkflowBuilderWorkspace`:
 
@@ -944,7 +944,7 @@ onGenerateWorkflowCandidate={(input) =>
 
 Only define this callback when `commandApi && workflowDraftActor` is true, matching `handleSaveWorkflowDraft`, `handleRecordWorkflowRun`, and `handleRunWorkflowLink`.
 
-- [ ] **Step 4: Run the focused UI test**
+- [x] **Step 4: Run the focused UI test**
 
 Run:
 
@@ -954,7 +954,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "generates a work
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit UI generation slice**
+- [x] **Step 5: Commit UI generation slice**
 
 ```bash
 git add apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/app/AppChannelsRoute.tsx apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx
