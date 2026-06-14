@@ -1370,6 +1370,63 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('updates channel notification preferences through the backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T11:00:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-channel-notification-client',
+      fetchFn: async (input, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            action: 'channel.notification_preference_updated',
+            id: 'audit-channel-notification-client',
+          },
+          preference: {
+            ...snapshot.userChannelPreferences['channel-sales'],
+            channelId: 'channel-sales',
+            notificationLevel: 'digest',
+          },
+          snapshot: {
+            ...snapshot,
+            userChannelPreferences: {
+              ...snapshot.userChannelPreferences,
+              'channel-sales': {
+                ...snapshot.userChannelPreferences['channel-sales'],
+                channelId: 'channel-sales',
+                notificationLevel: 'digest',
+              },
+            },
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.updateChannelNotificationPreference('channel-sales', {
+      actorId: 'member-sales-owner',
+      notificationLevel: 'digest',
+    });
+
+    expect(response.preference.notificationLevel).toBe('digest');
+    expect(response.snapshot.userChannelPreferences['channel-sales'].notificationLevel).toBe('digest');
+    expect(requests).toEqual([
+      {
+        body: {
+          actorId: 'member-sales-owner',
+          notificationLevel: 'digest',
+        },
+        method: 'POST',
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-notification-client/channels/channel-sales/notification-preference',
+      },
+    ]);
+  });
+
   it('propagates backend errors from channel collaboration suite commands', async () => {
     const commandApi = createCognitiveOsBackendCommandApi({
       baseUrl: 'http://127.0.0.1:4180',

@@ -123,6 +123,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'DELETE', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId', summary: 'Delete an authored channel message with audit and resource persistence.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions', summary: 'Toggle and persist an auditable Slack-style channel message reaction.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/user-flags', summary: 'Toggle and persist a user-scoped channel message saved or later flag.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/notification-preference', summary: 'Persist a user-scoped Slack-style channel notification preference with audit evidence.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/threads/:threadId/follow', summary: 'Toggle and persist a user-scoped channel thread follow state.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/threads/:threadId/read', summary: 'Mark a channel thread read for a user with audit and resource persistence.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/action-decision', summary: 'Approve or reject a governed ActionItem.' },

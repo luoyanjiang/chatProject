@@ -9,7 +9,7 @@ import type {
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
-import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
+import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
@@ -133,6 +133,37 @@ export function AppChannelsRoute({
   const workflowRuns = snapshotState.channelWorkflowRuns.filter(
     (run) => run.channelId === channelWorkspace.channel.id,
   );
+  const channelNotificationLevel =
+    snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationLevel ?? 'all';
+  const handleUpdateChannelNotificationPreference = async (notificationLevel: ChannelNotificationLevel) => {
+    if (!workflowDraftActor) {
+      return '当前频道缺少可用操作者，无法保存通知偏好。';
+    }
+
+    if (commandApi) {
+      const response = await commandApi.updateChannelNotificationPreference(channelWorkspace.channel.id, {
+        actorId: workflowDraftActor.id,
+        notificationLevel,
+      });
+      snapshotState.applySnapshotToState(response.snapshot);
+      return undefined;
+    }
+
+    snapshotState.setUserChannelPreferences((current) => ({
+      ...current,
+      [channelWorkspace.channel.id]: {
+        ...(current[channelWorkspace.channel.id] ?? {
+          channelId: channelWorkspace.channel.id,
+          isFollowed: false,
+          isJoined: true,
+          isPinned: false,
+        }),
+        channelId: channelWorkspace.channel.id,
+        notificationLevel,
+      },
+    }));
+    return undefined;
+  };
   const handleSaveWorkflowDraft =
     commandApi && workflowDraftActor
       ? async (draft: {
@@ -333,6 +364,7 @@ export function AppChannelsRoute({
       managedAgents={managedAgents}
       signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
+      channelNotificationLevel={channelNotificationLevel}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
@@ -395,6 +427,7 @@ export function AppChannelsRoute({
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
+      onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}
       onUpdateCanvasBlock={handleUpdateChannelCanvasBlock}
       onUpdateList={handleUpdateChannelList}

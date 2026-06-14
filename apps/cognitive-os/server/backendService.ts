@@ -170,6 +170,7 @@ import {
 } from './workflowRunOperations';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
+import { createDefaultChannelPreference, type ChannelNotificationLevel } from '../src/domain/workspaceNavigation';
 import {
   createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
@@ -879,6 +880,13 @@ const pushAuditEvent = (auditEvents: AuditEvent[], event: AuditEvent) =>
   [event, ...auditEvents.filter((item) => item.id !== event.id)].slice(0, 50);
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.trim().length > 0))];
+
+const allowedChannelNotificationLevels = new Set<ChannelNotificationLevel>([
+  'all',
+  'mentions',
+  'digest',
+  'mute',
+]);
 
 type WorkflowOutputRoute = NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number];
 
@@ -14426,6 +14434,136 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel thread read failed.' }, 400);
         }
+      }
+
+      const channelNotificationPreferenceMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/notification-preference$/,
+      );
+      if (channelNotificationPreferenceMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          notificationLevel?: unknown;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        if (
+          typeof body.notificationLevel !== 'string' ||
+          !allowedChannelNotificationLevels.has(body.notificationLevel as ChannelNotificationLevel)
+        ) {
+          return jsonResponse({ error: 'notificationLevel must be all, mentions, digest, or mute.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelNotificationPreferenceMatch[1], channelNotificationPreferenceMatch[2]];
+        const notificationLevel = body.notificationLevel as ChannelNotificationLevel;
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const sourceRefs = [`channel:${channelId}`, `channel-member:${actor.id}`];
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `channel-notification-preference:${workspaceId}:${channelId}:${actor.id}:${notificationLevel}`;
+        const existingAuditEvent = snapshot.auditEvents.find(
+          (event) =>
+            event.action === 'channel.notification_preference_updated' &&
+            event.metadata?.idempotencyKey === idempotencyKey,
+        );
+
+        if (existingAuditEvent) {
+          return jsonResponse({
+            auditEvent: existingAuditEvent,
+            idempotentReplay: true,
+            preference: snapshot.userChannelPreferences[channelId] ?? createDefaultChannelPreference(channelId),
+            snapshot,
+          });
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+        const previousPreference = snapshot.userChannelPreferences[channelId] ?? createDefaultChannelPreference(channelId);
+        const preference = {
+          ...previousPreference,
+          channelId,
+          notificationLevel,
+        };
+        const auditEvent = withAuditSourceRefs(
+          {
+            id: `audit-channel-notification-preference-${channelId}-${compactResourceBatchId(eventTime)}`,
+            action: 'channel.notification_preference_updated',
+            actor: actor.name,
+            createdAt: eventTime,
+            metadata: {
+              actorId: actor.id,
+              idempotencyKey,
+              notificationLevel,
+              preference,
+              previousNotificationLevel: previousPreference.notificationLevel ?? 'all',
+              sourceRefs,
+            },
+            summary: `${actor.name} 将 ${channel.name} 的频道通知设置为 ${notificationLevel}。`,
+            targetId: channelId,
+            targetType: 'UserChannelPreference',
+          },
+          sourceRefs,
+        );
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          userChannelPreferences: {
+            ...snapshot.userChannelPreferences,
+            [channelId]: preference,
+          },
+        });
+
+        return jsonResponse({
+          auditEvent,
+          preference,
+          snapshot: nextSnapshot,
+        });
       }
 
       const channelDiscussionCreateMatch = pathname.match(

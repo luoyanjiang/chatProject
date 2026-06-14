@@ -28,6 +28,7 @@ import {
   channelMessageReactionPath,
   channelMessageUserFlagPath,
   channelMemberPath,
+  channelNotificationPreferencePath,
   channelPinPath,
   channelThreadFollowPath,
   channelThreadPath,
@@ -63,6 +64,7 @@ import type {
   CognitiveOsBackendChannelListItemResponse,
   CognitiveOsBackendChannelMessageDeletionResponse,
   CognitiveOsBackendChannelMessageResponse,
+  CognitiveOsBackendChannelNotificationPreferenceResponse,
   CognitiveOsBackendChannelPinnedItemResponse,
   CognitiveOsBackendChannelThreadResponse,
   CognitiveOsBackendChannelWorkflowCommandResponse,
@@ -295,6 +297,21 @@ export function createCognitiveOsBackendCommandApi(
     markChannelThreadRead: async (channelId, threadId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelThreadReadPath(options.baseUrl, workspaceId, channelId, threadId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    updateChannelNotificationPreference: async (channelId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelNotificationPreferenceResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelNotificationPreferencePath(options.baseUrl, workspaceId, channelId), {
           method: 'POST',
           ...writeJson(input),
         }),

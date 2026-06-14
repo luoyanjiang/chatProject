@@ -86,6 +86,7 @@ import {
   channelRightPanelEntries,
   isChannelToolTab,
   type ChannelLifecycleStageKey,
+  type ChannelNotificationLevel,
   type ChannelToolDraftKey,
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
@@ -349,6 +350,7 @@ export function ChannelsView({
   managedAgents,
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
+  channelNotificationLevel = 'all',
   currentActorId,
   contextSignals,
   contextSnapshots,
@@ -408,6 +410,7 @@ export function ChannelsView({
   onUpdateListItem,
   onToggleMessageLater,
   onToggleMessageSaved,
+  onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
   pendingCanvasFocusCanvasId,
   pendingListFocusListId,
@@ -444,6 +447,7 @@ export function ChannelsView({
     title: string;
   }>;
   signalLinkedChannelMessageIds: Set<string>;
+  channelNotificationLevel?: ChannelNotificationLevel;
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
   contextSnapshots: ContextSnapshotProjection[];
@@ -521,6 +525,9 @@ export function ChannelsView({
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
+  onUpdateChannelNotificationPreference?: (
+    notificationLevel: ChannelNotificationLevel,
+  ) => Promise<string | undefined> | string | undefined;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateCanvasBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -3062,8 +3069,10 @@ export function ChannelsView({
 
       {isNotificationMenuOpen && (
         <SlackChannelNotificationMenu
+          activePreferenceId={channelNotificationLevel}
           channelDisplayName={channelDisplayName}
           onClose={() => setIsNotificationMenuOpen(false)}
+          onPreferenceChange={onUpdateChannelNotificationPreference}
         />
       )}
     </section>
