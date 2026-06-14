@@ -396,10 +396,13 @@ Slack 官方参考：
 
 后续开发不能继续只补 Slack UI。建议改为“三条线并行，每个增量都带企业级验收”：
 
+当前优先级实施计划以 `docs/superpowers/plans/2026-06-14-slack-enterprise-workflow-ai-priority-plan.md` 为准。该计划把 Workflow 生产可靠性排为 P0-1，把大模型辅助生成 Workflow 排为 P0-2，并要求生成结果只进入可编辑候选草稿，不能自动发布或绕过人工确认。
+
 | 优先级 | 工作线 | 目标 | 关键交付 |
 | --- | --- | --- | --- |
 | P0-E | 企业级协作数据平面 | 让消息、线程、文档、Lists、workflow、audit 不再只在 demo snapshot 中可靠 | Postgres repository 覆盖核心对象、分页 API、read/write scopes、migration/seed、备份恢复脚本 |
 | P0-E | 工作流生产可靠性 | 把当前 Workflow Builder 从功能骨架变成可运营自动化平台 | idempotency ledger、transactional outbox、worker heartbeat/stale lease、DLQ、operator replay、scheduler catch-up |
+| P0-E | 大模型辅助生成 Workflow | 把自然语言协作意图转为可验证、可编辑、可审计的 Workflow Builder 候选草稿 | generation prompt/context refs、结构化 candidate、风险/权限校验、候选预览、应用到 Builder、人工保存/发布审核 |
 | P0-E | 权限与审计闭环 | 所有 Slack-like 操作都能解释“谁能看、谁能做、为什么、留下了什么证据” | tenant/workspace/user/group/service-account、RBAC matrix tests、audit export schema、permission-filtered search |
 | P1-S | Slack 日常使用闭环 | 让频道协作达到真实团队每天可用 | Activity/unread、thread subscription、notification preference、search filters、message-to-list/doc/opportunity flows |
 | P1-S | Workflow Builder parity | 对齐 Slack 的 authoring、管理和可维护性 | 模板库、workflow managers、复制/共享、test run、version history、branch node operations、connector approval |
