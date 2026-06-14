@@ -131,13 +131,17 @@ export function toggleChannelThreadFollow(
 }
 
 export function markChannelThreadRead(thread: ChannelThread, actorId: string, now: string): ChannelThread {
-  if (!thread.unreadByUserIds.includes(actorId)) {
-    return thread;
-  }
-
   return {
     ...thread,
     unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== actorId),
+    readReceiptsByUserId: {
+      ...thread.readReceiptsByUserId,
+      [actorId]: {
+        actorId,
+        readAt: now,
+        threadId: thread.id,
+      },
+    },
     updatedAt: now,
   };
 }

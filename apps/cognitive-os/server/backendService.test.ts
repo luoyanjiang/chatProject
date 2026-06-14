@@ -11661,6 +11661,11 @@ describe('cognitive os backend service', () => {
     });
     expect(readResponse.status).toBe(200);
     expect(readPayload.thread.unreadByUserIds).not.toContain('member-sales-owner');
+    expect(readPayload.thread.readReceiptsByUserId?.['member-sales-owner']).toEqual({
+      actorId: 'member-sales-owner',
+      readAt: '2026-05-25T14:10:00.000Z',
+      threadId: thread.id,
+    });
     expect(readPayload.auditEvent).toMatchObject({
       action: 'channel.thread_read',
       targetId: thread.id,
@@ -11672,6 +11677,13 @@ describe('cognitive os backend service', () => {
     });
     expect(resourceThreads.find((item) => item.id === thread.id)).toMatchObject({
       followerIds: ['member-sales-owner'],
+      readReceiptsByUserId: {
+        'member-sales-owner': {
+          actorId: 'member-sales-owner',
+          readAt: '2026-05-25T14:10:00.000Z',
+          threadId: thread.id,
+        },
+      },
       unreadByUserIds: [],
     });
     expect(resourceAuditEvents.map((event) => event.action)).toEqual(
@@ -11679,6 +11691,13 @@ describe('cognitive os backend service', () => {
     );
     expect(readPayload.snapshot.channelThreads.find((item) => item.id === thread.id)).toMatchObject({
       followerIds: ['member-sales-owner'],
+      readReceiptsByUserId: {
+        'member-sales-owner': {
+          actorId: 'member-sales-owner',
+          readAt: '2026-05-25T14:10:00.000Z',
+          threadId: thread.id,
+        },
+      },
       unreadByUserIds: [],
     });
   });

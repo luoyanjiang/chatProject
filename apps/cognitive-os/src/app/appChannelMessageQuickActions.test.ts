@@ -398,6 +398,13 @@ describe('app channel message quick actions', () => {
       channelThreads: [
         {
           ...thread,
+          readReceiptsByUserId: {
+            [channelActor.id]: {
+              actorId: channelActor.id,
+              readAt: '2026-05-21T12:16:00.000Z',
+              threadId: thread.id,
+            },
+          },
           unreadByUserIds: [],
         },
       ],
@@ -440,6 +447,10 @@ describe('app channel message quick actions', () => {
     actions.handleMarkChannelThreadRead(thread.id);
 
     expect(channelThreads.find((candidate) => candidate.id === thread.id)?.unreadByUserIds).toEqual([]);
+    expect(channelThreads.find((candidate) => candidate.id === thread.id)?.readReceiptsByUserId?.[channelActor.id]).toMatchObject({
+      actorId: channelActor.id,
+      threadId: thread.id,
+    });
     expect(markChannelThreadRead).toHaveBeenCalledWith(selectedChannel.id, thread.id, {
       actorId: channelActor.id,
     });
