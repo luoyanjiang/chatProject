@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { Bell, Bot, FileText, ListChecks, MessageSquareText, Network, Paperclip, Search, Workflow } from 'lucide-react';
 import {
   buildSignalHubSearchAnswer,
+  buildSignalHubSearchAnswerAuditEventDraft,
   searchSignalHub,
   type SignalHubSearchAnswer,
+  type SignalHubSearchPermissionTrace,
   type SignalHubSearchRecord,
   type SignalHubSearchResultKind,
 } from '../domain/signalHubSearch';
@@ -18,6 +20,7 @@ import {
   type SignalHubSearchSubscription,
 } from '../domain/signalHubSearchSubscriptions';
 import type { SignalHubSearchSubscriptionAuditOperation } from '../domain/signalHubSearchSubscriptionAudit';
+import type { AuditEvent } from '../domain/types';
 
 const resultKindLabels: Record<SignalHubSearchResultKind, string> = {
   approval: '审批',
@@ -84,6 +87,7 @@ interface SignalHubSearchActionStatus {
 }
 
 interface SignalHubSearchViewProps {
+  answerAuditActor?: string;
   initialQuery?: string;
   initialSavedSearchSubscriptions?: SignalHubSearchSubscription[];
   index: SignalHubSearchRecord[];
@@ -92,6 +96,7 @@ interface SignalHubSearchViewProps {
   onCreateOpportunityFromResult?: (result: SignalHubSearchRecord) => boolean;
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
   onOpenContextHub?: (result: SignalHubSearchRecord) => void;
+  onSearchAnswerAuditDraft?: (event: AuditEvent) => void;
   onRequestAgentAnalysisFromResult?: (result: SignalHubSearchRecord) => boolean;
   onSavedSearchSubscriptionAudit?: (event: {
     currentResultCount?: number;
@@ -100,6 +105,7 @@ interface SignalHubSearchViewProps {
     subscription: SignalHubSearchSubscription;
   }) => void;
   onSavedSearchSubscriptionsChange?: (subscriptions: SignalHubSearchSubscription[]) => void;
+  permissionTraceForQuery?: (query: string) => SignalHubSearchPermissionTrace;
   savedSearchSubscriptions?: SignalHubSearchSubscription[];
 }
 
@@ -111,6 +117,7 @@ const isContextSearchResult = (result: SignalHubSearchRecord) =>
   result.kind === 'agent_recommendation';
 
 export function SignalHubSearchView({
+  answerAuditActor = 'SignalHub Search',
   initialQuery = '',
   initialSavedSearchSubscriptions = [],
   index,
@@ -119,9 +126,11 @@ export function SignalHubSearchView({
   onCreateOpportunityFromResult,
   onInsertResultToDocument,
   onOpenContextHub,
+  onSearchAnswerAuditDraft,
   onRequestAgentAnalysisFromResult,
   onSavedSearchSubscriptionAudit,
   onSavedSearchSubscriptionsChange,
+  permissionTraceForQuery,
   savedSearchSubscriptions,
 }: SignalHubSearchViewProps) {
   const [query, setQuery] = useState(initialQuery);
@@ -161,7 +170,20 @@ export function SignalHubSearchView({
   };
 
   const handleBuildAnswer = () => {
-    setAnswer(buildSignalHubSearchAnswer({ query: trimmedQuery, results }));
+    const nextAnswer = buildSignalHubSearchAnswer({
+      permissionTrace: permissionTraceForQuery?.(trimmedQuery),
+      query: trimmedQuery,
+      results,
+    });
+
+    setAnswer(nextAnswer);
+    onSearchAnswerAuditDraft?.(
+      buildSignalHubSearchAnswerAuditEventDraft({
+        actor: answerAuditActor,
+        answer: nextAnswer,
+        now,
+      }),
+    );
   };
 
   const applySavedSearchSubscriptions = (nextSubscriptions: SignalHubSearchSubscription[]) => {
@@ -479,10 +501,27 @@ export function SignalHubSearchView({
             <div className="signalhub-search-answer-coverage-pills">
               <span>{`已引用 ${answer.trace.citationQuality.selectedCount}`}</span>
               <span>{`未引用 ${answer.trace.citationQuality.omittedCandidateCount}`}</span>
+              <span>{`权限过滤 ${answer.trace.filteredCandidateCount}`}</span>
               <span>{`有匹配原因 ${answer.trace.citationQuality.citationsWithMatchReasons}`}</span>
               <span>{`有权限范围 ${answer.trace.citationQuality.citationsWithPermissionScope}`}</span>
+              {answer.trace.filteredPermissionScope.slice(0, 4).map((scope) => (
+                <span key={`filtered-scope-${scope}`}>{scope}</span>
+              ))}
               {answer.trace.omittedCandidateSourceRefs.slice(0, 4).map((sourceRef) => (
                 <span key={`omitted-${sourceRef}`}>{`未引用 ${sourceRef}`}</span>
+              ))}
+              {answer.permissionTrace?.filteredCandidates.slice(0, 3).map((candidate, index) => (
+                <span key={`filtered-candidate-${candidate.kind}-${candidate.channelId ?? index}`}>
+                  {candidate.channelName ?? candidate.channelId ?? '未知频道'}
+                </span>
+              ))}
+              {answer.permissionTrace?.filteredCandidates.slice(0, 3).map((candidate, index) => (
+                <span key={`filtered-kind-${candidate.kind}-${candidate.channelId ?? index}`}>{candidate.kind}</span>
+              ))}
+              {answer.permissionTrace?.filteredCandidates.slice(0, 3).map((candidate, index) => (
+                <span key={`filtered-permission-${candidate.kind}-${candidate.channelId ?? index}`}>
+                  {candidate.requiredPermission}
+                </span>
               ))}
             </div>
           </section>

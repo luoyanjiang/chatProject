@@ -378,7 +378,7 @@ Slack 官方参考：
 | 表单与 Lists | 表单可收集信息、写入 List，List 有字段/视图/评论/权限 | collect-form 可暂停续跑，List 更新可触发工作流 | 缺 form response CSV、form-to-list 一体化、List subtasks、保存视图、权限共享和评论线程深度 | 补 List item 详情、字段视图和 form-to-list workflow 模板 |
 | Canvas / 文档 | 文档/Canvas 支持协作、版本、评论、保留/DLP/Discovery | 文档协作需求清楚，部分本地写入和 Agent route 已有 | 块编辑、版本、批注、权限、导出、恢复、DLP/Discovery 还不足 | 先做频道文档目录 + 版本/评论/权限，再接审计导出 |
 | Activity / 未读 / 通知 | 统一 activity、mentions、threads、频道/关键字通知 | Inbox 已聚合提及、稍后处理提醒队列、关键词命中、线程未读、工作流/Agent/上下文事项，并展示当前频道、已加入和已关注频道的跨频道 read-state 总览；Activity 列表已按可见频道列出跨频道未读线程；频道树已按当前 actor 展示频道级未读线程 badge；线程 read/follow、read receipt、频道通知级别和关键词偏好已进入后端命令边界并写审计；Inbox 已有本地通知投递状态投影，区分即时投递、摘要投递和抑制，并可生成幂等 delivery intent / receipt；read receipt 已有频道级事件投影和增量轮询端点，可作为后续实时广播源 | 真实移动端/push、WebSocket/SSE 实时投递、外部送达回执和后端 delivery 资源表/worker 仍未接入；工作流/上下文局部事件仍需进一步统一 | P0 继续扩展 Activity 聚合模型、移动端/push、read receipt 实时投递和通知投递 |
-| 搜索与 AI 问答 | 分组搜索、过滤语法、AI answers、企业搜索 | 已有本地可见对象索引、权限过滤、带引用回答、source coverage、grounding 和 answer trace | 缺服务端增量索引、附件全文检索、查询语法、部分失败处理、跨系统只读检索适配 | 继续建设 permission-filtered 服务端 search index、附件检索和跨系统 context-answer trace |
+| 搜索与 AI 问答 | 分组搜索、过滤语法、AI answers、企业搜索 | 已有本地可见对象索引、权限过滤、带引用回答、source coverage、grounding、answer trace、脱敏 permission trace 和 `search.answer_generated` 审计草稿 | 缺服务端增量索引、附件全文检索、查询语法、部分失败处理、跨系统只读检索适配；permission trace 仍是本地 snapshot 级能力 | 继续建设 permission-filtered 服务端 search index、附件检索、跨系统 context-answer trace，并把 answer 审计纳入导出/运营视图 |
 | Slack Connect / Enterprise Grid | 跨组织 shared channels、多 workspace、外部组织权限 | 有外部协作需求，尚未形成企业组织级模型 | 缺 org/workspace 层级、外部成员生命周期、跨组织保留边界、共享频道审计 | 先建 tenant/workspace/org/member/group/service-account 基础模型 |
 
 ### 15.4 企业级非功能差距

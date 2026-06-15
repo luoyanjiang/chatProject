@@ -1,4 +1,5 @@
 import type { CognitiveOsSnapshot } from './mockApi';
+import type { AuditEvent } from './types';
 import type {
   WorkflowGenerationCandidate,
   WorkflowGenerationRiskSummary,
@@ -85,16 +86,21 @@ export interface SignalHubSearchAnswerCitationQuality {
 export interface SignalHubSearchAnswerTrace {
   candidateCount: number;
   citationQuality: SignalHubSearchAnswerCitationQuality;
+  filteredCandidateCount: number;
+  filteredPermissionScope: string[];
   omittedCandidateSourceRefs: string[];
+  permissionTraceAvailable: boolean;
   query: string;
   selectedCitationSourceRefs: string[];
   selectionPolicy: string;
+  visibleCandidateCount: number;
   visiblePermissionScope: string[];
 }
 
 export interface SignalHubSearchAnswer {
   citations: SignalHubSearchAnswerCitation[];
   grounding: SignalHubSearchAnswerGrounding;
+  permissionTrace?: SignalHubSearchPermissionTrace;
   sourceCoverage: SignalHubSearchAnswerSourceCoverage;
   summary: string;
   trace: SignalHubSearchAnswerTrace;
@@ -103,6 +109,23 @@ export interface SignalHubSearchAnswer {
 export interface SignalHubSearchOptions {
   selectedChannelId?: string;
   visibleChannelIds: string[];
+}
+
+export interface SignalHubSearchFilteredCandidateTrace {
+  channelId?: string;
+  channelName?: string;
+  kind: SignalHubSearchResultKind;
+  requiredPermission: 'channel.read';
+  requiredPermissionScope: string[];
+}
+
+export interface SignalHubSearchPermissionTrace {
+  filteredCandidateCount: number;
+  filteredCandidates: SignalHubSearchFilteredCandidateTrace[];
+  filteredPermissionScope: string[];
+  query: string;
+  visibleCandidateCount: number;
+  visiblePermissionScope: string[];
 }
 
 const normalizeSearchText = (value: string) => value.trim().toLocaleLowerCase();
@@ -394,6 +417,29 @@ const citationPermissionScopeFrom = (record: SignalHubSearchRecord) =>
     record.channelId ? `channel:${record.channelId}` : undefined,
   ]);
 
+const channelIdsFromSearchRecord = (record: SignalHubSearchRecord) =>
+  uniqueStrings([
+    record.channelId,
+    ...channelRefsFrom(record.permissionScope ?? []),
+    ...channelRefsFrom(record.sourceRefs ?? []),
+    ...channelRefsFrom([record.sourceRef]),
+  ]);
+
+const isSearchRecordVisibleForChannelScope = (
+  record: SignalHubSearchRecord,
+  visibleChannelIds: Set<string>,
+) => {
+  const channelIds = channelIdsFromSearchRecord(record);
+
+  return channelIds.length === 0 || hasAnyVisibleChannel(channelIds, visibleChannelIds);
+};
+
+const requiredPermissionScopeFromSearchRecord = (record: SignalHubSearchRecord) => {
+  const channelIds = channelIdsFromSearchRecord(record);
+
+  return channelIds.length > 0 ? channelIds.map((channelId) => `channel:${channelId}`) : citationPermissionScopeFrom(record);
+};
+
 const buildAnswerCitationMatchReasons = (record: SignalHubSearchRecord, query: string) => {
   const permissionScope = citationPermissionScopeFrom(record);
 
@@ -519,12 +565,14 @@ const buildAnswerGrounding = ({
 const buildAnswerTrace = ({
   citations,
   grounding,
+  permissionTrace,
   query,
   results,
   sourceCoverage,
 }: {
   citations: SignalHubSearchAnswerCitation[];
   grounding: SignalHubSearchAnswerGrounding;
+  permissionTrace?: SignalHubSearchPermissionTrace;
   query: string;
   results: SignalHubSearchRecord[];
   sourceCoverage: SignalHubSearchAnswerSourceCoverage;
@@ -536,10 +584,14 @@ const buildAnswerTrace = ({
     omittedCandidateCount: Math.max(results.length - citations.length, 0),
     selectedCount: citations.length,
   },
+  filteredCandidateCount: permissionTrace?.filteredCandidateCount ?? 0,
+  filteredPermissionScope: permissionTrace?.filteredPermissionScope ?? [],
   omittedCandidateSourceRefs: uniqueStrings(results.slice(citations.length).map((result) => result.sourceRef)),
+  permissionTraceAvailable: Boolean(permissionTrace),
   query,
   selectedCitationSourceRefs: citations.map((citation) => citation.sourceRef),
   selectionPolicy: grounding.selectionPolicy,
+  visibleCandidateCount: permissionTrace?.visibleCandidateCount ?? results.length,
   visiblePermissionScope: sourceCoverage.permissionScope,
 });
 
@@ -1241,10 +1293,52 @@ export function searchSignalHub(index: SignalHubSearchRecord[], query: string): 
     .slice(0, 30);
 }
 
+export function buildSignalHubSearchPermissionTrace(
+  snapshot: CognitiveOsSnapshot,
+  options: SignalHubSearchOptions & {
+    filteredCandidateLimit?: number;
+    query: string;
+  },
+): SignalHubSearchPermissionTrace {
+  const visibleChannelIds = new Set(options.visibleChannelIds);
+  const allChannelIds = uniqueStrings([...snapshot.channels.map((channel) => channel.id), ...options.visibleChannelIds]);
+  const allIndex = buildSignalHubSearchIndex(snapshot, {
+    selectedChannelId: options.selectedChannelId,
+    visibleChannelIds: allChannelIds,
+  });
+  const matchingResults = searchSignalHub(allIndex, options.query);
+  const visibleResults = matchingResults.filter((result) =>
+    isSearchRecordVisibleForChannelScope(result, visibleChannelIds),
+  );
+  const filteredResults = matchingResults.filter(
+    (result) => !isSearchRecordVisibleForChannelScope(result, visibleChannelIds),
+  );
+  const filteredCandidates = filteredResults.slice(0, options.filteredCandidateLimit ?? 5).map((result) => ({
+    channelId: channelIdsFromSearchRecord(result)[0],
+    channelName: result.channelName,
+    kind: result.kind,
+    requiredPermission: 'channel.read' as const,
+    requiredPermissionScope: requiredPermissionScopeFromSearchRecord(result),
+  }));
+
+  return {
+    filteredCandidateCount: filteredResults.length,
+    filteredCandidates,
+    filteredPermissionScope: uniqueStrings(
+      filteredResults.flatMap((result) => requiredPermissionScopeFromSearchRecord(result)),
+    ),
+    query: options.query,
+    visibleCandidateCount: visibleResults.length,
+    visiblePermissionScope: uniqueStrings(visibleResults.flatMap((result) => citationPermissionScopeFrom(result))),
+  };
+}
+
 export function buildSignalHubSearchAnswer({
+  permissionTrace,
   query,
   results,
 }: {
+  permissionTrace?: SignalHubSearchPermissionTrace;
   query: string;
   results: SignalHubSearchRecord[];
 }): SignalHubSearchAnswer {
@@ -1254,6 +1348,7 @@ export function buildSignalHubSearchAnswer({
   const trace = buildAnswerTrace({
     citations,
     grounding,
+    permissionTrace,
     query,
     results,
     sourceCoverage,
@@ -1275,6 +1370,7 @@ export function buildSignalHubSearchAnswer({
     return {
       citations,
       grounding,
+      permissionTrace,
       sourceCoverage,
       summary: compactText(
         permissionNotice,
@@ -1290,8 +1386,56 @@ export function buildSignalHubSearchAnswer({
   return {
     citations: [],
     grounding,
+    permissionTrace,
     sourceCoverage,
     summary: `没有找到与 ${query} 相关的可见记录。`,
     trace,
+  };
+}
+
+const compactAuditTimestamp = (value: string) => value.replace(/\D/g, '');
+
+const compactAuditText = (value: string) =>
+  normalizeSearchText(value)
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+
+export function buildSignalHubSearchAnswerAuditEventDraft({
+  actor,
+  answer,
+  now,
+}: {
+  actor: string;
+  answer: SignalHubSearchAnswer;
+  now: string;
+}): AuditEvent {
+  const sourceRefs = uniqueStrings([
+    `search-query:${answer.trace.query}`,
+    ...answer.trace.selectedCitationSourceRefs,
+    ...answer.trace.visiblePermissionScope,
+    ...answer.trace.filteredPermissionScope,
+  ]);
+  const queryKey = compactAuditText(answer.trace.query) || 'empty-query';
+
+  return {
+    action: 'search.answer_generated',
+    actor,
+    createdAt: now,
+    id: `audit-search-answer-${queryKey}-${compactAuditTimestamp(now)}`,
+    metadata: {
+      citationQuality: answer.trace.citationQuality,
+      filteredCandidateCount: answer.trace.filteredCandidateCount,
+      filteredPermissionScope: answer.trace.filteredPermissionScope,
+      permissionTraceAvailable: answer.trace.permissionTraceAvailable,
+      query: answer.trace.query,
+      selectedCitationCount: answer.trace.citationQuality.selectedCount,
+      visibleCandidateCount: answer.trace.visibleCandidateCount,
+      visiblePermissionScope: answer.trace.visiblePermissionScope,
+    },
+    sourceRefs,
+    summary: `${actor} 生成搜索回答：${answer.trace.query}`,
+    targetId: `search-answer:${queryKey}`,
+    targetType: 'SignalHubSearchAnswer',
   };
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
+  buildSignalHubSearchAnswerAuditEventDraft,
   buildSignalHubSearchAnswer,
   buildSignalHubSearchIndex,
+  buildSignalHubSearchPermissionTrace,
   searchSignalHub,
 } from './signalHubSearch';
 import type { SignalHubSearchRecord } from './signalHubSearch';
@@ -349,6 +351,106 @@ describe('SignalHub global search', () => {
     expect(answer.summary).toContain('外部协作范围');
     expect(answer.summary).toContain('不引用内部私有频道内容');
     expect(answer.citations.map((citation) => citation.sourceRef)).not.toContain('message:message-private-secret-margin');
+  });
+
+  it('builds a redacted permission trace and audit draft for filtered search answer candidates', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    snapshot.channels = [
+      ...snapshot.channels,
+      {
+        id: 'channel-private-margin',
+        name: '内部折扣底线',
+        type: '部门型',
+        status: 'Active',
+        aiMode: '观察',
+        members: 3,
+        summary: '内部私有频道，讨论 secretMargin 价格底线。',
+        visibility: 'private',
+      },
+    ];
+    snapshot.channelMessages = [
+      ...snapshot.channelMessages,
+      {
+        id: 'message-sales-visible-renewal-risk',
+        authorId: 'member-sales-owner',
+        authorKind: 'human',
+        authorName: '销售负责人',
+        authorRole: '频道管理员',
+        channelId: 'channel-sales',
+        content: 'renewal risk 需要销售团队准备 ROI 补充材料。',
+        createdAt: '2026-05-24T09:00:00.000Z',
+        kind: 'message',
+      },
+      {
+        id: 'message-private-renewal-risk',
+        authorId: 'member-finance',
+        authorKind: 'human',
+        authorName: '财务负责人',
+        authorRole: '内部审批',
+        channelId: 'channel-private-margin',
+        content: 'renewal risk 涉及 secretMargin 折扣底线，只能在私有频道处理。',
+        createdAt: '2026-05-24T09:05:00.000Z',
+        kind: 'message',
+      },
+    ];
+
+    const visibleIndex = buildSignalHubSearchIndex(snapshot, {
+      visibleChannelIds: ['channel-sales'],
+    });
+    const results = searchSignalHub(visibleIndex, 'renewal risk');
+    const permissionTrace = buildSignalHubSearchPermissionTrace(snapshot, {
+      query: 'renewal risk',
+      visibleChannelIds: ['channel-sales'],
+    });
+    const answer = buildSignalHubSearchAnswer({
+      permissionTrace,
+      query: 'renewal risk',
+      results,
+    });
+    const auditEvent = buildSignalHubSearchAnswerAuditEventDraft({
+      actor: 'member-sales-owner',
+      answer,
+      now: '2026-05-24T09:30:00.000Z',
+    });
+
+    expect(results.map((result) => result.sourceRef)).toContain('message:message-sales-visible-renewal-risk');
+    expect(results.map((result) => result.sourceRef)).not.toContain('message:message-private-renewal-risk');
+    expect(permissionTrace).toMatchObject({
+      filteredCandidateCount: 1,
+      query: 'renewal risk',
+      visibleCandidateCount: 1,
+      visiblePermissionScope: ['channel:channel-sales'],
+    });
+    expect(permissionTrace.filteredCandidates).toEqual([
+      {
+        channelId: 'channel-private-margin',
+        channelName: '内部折扣底线',
+        kind: 'message',
+        requiredPermission: 'channel.read',
+        requiredPermissionScope: ['channel:channel-private-margin'],
+      },
+    ]);
+    expect(JSON.stringify(permissionTrace.filteredCandidates)).not.toContain('secretMargin');
+    expect(answer.trace).toMatchObject({
+      candidateCount: 1,
+      filteredCandidateCount: 1,
+      filteredPermissionScope: ['channel:channel-private-margin'],
+      permissionTraceAvailable: true,
+    });
+    expect(auditEvent).toMatchObject({
+      action: 'search.answer_generated',
+      actor: 'member-sales-owner',
+      metadata: {
+        filteredCandidateCount: 1,
+        query: 'renewal risk',
+        selectedCitationCount: 1,
+        visibleCandidateCount: 1,
+      },
+      targetType: 'SignalHubSearchAnswer',
+    });
+    expect(auditEvent.sourceRefs).toEqual(
+      expect.arrayContaining(['search-query:renewal risk', 'channel:channel-sales', 'channel:channel-private-margin']),
+    );
   });
 
   it('indexes permission-visible context topics signals snapshots and agent outputs', () => {

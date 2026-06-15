@@ -82,6 +82,7 @@ export function AppSignalHubRoutes({
     signalHubNotificationDeliverySummary,
     signalHubReadStateOverview,
     signalHubSearchIndex,
+    signalHubSearchPermissionTraceForQuery,
     visibleActions,
   } = models;
   const {
@@ -134,6 +135,12 @@ export function AppSignalHubRoutes({
     });
 
     setAuditEvents((current) => [auditEvent, ...current].slice(0, 8));
+  };
+
+  const recordSearchAnswerAuditEvent: NonNullable<
+    ComponentProps<typeof SignalHubSearchView>['onSearchAnswerAuditDraft']
+  > = (auditEvent) => {
+    setAuditEvents((current) => [auditEvent, ...current.filter((event) => event.id !== auditEvent.id)].slice(0, 8));
   };
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
@@ -260,6 +267,7 @@ export function AppSignalHubRoutes({
       )}
       {activeView === 'search' && (
         <SignalHubSearchView
+          answerAuditActor="我"
           initialQuery={globalSearchQuery}
           index={signalHubSearchIndex}
           key={`search-${globalSearchQuery}`}
@@ -267,8 +275,10 @@ export function AppSignalHubRoutes({
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}
           onOpenContextHub={() => runtimeActions.openWorkspaceView('context')}
+          onSearchAnswerAuditDraft={recordSearchAnswerAuditEvent}
           onSavedSearchSubscriptionAudit={recordSearchSubscriptionAuditEvent}
           onSavedSearchSubscriptionsChange={setSavedSearchSubscriptions}
+          permissionTraceForQuery={signalHubSearchPermissionTraceForQuery}
           savedSearchSubscriptions={savedSearchSubscriptions}
         />
       )}

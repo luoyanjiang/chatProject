@@ -216,7 +216,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     [channelOperating.channelActor?.id, channelRows, channelThreads],
   );
   const currentSnapshot = buildCurrentSnapshot();
-  const { signalHubSearchIndex } = buildSignalHubSearchViewModel({
+  const { signalHubSearchIndex, signalHubSearchPermissionTraceForQuery } = buildSignalHubSearchViewModel({
     channelRows,
     selectedChannelId: workspaceSelection.selectedChannel.id,
     snapshot: currentSnapshot,
@@ -286,6 +286,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     currentSnapshot,
     ideaDetailView,
     signalHubSearchIndex,
+    signalHubSearchPermissionTraceForQuery,
     visibleActions,
   };
 }
