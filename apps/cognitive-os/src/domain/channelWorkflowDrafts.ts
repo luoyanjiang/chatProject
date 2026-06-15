@@ -81,7 +81,7 @@ const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTa
 const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
 const workflowConditionBranchPaths = ['then', 'else'] as const;
 const workflowStepValidationRuleTypes = ['required_variable', 'condition'] as const;
-const workflowStepPostActionTypes = ['send_message', 'run_workflow'] as const;
+const workflowStepPostActionTypes = ['send_message', 'run_workflow', 'rewrite_variable'] as const;
 const workflowScheduleFrequencies: ChannelWorkflowScheduleConfig['frequency'][] = [
   'once',
   'hourly',
@@ -1671,6 +1671,18 @@ const normalizeWorkflowPostActionInputVariables = (value: unknown): Record<strin
   return Object.keys(inputVariables).length > 0 ? inputVariables : undefined;
 };
 
+const normalizeWorkflowPostActionValue = (value: unknown): string | undefined => {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  return undefined;
+};
+
 const normalizeWorkflowStepPostActions = (
   value: unknown,
 ): NonNullable<ChannelWorkflowStepDetail['config']['postActions']> => {
@@ -1692,13 +1704,20 @@ const normalizeWorkflowStepPostActions = (
     }
 
     const message = toTrimmedString(candidate.message);
+    const conditions = normalizeWorkflowConditionRules(candidate.conditions);
+    const targetVariableRef = toTrimmedString(candidate.targetVariableRef);
     const targetWorkflowDraftId = toTrimmedString(candidate.targetWorkflowDraftId);
+    const rewriteValue = normalizeWorkflowPostActionValue(candidate.value);
 
     if (type === 'send_message' && !message) {
       return [];
     }
 
     if (type === 'run_workflow' && !targetWorkflowDraftId) {
+      return [];
+    }
+
+    if (type === 'rewrite_variable' && (!targetVariableRef || rewriteValue === undefined)) {
       return [];
     }
 
@@ -1709,11 +1728,14 @@ const normalizeWorkflowStepPostActions = (
     return [
       {
         id,
+        ...(conditions.length > 0 ? { conditions } : {}),
         ...(inputVariables ? { inputVariables } : {}),
         label,
         ...(message ? { message } : {}),
+        ...(targetVariableRef ? { targetVariableRef } : {}),
         ...(targetWorkflowDraftId ? { targetWorkflowDraftId } : {}),
         type,
+        ...(rewriteValue !== undefined ? { value: rewriteValue } : {}),
         ...(variables.length > 0 ? { variables } : {}),
       },
     ];
@@ -2404,6 +2426,7 @@ export function buildPersonalAgentWorkflowDraftSave({
 const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'workflow_error', 'canceled']);
 
 type ChannelWorkflowInputVariables = Record<string, unknown>;
+type ChannelWorkflowStepPostAction = NonNullable<ChannelWorkflowStepDetail['config']['postActions']>[number];
 
 interface ChannelWorkflowConditionBranchDecision {
   branchId?: string;
@@ -2493,6 +2516,11 @@ const evaluateWorkflowCondition = (
       return actual === expected;
   }
 };
+
+const evaluateWorkflowPostActionConditions = (
+  action: ChannelWorkflowStepPostAction,
+  inputVariables: ChannelWorkflowInputVariables,
+) => (action.conditions ?? []).every((condition) => evaluateWorkflowCondition(condition, inputVariables));
 
 const getWorkflowConditionBranchPathLabels = (
   branch: Pick<ChannelWorkflowConditionBranch, 'elseStepLabels' | 'thenStepLabels'>,
@@ -3068,6 +3096,16 @@ export interface ChannelWorkflowPostActionRunEffect {
   targetWorkflowDraftId: string;
 }
 
+export interface ChannelWorkflowPostActionRewriteEffect {
+  actionId: string;
+  actionLabel: string;
+  previousValue?: string;
+  sourceRefs: string[];
+  stepId: string;
+  targetVariableRef: string;
+  value: string;
+}
+
 export function buildChannelWorkflowPostActionEffects({
   actor,
   channel,
@@ -3080,10 +3118,11 @@ export function buildChannelWorkflowPostActionEffects({
   run: ChannelWorkflowRun;
 }): {
   messageEffects: ChannelWorkflowPostActionMessageEffect[];
+  rewriteEffects: ChannelWorkflowPostActionRewriteEffect[];
   runEffects: ChannelWorkflowPostActionRunEffect[];
 } {
   const stepDetails = draft.stepDetails ?? [];
-  const buildVariables = (step: ChannelWorkflowStepDetail) => ({
+  const buildVariables = (step: ChannelWorkflowStepDetail): Record<string, string> => ({
     ...(run.inputVariables ?? {}),
     channel_name: channel.name,
     trigger_user: actor.name,
@@ -3103,6 +3142,7 @@ export function buildChannelWorkflowPostActionEffects({
       `channel-workflow-post-action:${actionId}`,
     ]);
   const messageEffects: ChannelWorkflowPostActionMessageEffect[] = [];
+  const rewriteEffects: ChannelWorkflowPostActionRewriteEffect[] = [];
   const runEffects: ChannelWorkflowPostActionRunEffect[] = [];
 
   for (const step of stepDetails) {
@@ -3115,7 +3155,31 @@ export function buildChannelWorkflowPostActionEffects({
     const variables = buildVariables(step);
 
     for (const action of step.config.postActions ?? []) {
+      if (!evaluateWorkflowPostActionConditions(action, variables)) {
+        continue;
+      }
+
       const sourceRefs = buildSourceRefs(step, action.id);
+
+      if (action.type === 'rewrite_variable' && action.targetVariableRef) {
+        const previousRawValue = variables[action.targetVariableRef];
+        const previousValue =
+          previousRawValue === undefined ? undefined : inputVariableToTemplateString(previousRawValue);
+        const value = renderChannelWorkflowTemplate(action.value ?? '', variables);
+
+        variables[action.targetVariableRef] = value;
+        rewriteEffects.push({
+          actionId: action.id,
+          actionLabel: action.label,
+          ...(previousValue !== undefined ? { previousValue } : {}),
+          sourceRefs,
+          stepId: step.id,
+          targetVariableRef: action.targetVariableRef,
+          value,
+        });
+
+        continue;
+      }
 
       if (action.type === 'send_message') {
         const content = renderChannelWorkflowTemplate(action.message ?? '', variables);
@@ -3156,6 +3220,7 @@ export function buildChannelWorkflowPostActionEffects({
 
   return {
     messageEffects,
+    rewriteEffects,
     runEffects,
   };
 }

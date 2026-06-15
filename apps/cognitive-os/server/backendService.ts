@@ -11335,7 +11335,7 @@ export function createCognitiveOsBackendService(
                 draft,
                 run: workflowRun,
               })
-            : { messageEffects: [], runEffects: [] };
+            : { messageEffects: [], rewriteEffects: [], runEffects: [] };
         const createdMessageResults = sendMessageEffects.map((effect) =>
           createBackendChannelMessage({
             actor,
@@ -11407,18 +11407,33 @@ export function createCognitiveOsBackendService(
                       }
                     : {}),
                   generatedMessageIds: createdMessages.map((message) => message.id),
-                  ...(postActionEffects.messageEffects.length > 0 || postActionEffects.runEffects.length > 0
+                  ...(postActionEffects.messageEffects.length > 0 ||
+                  postActionEffects.rewriteEffects.length > 0 ||
+                  postActionEffects.runEffects.length > 0
                     ? {
                         postActionIds: [
                           ...postActionEffects.messageEffects.map((effect) => effect.actionId),
+                          ...postActionEffects.rewriteEffects.map((effect) => effect.actionId),
                           ...postActionEffects.runEffects.map((effect) => effect.actionId),
                         ],
+                      }
+                    : {}),
+                  ...(postActionEffects.rewriteEffects.length > 0
+                    ? {
+                        postActionRewrites: postActionEffects.rewriteEffects.map((effect) => ({
+                          actionId: effect.actionId,
+                          previousValue: effect.previousValue,
+                          stepId: effect.stepId,
+                          targetVariableRef: effect.targetVariableRef,
+                          value: effect.value,
+                        })),
                       }
                     : {}),
                   sourceRefs: uniqueStrings([
                     ...(isStringArray(auditEvent.metadata?.sourceRefs) ? auditEvent.metadata.sourceRefs : []),
                     ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
                     ...postActionEffects.messageEffects.flatMap((effect) => effect.sourceRefs),
+                    ...postActionEffects.rewriteEffects.flatMap((effect) => effect.sourceRefs),
                     ...postActionEffects.runEffects.flatMap((effect) => effect.sourceRefs),
                     ...externalReceipts.flatMap((receipt) =>
                       isStringArray(receipt.payload.sourceRefs) ? receipt.payload.sourceRefs : [],
@@ -11427,6 +11442,7 @@ export function createCognitiveOsBackendService(
                   stepTypes: uniqueStrings([
                     ...(isStringArray(auditEvent.metadata?.stepTypes) ? auditEvent.metadata.stepTypes : []),
                     ...(createdMessages.length > 0 ? ['send_message'] : []),
+                    ...(postActionEffects.rewriteEffects.length > 0 ? ['rewrite_variable'] : []),
                     ...(externalReceipts.length > 0 ? ['external_action_request'] : []),
                   ]),
                   ...(triggeredRuns.length > 0 ? { triggeredWorkflowRunIds: triggeredRuns.map((item) => item.id) } : {}),

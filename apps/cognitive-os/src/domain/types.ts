@@ -526,15 +526,18 @@ export interface ChannelWorkflowEvaluationConfig {
   ratingOptions: string[];
 }
 
-export type ChannelWorkflowStepPostActionType = 'send_message' | 'run_workflow';
+export type ChannelWorkflowStepPostActionType = 'send_message' | 'run_workflow' | 'rewrite_variable';
 
 export interface ChannelWorkflowStepPostAction {
+  conditions?: ChannelWorkflowConditionRule[];
   id: string;
   inputVariables?: Record<string, string>;
   label: string;
   message?: string;
+  targetVariableRef?: string;
   targetWorkflowDraftId?: string;
   type: ChannelWorkflowStepPostActionType;
+  value?: string;
   variables?: string[];
 }
 

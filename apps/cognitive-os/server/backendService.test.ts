@@ -13730,6 +13730,27 @@ describe('cognitive os backend service', () => {
             config: {
               postActions: [
                 {
+                  conditions: [
+                    {
+                      operator: 'equals',
+                      value: 'P0',
+                      variableRef: 'trigger.priority',
+                    },
+                  ],
+                  id: 'post-action-rewrite-lead-title',
+                  label: '改写线索标题',
+                  targetVariableRef: 'lead.title',
+                  type: 'rewrite_variable',
+                  value: '已复核：{{lead.title}}',
+                },
+                {
+                  conditions: [
+                    {
+                      operator: 'contains',
+                      value: '已复核',
+                      variableRef: 'lead.title',
+                    },
+                  ],
                   id: 'post-action-send-lead-summary',
                   label: '发送线索摘要',
                   message: '高优先级线索：{{lead.title}} / {{workflow.run_id}}',
@@ -13739,6 +13760,7 @@ describe('cognitive os backend service', () => {
                 {
                   id: 'post-action-run-review-workflow',
                   inputVariables: {
+                    'parent.lead_title': '{{lead.title}}',
                     'parent.workflow_run_id': '{{workflow.run_id}}',
                   },
                   label: '调用复核工作流',
@@ -13775,12 +13797,14 @@ describe('cognitive os backend service', () => {
           actorId: 'member-sales-owner',
           inputVariables: {
             'lead.title': '预算委员会 ROI 证明链路',
+            'trigger.priority': 'P0',
           },
           status: 'complete',
         },
       ),
     );
     const payload = await readJson<{
+      auditEvent: AuditEvent;
       createdMessages?: Array<ChannelMessage & { sourceRefs?: string[] }>;
       run: { id: string; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
@@ -13794,7 +13818,7 @@ describe('cognitive os backend service', () => {
     }>(runResponse);
     const persisted = await store.getSnapshot('ws-channel-workflow-step-post-actions');
     const postActionMessage = payload.createdMessages?.find((message) =>
-      message.content.startsWith('高优先级线索：预算委员会 ROI 证明链路'),
+      message.content.startsWith('高优先级线索：已复核：预算委员会 ROI 证明链路'),
     );
     const childRun = payload.triggeredRuns?.find((run) => run.draftId === targetDraftPayload.draft.id);
 
@@ -13804,7 +13828,7 @@ describe('cognitive os backend service', () => {
     expect(payload.run.status).toBe('complete');
     expect(postActionMessage).toMatchObject({
       channelId: 'channel-sales',
-      content: `高优先级线索：预算委员会 ROI 证明链路 / ${payload.run.id}`,
+      content: `高优先级线索：已复核：预算委员会 ROI 证明链路 / ${payload.run.id}`,
       sourceRefs: expect.arrayContaining([
         `channel-workflow-run:${payload.run.id}`,
         'channel-workflow-step:step-qualify-lead',
@@ -13814,6 +13838,7 @@ describe('cognitive os backend service', () => {
     expect(childRun).toMatchObject({
       draftId: targetDraftPayload.draft.id,
       inputVariables: {
+        'parent.lead_title': '已复核：预算委员会 ROI 证明链路',
         'parent.workflow_run_id': payload.run.id,
       },
       sourceRefs: expect.arrayContaining([
@@ -13822,6 +13847,22 @@ describe('cognitive os backend service', () => {
       ]),
       status: 'complete',
     });
+    expect(payload.auditEvent.metadata?.postActionIds).toEqual(
+      expect.arrayContaining([
+        'post-action-rewrite-lead-title',
+        'post-action-send-lead-summary',
+        'post-action-run-review-workflow',
+      ]),
+    );
+    expect(payload.auditEvent.metadata?.postActionRewrites).toEqual([
+      expect.objectContaining({
+        actionId: 'post-action-rewrite-lead-title',
+        previousValue: '预算委员会 ROI 证明链路',
+        stepId: 'step-qualify-lead',
+        targetVariableRef: 'lead.title',
+        value: '已复核：预算委员会 ROI 证明链路',
+      }),
+    ]);
     expect(persisted.channelWorkflowRuns.some((run) => run.id === childRun?.id)).toBe(true);
     expect(persisted.channelMessages.find((message) => message.id === postActionMessage?.id)).toEqual(postActionMessage);
   });

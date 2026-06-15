@@ -4,6 +4,7 @@ import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowExecutionDecision,
   buildChannelWorkflowRunRecord,
+  buildChannelWorkflowPostActionEffects,
   buildChannelWorkflowSendMessageEffects,
   buildChannelWorkflowManagerDecision,
   buildChannelWorkflowExecutionGovernanceSummary,
@@ -1099,6 +1100,174 @@ describe('channel workflow drafts', () => {
         },
       ],
     });
+  });
+
+  it('preserves conditional post-action field rewrite config', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:08:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const stepDetails: NonNullable<Parameters<typeof buildChannelWorkflowDraftSave>[0]['stepDetails']> = [
+      {
+        config: {
+          postActions: [
+            {
+              conditions: [
+                {
+                  operator: 'equals',
+                  value: 'P0',
+                  variableRef: 'trigger.priority',
+                },
+              ],
+              id: 'post-action-rewrite-form-owner',
+              label: '改写负责人字段',
+              targetVariableRef: 'form:question-opportunity-owner',
+              type: 'rewrite_variable',
+              value: '已复核：{{form:question-opportunity-owner}}',
+            },
+          ],
+        },
+        id: 'step-review-form-owner',
+        label: '复核表单负责人',
+        type: 'update_list_item',
+      },
+    ];
+
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T09:09:00.000Z',
+      stepDetails,
+      steps: ['复核表单负责人'],
+      trigger: '从链接启动',
+    });
+
+    expect(draft.stepDetails?.[0].config.postActions).toEqual([
+      {
+        conditions: [
+          {
+            operator: 'equals',
+            value: 'P0',
+            variableRef: 'trigger.priority',
+          },
+        ],
+        id: 'post-action-rewrite-form-owner',
+        label: '改写负责人字段',
+        targetVariableRef: 'form:question-opportunity-owner',
+        type: 'rewrite_variable',
+        value: '已复核：{{form:question-opportunity-owner}}',
+      },
+    ]);
+  });
+
+  it('applies conditional post-action field rewrites before later post actions', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:10:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const stepDetails: NonNullable<Parameters<typeof buildChannelWorkflowDraftSave>[0]['stepDetails']> = [
+      {
+        config: {
+          postActions: [
+            {
+              conditions: [
+                {
+                  operator: 'equals',
+                  value: 'P0',
+                  variableRef: 'trigger.priority',
+                },
+              ],
+              id: 'post-action-rewrite-form-owner',
+              label: '改写负责人字段',
+              targetVariableRef: 'form:question-opportunity-owner',
+              type: 'rewrite_variable',
+              value: '已复核：{{form:question-opportunity-owner}}',
+            },
+            {
+              conditions: [
+                {
+                  operator: 'contains',
+                  value: '已复核',
+                  variableRef: 'form:question-opportunity-owner',
+                },
+              ],
+              id: 'post-action-send-rewritten-owner',
+              label: '发送改写后的负责人',
+              message: '负责人字段：{{form:question-opportunity-owner}}',
+              type: 'send_message',
+            },
+            {
+              id: 'post-action-run-owner-handoff',
+              inputVariables: {
+                'handoff.owner': '{{form:question-opportunity-owner}}',
+              },
+              label: '调用负责人交接工作流',
+              targetWorkflowDraftId: 'workflow-draft-owner-handoff',
+              type: 'run_workflow',
+            },
+          ],
+        },
+        id: 'step-review-form-owner',
+        label: '复核表单负责人',
+        type: 'update_list_item',
+      },
+    ];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T09:11:00.000Z',
+      stepDetails,
+      steps: ['复核表单负责人'],
+      trigger: '从链接启动',
+    });
+    const { run } = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'form:question-opportunity-owner': '预算委员会 ROI 证明链路',
+        'trigger.priority': 'P0',
+      },
+      now: '2026-06-15T09:12:00.000Z',
+      status: 'complete',
+    });
+
+    const effects = buildChannelWorkflowPostActionEffects({
+      actor,
+      channel,
+      draft,
+      run,
+    });
+
+    expect(effects).toMatchObject({
+      rewriteEffects: [
+        {
+          actionId: 'post-action-rewrite-form-owner',
+          actionLabel: '改写负责人字段',
+          previousValue: '预算委员会 ROI 证明链路',
+          stepId: 'step-review-form-owner',
+          targetVariableRef: 'form:question-opportunity-owner',
+          value: '已复核：预算委员会 ROI 证明链路',
+        },
+      ],
+    });
+    expect(effects.messageEffects).toEqual([
+      expect.objectContaining({
+        actionId: 'post-action-send-rewritten-owner',
+        content: '负责人字段：已复核：预算委员会 ROI 证明链路',
+      }),
+    ]);
+    expect(effects.runEffects).toEqual([
+      expect.objectContaining({
+        actionId: 'post-action-run-owner-handoff',
+        inputVariables: {
+          'handoff.owner': '已复核：预算委员会 ROI 证明链路',
+        },
+        targetWorkflowDraftId: 'workflow-draft-owner-handoff',
+      }),
+    ]);
   });
 
   it('skips steps when their trigger conditions do not match run input variables', () => {
