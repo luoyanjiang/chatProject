@@ -4,6 +4,8 @@ import type {
   WorkerOperationsApprovalHistoryEntry,
   WorkerOperationsApprovalRequest,
   WorkerOperationsGovernanceSummary,
+  WorkerOperationsSearchAnswerTraceEntry,
+  WorkerOperationsSearchAnswerTraceSummary,
   WorkerOperationsWorkArtifactGovernanceFinding,
   WorkerOperationsWorkArtifactGovernanceSummary,
 } from './workerOperations';
@@ -29,6 +31,35 @@ const metadataText = (metadata: Record<string, unknown> | undefined, key: string
 
   return typeof value === 'string' ? value : undefined;
 };
+
+const metadataNumber = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  return 0;
+};
+
+const metadataBoolean = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return value === true || value === 'true';
+};
+
+const metadataStringArray = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+};
+
+const uniqueStrings = (values: string[]) => Array.from(new Set(values));
 
 const governanceDiscoveryHook = (value: string | undefined): WorkerOperationsWorkArtifactGovernanceFinding['hook'] =>
   value === 'dlp' ? 'dlp' : 'discovery';
@@ -101,6 +132,50 @@ export const buildWorkArtifactGovernanceSummary = (
   };
 };
 
+const searchAnswerAuditAction: AuditEvent['action'] = 'search.answer_generated';
+
+const searchAnswerAuditEvents = (auditEvents: AuditEvent[]) =>
+  auditEvents
+    .filter((event) => event.action === searchAnswerAuditAction)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+const queryFromSearchAnswerEvent = (event: AuditEvent) =>
+  metadataText(event.metadata, 'query') ??
+  event.sourceRefs?.find((sourceRef) => sourceRef.startsWith('search-query:'))?.slice('search-query:'.length) ??
+  event.targetId;
+
+const buildSearchAnswerTraceEntry = (event: AuditEvent): WorkerOperationsSearchAnswerTraceEntry => ({
+  id: event.id,
+  actor: event.actor,
+  createdAt: event.createdAt,
+  filteredCandidateCount: metadataNumber(event.metadata, 'filteredCandidateCount'),
+  filteredPermissionScope: metadataStringArray(event.metadata, 'filteredPermissionScope'),
+  permissionTraceAvailable: metadataBoolean(event.metadata, 'permissionTraceAvailable'),
+  query: queryFromSearchAnswerEvent(event),
+  selectedCitationCount: metadataNumber(event.metadata, 'selectedCitationCount'),
+  sourceRefs: event.sourceRefs,
+  summary: event.summary,
+  targetId: event.targetId,
+  visibleCandidateCount: metadataNumber(event.metadata, 'visibleCandidateCount'),
+  visiblePermissionScope: metadataStringArray(event.metadata, 'visiblePermissionScope'),
+});
+
+export const buildSearchAnswerTraceSummary = (
+  auditEvents: AuditEvent[],
+): WorkerOperationsSearchAnswerTraceSummary => {
+  const entries = searchAnswerAuditEvents(auditEvents).map(buildSearchAnswerTraceEntry);
+
+  return {
+    filteredCandidateCount: entries.reduce((total, entry) => total + entry.filteredCandidateCount, 0),
+    filteredPermissionScope: uniqueStrings(entries.flatMap((entry) => entry.filteredPermissionScope)),
+    permissionTraceAvailableCount: entries.filter((entry) => entry.permissionTraceAvailable).length,
+    recentAnswers: entries.slice(0, 6),
+    selectedCitationCount: entries.reduce((total, entry) => total + entry.selectedCitationCount, 0),
+    total: entries.length,
+    visibleCandidateCount: entries.reduce((total, entry) => total + entry.visibleCandidateCount, 0),
+  };
+};
+
 const auditTraceRisk = (event: AuditEvent): 'normal' | 'high' => {
   if (highRiskAuditActions.has(event.action)) {
     return 'high';
@@ -110,6 +185,10 @@ const auditTraceRisk = (event: AuditEvent): 'normal' | 'high' => {
     event.action === governanceDiscoveryAction &&
     ['restricted', 'review'].includes(metadataText(event.metadata, 'severity') ?? '')
   ) {
+    return 'high';
+  }
+
+  if (event.action === searchAnswerAuditAction && metadataNumber(event.metadata, 'filteredCandidateCount') > 0) {
     return 'high';
   }
 
@@ -151,6 +230,7 @@ export const buildGovernanceSummary = (
     timestamp: event.timestamp ?? event.createdAt,
     relatedRisk: auditTraceRisk(event),
   })),
+  searchAnswerTrace: buildSearchAnswerTraceSummary(auditEvents),
   workArtifactDiscovery: buildWorkArtifactGovernanceSummary(auditEvents),
 });
 
