@@ -86,6 +86,19 @@ interface SignalHubSearchActionStatus {
   sourceRef: string;
 }
 
+interface SignalHubSearchAnswerBuildRequest {
+  actor: string;
+  now: string;
+  permissionTrace?: SignalHubSearchPermissionTrace;
+  query: string;
+  results: SignalHubSearchRecord[];
+}
+
+interface SignalHubSearchAnswerBuildResult {
+  answer: SignalHubSearchAnswer;
+  auditEventDraft?: AuditEvent;
+}
+
 interface SignalHubSearchViewProps {
   answerAuditActor?: string;
   initialQuery?: string;
@@ -94,6 +107,9 @@ interface SignalHubSearchViewProps {
   now?: string;
   onCreateListItemFromResult?: (result: SignalHubSearchRecord) => boolean;
   onCreateOpportunityFromResult?: (result: SignalHubSearchRecord) => boolean;
+  onBuildSearchAnswer?: (
+    request: SignalHubSearchAnswerBuildRequest,
+  ) => Promise<SignalHubSearchAnswerBuildResult> | SignalHubSearchAnswerBuildResult;
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
   onOpenContextHub?: (result: SignalHubSearchRecord) => void;
   onSearchAnswerAuditDraft?: (event: AuditEvent) => void;
@@ -124,6 +140,7 @@ export function SignalHubSearchView({
   now = '2026-06-15T10:00:00.000Z',
   onCreateListItemFromResult,
   onCreateOpportunityFromResult,
+  onBuildSearchAnswer,
   onInsertResultToDocument,
   onOpenContextHub,
   onSearchAnswerAuditDraft,
@@ -135,6 +152,8 @@ export function SignalHubSearchView({
 }: SignalHubSearchViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [answer, setAnswer] = useState<SignalHubSearchAnswer | undefined>();
+  const [answerStatus, setAnswerStatus] = useState('');
+  const [isAnswerLoading, setIsAnswerLoading] = useState(false);
   const [actionStatuses, setActionStatuses] = useState<SignalHubSearchActionStatus[]>([]);
   const [savedSearchStatus, setSavedSearchStatus] = useState('');
   const [localSavedSearchSubscriptions, setLocalSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>(
@@ -166,24 +185,54 @@ export function SignalHubSearchView({
   const handleQueryChange = (value: string) => {
     setQuery(value);
     setAnswer(undefined);
+    setAnswerStatus('');
     setActionStatuses([]);
   };
 
-  const handleBuildAnswer = () => {
-    const nextAnswer = buildSignalHubSearchAnswer({
-      permissionTrace: permissionTraceForQuery?.(trimmedQuery),
-      query: trimmedQuery,
-      results,
-    });
+  const handleBuildAnswer = async () => {
+    const permissionTrace = permissionTraceForQuery?.(trimmedQuery);
+    const buildLocalAnswer = () => {
+      const localAnswer = buildSignalHubSearchAnswer({
+        permissionTrace,
+        query: trimmedQuery,
+        results,
+      });
 
-    setAnswer(nextAnswer);
-    onSearchAnswerAuditDraft?.(
-      buildSignalHubSearchAnswerAuditEventDraft({
-        actor: answerAuditActor,
-        answer: nextAnswer,
-        now,
-      }),
-    );
+      return {
+        answer: localAnswer,
+        auditEventDraft: buildSignalHubSearchAnswerAuditEventDraft({
+          actor: answerAuditActor,
+          answer: localAnswer,
+          now,
+        }),
+      };
+    };
+
+    setAnswerStatus('');
+    setIsAnswerLoading(true);
+    try {
+      const buildResult =
+        onBuildSearchAnswer === undefined
+          ? buildLocalAnswer()
+          : await onBuildSearchAnswer({
+              actor: answerAuditActor,
+              now,
+              permissionTrace,
+              query: trimmedQuery,
+              results,
+            });
+
+      setAnswer(buildResult.answer);
+      onSearchAnswerAuditDraft?.(buildResult.auditEventDraft ?? buildLocalAnswer().auditEventDraft);
+    } catch {
+      const fallbackResult = buildLocalAnswer();
+
+      setAnswer(fallbackResult.answer);
+      setAnswerStatus('后端回答生成失败，已使用本地可见索引生成临时回答。');
+      onSearchAnswerAuditDraft?.(fallbackResult.auditEventDraft);
+    } finally {
+      setIsAnswerLoading(false);
+    }
   };
 
   const applySavedSearchSubscriptions = (nextSubscriptions: SignalHubSearchSubscription[]) => {
@@ -361,13 +410,22 @@ export function SignalHubSearchView({
           placeholder="搜索消息、文档、Lists、机会、Agent 输出..."
           onChange={(event) => handleQueryChange(event.target.value)}
         />
-        <button disabled={!trimmedQuery || results.length === 0} onClick={handleBuildAnswer} type="button">
-          生成带引用回答
+        <button
+          disabled={!trimmedQuery || results.length === 0 || isAnswerLoading}
+          onClick={handleBuildAnswer}
+          type="button"
+        >
+          {isAnswerLoading ? '生成中...' : '生成带引用回答'}
         </button>
         <button disabled={!trimmedQuery || results.length === 0} onClick={handleSaveSearchSubscription} type="button">
           订阅当前搜索
         </button>
       </form>
+      {answerStatus && (
+        <p className="signalhub-search-answer-status" aria-live="polite">
+          {answerStatus}
+        </p>
+      )}
 
       <section className="signalhub-search-subscriptions" aria-label="搜索订阅">
         <div className="signalhub-search-subscriptions-heading">

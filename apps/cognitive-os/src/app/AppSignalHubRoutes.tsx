@@ -23,6 +23,10 @@ import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeAc
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
 import type { useAppSnapshotState } from './useAppSnapshotState';
 import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
+import {
+  cognitiveOsApiMode,
+  cognitiveOsResourceApi,
+} from './appRuntime';
 
 interface AppSignalHubRoutesProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
@@ -142,6 +146,24 @@ export function AppSignalHubRoutes({
   > = (auditEvent) => {
     setAuditEvents((current) => [auditEvent, ...current.filter((event) => event.id !== auditEvent.id)].slice(0, 8));
   };
+  const backendSearchResourceApi = cognitiveOsResourceApi;
+  const buildBackendSearchAnswer: ComponentProps<typeof SignalHubSearchView>['onBuildSearchAnswer'] | undefined =
+    cognitiveOsApiMode.mode === 'backend' && backendSearchResourceApi
+      ? async ({ actor, query }) => {
+          const response = await backendSearchResourceApi.querySignalHubSearchAnswer({
+            actorId: actor,
+            maxResults: 30,
+            query,
+            selectedChannelId,
+            visibleChannelIds: visibleContextChannelIds,
+          });
+
+          return {
+            answer: response.answer,
+            auditEventDraft: response.auditEventDraft,
+          };
+        }
+      : undefined;
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
     if (item.kind === 'search_subscription_result' && item.searchQuery) {
@@ -271,6 +293,7 @@ export function AppSignalHubRoutes({
           initialQuery={globalSearchQuery}
           index={signalHubSearchIndex}
           key={`search-${globalSearchQuery}`}
+          onBuildSearchAnswer={buildBackendSearchAnswer}
           onCreateListItemFromResult={handleCreateListItemFromSearchResult}
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}
