@@ -450,6 +450,134 @@ describe('buildSignalHubInboxItems', () => {
     expect(items.some((item) => item.summary.includes('secretMargin'))).toBe(false);
   });
 
+  it('promotes Slack-core pending work into a unified activity queue shape', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T08:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const mentionMessage: ChannelMessage = {
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '频道成员',
+      channelId: channel.id,
+      content: '请 @我 确认客户成功续约风险是否进入工作流审批。',
+      createdAt: '2026-06-15T08:01:00.000Z',
+      id: 'message-core-mention',
+      kind: 'message',
+      mentionedUserIds: [activeActorId],
+    };
+    const threadRootMessage: ChannelMessage = {
+      ...mentionMessage,
+      content: '客户成功续约风险线程。',
+      createdAt: '2026-06-15T08:02:00.000Z',
+      id: 'message-core-thread-root',
+      mentionedUserIds: undefined,
+    };
+    const threadReplyMessage: ChannelMessage = {
+      ...mentionMessage,
+      content: '线程补充了新的审批证据。',
+      createdAt: '2026-06-15T08:03:00.000Z',
+      id: 'message-core-thread-reply',
+      mentionedUserIds: undefined,
+      replyToMessageId: threadRootMessage.id,
+    };
+    const unreadThread: ChannelThread = {
+      channelId: channel.id,
+      createdAt: threadRootMessage.createdAt,
+      followerIds: [activeActorId],
+      id: 'thread-core-unread',
+      lastReplyAt: threadReplyMessage.createdAt,
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      participantIds: [activeActorId],
+      replyCount: 1,
+      rootMessageId: threadRootMessage.id,
+      status: 'active',
+      title: '客户成功续约风险线程',
+      unreadByUserIds: [activeActorId],
+      updatedAt: threadReplyMessage.createdAt,
+    };
+    const workflowApproval: WorkflowOutboxItem = {
+      attempts: 0,
+      createdAt: '2026-06-15T08:04:00.000Z',
+      id: 'outbox-core-workflow-approval',
+      idempotencyKey: 'channel_workflow_publish_approval:workflow-draft-cs-renewal-risk',
+      kind: 'human_approval',
+      maxAttempts: 3,
+      payload: {
+        actor: '客户成功',
+        channelId: channel.id,
+        channelName: channel.name,
+        operation: 'channel_workflow_publish',
+        reason: '频道内工作流发布前需要频道管理员确认。',
+        requestedActionLabel: '发布工作流：客户续约风险自动跟进',
+        requiredRole: 'channel_admin',
+        sourceRefs: [`channel:${channel.id}`, 'workflow-template:renewal-risk'],
+        targetId: 'workflow-draft-cs-renewal-risk',
+        targetType: 'ChannelWorkflowDraft',
+        workflowScopeKind: 'channel',
+      },
+      sourceId: 'workflow-draft-cs-renewal-risk',
+      sourceType: 'ChannelWorkflowDraft',
+      status: 'blocked',
+      summary: '频道管理员审批工作流：客户续约风险自动跟进',
+      targetSystem: 'human-approval',
+      updatedAt: '2026-06-15T08:04:00.000Z',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: [],
+      signals: [],
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      aiEvent: { createdAt: '2026-06-15T08:05:00.000Z', id: 'audit-core-agent-request' },
+      auditEvents: [],
+      canvases: [],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [mentionMessage, threadRootMessage, threadReplyMessage],
+      opportunityRows,
+      summaryUpdatedAt: '2026-06-15T08:06:00.000Z',
+      threads: [unreadThread],
+      visibleChannels: [channel],
+      workflowOutboxItems: [workflowApproval],
+    });
+
+    const coreItems = items.filter((item) =>
+      ['mention', 'thread_reply', 'workflow_approval', 'agent_request'].includes(item.kind),
+    );
+    expect(coreItems.map((item) => item.kind)).toEqual([
+      'mention',
+      'thread_reply',
+      'workflow_approval',
+      'agent_request',
+    ]);
+    expect(items.find((item) => item.id === 'inbox-workflow-approval-outbox-core-workflow-approval')).toMatchObject({
+      actionLabel: '查看审批',
+      channelLabel: channel.name,
+      kind: 'workflow_approval',
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: '频道管理员审批',
+      summary: expect.stringContaining('客户续约风险自动跟进'),
+      title: 'Workflow 发布等待审批',
+    });
+    expect(
+      items.find((item) => item.id === 'inbox-workflow-approval-outbox-core-workflow-approval')?.sourceRefs,
+    ).toEqual([
+      `channel:${channel.id}`,
+      'workflow-outbox:outbox-core-workflow-approval',
+      'channel-workflow-draft:workflow-draft-cs-renewal-risk',
+      'workflow-template:renewal-risk',
+    ]);
+  });
+
   it('surfaces thread-linked work artifacts as thread activity', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

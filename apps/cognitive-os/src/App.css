@@ -1808,6 +1808,7 @@
 }
 
 .signalhub-inbox-header,
+.signalhub-core-activity-queue,
 .signalhub-read-state-overview,
 .signalhub-read-state-card,
 .signalhub-inbox-summary-card,
@@ -1926,9 +1927,45 @@
   line-height: 1;
 }
 
+.signalhub-core-activity-queue {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.8fr) minmax(320px, 2fr);
+  gap: 10px;
+  align-items: stretch;
+  padding: 12px;
+}
+
+.signalhub-core-activity-heading {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #effaf7;
+}
+
+.signalhub-core-activity-heading span,
+.signalhub-core-activity-heading small {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.signalhub-core-activity-heading strong {
+  color: #0f766e;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.signalhub-core-activity-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
 .signalhub-inbox-summary-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 10px;
 }
 
@@ -18266,6 +18303,8 @@ button:focus-visible {
   .signalhub-directory-toolbar,
   .signalhub-directory-layout,
   .signalhub-directory-results,
+  .signalhub-core-activity-queue,
+  .signalhub-core-activity-metrics,
   .signalhub-read-state-overview,
   .signalhub-read-state-metrics,
   .invite-grid,
