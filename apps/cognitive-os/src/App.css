@@ -2268,14 +2268,69 @@
   line-height: 1.55;
 }
 
-.signalhub-search-citations,
+.signalhub-search-answer-coverage {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.4fr) minmax(240px, 1.6fr);
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.signalhub-search-answer-coverage > div:first-child {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+}
+
+.signalhub-search-answer-coverage span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.signalhub-search-answer-coverage strong {
+  color: #0f766e;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.signalhub-search-answer-coverage-pills,
+.signalhub-search-citation-meta,
 .signalhub-search-result-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.signalhub-search-citations span,
+.signalhub-search-citations {
+  display: grid;
+  gap: 8px;
+}
+
+.signalhub-search-citations article {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.signalhub-search-citations article strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.signalhub-search-citations article p {
+  color: #475569;
+  font-size: 12px;
+}
+
+.signalhub-search-answer-coverage-pills span,
+.signalhub-search-citation-meta span,
 .signalhub-search-result-meta span {
   padding: 2px 7px;
   border-radius: 999px;
@@ -18305,6 +18360,7 @@ button:focus-visible {
   .signalhub-directory-results,
   .signalhub-core-activity-queue,
   .signalhub-core-activity-metrics,
+  .signalhub-search-answer-coverage,
   .signalhub-read-state-overview,
   .signalhub-read-state-metrics,
   .invite-grid,

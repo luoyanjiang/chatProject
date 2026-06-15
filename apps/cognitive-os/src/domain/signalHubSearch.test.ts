@@ -481,4 +481,43 @@ describe('SignalHub global search', () => {
       expect.arrayContaining(['message:message-sales-2', 'opportunity:opp-budget-roi']),
     );
   });
+
+  it('builds a source-grounded answer packet with evidence summaries and coverage metadata', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T10:00:00.000Z');
+    const index = buildSignalHubSearchIndex(snapshot, {
+      visibleChannelIds: ['channel-sales'],
+    });
+    const results = searchSignalHub(index, 'ROI');
+
+    const answer = buildSignalHubSearchAnswer({
+      query: 'ROI',
+      results,
+    });
+
+    const messageCitation = answer.citations.find((citation) => citation.sourceRef === 'message:message-sales-2');
+    const opportunityCitation = answer.citations.find((citation) => citation.sourceRef === 'opportunity:opp-budget-roi');
+
+    expect(answer.summary).toContain('来源覆盖');
+    expect(answer.sourceCoverage.total).toBeGreaterThanOrEqual(2);
+    expect(answer.sourceCoverage.byKind).toEqual(
+      expect.arrayContaining([
+        { count: expect.any(Number), kind: 'message' },
+        { count: expect.any(Number), kind: 'opportunity' },
+      ]),
+    );
+    expect(answer.sourceCoverage.channelNames).toContain('B2C');
+    expect(answer.sourceCoverage.permissionScope).toEqual(expect.arrayContaining(['channel:channel-sales']));
+    expect(messageCitation).toMatchObject({
+      channelName: 'B2C',
+      kind: 'message',
+      sourceRef: 'message:message-sales-2',
+    });
+    expect(messageCitation?.summary).toContain('预算审批阻塞');
+    expect(messageCitation?.sourceRefs).toEqual(
+      expect.arrayContaining(['message:message-sales-2', 'channel:channel-sales']),
+    );
+    expect(opportunityCitation?.sourceRefs).toEqual(
+      expect.arrayContaining(['opportunity:opp-budget-roi', 'channel:channel-sales']),
+    );
+  });
 });
