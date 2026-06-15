@@ -219,11 +219,40 @@ export function SignalHubSearchView({
             <h3>AI 带引用回答</h3>
           </div>
           <p>{answer.summary}</p>
+          <section className="signalhub-search-answer-coverage" aria-label="回答来源覆盖">
+            <div>
+              <span>来源覆盖</span>
+              <strong>{answer.sourceCoverage.total}</strong>
+            </div>
+            <div className="signalhub-search-answer-coverage-pills">
+              {answer.sourceCoverage.byKind.map((item) => (
+                <span key={item.kind}>{`${item.kind} ${item.count}`}</span>
+              ))}
+              {answer.sourceCoverage.channelNames.map((channelName) => (
+                <span key={channelName}>{channelName}</span>
+              ))}
+              {answer.sourceCoverage.permissionScope.map((scope) => (
+                <span key={scope}>{scope}</span>
+              ))}
+            </div>
+          </section>
           <div className="signalhub-search-citations" aria-label="引用来源" role="region">
             {answer.citations.map((citation) => (
-              <span key={citation.sourceRef}>
-                {citation.sourceRef}
-              </span>
+              <article aria-label={`引用：${citation.sourceRef}`} key={citation.sourceRef}>
+                <strong>{citation.title}</strong>
+                <p>{citation.summary}</p>
+                <div className="signalhub-search-citation-meta">
+                  <span>{resultKindLabels[citation.kind]}</span>
+                  {citation.channelName && <span>{citation.channelName}</span>}
+                  <span>{citation.sourceRef}</span>
+                  {citation.sourceRefs
+                    .filter((sourceRef) => sourceRef !== citation.sourceRef)
+                    .slice(0, 4)
+                    .map((sourceRef) => (
+                      <span key={`${citation.sourceRef}-${sourceRef}`}>{sourceRef}</span>
+                    ))}
+                </div>
+              </article>
             ))}
           </div>
         </section>
