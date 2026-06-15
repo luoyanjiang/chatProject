@@ -2899,6 +2899,93 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('filters audit exports to Canvas and List governance discovery findings by severity', async () => {
+    const governanceRestricted: AuditEvent = {
+      action: 'channel_artifact.governance_discovery_recorded',
+      actor: 'user-member',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-25T20:06:00.000Z',
+      id: 'audit-governance-dlp-canvas-secret-export',
+      metadata: {
+        artifactType: 'canvas_block',
+        evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+        findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
+        hook: 'dlp',
+        policyId: 'credential_secret_reference',
+        recommendedAction: 'restrict_export',
+        severity: 'restricted',
+      },
+      permissionScope: ['channel:channel-sales'],
+      sourceRefs: ['channel:channel-sales', 'canvas-block:canvas-block-secret'],
+      summary: '凭证或密钥线索：客户预算系统临时凭证 secret://[redacted]',
+      targetId: 'canvas-block-secret',
+      targetType: 'ChannelCanvasBlock',
+    };
+    const governanceInfo: AuditEvent = {
+      action: 'channel_artifact.governance_discovery_recorded',
+      actor: 'user-member',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-25T20:05:00.000Z',
+      id: 'audit-governance-discovery-list-link-export',
+      metadata: {
+        artifactType: 'list_item',
+        evidencePreview: '外部证据 https://example.com/case',
+        findingId: 'governance-discovery-external_evidence_reference-list_item-list-item-evidence',
+        hook: 'discovery',
+        policyId: 'external_evidence_reference',
+        recommendedAction: 'preserve_evidence',
+        severity: 'info',
+      },
+      permissionScope: ['channel:channel-sales'],
+      sourceRefs: ['channel:channel-sales', 'list-item:list-item-evidence'],
+      summary: '外部证据引用：外部证据 https://example.com/case',
+      targetId: 'list-item-evidence',
+      targetType: 'ChannelListItem',
+    };
+    const unrelatedRestricted: AuditEvent = {
+      action: 'project.approved',
+      actor: 'channel-admin',
+      createdAt: '2026-05-25T20:04:00.000Z',
+      id: 'audit-project-approved-restricted-metadata',
+      metadata: {
+        severity: 'restricted',
+      },
+      summary: 'Project approved.',
+      targetId: 'project-package-roi',
+      targetType: 'ProjectInitiationPackage',
+    };
+    const snapshot = {
+      ...createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+      auditEvents: [governanceRestricted, governanceInfo, unrelatedRestricted],
+    };
+    const service = createCognitiveOsBackendService({
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-audit-export-governance-discovery': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T20:10:00.000Z',
+    });
+
+    const exportResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-audit-export-governance-discovery/audit/export?governance=work_artifact&governanceSeverity=restricted',
+      ),
+    );
+    const exportPayload = await readJson<{
+      eventCount: number;
+      events: AuditEvent[];
+      pagination: {
+        totalMatchingEvents: number;
+      };
+    }>(exportResponse);
+
+    expect(exportResponse.status).toBe(200);
+    expect(exportPayload.eventCount).toBe(1);
+    expect(exportPayload.events.map((event) => event.id)).toEqual(['audit-governance-dlp-canvas-secret-export']);
+    expect(exportPayload.pagination.totalMatchingEvents).toBe(1);
+  });
+
   it('enforces enterprise read permissions for generic resource endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

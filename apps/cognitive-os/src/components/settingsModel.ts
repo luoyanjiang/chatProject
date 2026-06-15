@@ -5,6 +5,8 @@ export interface AuditExportFilters {
   action?: AuditEvent['action'] | 'all';
   actor?: string;
   from?: string;
+  governance?: 'all' | 'work_artifact';
+  governanceSeverity?: 'all' | 'info' | 'restricted' | 'review';
   targetType?: AuditEvent['targetType'] | 'all';
   to?: string;
 }
@@ -118,6 +120,18 @@ const isCrossChannelEvidenceApprovalAuditEvent = (event: AuditEvent) => {
 
 const auditEventTimestamp = (event: { createdAt: string }) => parseAuditExportDate(event.createdAt) ?? 0;
 
+const governanceDiscoveryAuditAction: AuditEvent['action'] = 'channel_artifact.governance_discovery_recorded';
+
+const metadataText = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return typeof value === 'string' ? value : undefined;
+};
+
+const isWorkArtifactGovernanceDiscoveryAuditEvent = (event: AuditEvent) =>
+  event.action === governanceDiscoveryAuditAction &&
+  (event.targetType === 'ChannelCanvasBlock' || event.targetType === 'ChannelListItem');
+
 export const buildGovernanceAuditSummary = (events: AuditEvent[], limit = 6): GovernanceAuditSummary => {
   const rows = events.flatMap<GovernanceAuditRow>((event) => {
     if (isExternalMemberAuditEvent(event)) {
@@ -209,6 +223,18 @@ export const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditE
     }
 
     if (filters.targetType && filters.targetType !== 'all' && event.targetType !== filters.targetType) {
+      return false;
+    }
+
+    if (filters.governance === 'work_artifact' && !isWorkArtifactGovernanceDiscoveryAuditEvent(event)) {
+      return false;
+    }
+
+    if (
+      filters.governanceSeverity &&
+      filters.governanceSeverity !== 'all' &&
+      metadataText(event.metadata, 'severity') !== filters.governanceSeverity
+    ) {
       return false;
     }
 

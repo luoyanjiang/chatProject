@@ -25,6 +25,9 @@ export function SettingsAuditExportPanel({
   const [auditActorFilter, setAuditActorFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState<AuditEvent['action'] | 'all'>('all');
   const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState<AuditEvent['targetType'] | 'all'>('all');
+  const [auditGovernanceFilter, setAuditGovernanceFilter] = useState<NonNullable<AuditExportFilters['governance']>>('all');
+  const [auditGovernanceSeverityFilter, setAuditGovernanceSeverityFilter] =
+    useState<NonNullable<AuditExportFilters['governanceSeverity']>>('all');
   const [auditFromFilter, setAuditFromFilter] = useState('');
   const [auditToFilter, setAuditToFilter] = useState('');
   const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
@@ -34,6 +37,8 @@ export function SettingsAuditExportPanel({
     action: auditActionFilter,
     actor: auditActorFilter,
     from: auditFromFilter,
+    governance: auditGovernanceFilter,
+    governanceSeverity: auditGovernanceSeverityFilter,
     targetType: auditTargetTypeFilter,
     to: auditToFilter,
   });
@@ -95,6 +100,36 @@ export function SettingsAuditExportPanel({
           </select>
         </label>
         <label className="channel-create-field">
+          <span>Governance</span>
+          <select
+            aria-label="审计治理范围筛选"
+            onChange={(event) =>
+              setAuditGovernanceFilter(event.target.value as NonNullable<AuditExportFilters['governance']>)
+            }
+            value={auditGovernanceFilter}
+          >
+            <option value="all">全部治理事件</option>
+            <option value="work_artifact">Canvas/List 治理发现</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>Severity</span>
+          <select
+            aria-label="治理发现严重性筛选"
+            onChange={(event) =>
+              setAuditGovernanceSeverityFilter(
+                event.target.value as NonNullable<AuditExportFilters['governanceSeverity']>,
+              )
+            }
+            value={auditGovernanceSeverityFilter}
+          >
+            <option value="all">全部严重性</option>
+            <option value="restricted">restricted</option>
+            <option value="review">review</option>
+            <option value="info">info</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
           <span>From</span>
           <input
             aria-label="审计开始时间筛选"
@@ -121,6 +156,8 @@ export function SettingsAuditExportPanel({
               action: auditActionFilter,
               actor: auditActorFilter,
               from: auditFromFilter,
+              governance: auditGovernanceFilter,
+              governanceSeverity: auditGovernanceSeverityFilter,
               targetType: auditTargetTypeFilter,
               to: auditToFilter,
             })

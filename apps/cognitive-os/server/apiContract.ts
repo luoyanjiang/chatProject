@@ -118,7 +118,12 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'GET', path: '/api/workspaces/:workspaceId/operations/innovation', summary: 'Load innovation operations summary and drilldown signals.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-health', summary: 'Expose a compact worker health probe with component status and failure signals.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/metrics', summary: 'Expose Prometheus text metrics for worker, outbox, connector and authorization health.' },
-          { method: 'GET', path: '/api/workspaces/:workspaceId/audit/export', summary: 'Export filtered, paginated audit events through the audit.export permission boundary.' },
+          {
+            method: 'GET',
+            path: '/api/workspaces/:workspaceId/audit/export',
+            summary:
+              'Export filtered, paginated audit events through the audit.export permission boundary, including Canvas/List governance discovery filters.',
+          },
         ],
       },
       {
