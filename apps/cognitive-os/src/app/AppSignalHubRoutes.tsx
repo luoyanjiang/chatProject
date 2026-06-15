@@ -10,6 +10,7 @@ import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
 import type {
   AuditEvent,
   ChannelMessage,
@@ -119,6 +120,22 @@ export function AppSignalHubRoutes({
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
     if (item.kind === 'search_subscription_result' && item.searchQuery) {
+      const searchSubscriptionId = item.searchSubscriptionId;
+      const searchCurrentSourceRefs = item.searchCurrentSourceRefs;
+
+      if (searchSubscriptionId && searchCurrentSourceRefs) {
+        const searchCurrentResultCount = item.searchCurrentResultCount ?? searchCurrentSourceRefs.length;
+
+        setSavedSearchSubscriptions((current) =>
+          markSignalHubSearchSubscriptionSeen({
+            currentResultCount: searchCurrentResultCount,
+            currentSourceRefs: searchCurrentSourceRefs,
+            subscriptionId: searchSubscriptionId,
+            subscriptions: current,
+          }),
+        );
+      }
+
       onOpenGlobalSearchFromInbox(item.searchQuery);
       return;
     }

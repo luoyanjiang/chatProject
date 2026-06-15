@@ -120,6 +120,11 @@ describe('SignalHubSearchView', () => {
     expect(within(subscriptions).getByText('新增 1')).toBeTruthy();
     expect(within(subscriptions).getByText('opportunity:opp-budget-roi')).toBeTruthy();
 
+    await userEvent.click(within(subscriptions).getByRole('button', { name: '标记 ROI 预算风险 新增结果已读' }));
+    expect(within(subscriptions).getByText('已将 ROI 预算风险 的新增结果标记为已读')).toBeTruthy();
+    expect(within(subscriptions).getByText('暂无新增')).toBeTruthy();
+    expect(within(subscriptions).queryByText('新增 1')).toBeNull();
+
     await userEvent.clear(screen.getByRole('searchbox', { name: '全局搜索输入' }));
     await userEvent.type(screen.getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
     await userEvent.click(screen.getByRole('button', { name: '订阅当前搜索' }));
