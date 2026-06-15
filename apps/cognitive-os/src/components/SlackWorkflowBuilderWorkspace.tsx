@@ -348,7 +348,7 @@ const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
   {
     category: '工具',
     label: '跳转到指定步骤',
-    description: '按条件跳到流程中的指定后续步骤，并跳过中间动作。',
+    description: '按条件跳到流程中的指定步骤，向前跳时会跳过中间动作。',
     icon: Workflow,
   },
   {
@@ -901,6 +901,9 @@ export function SlackWorkflowBuilderWorkspace({
       setWorkflowBuilderStepDetails((current) => [...current, detail]);
     }
   };
+  const workflowJumpTargetStepOptions = workflowBuilderSteps.filter(
+    (step, index, steps) => step.trim() && steps.indexOf(step) === index,
+  );
 
   const buildWorkflowConnectorStepDetail = (step: WorkflowBuilderStepRow): ChannelWorkflowStepDetail => {
     const channelRef = `channel:${channelId}`;
@@ -3379,7 +3382,30 @@ export function SlackWorkflowBuilderWorkspace({
             <div className="slack-workflow-detail-body">
               <section className="slack-workflow-detail-card">
                 <span>目标步骤</span>
-                <p>运行到此步骤后，如果条件命中，会跳到指定的后续步骤并跳过中间步骤。</p>
+                <p>运行到此步骤后，如果条件命中，会跳到指定步骤；向前跳会跳过中间步骤，回跳会受最大次数限制。</p>
+                <label className="slack-workflow-form-field">
+                  <span>选择已有目标步骤</span>
+                  <select
+                    aria-label="选择已有目标步骤"
+                    onChange={(event) => {
+                      if (event.target.value) {
+                        setWorkflowJumpTargetStepLabel(event.target.value);
+                      }
+                    }}
+                    value={
+                      workflowJumpTargetStepOptions.includes(workflowJumpTargetStepLabel)
+                        ? workflowJumpTargetStepLabel
+                        : ''
+                    }
+                  >
+                    <option value="">手动输入或选择已有步骤</option>
+                    {workflowJumpTargetStepOptions.map((step) => (
+                      <option key={step} value={step}>
+                        {step}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label className="slack-workflow-form-field">
                   <span>目标步骤名称</span>
                   <input
