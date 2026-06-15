@@ -936,6 +936,46 @@ export function SlackWorkflowBuilderWorkspace({
       targetStepLabel: jumpRule.targetStepLabel,
     };
   };
+  const getWorkflowBuilderJumpRouteHints = () =>
+    workflowBuilderStepDetails.flatMap((step) =>
+      (step.config.jumpRules ?? []).flatMap((rule) => {
+        const sourceStepLabel = `${step.label}：${rule.targetStepLabel}`;
+        const sourceIndex = workflowBuilderSteps.findIndex((candidate) => candidate === sourceStepLabel);
+
+        if (sourceIndex < 0) {
+          return [];
+        }
+
+        const targetIndex = workflowBuilderSteps.findIndex((candidate) =>
+          workflowStepMatchesJumpTarget(rule.targetStepLabel, candidate),
+        );
+
+        if (targetIndex < 0) {
+          return [];
+        }
+
+        const skippedSteps =
+          sourceIndex < targetIndex ? workflowBuilderSteps.slice(sourceIndex + 1, targetIndex) : [];
+        const detail =
+          sourceIndex < targetIndex
+            ? skippedSteps.length > 0
+              ? `跳过 ${skippedSteps.length} 个中间步骤：${skippedSteps.join('、')}`
+              : '直接跳到目标步骤'
+            : targetIndex < sourceIndex
+              ? `回跳到第 ${targetIndex + 1} 步：${workflowBuilderSteps[targetIndex]}`
+              : '目标为当前步骤';
+
+        return [
+          {
+            detail,
+            id: `${step.id}-${rule.id ?? rule.targetStepLabel}`,
+            route: `${sourceIndex + 1} -> ${targetIndex + 1}`,
+            title: `${sourceStepLabel} 到 ${workflowBuilderSteps[targetIndex]}`,
+          },
+        ];
+      }),
+    );
+  const workflowBuilderJumpRouteHints = getWorkflowBuilderJumpRouteHints();
   const getWorkflowBuilderUnresolvedJumpTargets = () =>
     workflowBuilderStepDetails.flatMap((step) =>
       (step.config.jumpRules ?? []).flatMap((rule) =>
@@ -4114,6 +4154,23 @@ export function SlackWorkflowBuilderWorkspace({
                   );
                 })}
               </ol>
+              {workflowBuilderJumpRouteHints.length > 0 ? (
+                <section className="channel-workflow-jump-routes" aria-label="跳转路径">
+                  <div className="channel-workflow-jump-routes-heading">
+                    <strong>跳转路径</strong>
+                    <small>按当前步骤顺序实时计算</small>
+                  </div>
+                  <div className="channel-workflow-jump-route-list">
+                    {workflowBuilderJumpRouteHints.map((routeHint) => (
+                      <article key={routeHint.id}>
+                        <strong>{routeHint.route}</strong>
+                        <p>{routeHint.title}</p>
+                        <small>{routeHint.detail}</small>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
               {workflowBuilderStepDetails.length > 0 ? (
                 <div className="workflow-step-execution-permissions" aria-label="步骤执行权限" role="group">
                   {workflowBuilderStepDetails.map((step) => {

@@ -681,6 +681,9 @@ describe('App Slack workflow builder and huddle integration', () => {
     const targetStepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(targetStepPicker).getByRole('button', { name: /发送到 Jira/ }));
     expect(within(builderWorkspace).getByText('目标已解析：发送到 Jira')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('跳转路径')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('3 -> 5')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('跳过 1 个中间步骤：更新 List 项')).toBeTruthy();
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
     await waitFor(() => {
