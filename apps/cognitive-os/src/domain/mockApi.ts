@@ -33,6 +33,7 @@ import {
 } from './agentModelSettings';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { PersonalAgentWorkflowDraft } from './channelWorkflowDrafts';
+import type { SignalHubSearchSubscription } from './signalHubSearchSubscriptions';
 import type {
   ActionItem,
   AgentFeedbackRecord,
@@ -186,6 +187,7 @@ export interface CognitiveOsSnapshot {
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   notificationDeliveryIntents: SignalHubNotificationDeliveryIntent[];
   notificationDeliveryReceipts: SignalHubNotificationDeliveryReceipt[];
+  savedSearchSubscriptions: SignalHubSearchSubscription[];
   agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
@@ -571,6 +573,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     backendResourceMutationReceipts: [],
     notificationDeliveryIntents: [],
     notificationDeliveryReceipts: [],
+    savedSearchSubscriptions: [],
     agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
@@ -694,6 +697,10 @@ export function normalizeCognitiveOsSnapshot(
     notificationDeliveryReceipts: arrayOr<SignalHubNotificationDeliveryReceipt>(
       input.notificationDeliveryReceipts,
       base.notificationDeliveryReceipts,
+    ),
+    savedSearchSubscriptions: arrayOr<SignalHubSearchSubscription>(
+      input.savedSearchSubscriptions,
+      base.savedSearchSubscriptions,
     ),
     agentRuntimeRuns: arrayOr<AgentRuntimeRun>(input.agentRuntimeRuns, base.agentRuntimeRuns),
     workflowOutboxItems: arrayOr<WorkflowOutboxItem>(input.workflowOutboxItems, base.workflowOutboxItems),

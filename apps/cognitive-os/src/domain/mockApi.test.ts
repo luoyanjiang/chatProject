@@ -31,7 +31,34 @@ describe('cognitive os mock api', () => {
     expect(snapshot.backendWorkerCycles).toEqual([]);
     expect(snapshot.workflowOutboxItems).toEqual([]);
     expect(snapshot.workflowOutboxWorkerRuns).toEqual([]);
+    expect(snapshot.savedSearchSubscriptions).toEqual([]);
     expect(snapshot.auditEvents).toEqual([]);
+  });
+
+  it('normalizes saved search subscriptions as durable workspace snapshot data', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      savedSearchSubscriptions: [
+        {
+          createdAt: '2026-06-15T09:00:00.000Z',
+          id: 'search-subscription-roi',
+          lastSeenResultCount: 1,
+          lastSeenSourceRefs: ['message:message-sales-2'],
+          query: 'ROI',
+          title: 'ROI',
+        },
+      ],
+    });
+
+    expect(normalized.savedSearchSubscriptions).toEqual([
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI',
+      },
+    ]);
   });
 
   it('creates channel collaboration suite defaults in the initial snapshot', () => {

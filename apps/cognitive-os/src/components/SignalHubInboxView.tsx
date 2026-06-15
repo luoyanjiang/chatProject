@@ -61,6 +61,7 @@ export interface SignalHubInboxItem {
   requiresAction: boolean;
   actionLabel: string;
   sourceRefs?: string[];
+  searchQuery?: string;
 }
 
 const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {

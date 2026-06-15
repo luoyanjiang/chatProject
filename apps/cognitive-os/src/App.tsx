@@ -295,6 +295,7 @@ function App() {
               globalSearchQuery={globalSearchQuery}
               models={models}
               onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
+              onOpenGlobalSearchFromInbox={handleOpenGlobalSearch}
               runtimeActions={runtimeActions}
               signalHubActions={signalHubActions}
               snapshotState={snapshotState}

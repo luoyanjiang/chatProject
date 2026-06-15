@@ -261,6 +261,84 @@ describe('App channel collaboration suite', () => {
     expect(within(inbox).getByText(/message:message-channel-sales-/)).toBeTruthy();
   });
 
+  it('persists saved search subscriptions in the workspace snapshot', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
+
+    await waitFor(() => {
+      const persisted = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
+
+      expect(persisted.savedSearchSubscriptions?.[0]).toMatchObject({
+        lastSeenResultCount: expect.any(Number),
+        query: 'ROI',
+        title: 'ROI',
+      });
+    });
+  });
+
+  it('continues evaluating saved search subscriptions after a reload', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const initialSearchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(initialSearchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
+    await userEvent.click(within(initialSearchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
+    await waitFor(() => {
+      const persisted = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
+
+      expect(persisted.savedSearchSubscriptions?.[0]?.query).toBe('ROI');
+    });
+
+    cleanup();
+    vi.resetModules();
+    const { default: App } = await import('./App');
+    render(<App />);
+
+    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '重载后新增 ROI 预算证明材料，客户 champion 已确认可转述。');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+    expect(await within(inbox).findByText('搜索订阅有新结果')).toBeTruthy();
+  });
+
+  it('opens a persisted search subscription inbox item in global search', async () => {
+    await renderChannelSuiteShell({
+      savedSearchSubscriptions: [
+        {
+          createdAt: '2026-06-15T09:00:00.000Z',
+          id: 'search-subscription-roi',
+          lastSeenResultCount: 0,
+          lastSeenSourceRefs: [],
+          query: 'ROI',
+          title: 'ROI',
+        },
+      ],
+    } as ChannelSuiteSnapshotOverrides);
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+    const searchSubscriptionTitle = await within(inbox).findByText('搜索订阅有新结果');
+    const searchSubscriptionItem = searchSubscriptionTitle.closest('article');
+    expect(searchSubscriptionItem).toBeTruthy();
+
+    await userEvent.click(
+      within(searchSubscriptionItem as HTMLElement).getByRole('button', { name: '打开搜索' }),
+    );
+
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    const searchInput = within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }) as HTMLInputElement;
+    expect(searchInput.value).toBe('ROI');
+    expect(within(searchWorkspace).getByText('搜索订阅')).toBeTruthy();
+    expect(within(searchWorkspace).getAllByText('ROI').length).toBeGreaterThan(0);
+  });
+
   it('adds channel message attachments and indexes them in SignalHub search', async () => {
     await renderChannelSuiteShell();
 
