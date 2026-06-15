@@ -1232,6 +1232,66 @@ describe('App Slack workflow builder and huddle integration', () => {
     });
   }, 10000);
 
+  it('structures publish review risks with remediation actions', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T13:00:00.000Z');
+    const { SlackWorkflowBuilderWorkspace } = await import('./components/SlackWorkflowBuilderWorkspace');
+
+    render(
+      <SlackWorkflowBuilderWorkspace
+        activeCanvasCount={1}
+        activeListCount={1}
+        channelId="channel-sales"
+        channelMembers={snapshot.channelMembers}
+        channelName="B2C"
+        currentActorId="member-sales-owner"
+      />,
+    );
+
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const agentStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(agentStepPicker).getByRole('button', { name: /调用 Agent/ }));
+    const agentStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    await userEvent.click(within(agentStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const intermediateStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(intermediateStepPicker).getByRole('button', { name: /更新 List 项/ }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const jumpStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(jumpStepPicker).getByRole('button', { name: /跳转到指定步骤/ }));
+    const jumpConfig = await screen.findByRole('dialog', { name: '跳转到指定步骤' });
+    await userEvent.selectOptions(
+      within(jumpConfig).getByRole('combobox', { name: '选择已有目标步骤' }),
+      '写入审批队列',
+    );
+    await userEvent.clear(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }));
+    await userEvent.type(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }), '2');
+    await userEvent.click(within(jumpConfig).getByRole('button', { name: '保存跳转规则' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    const checklist = within(publishModal).getByRole('region', { name: '发布审核清单' });
+    expect(within(checklist).getByText('跳转路径风险')).toBeTruthy();
+    expect(within(checklist).getByText('需要确认：1 条路径')).toBeTruthy();
+    expect(within(checklist).getByText('审批：频道管理员审批')).toBeTruthy();
+    expect(within(checklist).getByText('高风险节点')).toBeTruthy();
+    expect(within(checklist).getByText('需要补充人工确认')).toBeTruthy();
+    await userEvent.click(within(checklist).getByRole('button', { name: '添加人工确认步骤' }));
+
+    const checkpointStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    expect(within(checkpointStepConfig).getByText('人工确认：审阅 Agent 输出')).toBeTruthy();
+    await userEvent.click(within(checkpointStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
+    const updatedPublishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    const updatedChecklist = within(updatedPublishModal).getByRole('region', { name: '发布审核清单' });
+    expect(within(updatedChecklist).getByText('已配置人工确认')).toBeTruthy();
+    expect(within(updatedChecklist).queryByRole('button', { name: '添加人工确认步骤' })).toBeNull();
+  }, 10000);
+
   it('generates a workflow candidate from natural language and applies it to the builder before saving', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-ai-generation');

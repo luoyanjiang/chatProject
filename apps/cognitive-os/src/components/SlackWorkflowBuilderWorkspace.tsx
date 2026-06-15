@@ -1347,6 +1347,17 @@ export function SlackWorkflowBuilderWorkspace({
     setActiveWorkflowBuilderModal(null);
   };
 
+  const handleOpenWorkflowHumanCheckpointRemediation = () => {
+    const checkpointStep = workflowBuilderStepRows.find((step) => step.agentStepType === 'human_checkpoint');
+
+    if (!checkpointStep) {
+      return;
+    }
+
+    setSelectedWorkflowAgentStep(checkpointStep);
+    setActiveWorkflowBuilderModal('agent-step');
+  };
+
   const handleOpenWorkflowJumpTargetRepair = (stepLabel: string) => {
     const jumpTargetStatus = getWorkflowBuilderStepJumpTargetStatus(stepLabel);
 
@@ -3029,6 +3040,43 @@ export function SlackWorkflowBuilderWorkspace({
           : workflowBuilderScopeKind === 'personal'
             ? '作者本人确认'
             : '频道管理员审批';
+      const publishReviewChecklistItems = [
+        ...(unresolvedJumpTargets.length > 0
+          ? [
+              {
+                detail: `${unresolvedJumpTargets.length} 个目标步骤需要补齐`,
+                id: 'unresolved-jump-targets',
+                reviewer: '整改：新增目标步骤或改为选择已有步骤',
+                status: '阻塞发布',
+                title: '待解析跳转目标',
+              },
+            ]
+          : []),
+        ...(jumpRouteRisks.length > 0
+          ? [
+              {
+                detail: '整改：确认回跳或自跳不会重复执行',
+                id: 'jump-route-risks',
+                reviewer: `审批：${jumpRouteRiskApprovalLabel}`,
+                status: `需要确认：${jumpRouteRisks.length} 条路径`,
+                title: '跳转路径风险',
+              },
+            ]
+          : []),
+        ...(highRiskStepCount > 0
+          ? [
+              {
+                actionLabel: hasHumanCheckpoint ? undefined : '添加人工确认步骤',
+                detail: `${highRiskStepCount} 个 L2+ 节点`,
+                id: 'high-risk-steps',
+                onAction: hasHumanCheckpoint ? undefined : handleOpenWorkflowHumanCheckpointRemediation,
+                reviewer: hasHumanCheckpoint ? '审批：人工确认节点已配置' : '整改：缺少人工确认会保留为发布审核风险',
+                status: hasHumanCheckpoint ? '已配置人工确认' : '需要补充人工确认',
+                title: '高风险节点',
+              },
+            ]
+          : []),
+      ];
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -3070,9 +3118,31 @@ export function SlackWorkflowBuilderWorkspace({
                   <p>只读频道：{readChannelIds.join('、')}</p>
                 ) : null}
               </section>
+              {publishReviewChecklistItems.length > 0 ? (
+                <section
+                  aria-label="发布审核清单"
+                  className="slack-workflow-detail-card"
+                  role="region"
+                >
+                  <span>发布审核清单</span>
+                  {publishReviewChecklistItems.map((item) => (
+                    <div className="slack-workflow-variable-row" key={item.id}>
+                      <strong>{item.title}</strong>
+                      <small>{item.status}</small>
+                      <small>{item.reviewer}</small>
+                      <small>{item.detail}</small>
+                      {item.actionLabel && item.onAction ? (
+                        <button className="ghost-action compact-action" onClick={item.onAction} type="button">
+                          {item.actionLabel}
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </section>
+              ) : null}
               {unresolvedJumpTargets.length > 0 ? (
                 <section className="slack-workflow-detail-card">
-                  <span>待解析跳转目标</span>
+                  <span>待解析目标详情</span>
                   <p>发布审核前，请新增这些目标步骤，或把跳转规则改为选择已有步骤。</p>
                   {unresolvedJumpTargets.map((target) => (
                     <div
@@ -3087,7 +3157,7 @@ export function SlackWorkflowBuilderWorkspace({
               ) : null}
               {jumpRouteRisks.length > 0 ? (
                 <section className="slack-workflow-detail-card">
-                  <span>跳转路径风险</span>
+                  <span>跳转路径详情</span>
                   <p>已解析的回跳或自跳路径不会阻止提交，但需要在发布审核中确认不会重复执行。</p>
                   <p>审批责任：{jumpRouteRiskApprovalLabel}</p>
                   {jumpRouteRisks.map((routeHint) => (
