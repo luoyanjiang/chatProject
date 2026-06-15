@@ -13684,6 +13684,148 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs workflow step post-actions after successful direct execution', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T10:00:00.000Z');
+    let currentTime = '2026-06-15T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-step-post-actions': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const targetDraftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-step-post-actions/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '复核工作流收到：{{parent.workflow_run_id}}',
+              variables: ['parent.workflow_run_id'],
+            },
+            id: 'step-review-message',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['向频道发送消息：复核工作流收到'],
+        title: '线索复核工作流',
+        trigger: '被工作流调用',
+      }),
+    );
+    const targetDraftPayload = await readJson<{ draft: { id: string } }>(targetDraftResponse);
+
+    currentTime = '2026-06-15T10:06:00.000Z';
+    const sourceDraftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-step-post-actions/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              postActions: [
+                {
+                  id: 'post-action-send-lead-summary',
+                  label: '发送线索摘要',
+                  message: '高优先级线索：{{lead.title}} / {{workflow.run_id}}',
+                  type: 'send_message',
+                  variables: ['lead.title', 'workflow.run_id'],
+                },
+                {
+                  id: 'post-action-run-review-workflow',
+                  inputVariables: {
+                    'parent.workflow_run_id': '{{workflow.run_id}}',
+                  },
+                  label: '调用复核工作流',
+                  targetWorkflowDraftId: targetDraftPayload.draft.id,
+                  type: 'run_workflow',
+                },
+              ],
+              validationRules: [
+                {
+                  id: 'validation-lead-title-required',
+                  label: '线索标题必填',
+                  type: 'required_variable',
+                  variableRef: 'lead.title',
+                },
+              ],
+            },
+            id: 'step-qualify-lead',
+            label: '确认线索',
+            type: 'update_list_item',
+          },
+        ],
+        steps: ['确认线索'],
+        title: '线索处理工作流',
+        trigger: '从链接启动',
+      }),
+    );
+    const sourceDraftPayload = await readJson<{ draft: { id: string } }>(sourceDraftResponse);
+
+    currentTime = '2026-06-15T10:07:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-step-post-actions/channels/channel-sales/workflow-drafts/${sourceDraftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          inputVariables: {
+            'lead.title': '预算委员会 ROI 证明链路',
+          },
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      createdMessages?: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      run: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      triggeredRuns?: Array<{
+        draftId: string;
+        id: string;
+        inputVariables?: Record<string, string>;
+        sourceRefs: string[];
+        status: string;
+      }>;
+    }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-step-post-actions');
+    const postActionMessage = payload.createdMessages?.find((message) =>
+      message.content.startsWith('高优先级线索：预算委员会 ROI 证明链路'),
+    );
+    const childRun = payload.triggeredRuns?.find((run) => run.draftId === targetDraftPayload.draft.id);
+
+    expect(targetDraftResponse.status).toBe(200);
+    expect(sourceDraftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(payload.run.status).toBe('complete');
+    expect(postActionMessage).toMatchObject({
+      channelId: 'channel-sales',
+      content: `高优先级线索：预算委员会 ROI 证明链路 / ${payload.run.id}`,
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-run:${payload.run.id}`,
+        'channel-workflow-step:step-qualify-lead',
+        'channel-workflow-post-action:post-action-send-lead-summary',
+      ]),
+    });
+    expect(childRun).toMatchObject({
+      draftId: targetDraftPayload.draft.id,
+      inputVariables: {
+        'parent.workflow_run_id': payload.run.id,
+      },
+      sourceRefs: expect.arrayContaining([
+        `channel-workflow-parent-run:${payload.run.id}`,
+        'channel-workflow-post-action:post-action-run-review-workflow',
+      ]),
+      status: 'complete',
+    });
+    expect(persisted.channelWorkflowRuns.some((run) => run.id === childRun?.id)).toBe(true);
+    expect(persisted.channelMessages.find((message) => message.id === postActionMessage?.id)).toEqual(postActionMessage);
+  });
+
   it('rejects Workflow Builder execution when draft-level actor restrictions exclude the runner', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:10:00.000Z');
     let currentTime = '2026-06-14T10:15:00.000Z';

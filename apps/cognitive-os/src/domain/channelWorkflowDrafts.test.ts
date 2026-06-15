@@ -1005,6 +1005,232 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('preserves per-step trigger, validation, and post-action lifecycle config', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T09:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            postActions: [
+              {
+                id: 'post-action-send-summary',
+                label: '发送执行摘要',
+                message: '高优先级线索：{{lead.title}}',
+                type: 'send_message',
+                variables: ['lead.title'],
+              },
+              {
+                id: 'post-action-run-review',
+                inputVariables: {
+                  'parent.workflow_run_id': '{{workflow.run_id}}',
+                },
+                label: '调用复核工作流',
+                targetWorkflowDraftId: 'workflow-draft-review',
+                type: 'run_workflow',
+              },
+            ],
+            triggerConditions: [
+              {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+            ],
+            validationRules: [
+              {
+                id: 'validation-lead-title-required',
+                label: '线索标题必填',
+                message: '线索标题不能为空。',
+                type: 'required_variable',
+                variableRef: 'lead.title',
+              },
+            ],
+          },
+          id: 'step-qualify-lead',
+          label: '确认线索',
+          type: 'update_list_item',
+        },
+      ],
+      steps: ['确认线索'],
+      trigger: 'Webhook 传入',
+    });
+
+    expect(draft.stepDetails?.[0].config).toMatchObject({
+      postActions: [
+        {
+          id: 'post-action-send-summary',
+          label: '发送执行摘要',
+          message: '高优先级线索：{{lead.title}}',
+          type: 'send_message',
+          variables: ['lead.title'],
+        },
+        {
+          id: 'post-action-run-review',
+          inputVariables: {
+            'parent.workflow_run_id': '{{workflow.run_id}}',
+          },
+          label: '调用复核工作流',
+          targetWorkflowDraftId: 'workflow-draft-review',
+          type: 'run_workflow',
+        },
+      ],
+      triggerConditions: [
+        {
+          operator: 'equals',
+          value: 'P0',
+          variableRef: 'trigger.priority',
+        },
+      ],
+      validationRules: [
+        {
+          id: 'validation-lead-title-required',
+          label: '线索标题必填',
+          message: '线索标题不能为空。',
+          type: 'required_variable',
+          variableRef: 'lead.title',
+        },
+      ],
+    });
+  });
+
+  it('skips steps when their trigger conditions do not match run input variables', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:10:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T09:15:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            triggerConditions: [
+              {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+            ],
+          },
+          id: 'step-p0-only',
+          label: '发送高优先级提醒',
+          type: 'send_message',
+        },
+      ],
+      steps: ['筛选频道消息', '发送高优先级提醒', '记录普通线索'],
+      trigger: 'Webhook 传入',
+    });
+
+    const result = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'trigger.priority': 'P2',
+      },
+      now: '2026-06-15T09:16:00.000Z',
+      status: 'complete',
+    });
+
+    expect(result.run).toMatchObject({
+      status: 'complete',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+        expect.objectContaining({ status: 'skipped', step: '发送高优先级提醒' }),
+        expect.objectContaining({ status: 'complete', step: '记录普通线索' }),
+      ],
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      stepTriggerDecisions: [
+        {
+          matched: false,
+          stepId: 'step-p0-only',
+          stepLabel: '发送高优先级提醒',
+          variableRefs: ['trigger.priority'],
+        },
+      ],
+    });
+  });
+
+  it('blocks workflow runs when per-step validation rules fail during execution', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:20:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T09:25:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            validationRules: [
+              {
+                id: 'validation-lead-title-required',
+                label: '线索标题必填',
+                message: '线索标题不能为空。',
+                type: 'required_variable',
+                variableRef: 'lead.title',
+              },
+            ],
+          },
+          id: 'step-validate-lead',
+          label: '校验线索字段',
+          type: 'update_list_item',
+        },
+      ],
+      steps: ['校验线索字段', '向频道发送消息'],
+      trigger: 'Webhook 传入',
+    });
+
+    const result = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'trigger.priority': 'P0',
+      },
+      now: '2026-06-15T09:26:00.000Z',
+      status: 'complete',
+    });
+
+    expect(result.run).toMatchObject({
+      completedAt: undefined,
+      failureReason: '线索标题不能为空。',
+      retryAvailable: true,
+      status: 'workflow_error',
+      stepResults: [
+        expect.objectContaining({
+          error: '线索标题不能为空。',
+          status: 'blocked',
+          step: '校验线索字段',
+        }),
+        expect.objectContaining({ status: 'pending', step: '向频道发送消息' }),
+      ],
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      validationFailures: [
+        {
+          message: '线索标题不能为空。',
+          ruleId: 'validation-lead-title-required',
+          stepId: 'step-validate-lead',
+          variableRef: 'lead.title',
+        },
+      ],
+    });
+  });
+
   it('preserves workflow agent orchestration step details with context, checkpoint and output route config', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

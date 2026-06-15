@@ -509,10 +509,33 @@ export interface ChannelWorkflowConditionBranchConfig {
   thenStepLabels: string[];
 }
 
+export type ChannelWorkflowStepValidationRuleType = 'required_variable' | 'condition';
+
+export interface ChannelWorkflowStepValidationRule {
+  condition?: ChannelWorkflowConditionRule;
+  id: string;
+  label: string;
+  message?: string;
+  type: ChannelWorkflowStepValidationRuleType;
+  variableRef?: string;
+}
+
 export interface ChannelWorkflowEvaluationConfig {
   agentRunRef?: string;
   proposalTarget?: 'agent_management' | 'channel_recommendation' | 'workflow_template';
   ratingOptions: string[];
+}
+
+export type ChannelWorkflowStepPostActionType = 'send_message' | 'run_workflow';
+
+export interface ChannelWorkflowStepPostAction {
+  id: string;
+  inputVariables?: Record<string, string>;
+  label: string;
+  message?: string;
+  targetWorkflowDraftId?: string;
+  type: ChannelWorkflowStepPostActionType;
+  variables?: string[];
 }
 
 export interface ChannelWorkflowStepConfig {
@@ -528,10 +551,13 @@ export interface ChannelWorkflowStepConfig {
   humanCheckpointRequired?: boolean;
   message?: string;
   permissionScope?: string[];
+  postActions?: ChannelWorkflowStepPostAction[];
   riskLevel?: RiskLevel;
   routes?: ChannelWorkflowOutputRoute[];
   sourceRefs?: string[];
+  triggerConditions?: ChannelWorkflowConditionRule[];
   variables?: string[];
+  validationRules?: ChannelWorkflowStepValidationRule[];
 }
 
 export interface ChannelWorkflowStepDetail {

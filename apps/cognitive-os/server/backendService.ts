@@ -150,6 +150,7 @@ import {
   buildChannelWorkflowExecutionDecision,
   buildChannelWorkflowFormResponseMessageContent,
   buildChannelWorkflowManagerDecision,
+  buildChannelWorkflowPostActionEffects,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   channelWorkflowDraftCanObserveChannel,
@@ -11326,6 +11327,15 @@ export function createCognitiveOsBackendService(
                 run: workflowRun,
               })
             : [];
+        const postActionEffects =
+          workflowRun.status === 'complete'
+            ? buildChannelWorkflowPostActionEffects({
+                actor,
+                channel,
+                draft,
+                run: workflowRun,
+              })
+            : { messageEffects: [], runEffects: [] };
         const createdMessageResults = sendMessageEffects.map((effect) =>
           createBackendChannelMessage({
             actor,
@@ -11338,10 +11348,53 @@ export function createCognitiveOsBackendService(
             workflowActions: effect.workflowActions,
           }),
         );
-        const createdMessages = createdMessageResults.map((result) => result.message);
-        const createdMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
+        const postActionMessageResults = postActionEffects.messageEffects.map((effect) =>
+          createBackendChannelMessage({
+            actor,
+            channel,
+            content: effect.content,
+            kind: 'message',
+            messageId: `message-${channel.id}-${actor.id}-workflow-post-${workflowRun.id}-${effect.actionId}`,
+            now: eventTime,
+            sourceRefs: effect.sourceRefs,
+          }),
+        );
+        const triggeredRuns: CognitiveOsSnapshot['channelWorkflowRuns'] = [];
+
+        for (const effect of postActionEffects.runEffects) {
+          const targetDraft = snapshot.channelWorkflowDrafts.find(
+            (candidate) => candidate.id === effect.targetWorkflowDraftId && candidate.channelId === channelId,
+          );
+
+          if (!targetDraft || !isChannelWorkflowDraftRunnable(targetDraft)) {
+            continue;
+          }
+
+          const { run: triggeredRun } = buildChannelWorkflowRunRecord({
+            actor,
+            draft: targetDraft,
+            existingRuns: [...snapshot.channelWorkflowRuns, workflowRun, ...triggeredRuns],
+            inputVariables: effect.inputVariables,
+            now: eventTime,
+            status: 'complete',
+          });
+          triggeredRuns.push({
+            ...triggeredRun,
+            sourceRefs: uniqueStrings([
+              ...triggeredRun.sourceRefs,
+              `channel-workflow-parent-run:${workflowRun.id}`,
+              `channel-workflow-post-action:${effect.actionId}`,
+              `channel-workflow-step:${effect.stepId}`,
+              ...effect.sourceRefs,
+            ]),
+          });
+        }
+
+        const createdMessageResultsWithPostActions = [...createdMessageResults, ...postActionMessageResults];
+        const createdMessages = createdMessageResultsWithPostActions.map((result) => result.message);
+        const createdMessageAuditEvents = createdMessageResultsWithPostActions.map((result) => result.auditEvent);
         const runAuditEvent =
-          createdMessages.length > 0 || externalReceipts.length > 0
+          createdMessages.length > 0 || externalReceipts.length > 0 || triggeredRuns.length > 0
             ? {
                 ...auditEvent,
                 metadata: {
@@ -11354,9 +11407,19 @@ export function createCognitiveOsBackendService(
                       }
                     : {}),
                   generatedMessageIds: createdMessages.map((message) => message.id),
+                  ...(postActionEffects.messageEffects.length > 0 || postActionEffects.runEffects.length > 0
+                    ? {
+                        postActionIds: [
+                          ...postActionEffects.messageEffects.map((effect) => effect.actionId),
+                          ...postActionEffects.runEffects.map((effect) => effect.actionId),
+                        ],
+                      }
+                    : {}),
                   sourceRefs: uniqueStrings([
                     ...(isStringArray(auditEvent.metadata?.sourceRefs) ? auditEvent.metadata.sourceRefs : []),
                     ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+                    ...postActionEffects.messageEffects.flatMap((effect) => effect.sourceRefs),
+                    ...postActionEffects.runEffects.flatMap((effect) => effect.sourceRefs),
                     ...externalReceipts.flatMap((receipt) =>
                       isStringArray(receipt.payload.sourceRefs) ? receipt.payload.sourceRefs : [],
                     ),
@@ -11366,6 +11429,7 @@ export function createCognitiveOsBackendService(
                     ...(createdMessages.length > 0 ? ['send_message'] : []),
                     ...(externalReceipts.length > 0 ? ['external_action_request'] : []),
                   ]),
+                  ...(triggeredRuns.length > 0 ? { triggeredWorkflowRunIds: triggeredRuns.map((item) => item.id) } : {}),
                 },
               }
             : auditEvent;
@@ -11379,8 +11443,12 @@ export function createCognitiveOsBackendService(
             ),
           ],
           channelWorkflowRuns: [
+            ...triggeredRuns,
             workflowRun,
-            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
+            ...snapshot.channelWorkflowRuns.filter(
+              (candidate) =>
+                candidate.id !== workflowRun.id && !triggeredRuns.some((triggeredRun) => triggeredRun.id === candidate.id),
+            ),
           ],
           workflowOutboxItems: [
             ...externalReceipts,
@@ -11396,6 +11464,7 @@ export function createCognitiveOsBackendService(
           externalReceipts,
           run: workflowRun,
           snapshot: nextSnapshot,
+          triggeredRuns,
         });
       }
 
