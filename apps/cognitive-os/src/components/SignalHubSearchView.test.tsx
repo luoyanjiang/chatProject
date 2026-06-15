@@ -132,6 +132,15 @@ describe('SignalHubSearchView', () => {
     expect(within(trace).getByText('channel.read')).toBeTruthy();
     expect(within(trace).getByText('channel:channel-private-margin')).toBeTruthy();
 
+    const permissionTracePanel = within(answer).getByRole('region', { name: '权限过滤 Trace' });
+    expect(within(permissionTracePanel).getByText('可见候选 1')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('隐藏候选 1')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('可见范围 channel:channel-sales')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('过滤范围 channel:channel-private-margin')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('隐藏候选 message')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('内部折扣底线')).toBeTruthy();
+    expect(within(permissionTracePanel).getByText('需要 channel.read')).toBeTruthy();
+
     expect(auditEvents).toHaveLength(1);
     expect(auditEvents[0]).toMatchObject({
       action: 'search.answer_generated',

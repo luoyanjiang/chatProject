@@ -2385,6 +2385,35 @@
   background: #fff;
 }
 
+.signalhub-search-permission-trace {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.signalhub-search-permission-trace-summary,
+.signalhub-search-permission-candidates,
+.signalhub-search-permission-candidates article {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.signalhub-search-permission-candidates article {
+  align-items: center;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid #e5edf3;
+}
+
+.signalhub-search-permission-candidates strong {
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
 .signalhub-search-answer-coverage > div:first-child,
 .signalhub-search-answer-grounding-score {
   display: grid;
@@ -2447,6 +2476,8 @@
 
 .signalhub-search-answer-coverage-pills span,
 .signalhub-search-answer-grounding-pills span,
+.signalhub-search-permission-trace-summary span,
+.signalhub-search-permission-candidates span,
 .signalhub-search-citation-meta span,
 .signalhub-search-subscription-meta span,
 .signalhub-search-result-meta span {
