@@ -560,6 +560,7 @@ export function buildChannelWorkflowExecutionDecision({
   actor,
   channelMembers,
   draft,
+  stepIds,
 }: {
   actor?: ChannelMember;
   channelMembers: ChannelMember[];
@@ -567,6 +568,7 @@ export function buildChannelWorkflowExecutionDecision({
     ChannelWorkflowDraft,
     'actorId' | 'channelId' | 'executionPermissions' | 'id' | 'scope' | 'status' | 'stepDetails'
   >;
+  stepIds?: string[];
 }): ChannelWorkflowExecutionDecision {
   if (!actor || actor.kind !== 'human' || !isActiveChannelMember(actor)) {
     return {
@@ -602,7 +604,12 @@ export function buildChannelWorkflowExecutionDecision({
     };
   }
 
+  const scopedStepIds = stepIds ? new Set(stepIds) : undefined;
   const deniedStep = (draft.stepDetails ?? []).find((step) => {
+    if (scopedStepIds && !scopedStepIds.has(step.id)) {
+      return false;
+    }
+
     const stepAllowedActorIds = step.config.executionPermissions?.allowedActorIds ?? [];
 
     return (

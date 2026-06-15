@@ -159,6 +159,7 @@ import {
   isChannelWorkflowScheduleDue,
   normalizeChannelWorkflowStepDetails,
   type PersonalAgentWorkflowDraftNode,
+  type ChannelWorkflowExecutionDecision,
   retryChannelWorkflowRun,
   submitChannelWorkflowFormResponse,
 } from '../src/domain/channelWorkflowDrafts';
@@ -7496,6 +7497,16 @@ const enterpriseForbiddenResponse = (authorization: NonNullable<EnterpriseBacken
     'status' in authorization && typeof authorization.status === 'number' ? authorization.status : 403,
   );
 
+const workflowExecutionForbiddenResponse = (decision: ChannelWorkflowExecutionDecision) =>
+  jsonResponse(
+    {
+      deniedStepId: decision.deniedStepId,
+      error: decision.reason,
+      requiredActorIds: decision.requiredActorIds,
+    },
+    403,
+  );
+
 const persistEnterpriseAuthorizationAuditEvent = async ({
   authorization,
   repository,
@@ -11991,6 +12002,17 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Workflow agent step ${body.stepId} was not found.` }, 404);
         }
 
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+          stepIds: [agentStep.id],
+        });
+
+        if (!executionDecision.allowed) {
+          return workflowExecutionForbiddenResponse(executionDecision);
+        }
+
         const workflowSourceRefs = uniqueStrings([
           `channel:${channelId}`,
           `channel-workflow-draft:${draft.id}`,
@@ -12137,6 +12159,17 @@ export function createCognitiveOsBackendService(
             draft,
             run: workflowRunWithAgentVariables,
           });
+          const continuationExecutionDecision = buildChannelWorkflowExecutionDecision({
+            actor,
+            channelMembers: snapshot.channelMembers,
+            draft,
+            stepIds: uniqueStrings([agentStep.id, ...sendMessageEffects.map((effect) => effect.stepId)]),
+          });
+
+          if (!continuationExecutionDecision.allowed) {
+            return workflowExecutionForbiddenResponse(continuationExecutionDecision);
+          }
+
           const createdContinuationMessageResults = sendMessageEffects.map((effect) =>
             createBackendChannelMessage({
               actor,
@@ -12313,6 +12346,17 @@ export function createCognitiveOsBackendService(
 
         if (!checkpointStep) {
           return jsonResponse({ error: `Workflow checkpoint ${checkpointId} was not found.` }, 404);
+        }
+
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+          stepIds: [checkpointStep.id],
+        });
+
+        if (!executionDecision.allowed) {
+          return workflowExecutionForbiddenResponse(executionDecision);
         }
 
         const selectedActionSuggestionIds = isStringArray(body.selectedActionSuggestionIds)
@@ -12761,6 +12805,22 @@ export function createCognitiveOsBackendService(
               return matchingStepLabels.length > 0 ? matchingStepLabels : [step.label];
             }),
         );
+        const checkpointExecutionStepIds = uniqueStrings([
+          checkpointStep.id,
+          ...routeStepIds,
+          ...(externalReceipts.length > 0 && externalActionStep ? [externalActionStep.id] : []),
+          ...checkpointSendMessageEffects.map((effect) => effect.stepId),
+        ]);
+        const continuationExecutionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+          stepIds: checkpointExecutionStepIds,
+        });
+
+        if (!continuationExecutionDecision.allowed) {
+          return workflowExecutionForbiddenResponse(continuationExecutionDecision);
+        }
 
         if (decision === 'approved' && checkpointContinuationStepLabels.length > 0) {
           nextStepResults = nextStepResults.map((stepResult) =>
@@ -13011,6 +13071,20 @@ export function createCognitiveOsBackendService(
 
         if (!agentRun || !agentRun.inputRefs.includes(`channel-workflow-run:${run.id}`)) {
           return jsonResponse({ error: `Workflow agent run ${body.agentRunId} was not found.` }, 404);
+        }
+
+        const evaluationStepIds = (draft.stepDetails ?? [])
+          .filter((step) => step.type === 'evaluation_collector')
+          .map((step) => step.id);
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+          stepIds: evaluationStepIds,
+        });
+
+        if (!executionDecision.allowed) {
+          return workflowExecutionForbiddenResponse(executionDecision);
         }
 
         const rating = typeof body.rating === 'string' ? body.rating.trim() : undefined;
@@ -14090,6 +14164,19 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Channel actor was not found.' }, 404);
         }
 
+        const formSteps = (draft.stepDetails ?? []).filter((step) => step.type === 'collect_form');
+        const formStep = formSteps.find((step) => step.id === body.stepId) ?? formSteps[0];
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+          stepIds: formStep ? [formStep.id] : [],
+        });
+
+        if (!executionDecision.allowed) {
+          return workflowExecutionForbiddenResponse(executionDecision);
+        }
+
         const sourceRefs = [`channel:${channelId}`, `channel-workflow-draft:${draft.id}`, `channel-workflow-run:${run.id}`];
         const authorization = await authorizeEnterpriseRequestAction({
           action: 'channel.write',
@@ -14136,6 +14223,25 @@ export function createCognitiveOsBackendService(
             run,
             stepId: body.stepId,
           });
+          const sendMessageEffects = buildChannelWorkflowSendMessageEffects({
+            actor,
+            afterStepId: result.formResponse.stepId,
+            channel,
+            draft,
+            formResponse: result.formResponse,
+            run: result.run,
+          });
+          const continuationExecutionDecision = buildChannelWorkflowExecutionDecision({
+            actor,
+            channelMembers: snapshot.channelMembers,
+            draft,
+            stepIds: uniqueStrings([result.formResponse.stepId, ...sendMessageEffects.map((effect) => effect.stepId)]),
+          });
+
+          if (!continuationExecutionDecision.allowed) {
+            return workflowExecutionForbiddenResponse(continuationExecutionDecision);
+          }
+
           const messageResult = createBackendChannelMessage({
             actor,
             channel,
@@ -14144,14 +14250,6 @@ export function createCognitiveOsBackendService(
             messageId,
             now: eventTime,
             sourceRefs: result.formResponse.sourceRefs,
-          });
-          const sendMessageEffects = buildChannelWorkflowSendMessageEffects({
-            actor,
-            afterStepId: result.formResponse.stepId,
-            channel,
-            draft,
-            formResponse: result.formResponse,
-            run: result.run,
           });
           const sendMessageResults = sendMessageEffects.map((effect) =>
             createBackendChannelMessage({

@@ -434,6 +434,55 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('scopes step-level execution checks to requested workflow steps', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:10:00.000Z');
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs');
+
+    expect(
+      buildChannelWorkflowExecutionDecision({
+        actor,
+        channelMembers: snapshot.channelMembers,
+        draft: {
+          actorId: 'member-sales-owner',
+          channelId: 'channel-sales',
+          id: 'workflow-action-step-restricted-sales-digest',
+          status: 'published',
+          stepDetails: [
+            {
+              config: {
+                executionPermissions: {
+                  allowedActorIds: ['member-cs'],
+                },
+                form: {
+                  questions: [],
+                  title: '机会收集表单',
+                },
+              },
+              id: 'step-collect-form-opportunity',
+              label: '在表单中收集信息',
+              type: 'collect_form',
+            },
+            {
+              config: {
+                executionPermissions: {
+                  allowedActorIds: ['member-sales-owner'],
+                },
+                message: '仅负责人可执行此步骤',
+              },
+              id: 'step-send-manager-only',
+              label: '向频道发送消息',
+              type: 'send_message',
+            },
+          ],
+        },
+        stepIds: ['step-collect-form-opportunity'],
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: '共享工作流未限制执行人，频道成员可以执行。',
+    });
+  });
+
   it('preserves disabled Workflow Builder drafts for manager controls', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

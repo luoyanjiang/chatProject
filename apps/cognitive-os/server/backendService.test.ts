@@ -13816,6 +13816,472 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowRuns).toHaveLength(0);
   });
 
+  it('rejects workflow agent step actions when step-level actor restrictions exclude the actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:30:00.000Z');
+    let currentTime = '2026-06-14T10:35:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-action-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-action-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent'],
+        title: 'Agent 步骤执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T10:36:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-action-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-14T10:37:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-action-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-cs',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-action-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-agent-market-analysis',
+      error: '步骤“调用 Agent”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.agentRuntimeRuns).toHaveLength(0);
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)?.status).toBe('in_progress');
+  });
+
+  it('rejects collect-form step responses when step-level actor restrictions exclude the actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:40:00.000Z');
+    let currentTime = '2026-06-14T10:45:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-form-action-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-form-action-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+        ],
+        steps: ['在表单中收集信息：机会收集表单'],
+        title: '表单步骤执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T10:46:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-action-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-14T10:47:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-action-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/form-responses`,
+        {
+          actorId: 'member-cs',
+          answers: [
+            {
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          stepId: 'step-collect-form-opportunity',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-form-action-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-collect-form-opportunity',
+      error: '步骤“在表单中收集信息”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)?.status).toBe('awaiting_user_action');
+  });
+
+  it('rejects collect-form responses when a follow-up send-message step restriction excludes the actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:48:00.000Z');
+    let currentTime = '2026-06-14T10:49:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-form-continuation-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-form-continuation-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+          {
+            config: {
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+              message: '新机会：{{form:question-opportunity-lead}}',
+              variables: ['form:question-opportunity-lead'],
+            },
+            id: 'step-send-manager-only',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['在表单中收集信息：机会收集表单', '向频道发送消息：新机会'],
+        title: '表单后续消息执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T10:50:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-14T10:51:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/form-responses`,
+        {
+          actorId: 'member-cs',
+          answers: [
+            {
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          stepId: 'step-collect-form-opportunity',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-form-continuation-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-send-manager-only',
+      error: '步骤“向频道发送消息”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)?.status).toBe('awaiting_user_action');
+  });
+
+  it('rejects workflow checkpoint decisions when step-level actor restrictions exclude the actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:50:00.000Z');
+    let currentTime = '2026-06-14T10:55:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-checkpoint-action-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-checkpoint-action-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              checkpoint: {
+                checkpointReason: '审阅 Agent 输出后再决定是否路由。',
+                decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                requiredReviewerRole: 'channel_admin',
+              },
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+              humanCheckpointRequired: true,
+            },
+            id: 'step-checkpoint-review',
+            label: '人工确认',
+            type: 'human_checkpoint',
+          },
+        ],
+        steps: ['人工确认：审阅 Agent 输出'],
+        title: '审批步骤执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T10:56:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-action-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'awaiting_user_action',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-14T10:57:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-action-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-cs',
+          comment: '由客户成功代为批准。',
+          decision: 'approved',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-checkpoint-action-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-checkpoint-review',
+      error: '步骤“人工确认”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.auditEvents.some((event) => event.action === 'channel_workflow.checkpoint_decided')).toBe(false);
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)?.status).toBe('awaiting_user_action');
+  });
+
+  it('rejects workflow Agent evaluation actions when step-level actor restrictions exclude the actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T11:00:00.000Z');
+    let currentTime = '2026-06-14T11:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-evaluation-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-evaluation-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: false,
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+              prompt: '请评价 Agent 输出质量，并给出是否推荐到 Agent 管理系统。',
+            },
+            id: 'step-agent-evaluation',
+            label: '收集 Agent 评价',
+            type: 'evaluation_collector',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
+        title: 'Agent 评价步骤执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T11:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-14T11:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-14T11:08:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-evaluation-restricted/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-cs',
+          agentRunId: agentRunPayload.agentRun.id,
+          critique: '结论可用，但缺少预算委员会反方证据。',
+          rating: 'useful',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-evaluation-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(runResponse.status).toBe(200);
+    expect(agentRunResponse.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-agent-evaluation',
+      error: '步骤“收集 Agent 评价”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.auditEvents.some((event) => event.action === 'channel_workflow.agent_evaluation_collected')).toBe(false);
+    expect(persisted.workflowOutboxItems).toHaveLength(snapshot.workflowOutboxItems.length);
+  });
+
   it('evaluates Workflow Builder conditional branches with run input variables', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
     let currentTime = '2026-06-12T10:05:00.000Z';
