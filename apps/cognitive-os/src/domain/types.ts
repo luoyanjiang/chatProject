@@ -520,6 +520,13 @@ export interface ChannelWorkflowStepValidationRule {
   variableRef?: string;
 }
 
+export interface ChannelWorkflowStepJumpRule {
+  condition?: ChannelWorkflowConditionRule;
+  id: string;
+  label: string;
+  targetStepLabel: string;
+}
+
 export interface ChannelWorkflowEvaluationConfig {
   agentRunRef?: string;
   proposalTarget?: 'agent_management' | 'channel_recommendation' | 'workflow_template';
@@ -552,6 +559,7 @@ export interface ChannelWorkflowStepConfig {
   externalAction?: ChannelWorkflowExternalActionConfig;
   form?: ChannelWorkflowFormConfig;
   humanCheckpointRequired?: boolean;
+  jumpRules?: ChannelWorkflowStepJumpRule[];
   message?: string;
   permissionScope?: string[];
   postActions?: ChannelWorkflowStepPostAction[];

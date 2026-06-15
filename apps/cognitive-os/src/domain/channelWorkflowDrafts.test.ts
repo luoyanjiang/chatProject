@@ -1102,6 +1102,132 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('preserves per-step jump routing config', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T11:20:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const stepDetails: NonNullable<Parameters<typeof buildChannelWorkflowDraftSave>[0]['stepDetails']> = [
+      {
+        config: {
+          jumpRules: [
+            {
+              condition: {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+              id: 'jump-high-priority-approval',
+              label: '高优先级跳转审批',
+              targetStepLabel: '请求负责人审批',
+            },
+          ],
+          permissionScope: ['channel:channel-sales'],
+          sourceRefs: ['channel:channel-sales', 'workflow-variable:trigger.priority'],
+        },
+        id: 'step-route-lead',
+        label: '判断线索路径',
+        type: 'update_list_item',
+      },
+    ];
+
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T11:21:00.000Z',
+      stepDetails,
+      steps: ['筛选频道消息', '判断线索路径', '记录普通线索', '请求负责人审批', '发送摘要'],
+      trigger: 'Webhook 传入',
+    });
+
+    expect(draft.stepDetails?.[0].config.jumpRules).toEqual([
+      {
+        condition: {
+          operator: 'equals',
+          value: 'P0',
+          variableRef: 'trigger.priority',
+        },
+        id: 'jump-high-priority-approval',
+        label: '高优先级跳转审批',
+        targetStepLabel: '请求负责人审批',
+      },
+    ]);
+    expect(draft.stepDetails?.[0].config.sourceRefs).toEqual([
+      'channel:channel-sales',
+      'workflow-variable:trigger.priority',
+    ]);
+    expect(draft.stepDetails?.[0].config.permissionScope).toEqual(['channel:channel-sales']);
+  });
+
+  it('jumps to a configured later step and skips intermediate steps during execution', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T11:25:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const stepDetails: NonNullable<Parameters<typeof buildChannelWorkflowDraftSave>[0]['stepDetails']> = [
+      {
+        config: {
+          jumpRules: [
+            {
+              condition: {
+                operator: 'equals',
+                value: 'P0',
+                variableRef: 'trigger.priority',
+              },
+              id: 'jump-high-priority-approval',
+              label: '高优先级跳转审批',
+              targetStepLabel: '请求负责人审批',
+            },
+          ],
+        },
+        id: 'step-route-lead',
+        label: '判断线索路径',
+        type: 'update_list_item',
+      },
+    ];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T11:26:00.000Z',
+      stepDetails,
+      steps: ['筛选频道消息', '判断线索路径', '记录普通线索', '请求负责人审批', '发送摘要'],
+      trigger: 'Webhook 传入',
+    });
+
+    const result = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'trigger.priority': 'P0',
+      },
+      now: '2026-06-15T11:27:00.000Z',
+      status: 'complete',
+    });
+
+    expect(result.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({ status: 'complete', step: '判断线索路径' }),
+      expect.objectContaining({ status: 'skipped', step: '记录普通线索' }),
+      expect.objectContaining({ status: 'complete', step: '请求负责人审批' }),
+      expect.objectContaining({ status: 'complete', step: '发送摘要' }),
+    ]);
+    expect(result.auditEvent.metadata).toMatchObject({
+      stepJumpDecisions: [
+        {
+          matched: true,
+          ruleId: 'jump-high-priority-approval',
+          skippedStepLabels: ['记录普通线索'],
+          sourceStepLabel: '判断线索路径',
+          targetStepLabel: '请求负责人审批',
+          variableRef: 'trigger.priority',
+        },
+      ],
+    });
+  });
+
   it('preserves conditional post-action field rewrite config', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T09:08:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

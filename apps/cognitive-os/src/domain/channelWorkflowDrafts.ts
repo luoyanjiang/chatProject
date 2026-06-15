@@ -1647,6 +1647,40 @@ const normalizeWorkflowStepValidationRules = (
   });
 };
 
+const normalizeWorkflowStepJumpRules = (
+  value: unknown,
+): NonNullable<ChannelWorkflowStepDetail['config']['jumpRules']> => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as Record<string, unknown>;
+    const targetStepLabel = toTrimmedString(candidate.targetStepLabel);
+
+    if (!targetStepLabel) {
+      return [];
+    }
+
+    const condition = normalizeWorkflowConditionRule(candidate.condition);
+    const id = toTrimmedString(candidate.id) || `jump-rule-${index + 1}`;
+    const label = toTrimmedString(candidate.label) || `跳转到 ${targetStepLabel}`;
+
+    return [
+      {
+        ...(condition ? { condition } : {}),
+        id,
+        label,
+        targetStepLabel,
+      },
+    ];
+  });
+};
+
 const normalizeWorkflowPostActionInputVariables = (value: unknown): Record<string, string> | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return undefined;
@@ -2049,6 +2083,7 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
     const conditionBranch = normalizeWorkflowConditionBranchConfig(configCandidate.conditionBranch);
     const triggerConditions = normalizeWorkflowConditionRules(configCandidate.triggerConditions);
     const validationRules = normalizeWorkflowStepValidationRules(configCandidate.validationRules);
+    const jumpRules = normalizeWorkflowStepJumpRules(configCandidate.jumpRules);
     const postActions = normalizeWorkflowStepPostActions(configCandidate.postActions);
     const routes = normalizeWorkflowOutputRoutes(configCandidate.routes, riskLevel);
     const externalAction = normalizeWorkflowExternalActionConfig(configCandidate.externalAction);
@@ -2086,6 +2121,18 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     if (validationRules.length > 0) {
       config.validationRules = validationRules;
+    }
+
+    if (jumpRules.length > 0) {
+      config.jumpRules = jumpRules;
+
+      if (sourceRefs.length > 0) {
+        config.sourceRefs = sourceRefs;
+      }
+
+      if (permissionScope.length > 0) {
+        config.permissionScope = permissionScope;
+      }
     }
 
     if (postActions.length > 0) {
@@ -2670,6 +2717,17 @@ interface ChannelWorkflowStepValidationFailure {
   variableRef?: string;
 }
 
+interface ChannelWorkflowStepJumpDecision {
+  matched: boolean;
+  ruleId: string;
+  ruleLabel: string;
+  skippedStepLabels: string[];
+  sourceStepId: string;
+  sourceStepLabel: string;
+  targetStepLabel: string;
+  variableRef?: string;
+}
+
 const getWorkflowStepDetailForResult = (draft: ChannelWorkflowDraft, stepResult: ChannelWorkflowRunStep) =>
   (draft.stepDetails ?? []).find((step) => workflowStepLabelMatches(step.label, stepResult.step));
 
@@ -2688,6 +2746,14 @@ const getWorkflowStepValidationFailureMessage = (
   rule: NonNullable<ChannelWorkflowStepDetail['config']['validationRules']>[number],
 ) => rule.message?.trim() || (rule.variableRef ? `${rule.label || rule.variableRef}不能为空。` : `${rule.label}未通过。`);
 
+const evaluateWorkflowStepJumpRule = (
+  rule: NonNullable<ChannelWorkflowStepDetail['config']['jumpRules']>[number],
+  inputVariables: ChannelWorkflowInputVariables,
+) => (rule.condition ? evaluateWorkflowCondition(rule.condition, inputVariables) : true);
+
+const getWorkflowStepResultIndexByLabel = (stepResults: ChannelWorkflowRunStep[], stepLabel: string) =>
+  stepResults.findIndex((stepResult) => workflowStepLabelMatches(stepLabel, stepResult.step));
+
 const applyWorkflowStepLifecycleRules = ({
   draft,
   inputVariables,
@@ -2698,6 +2764,7 @@ const applyWorkflowStepLifecycleRules = ({
   stepResults: ChannelWorkflowRunStep[];
 }): {
   failureReason?: string;
+  jumpDecisions: ChannelWorkflowStepJumpDecision[];
   stepResults: ChannelWorkflowRunStep[];
   triggerDecisions: ChannelWorkflowStepTriggerDecision[];
   validationFailures: ChannelWorkflowStepValidationFailure[];
@@ -2731,9 +2798,11 @@ const applyWorkflowStepLifecycleRules = ({
         };
   });
   const validationFailures: ChannelWorkflowStepValidationFailure[] = [];
+  const jumpDecisions: ChannelWorkflowStepJumpDecision[] = [];
+  const routedStepResults: ChannelWorkflowRunStep[] = [...triggerAppliedStepResults];
   let blockedStepIndex = -1;
 
-  for (const [index, stepResult] of triggerAppliedStepResults.entries()) {
+  for (const [index, stepResult] of routedStepResults.entries()) {
     if (stepResult.status !== 'complete') {
       continue;
     }
@@ -2743,25 +2812,71 @@ const applyWorkflowStepLifecycleRules = ({
       (rule) => !evaluateWorkflowStepValidationRule(rule, inputVariables),
     );
 
-    if (!step || !failedRule) {
+    if (!step) {
       continue;
     }
 
-    validationFailures.push({
-      message: getWorkflowStepValidationFailureMessage(failedRule),
-      ruleId: failedRule.id,
-      ruleLabel: failedRule.label,
-      stepId: step.id,
-      stepLabel: step.label,
-      ...(failedRule.variableRef ? { variableRef: failedRule.variableRef } : {}),
+    if (failedRule) {
+      validationFailures.push({
+        message: getWorkflowStepValidationFailureMessage(failedRule),
+        ruleId: failedRule.id,
+        ruleLabel: failedRule.label,
+        stepId: step.id,
+        stepLabel: step.label,
+        ...(failedRule.variableRef ? { variableRef: failedRule.variableRef } : {}),
+      });
+      blockedStepIndex = index;
+      break;
+    }
+
+    const matchedJumpRule = (step.config.jumpRules ?? []).find((rule) =>
+      evaluateWorkflowStepJumpRule(rule, inputVariables),
+    );
+
+    if (!matchedJumpRule) {
+      continue;
+    }
+
+    const targetStepIndex = getWorkflowStepResultIndexByLabel(routedStepResults, matchedJumpRule.targetStepLabel);
+
+    if (targetStepIndex <= index) {
+      continue;
+    }
+
+    const skippedStepLabels = routedStepResults
+      .slice(index + 1, targetStepIndex)
+      .filter((candidate) => candidate.status === 'complete')
+      .map((candidate) => candidate.step);
+
+    if (skippedStepLabels.length === 0) {
+      continue;
+    }
+
+    for (let skippedIndex = index + 1; skippedIndex < targetStepIndex; skippedIndex += 1) {
+      if (routedStepResults[skippedIndex].status === 'complete') {
+        routedStepResults[skippedIndex] = {
+          status: 'skipped',
+          step: routedStepResults[skippedIndex].step,
+        };
+      }
+    }
+
+    jumpDecisions.push({
+      matched: true,
+      ruleId: matchedJumpRule.id,
+      ruleLabel: matchedJumpRule.label,
+      skippedStepLabels,
+      sourceStepId: step.id,
+      sourceStepLabel: step.label,
+      targetStepLabel: matchedJumpRule.targetStepLabel,
+      ...(matchedJumpRule.condition ? { variableRef: matchedJumpRule.condition.variableRef } : {}),
     });
-    blockedStepIndex = index;
-    break;
   }
 
   if (blockedStepIndex < 0) {
     return {
-      stepResults: triggerAppliedStepResults,
+      jumpDecisions,
+      stepResults: routedStepResults,
       triggerDecisions,
       validationFailures,
     };
@@ -2771,7 +2886,8 @@ const applyWorkflowStepLifecycleRules = ({
 
   return {
     failureReason: failure.message,
-    stepResults: triggerAppliedStepResults.map((stepResult, index) => {
+    jumpDecisions,
+    stepResults: routedStepResults.map((stepResult, index) => {
       if (index === blockedStepIndex) {
         return {
           error: failure.message,
@@ -2879,9 +2995,13 @@ export function buildChannelWorkflowRunRecord({
   const normalizedInputVariables = normalizeWorkflowInputVariables(inputVariables);
   const conditionBranchDecisions =
     normalizedStatus === 'complete' ? getWorkflowConditionBranchDecisions(draft, inputVariables) : [];
+  const jumpRuleVariableRefs = (draft.stepDetails ?? []).flatMap((step) =>
+    (step.config.jumpRules ?? []).flatMap((rule) => rule.condition?.variableRef ?? []),
+  );
   const inputVariableRefs = uniqueStrings([
     ...Object.keys(normalizedInputVariables),
     ...conditionBranchDecisions.map((decision) => decision.variableRef),
+    ...jumpRuleVariableRefs,
   ]);
   const formTitles = uniqueStrings(
     collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
@@ -2904,6 +3024,7 @@ export function buildChannelWorkflowRunRecord({
           stepResults: baseStepResults,
         })
       : {
+          jumpDecisions: [],
           stepResults: baseStepResults,
           triggerDecisions: [],
           validationFailures: [],
@@ -2942,6 +3063,7 @@ export function buildChannelWorkflowRunRecord({
       ...(lifecycleResult.triggerDecisions.length > 0
         ? { stepTriggerDecisions: lifecycleResult.triggerDecisions }
         : {}),
+      ...(lifecycleResult.jumpDecisions.length > 0 ? { stepJumpDecisions: lifecycleResult.jumpDecisions } : {}),
       ...(lifecycleResult.validationFailures.length > 0
         ? { validationFailures: lifecycleResult.validationFailures }
         : {}),

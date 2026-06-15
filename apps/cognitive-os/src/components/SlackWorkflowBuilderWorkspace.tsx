@@ -65,6 +65,7 @@ type WorkflowBuilderModal =
   | 'form-step'
   | 'rewrite-form-field-step'
   | 'branch-step'
+  | 'jump-step'
   | 'agent-step'
   | 'publish-review'
   | 'form-response'
@@ -342,6 +343,12 @@ const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
     category: '工具',
     label: '添加分支',
     description: '像 Slack Workflow Builder 一样配置 Only continue if 条件分支。',
+    icon: Workflow,
+  },
+  {
+    category: '工具',
+    label: '跳转到指定步骤',
+    description: '按条件跳到流程中的指定后续步骤，并跳过中间动作。',
     icon: Workflow,
   },
   {
@@ -641,6 +648,8 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowRewriteValue, setWorkflowRewriteValue] = useState('');
   const [workflowBranchConditionValue, setWorkflowBranchConditionValue] = useState('P0');
   const [workflowBranchNestedEnabled, setWorkflowBranchNestedEnabled] = useState(false);
+  const [workflowJumpConditionValue, setWorkflowJumpConditionValue] = useState('P0');
+  const [workflowJumpTargetStepLabel, setWorkflowJumpTargetStepLabel] = useState('发送到 Jira');
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
   const [selectedWorkflowEvaluationRunId, setSelectedWorkflowEvaluationRunId] = useState<string | null>(null);
@@ -1191,6 +1200,13 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
+    if (step.label === '跳转到指定步骤') {
+      setWorkflowJumpConditionValue('P0');
+      setWorkflowJumpTargetStepLabel('发送到 Jira');
+      setActiveWorkflowBuilderModal('jump-step');
+      return;
+    }
+
     if (step.label === '改写表单字段') {
       const defaultVariableRef = workflowBuilderFormMessageVariables[0]?.value ?? '';
 
@@ -1245,6 +1261,44 @@ export function SlackWorkflowBuilderWorkspace({
 
     setWorkflowBuilderSteps((current) => [...current, branchLabel, thenLabel, elseLabel]);
     setWorkflowBuilderStepDetails((current) => [...current, detail]);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleSaveJumpStep = () => {
+    const targetStepLabel = workflowJumpTargetStepLabel.trim();
+
+    if (!targetStepLabel) {
+      return;
+    }
+
+    const conditionValue = workflowJumpConditionValue.trim();
+    const stepIndex = workflowBuilderStepDetails.length + 1;
+    const detail: ChannelWorkflowStepDetail = {
+      config: {
+        jumpRules: [
+          {
+            ...(conditionValue
+              ? {
+                  condition: {
+                    operator: 'equals',
+                    value: conditionValue,
+                    variableRef: 'trigger.priority',
+                  },
+                }
+              : {}),
+            id: `jump-rule-${stepIndex}`,
+            label: '跳转到指定步骤',
+            targetStepLabel,
+          },
+        ],
+        sourceRefs: [`channel:${channelId}`, 'workflow-variable:trigger.priority'],
+      },
+      id: `step-jump-${stepIndex}`,
+      label: '跳转到指定步骤',
+      type: 'condition_branch',
+    };
+
+    addWorkflowBuilderStep(`跳转到指定步骤：${targetStepLabel}`, detail);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -3288,6 +3342,82 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button className="primary-action compact" onClick={handleSaveBranchStep} type="button">
                 保存分支
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'jump-step') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="跳转到指定步骤"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Flow</span>
+                <h2>跳转到指定步骤</h2>
+              </div>
+              <button
+                aria-label="关闭跳转配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>目标步骤</span>
+                <p>运行到此步骤后，如果条件命中，会跳到指定的后续步骤并跳过中间步骤。</p>
+                <label className="slack-workflow-form-field">
+                  <span>目标步骤名称</span>
+                  <input
+                    aria-label="目标步骤名称"
+                    onChange={(event) => setWorkflowJumpTargetStepLabel(event.target.value)}
+                    placeholder="例如：发送到 Jira"
+                    value={workflowJumpTargetStepLabel}
+                  />
+                </label>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>跳转条件</span>
+                <p>当前使用 Webhook 优先级作为跳转条件；不填条件值时会无条件跳转。</p>
+                <label className="slack-workflow-form-field">
+                  <span>跳转条件变量</span>
+                  <input aria-label="跳转条件变量" readOnly value="trigger.priority" />
+                </label>
+                <label className="slack-workflow-form-field">
+                  <span>跳转条件值</span>
+                  <input
+                    aria-label="跳转条件值"
+                    onChange={(event) => setWorkflowJumpConditionValue(event.target.value)}
+                    value={workflowJumpConditionValue}
+                  />
+                </label>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button
+                className="primary-action compact"
+                disabled={!workflowJumpTargetStepLabel.trim()}
+                onClick={handleSaveJumpStep}
+                type="button"
+              >
+                保存跳转规则
               </button>
             </footer>
           </section>
