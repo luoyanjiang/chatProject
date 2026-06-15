@@ -1683,6 +1683,11 @@ const normalizeWorkflowStepJumpRules = (
     const id = toTrimmedString(candidate.id) || `jump-rule-${index + 1}`;
     const label = toTrimmedString(candidate.label) || `跳转到 ${targetStepLabel}`;
     const maxJumpCount = normalizeWorkflowStepJumpCount(candidate.maxJumpCount);
+    const targetResolutionCandidate = toTrimmedString(candidate.targetResolution);
+    const targetResolution =
+      targetResolutionCandidate === 'pending' || targetResolutionCandidate === 'resolved'
+        ? targetResolutionCandidate
+        : undefined;
 
     return [
       {
@@ -1690,6 +1695,7 @@ const normalizeWorkflowStepJumpRules = (
         id,
         label,
         ...(maxJumpCount ? { maxJumpCount } : {}),
+        ...(targetResolution ? { targetResolution } : {}),
         targetStepLabel,
       },
     ];

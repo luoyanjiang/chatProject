@@ -520,11 +520,14 @@ export interface ChannelWorkflowStepValidationRule {
   variableRef?: string;
 }
 
+export type ChannelWorkflowStepJumpTargetResolution = 'pending' | 'resolved';
+
 export interface ChannelWorkflowStepJumpRule {
   condition?: ChannelWorkflowConditionRule;
   id: string;
   label: string;
   maxJumpCount?: number;
+  targetResolution?: ChannelWorkflowStepJumpTargetResolution;
   targetStepLabel: string;
 }
 

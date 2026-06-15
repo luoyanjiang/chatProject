@@ -35,6 +35,7 @@ import type {
   ChannelWorkflowScope,
   ChannelWorkflowScopeKind,
   ChannelWorkflowStepDetail,
+  ChannelWorkflowStepJumpTargetResolution,
 } from '../domain/types';
 import type {
   WorkflowGenerationCandidate,
@@ -904,6 +905,23 @@ export function SlackWorkflowBuilderWorkspace({
   const workflowJumpTargetStepOptions = workflowBuilderSteps.filter(
     (step, index, steps) => step.trim() && steps.indexOf(step) === index,
   );
+  const workflowStepMatchesJumpTarget = (targetStepLabel: string, stepLabel: string) =>
+    stepLabel === targetStepLabel || stepLabel.startsWith(`${targetStepLabel}：`);
+  const getWorkflowJumpTargetResolution = (targetStepLabel: string): ChannelWorkflowStepJumpTargetResolution =>
+    workflowBuilderSteps.some((step) => workflowStepMatchesJumpTarget(targetStepLabel, step)) ? 'resolved' : 'pending';
+  const getWorkflowBuilderUnresolvedJumpTargets = () =>
+    workflowBuilderStepDetails.flatMap((step) =>
+      (step.config.jumpRules ?? []).flatMap((rule) =>
+        getWorkflowJumpTargetResolution(rule.targetStepLabel) === 'pending'
+          ? [
+              {
+                sourceStepLabel: step.label,
+                targetStepLabel: rule.targetStepLabel,
+              },
+            ]
+          : [],
+      ),
+    );
 
   const buildWorkflowConnectorStepDetail = (step: WorkflowBuilderStepRow): ChannelWorkflowStepDetail => {
     const channelRef = `channel:${channelId}`;
@@ -1092,9 +1110,17 @@ export function SlackWorkflowBuilderWorkspace({
   const getWorkflowBuilderStepDetailsPayload = () =>
     workflowBuilderStepDetails.map((step) => {
       const allowedActorIds = getWorkflowStepExecutionActorIds(step);
-      const config = { ...step.config };
+      const config: ChannelWorkflowStepDetail['config'] = { ...step.config };
+      const jumpRules = config.jumpRules?.map((rule) => ({
+        ...rule,
+        targetResolution: getWorkflowJumpTargetResolution(rule.targetStepLabel),
+      }));
 
       delete config.executionPermissions;
+
+      if (jumpRules && jumpRules.length > 0) {
+        config.jumpRules = jumpRules;
+      }
 
       return {
         ...step,
@@ -2815,6 +2841,7 @@ export function SlackWorkflowBuilderWorkspace({
       const hasHumanCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
       const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
       const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
+      const unresolvedJumpTargets = getWorkflowBuilderUnresolvedJumpTargets();
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -2856,6 +2883,21 @@ export function SlackWorkflowBuilderWorkspace({
                   <p>只读频道：{readChannelIds.join('、')}</p>
                 ) : null}
               </section>
+              {unresolvedJumpTargets.length > 0 ? (
+                <section className="slack-workflow-detail-card">
+                  <span>待解析跳转目标</span>
+                  <p>发布审核前，请新增这些目标步骤，或把跳转规则改为选择已有步骤。</p>
+                  {unresolvedJumpTargets.map((target) => (
+                    <div
+                      className="slack-workflow-variable-row"
+                      key={`${target.sourceStepLabel}-${target.targetStepLabel}`}
+                    >
+                      <strong>{target.sourceStepLabel}</strong>
+                      <small>{target.targetStepLabel}</small>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
               <section className="slack-workflow-detail-card">
                 <span>治理边界</span>
                 <div className="slack-workflow-variable-row">
@@ -2880,7 +2922,12 @@ export function SlackWorkflowBuilderWorkspace({
               >
                 取消
               </button>
-              <button className="primary-action compact" onClick={handleSubmitWorkflowPublishReview} type="button">
+              <button
+                className="primary-action compact"
+                disabled={unresolvedJumpTargets.length > 0}
+                onClick={handleSubmitWorkflowPublishReview}
+                type="button"
+              >
                 提交发布审核
               </button>
             </footer>

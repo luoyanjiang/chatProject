@@ -1120,6 +1120,7 @@ describe('channel workflow drafts', () => {
               id: 'jump-high-priority-approval',
               label: '高优先级跳转审批',
               maxJumpCount: 2,
+              targetResolution: 'pending',
               targetStepLabel: '请求负责人审批',
             },
           ],
@@ -1152,6 +1153,7 @@ describe('channel workflow drafts', () => {
         id: 'jump-high-priority-approval',
         label: '高优先级跳转审批',
         maxJumpCount: 2,
+        targetResolution: 'pending',
         targetStepLabel: '请求负责人审批',
       },
     ]);
