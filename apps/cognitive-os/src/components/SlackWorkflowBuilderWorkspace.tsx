@@ -751,6 +751,14 @@ export function SlackWorkflowBuilderWorkspace({
       : undefined;
   };
 
+  const getWorkflowExternalReceipt = (receipt: WorkflowOutboxItem) => {
+    const value = receipt.payload.externalReceipt;
+
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  };
+
   const getWorkflowExternalReceiptTitle = (receipt: WorkflowOutboxItem) => {
     if (receipt.status === 'succeeded') {
       return `${receipt.targetSystem} 已接收`;
@@ -773,24 +781,44 @@ export function SlackWorkflowBuilderWorkspace({
 
   const getWorkflowExternalReceiptMeta = (receipt: WorkflowOutboxItem) => {
     const agentManagementReceipt = getWorkflowAgentManagementReceipt(receipt);
+    const externalReceipt = getWorkflowExternalReceipt(receipt);
     const receiptStatus =
       agentManagementReceipt && typeof agentManagementReceipt.status === 'string'
         ? agentManagementReceipt.status
-        : receipt.status;
-    const externalProposalId =
+        : externalReceipt && typeof externalReceipt.status === 'string'
+          ? externalReceipt.status
+          : receipt.status;
+    const externalRecordId =
       agentManagementReceipt && typeof agentManagementReceipt.externalProposalId === 'string'
         ? agentManagementReceipt.externalProposalId
-        : receipt.id;
+        : externalReceipt && typeof externalReceipt.externalRecordId === 'string'
+          ? externalReceipt.externalRecordId
+          : receipt.id;
 
-    return `${receiptStatus} · ${externalProposalId}`;
+    return `${receiptStatus} · ${externalRecordId}`;
   };
 
   const getWorkflowExternalReceiptSummary = (receipt: WorkflowOutboxItem) => {
     const agentManagementReceipt = getWorkflowAgentManagementReceipt(receipt);
+    const externalReceipt = getWorkflowExternalReceipt(receipt);
 
-    return agentManagementReceipt && typeof agentManagementReceipt.resultSummary === 'string'
-      ? agentManagementReceipt.resultSummary
-      : undefined;
+    if (agentManagementReceipt && typeof agentManagementReceipt.resultSummary === 'string') {
+      return agentManagementReceipt.resultSummary;
+    }
+
+    if (agentManagementReceipt && typeof agentManagementReceipt.errorMessage === 'string') {
+      return agentManagementReceipt.errorMessage;
+    }
+
+    if (externalReceipt && typeof externalReceipt.resultSummary === 'string') {
+      return externalReceipt.resultSummary;
+    }
+
+    if (externalReceipt && typeof externalReceipt.errorMessage === 'string') {
+      return externalReceipt.errorMessage;
+    }
+
+    return undefined;
   };
 
   const getWorkflowFormStepForRun = (run: ChannelWorkflowRun) => {
@@ -1858,16 +1886,6 @@ export function SlackWorkflowBuilderWorkspace({
                             <strong>已路由到 {orderedRoutedTargets.map(getWorkflowRouteLabel).join('、')}</strong>
                           </div>
                         ) : null}
-                        {outboxReceipts.map((receipt) => (
-                          <div className="slack-workflow-agent-card" key={receipt.id}>
-                            <span>External receipt</span>
-                            <strong>{getWorkflowExternalReceiptTitle(receipt)}</strong>
-                            <small>{getWorkflowExternalReceiptMeta(receipt)}</small>
-                            {getWorkflowExternalReceiptSummary(receipt) ? (
-                              <p>{getWorkflowExternalReceiptSummary(receipt)}</p>
-                            ) : null}
-                          </div>
-                        ))}
                         {evaluationAuditEvent ? (
                           <div className="slack-workflow-agent-card">
                             <span>Agent evaluation</span>
@@ -1882,6 +1900,20 @@ export function SlackWorkflowBuilderWorkspace({
                             </small>
                           </div>
                         ) : null}
+                      </div>
+                    ) : null}
+                    {outboxReceipts.length > 0 ? (
+                      <div className="slack-workflow-agent-activity" aria-label={`${run.title} 外部回执`}>
+                        {outboxReceipts.map((receipt) => (
+                          <div className="slack-workflow-agent-card" key={receipt.id}>
+                            <span>External receipt</span>
+                            <strong>{getWorkflowExternalReceiptTitle(receipt)}</strong>
+                            <small>{getWorkflowExternalReceiptMeta(receipt)}</small>
+                            {getWorkflowExternalReceiptSummary(receipt) ? (
+                              <p>{getWorkflowExternalReceiptSummary(receipt)}</p>
+                            ) : null}
+                          </div>
+                        ))}
                       </div>
                     ) : null}
                   </div>

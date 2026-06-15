@@ -766,6 +766,7 @@ externalReceiptId where applicable
 - Generated workflow candidates show prompt, model run ref, source refs, validation issues, risk summary, and checkpoint requirements before a human applies them.
 - Running an Agent workflow node never hides the current channel/workspace UI.
 - Agent output is shown as a workflow activity card with source refs, run id, risk, confidence, and suggested actions.
+- Every `ChannelWorkflowRun` external-action outbox item is shown as an activity receipt card, even when the workflow has no Agent node. Connector receipt cards show target system, receipt status, external record/proposal id, and receipt summary without claiming external truth ownership.
 - High-risk or external actions stop at a checkpoint until a human approves them.
 - Approved local routes write messages, Canvas blocks, List items, or opportunity drafts with source refs and audit.
 - External actions create intents and receipts; they do not mutate OntoCore, DeliveryHub, external project tools, or Agent management truth directly.

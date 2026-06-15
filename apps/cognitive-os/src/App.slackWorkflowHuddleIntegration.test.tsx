@@ -2333,6 +2333,127 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(activityLog).getByText('重试 1 次')).toBeTruthy();
   }, 10000);
 
+  it('shows external connector receipt outcomes in the Workflow Builder activity log', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-external-receipt-activity');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T09:00:00.000Z');
+    const draft = {
+      id: 'workflow-draft-channel-sales-connector-receipt',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-12T09:01:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'channel-workflow-draft:workflow-draft-channel-sales-connector-receipt'],
+      status: 'published',
+      stepDetails: [
+        {
+          config: {
+            externalAction: {
+              operation: 'create_project_issue',
+              payloadSchemaRef: 'workflow-connector-action.v1',
+              receiptSchemaRef: 'workflow-connector-receipt.v1',
+              targetSystem: 'connector',
+            },
+            humanCheckpointRequired: false,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L2',
+            sourceRefs: ['channel:channel-sales', 'connector:jira'],
+          },
+          id: 'step-connector-jira',
+          label: '发送到 Jira',
+          type: 'external_action_request',
+        },
+      ],
+      steps: ['筛选频道消息', '发送到 Jira'],
+      title: 'B2C业务 Jira 回执工作流',
+      trigger: '按时间表',
+      updatedAt: '2026-06-12T09:01:00.000Z',
+    };
+    const run = {
+      id: 'workflow-run-connector-receipt-1',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-12T09:12:00.000Z',
+      draftId: draft.id,
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${draft.id}`],
+      startedAt: '2026-06-12T09:06:00.000Z',
+      status: 'complete',
+      stepResults: [
+        { completedAt: '2026-06-12T09:06:00.000Z', status: 'complete', step: '筛选频道消息' },
+        { completedAt: '2026-06-12T09:12:00.000Z', status: 'complete', step: '发送到 Jira' },
+      ],
+      title: draft.title,
+      trigger: draft.trigger,
+    };
+    const receipt = {
+      id: 'workflow-external-step-connector-receipt-1',
+      attempts: 0,
+      completedAt: '2026-06-12T09:12:00.000Z',
+      createdAt: '2026-06-12T09:06:00.000Z',
+      idempotencyKey: 'channel-workflow-external-step:workflow-run-connector-receipt-1:step-connector-jira',
+      kind: 'external_action',
+      maxAttempts: 3,
+      payload: {
+        channelId: 'channel-sales',
+        externalReceipt: {
+          externalRecordId: 'JIRA-421',
+          externalUrl: 'https://jira.example.test/browse/JIRA-421',
+          receivedAt: '2026-06-12T09:12:00.000Z',
+          resultSummary: 'Jira issue JIRA-421 已创建，等待项目负责人认领。',
+          status: 'accepted',
+        },
+        operation: 'create_project_issue',
+        workflowDraftId: draft.id,
+        workflowRunId: run.id,
+        workflowStepId: 'step-connector-jira',
+        workflowStepLabel: '发送到 Jira',
+      },
+      sourceId: run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      summary: 'Workflow Builder 连接器步骤等待 connector 回执：发送到 Jira。',
+      targetSystem: 'connector',
+      updatedAt: '2026-06-12T09:12:00.000Z',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-external-receipt-activity/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          channelWorkflowDrafts: [draft],
+          channelWorkflowRuns: [run],
+          workflowOutboxItems: [receipt],
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByText('connector 已接收')).toBeTruthy();
+    expect(within(activityLog).getByText('accepted · JIRA-421')).toBeTruthy();
+    expect(within(activityLog).getByText('Jira issue JIRA-421 已创建，等待项目负责人认领。')).toBeTruthy();
+  }, 10000);
+
   it('shows workflow Agent activity cards and approves selected action routes from a floating checkpoint modal', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-activity');
