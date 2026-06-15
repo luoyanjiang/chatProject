@@ -171,6 +171,7 @@ import {
   type WorkflowGenerationCandidate,
   type WorkflowGenerationModelOutput,
 } from '../src/domain/workflowGeneration';
+import { buildSignalHubSearchAnswerReadModel } from '../src/domain/signalHubSearchAnswerReadModel';
 import {
   buildWorkflowFailureRemediation,
   buildWorkflowReliabilityRecord,
@@ -2164,6 +2165,91 @@ const loadDailyCognitiveDiffSnapshot = async (
     channels,
     cognitiveDiffs,
     externalInformationScanRuns,
+  };
+};
+
+const loadSignalHubSearchAnswerSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    actions,
+    agentRuntimeRuns,
+    auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelHuddleNotes,
+    channelListItems,
+    channelLists,
+    channelMembers,
+    channelMessages,
+    channelPinnedItems,
+    channelThreads,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+    externalInformationSources,
+    externalScannerJobs,
+    ideas,
+    knowledgeCandidates,
+    knowledgeInteractionRecords,
+    opportunities,
+    signals,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'agent_runtime_runs'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_canvas_blocks'),
+    repository.list(workspaceId, 'channel_canvases'),
+    repository.list(workspaceId, 'channel_discussions'),
+    repository.list(workspaceId, 'channel_huddle_notes'),
+    repository.list(workspaceId, 'channel_list_items'),
+    repository.list(workspaceId, 'channel_lists'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channel_pinned_items'),
+    repository.list(workspaceId, 'channel_threads'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'cognitive_diffs'),
+    repository.list(workspaceId, 'external_information_scan_runs'),
+    repository.list(workspaceId, 'external_information_sources'),
+    repository.list(workspaceId, 'external_scanner_jobs'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+    repository.list(workspaceId, 'knowledge_interaction_records'),
+    repository.list(workspaceId, 'opportunities'),
+    repository.list(workspaceId, 'signals'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    agentRuntimeRuns,
+    auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelHuddleNotes,
+    channelListItems,
+    channelLists,
+    channelMembers,
+    channelMessages,
+    channelPinnedItems,
+    channelThreads,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+    externalInformationSources,
+    externalScannerJobs,
+    ideas,
+    knowledgeCandidates,
+    knowledgeInteractionRecords,
+    opportunities,
+    signals,
   };
 };
 
@@ -7741,6 +7827,75 @@ const authorizeAuditReadEndpoint = async ({
   return authorization && !authorization.decision.allowed ? enterpriseForbiddenResponse(authorization) : undefined;
 };
 
+const resolveSearchAnswerVisibleChannelIds = async ({
+  body,
+  channelIds,
+  now,
+  options,
+  query,
+  repository,
+  request,
+  requestedVisibleChannelIds,
+  workspaceId,
+}: {
+  body: unknown;
+  channelIds: string[];
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  query: string;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  requestedVisibleChannelIds: string[];
+  workspaceId: string;
+}) => {
+  const knownChannelIds = new Set(channelIds);
+  const candidateVisibleChannelIds = uniqueStrings(requestedVisibleChannelIds).filter((channelId) =>
+    knownChannelIds.has(channelId),
+  );
+
+  if (!options.enterpriseAccess) {
+    return {
+      authorizations: [] as Array<NonNullable<EnterpriseBackendAuthorization>>,
+      effectiveVisibleChannelIds: candidateVisibleChannelIds,
+    };
+  }
+
+  const authorizations: Array<NonNullable<EnterpriseBackendAuthorization>> = [];
+  const effectiveVisibleChannelIds: string[] = [];
+
+  for (const channelId of candidateVisibleChannelIds) {
+    const authorization = await authorizeEnterpriseRequestAction({
+      action: 'channel.read',
+      body,
+      idempotencyKey:
+        request.headers.get('idempotency-key') ?? `search-answer:${workspaceId}:${channelId}:${query}`,
+      now,
+      options,
+      repository,
+      request,
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+      sourceRefs: [`channel:${channelId}`, `search-query:${query}`],
+      workspaceId,
+    });
+
+    if (authorization) {
+      authorizations.push(authorization);
+    }
+
+    if (!authorization || authorization.decision.allowed) {
+      effectiveVisibleChannelIds.push(channelId);
+    }
+  }
+
+  return {
+    authorizations,
+    effectiveVisibleChannelIds,
+  };
+};
+
 const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
   jsonResponse(
     {
@@ -8182,6 +8337,88 @@ export function createCognitiveOsBackendService(
           events: auditExport.events,
           pagination: auditExport.pagination,
         });
+      }
+
+      const searchAnswerMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/search\/answer$/);
+      if (searchAnswerMatch && request.method === 'POST') {
+        const workspaceId = searchAnswerMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body) || typeof body.query !== 'string' || !body.query.trim()) {
+          return jsonResponse({ error: 'SignalHub search answer query is required.' }, 400);
+        }
+
+        const selectedChannelId =
+          typeof body.selectedChannelId === 'string' && body.selectedChannelId.trim()
+            ? body.selectedChannelId.trim()
+            : undefined;
+        const requestedVisibleChannelIds = uniqueStrings([
+          ...(Array.isArray(body.visibleChannelIds)
+            ? body.visibleChannelIds
+                .filter((item): item is string => typeof item === 'string')
+                .map((item) => item.trim())
+            : []),
+          ...(selectedChannelId ? [selectedChannelId] : []),
+        ]);
+
+        if (requestedVisibleChannelIds.length === 0) {
+          return jsonResponse({ error: 'SignalHub search answer visibleChannelIds is required.' }, 400);
+        }
+
+        const query = body.query.trim();
+        const requestNow = now();
+        const snapshot = await loadSignalHubSearchAnswerSnapshot(resourceRepository, store, workspaceId);
+        const { authorizations, effectiveVisibleChannelIds } = await resolveSearchAnswerVisibleChannelIds({
+          body,
+          channelIds: snapshot.channels.map((channel) => channel.id),
+          now: requestNow,
+          options,
+          query,
+          repository: resourceRepository,
+          request,
+          requestedVisibleChannelIds,
+          workspaceId,
+        });
+
+        await persistEnterpriseAuthorizationAuditEvents({
+          authorizations,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        const deniedAuthorization = authorizations.find((authorization) => !authorization.decision.allowed);
+        if (options.enterpriseAccess && effectiveVisibleChannelIds.length === 0) {
+          return deniedAuthorization
+            ? enterpriseForbiddenResponse(deniedAuthorization)
+            : jsonResponse({ error: 'No authorized search channels are available.' }, 403);
+        }
+
+        const maxResults =
+          typeof body.maxResults === 'number'
+            ? body.maxResults
+            : typeof body.maxResults === 'string'
+              ? Number(body.maxResults)
+              : undefined;
+        const actorId =
+          authorizations.find((authorization) => authorization.decision.allowed)?.decision.actorId ??
+          readBodyActor(body) ??
+          'SignalHub Search API';
+
+        return jsonResponse(
+          buildSignalHubSearchAnswerReadModel({
+            actorId,
+            effectiveVisibleChannelIds,
+            maxResults,
+            now: requestNow,
+            query,
+            requestedVisibleChannelIds,
+            selectedChannelId:
+              selectedChannelId && effectiveVisibleChannelIds.includes(selectedChannelId)
+                ? selectedChannelId
+                : undefined,
+            snapshot,
+          }),
+        );
       }
 
       const knowledgeIntegrationQueryMatch = pathname.match(

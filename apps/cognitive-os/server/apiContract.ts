@@ -124,6 +124,12 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
             summary:
               'Export filtered, paginated audit events through the audit.export permission boundary, including Canvas/List governance discovery filters.',
           },
+          {
+            method: 'POST',
+            path: '/api/workspaces/:workspaceId/search/answer',
+            summary:
+              'Build a permission-filtered SignalHub search answer with citations, redacted hidden candidate trace, and a search.answer_generated audit event draft.',
+          },
         ],
       },
       {
