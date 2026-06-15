@@ -17,6 +17,7 @@ import {
   type SignalHubSearchSubscriptionEvaluation,
   type SignalHubSearchSubscription,
 } from '../domain/signalHubSearchSubscriptions';
+import type { SignalHubSearchSubscriptionAuditOperation } from '../domain/signalHubSearchSubscriptionAudit';
 
 const resultKindLabels: Record<SignalHubSearchResultKind, string> = {
   approval: '审批',
@@ -92,6 +93,12 @@ interface SignalHubSearchViewProps {
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
   onOpenContextHub?: (result: SignalHubSearchRecord) => void;
   onRequestAgentAnalysisFromResult?: (result: SignalHubSearchRecord) => boolean;
+  onSavedSearchSubscriptionAudit?: (event: {
+    currentResultCount?: number;
+    currentSourceRefs?: string[];
+    operation: SignalHubSearchSubscriptionAuditOperation;
+    subscription: SignalHubSearchSubscription;
+  }) => void;
   onSavedSearchSubscriptionsChange?: (subscriptions: SignalHubSearchSubscription[]) => void;
   savedSearchSubscriptions?: SignalHubSearchSubscription[];
 }
@@ -113,6 +120,7 @@ export function SignalHubSearchView({
   onInsertResultToDocument,
   onOpenContextHub,
   onRequestAgentAnalysisFromResult,
+  onSavedSearchSubscriptionAudit,
   onSavedSearchSubscriptionsChange,
   savedSearchSubscriptions,
 }: SignalHubSearchViewProps) {
@@ -176,6 +184,12 @@ export function SignalHubSearchView({
     ];
 
     applySavedSearchSubscriptions(nextSubscriptions);
+    onSavedSearchSubscriptionAudit?.({
+      currentResultCount: results.length,
+      currentSourceRefs: results.map((result) => result.sourceRef),
+      operation: 'created',
+      subscription: nextSubscription,
+    });
     setSavedSearchStatus(`已订阅 ${nextSubscription.title}`);
   };
 
@@ -188,6 +202,12 @@ export function SignalHubSearchView({
         subscriptions: effectiveSavedSearchSubscriptions,
       }),
     );
+    onSavedSearchSubscriptionAudit?.({
+      currentResultCount: evaluation.currentResultCount,
+      currentSourceRefs: evaluation.currentSourceRefs,
+      operation: 'seen',
+      subscription: evaluation.subscription,
+    });
     setSavedSearchStatus(`已将 ${evaluation.subscription.title} 的新增结果标记为已读`);
   };
 
@@ -199,6 +219,12 @@ export function SignalHubSearchView({
         subscriptions: effectiveSavedSearchSubscriptions,
       }),
     );
+    onSavedSearchSubscriptionAudit?.({
+      currentResultCount: evaluation.currentResultCount,
+      currentSourceRefs: evaluation.currentSourceRefs,
+      operation: 'paused',
+      subscription: evaluation.subscription,
+    });
     setSavedSearchStatus(`已暂停 ${evaluation.subscription.title} 的搜索提醒`);
   };
 
@@ -209,6 +235,12 @@ export function SignalHubSearchView({
         subscriptions: effectiveSavedSearchSubscriptions,
       }),
     );
+    onSavedSearchSubscriptionAudit?.({
+      currentResultCount: evaluation.currentResultCount,
+      currentSourceRefs: evaluation.currentSourceRefs,
+      operation: 'resumed',
+      subscription: evaluation.subscription,
+    });
     setSavedSearchStatus(`已恢复 ${evaluation.subscription.title} 的搜索提醒`);
   };
 
@@ -219,6 +251,12 @@ export function SignalHubSearchView({
         subscriptions: effectiveSavedSearchSubscriptions,
       }),
     );
+    onSavedSearchSubscriptionAudit?.({
+      currentResultCount: evaluation.currentResultCount,
+      currentSourceRefs: evaluation.currentSourceRefs,
+      operation: 'deleted',
+      subscription: evaluation.subscription,
+    });
     setSavedSearchStatus(`已取消订阅 ${evaluation.subscription.title}`);
   };
 

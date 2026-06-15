@@ -1,3 +1,5 @@
+import type { ComponentProps } from 'react';
+
 import {
   ActionQueueView,
   DailyDiffView,
@@ -10,6 +12,7 @@ import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import { buildSignalHubSearchSubscriptionAuditEvent } from '../domain/signalHubSearchSubscriptionAudit';
 import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
 import type {
   AuditEvent,
@@ -117,6 +120,21 @@ export function AppSignalHubRoutes({
       return channel.id === selectedChannelId || preference?.isJoined || preference?.isFollowed;
     })
     .map((channel) => channel.id);
+
+  const recordSearchSubscriptionAuditEvent: NonNullable<
+    ComponentProps<typeof SignalHubSearchView>['onSavedSearchSubscriptionAudit']
+  > = ({ currentResultCount, currentSourceRefs, operation, subscription }) => {
+    const auditEvent = buildSignalHubSearchSubscriptionAuditEvent({
+      actor: '我',
+      currentResultCount,
+      currentSourceRefs,
+      now: new Date().toISOString(),
+      operation,
+      subscription,
+    });
+
+    setAuditEvents((current) => [auditEvent, ...current].slice(0, 8));
+  };
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
     if (item.kind === 'search_subscription_result' && item.searchQuery) {
@@ -249,6 +267,7 @@ export function AppSignalHubRoutes({
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}
           onOpenContextHub={() => runtimeActions.openWorkspaceView('context')}
+          onSavedSearchSubscriptionAudit={recordSearchSubscriptionAuditEvent}
           onSavedSearchSubscriptionsChange={setSavedSearchSubscriptions}
           savedSearchSubscriptions={savedSearchSubscriptions}
         />

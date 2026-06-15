@@ -35,6 +35,9 @@ const slugifyQuery = (query: string) =>
 
 const sourceRefsFromResults = (results: SignalHubSearchRecord[]) => results.map((result) => result.sourceRef);
 
+const isOwnLifecycleAuditResult = (result: SignalHubSearchRecord, subscriptionId: string) =>
+  result.sourceRefs?.includes(`search-subscription:${subscriptionId}`) ?? false;
+
 export function buildSignalHubSearchSubscription({
   now,
   query,
@@ -68,7 +71,9 @@ export function evaluateSignalHubSearchSubscriptions({
   subscriptions: SignalHubSearchSubscription[];
 }): SignalHubSearchSubscriptionEvaluation[] {
   return subscriptions.map((subscription) => {
-    const currentResults = searchSignalHub(index, subscription.query);
+    const currentResults = searchSignalHub(index, subscription.query).filter(
+      (result) => !isOwnLifecycleAuditResult(result, subscription.id),
+    );
     const currentSourceRefs = sourceRefsFromResults(currentResults);
     const seenSourceRefs = new Set(subscription.lastSeenSourceRefs);
     const newSourceRefs = currentSourceRefs.filter((sourceRef) => !seenSourceRefs.has(sourceRef));

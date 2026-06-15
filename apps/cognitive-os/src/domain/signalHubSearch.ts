@@ -1143,6 +1143,7 @@ export function buildSignalHubSearchIndex(
         id: event.id,
         kind: 'approval',
         sourceRef: `audit:${event.id}`,
+        sourceRefs: event.sourceRefs,
         summary: compactText(event.summary, event.action, event.targetType, event.targetId),
         title: event.summary,
         updatedAt: event.createdAt,
