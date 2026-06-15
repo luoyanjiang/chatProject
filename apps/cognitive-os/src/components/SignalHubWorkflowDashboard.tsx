@@ -1,6 +1,7 @@
 import { AlertTriangle, Copy, ExternalLink, LayoutDashboard, PauseCircle, Search, Workflow, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  buildChannelWorkflowExecutionGovernanceSummary,
   buildChannelWorkflowManagerDecision,
   buildChannelWorkflowScopeGovernanceSummary,
 } from '../domain/channelWorkflowDrafts';
@@ -311,6 +312,10 @@ export function SignalHubWorkflowDashboard({
                 const recentRun = getRecentRunForDraft(draft, workflowRuns);
                 const isLocallyDisabled = disabledDraftIds.has(draft.id);
                 const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
+                const executionGovernanceSummary = buildChannelWorkflowExecutionGovernanceSummary({
+                  channelMembers,
+                  draft,
+                });
                 const managerDecision = buildChannelWorkflowManagerDecision({
                   actor: currentActor,
                   channelMembers,
@@ -332,6 +337,16 @@ export function SignalHubWorkflowDashboard({
                           <span>执行</span>
                           <strong>执行：{scopeGovernanceSummary.effectScopeLabel}</strong>
                           <small>{scopeGovernanceSummary.runStateLabel}</small>
+                        </div>
+                        <div className="slack-workflow-agent-card">
+                          <span>执行人</span>
+                          <strong>执行人：{executionGovernanceSummary.workflowExecutionLabel}</strong>
+                          <small>未指定时按分享范围执行</small>
+                        </div>
+                        <div className="slack-workflow-agent-card">
+                          <span>步骤执行</span>
+                          <strong>步骤执行：{executionGovernanceSummary.stepExecutionLabel}</strong>
+                          <small>步骤级设置优先于工作流默认执行人</small>
                         </div>
                         <div className="slack-workflow-agent-card">
                           <span>读取</span>

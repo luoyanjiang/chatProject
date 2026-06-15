@@ -708,6 +708,11 @@ export interface ChannelWorkflowScopeGovernanceSummary {
   runStateLabel: string;
 }
 
+export interface ChannelWorkflowExecutionGovernanceSummary {
+  stepExecutionLabel: string;
+  workflowExecutionLabel: string;
+}
+
 const workflowApprovalStatusLabels: Record<ChannelWorkflowApprovalState['status'], string> = {
   approved: '已批准',
   not_required: '不需要审批',
@@ -722,6 +727,12 @@ const workflowApprovalRoleLabels: Record<ChannelWorkflowScope['requiredApproverR
 };
 
 const joinWorkflowChannelIds = (channelIds: string[]) => channelIds.join('、');
+
+const workflowActorLabel = (actorId: string, channelMembers: ChannelMember[]) =>
+  channelMembers.find((member) => member.id === actorId)?.name ?? actorId;
+
+const joinWorkflowActorLabels = (actorIds: string[], channelMembers: ChannelMember[]) =>
+  actorIds.map((actorId) => workflowActorLabel(actorId, channelMembers)).join('、');
 
 const buildWorkflowRunStateLabel = (
   draft: Pick<ChannelWorkflowDraft, 'approval' | 'status'>,
@@ -800,6 +811,35 @@ export function buildChannelWorkflowScopeGovernanceSummary(
         : '仅当前频道内生效',
     readScopeLabel: '读取当前频道',
     runStateLabel: buildWorkflowRunStateLabel(draft),
+  };
+}
+
+export function buildChannelWorkflowExecutionGovernanceSummary({
+  channelMembers,
+  draft,
+}: {
+  channelMembers: ChannelMember[];
+  draft: Pick<
+    ChannelWorkflowDraft,
+    'actorId' | 'channelId' | 'executionPermissions' | 'id' | 'scope' | 'status' | 'stepDetails'
+  >;
+}): ChannelWorkflowExecutionGovernanceSummary {
+  const workflowActorIds = draft.executionPermissions?.allowedActorIds ?? [];
+  const restrictedSteps = (draft.stepDetails ?? []).filter(
+    (step) => (step.config.executionPermissions?.allowedActorIds.length ?? 0) > 0,
+  );
+
+  return {
+    stepExecutionLabel:
+      restrictedSteps.length > 0
+        ? `${restrictedSteps.length} 个步骤有单独执行人：${restrictedSteps.map((step) => step.label).join('、')}`
+        : '步骤继承工作流执行权限',
+    workflowExecutionLabel:
+      workflowActorIds.length > 0
+        ? `仅 ${workflowActorIds.length} 人可执行：${joinWorkflowActorLabels(workflowActorIds, channelMembers)}`
+        : draft.scope?.kind === 'personal'
+          ? '仅创建者执行'
+          : '分享范围内成员可执行',
   };
 }
 
@@ -1975,6 +2015,12 @@ export function buildChannelWorkflowDraftSave({
     normalizedTrigger === '按时间表' ? normalizeChannelWorkflowScheduleConfig(schedule) : undefined;
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
   const normalizedExecutionPermissions = normalizeWorkflowExecutionPermissions(executionPermissions);
+  const executionRestrictedStepDetails = normalizedStepDetails.filter(
+    (step) => (step.config.executionPermissions?.allowedActorIds.length ?? 0) > 0,
+  );
+  const executionRestrictedStepActorIds = uniqueStrings(
+    executionRestrictedStepDetails.flatMap((step) => step.config.executionPermissions?.allowedActorIds ?? []),
+  );
   const formTitles = uniqueStrings(
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
@@ -2040,9 +2086,26 @@ export function buildChannelWorkflowDraftSave({
           : 'not_submitted',
       requiredApproverRole: normalizedScope.requiredApproverRole,
       workflowReadChannelIds: normalizedScope.readChannelIds,
+      ...(normalizedExecutionPermissions
+        ? {
+            workflowExecutionActorIds: normalizedExecutionPermissions.allowedActorIds,
+            workflowExecutionRestricted: true,
+          }
+        : {
+            workflowExecutionRestricted: false,
+          }),
       workflowScopeChannelIds: normalizedScope.channelIds,
       workflowScopeKind: normalizedScope.kind,
       workflowScopeVisibility: normalizedScope.visibility,
+      ...(executionRestrictedStepDetails.length > 0
+        ? {
+            workflowStepExecutionActorIds: executionRestrictedStepActorIds,
+            workflowStepExecutionRestrictedCount: executionRestrictedStepDetails.length,
+            workflowStepExecutionRestrictedStepIds: executionRestrictedStepDetails.map((step) => step.id),
+          }
+        : {
+            workflowStepExecutionRestrictedCount: 0,
+          }),
       ...(normalizedSchedule
         ? {
             ...(normalizedSchedule.daysOfWeek ? { scheduleDaysOfWeek: normalizedSchedule.daysOfWeek } : {}),

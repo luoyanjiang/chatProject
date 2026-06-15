@@ -6,6 +6,7 @@ import {
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   buildChannelWorkflowManagerDecision,
+  buildChannelWorkflowExecutionGovernanceSummary,
   buildChannelWorkflowScopeGovernanceSummary,
   buildPersonalAgentWorkflowDraftSave,
   isChannelWorkflowScheduleDue,
@@ -255,6 +256,48 @@ describe('channel workflow drafts', () => {
       effectScopeLabel: '仅个人频道内生效',
       readScopeLabel: '可只读 2 个有访问权限的频道：channel-sales、channel-review',
       runStateLabel: '已发布，可运行',
+    });
+  });
+
+  it('summarizes workflow execution permissions for governance review', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const summary = buildChannelWorkflowExecutionGovernanceSummary({
+      channelMembers: snapshot.channelMembers,
+      draft: {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        executionPermissions: {
+          allowedActorIds: ['member-cs'],
+        },
+        id: 'workflow-draft-restricted-execution',
+        scope: {
+          approvalRequired: true,
+          channelIds: ['channel-sales'],
+          kind: 'channel',
+          label: 'B2C业务 频道内工作流',
+          readChannelIds: [],
+          requiredApproverRole: 'channel_admin',
+          visibility: 'channel',
+        },
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              executionPermissions: {
+                allowedActorIds: ['member-product'],
+              },
+            },
+            id: 'step-send-product-only',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+      },
+    });
+
+    expect(summary).toEqual({
+      stepExecutionLabel: '1 个步骤有单独执行人：向频道发送消息',
+      workflowExecutionLabel: '仅 1 人可执行：客户成功',
     });
   });
 
@@ -742,6 +785,48 @@ describe('channel workflow drafts', () => {
       sourceRefs: result.draft.sourceRefs,
       status: 'published',
       workflowScopeKind: 'channel',
+    });
+  });
+
+  it('records execution permission constraints in Workflow Builder draft audit metadata', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      executionPermissions: {
+        allowedActorIds: ['member-cs'],
+      },
+      now: '2026-06-14T10:05:00.000Z',
+      status: 'published',
+      stepDetails: [
+        {
+          config: {
+            executionPermissions: {
+              allowedActorIds: ['member-product'],
+            },
+            message: '仅产品经理可执行此步骤',
+          },
+          id: 'step-send-product-only',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['向频道发送消息'],
+      title: '执行权限审计',
+      trigger: '从链接启动',
+    });
+
+    expect(result.auditEvent.metadata).toMatchObject({
+      workflowExecutionActorIds: ['member-cs'],
+      workflowExecutionRestricted: true,
+      workflowStepExecutionActorIds: ['member-product'],
+      workflowStepExecutionRestrictedCount: 1,
+      workflowStepExecutionRestrictedStepIds: ['step-send-product-only'],
     });
   });
 

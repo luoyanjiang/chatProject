@@ -778,6 +778,43 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(savedWorkflows).getByText('审批：个人私有，无需管理员审批')).toBeTruthy();
   }, 10000);
 
+  it('shows workflow execution permission summaries in the workflow dashboard', async () => {
+    const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-execution-summary');
+    const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
+    const restrictedDraft = {
+      ...snapshot.channelWorkflowDrafts.find((draft) => draft.id === 'workflow-draft-channel-sales-daily-digest'),
+      executionPermissions: {
+        allowedActorIds: ['member-cs'],
+      },
+      stepDetails: [
+        {
+          config: {
+            executionPermissions: {
+              allowedActorIds: ['member-product'],
+            },
+            message: '每日销售摘要：{{event.message_text}}',
+          },
+          id: 'step-daily-send-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+    } as ChannelWorkflowDraft;
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={snapshot.channelMembers.filter((member) => member.channelId === 'channel-sales')}
+        workflowDrafts={[restrictedDraft]}
+      />,
+    );
+
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(savedWorkflows).getByText('执行人：仅 1 人可执行：客户成功')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('步骤执行：1 个步骤有单独执行人：向频道发送消息')).toBeTruthy();
+  }, 10000);
+
   it('hides workflow manager actions from non-admin non-owner members', async () => {
     const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-manager-permission');
     const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
