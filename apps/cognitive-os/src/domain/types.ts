@@ -1811,6 +1811,7 @@ export interface AuditEvent {
     | 'channel_canvas.block_created'
     | 'channel_list.item_created'
     | 'channel_list.item_updated'
+    | 'channel_artifact.governance_discovery_recorded'
     | 'channel.message_sent'
     | 'cognitive_diff.created'
     | 'cognitive_diff.action_promoted'
