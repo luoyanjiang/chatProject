@@ -3,8 +3,9 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SignalHubSearchRecord } from '../domain/signalHubSearch';
+import type { SignalHubSearchPermissionTrace, SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type { SignalHubSearchSubscription } from '../domain/signalHubSearchSubscriptions';
+import type { AuditEvent } from '../domain/types';
 import { SignalHubSearchView } from './SignalHubSearchView';
 
 describe('SignalHubSearchView', () => {
@@ -74,6 +75,75 @@ describe('SignalHubSearchView', () => {
     expect(within(messageCitation).getByText('channel:channel-sales')).toBeTruthy();
     expect(within(messageCitation).getByText('标题匹配 ROI')).toBeTruthy();
     expect(within(messageCitation).getByText('排序分 7')).toBeTruthy();
+  });
+
+  it('surfaces permission-filtered answer candidates and emits an audit event draft', async () => {
+    const index: SignalHubSearchRecord[] = [
+      {
+        channelId: 'channel-sales',
+        channelName: 'B2B Sales',
+        id: 'message-sales-renewal-risk',
+        kind: 'message',
+        score: 8,
+        searchableText: 'renewal risk roi',
+        sourceRef: 'message:message-sales-renewal-risk',
+        sourceRefs: ['message:message-sales-renewal-risk', 'channel:channel-sales'],
+        summary: 'renewal risk 需要销售团队准备 ROI 补充材料。',
+        title: '销售负责人 · renewal risk',
+        updatedAt: '2026-06-15T10:00:00.000Z',
+      },
+    ];
+    const permissionTrace: SignalHubSearchPermissionTrace = {
+      filteredCandidateCount: 1,
+      filteredCandidates: [
+        {
+          channelId: 'channel-private-margin',
+          channelName: '内部折扣底线',
+          kind: 'message',
+          requiredPermission: 'channel.read',
+          requiredPermissionScope: ['channel:channel-private-margin'],
+        },
+      ],
+      filteredPermissionScope: ['channel:channel-private-margin'],
+      query: 'renewal risk',
+      visibleCandidateCount: 1,
+      visiblePermissionScope: ['channel:channel-sales'],
+    };
+    const auditEvents: AuditEvent[] = [];
+
+    render(
+      <SignalHubSearchView
+        answerAuditActor="member-sales-owner"
+        initialQuery="renewal risk"
+        index={index}
+        now="2026-06-15T10:30:00.000Z"
+        permissionTraceForQuery={() => permissionTrace}
+        onSearchAnswerAuditDraft={(event) => auditEvents.push(event)}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '生成带引用回答' }));
+
+    const answer = screen.getByRole('region', { name: 'AI 带引用回答' });
+    const trace = within(answer).getByRole('region', { name: '回答生成 Trace' });
+    expect(within(trace).getByText('权限过滤 1')).toBeTruthy();
+    expect(within(trace).getByText('内部折扣底线')).toBeTruthy();
+    expect(within(trace).getByText('message')).toBeTruthy();
+    expect(within(trace).getByText('channel.read')).toBeTruthy();
+    expect(within(trace).getByText('channel:channel-private-margin')).toBeTruthy();
+
+    expect(auditEvents).toHaveLength(1);
+    expect(auditEvents[0]).toMatchObject({
+      action: 'search.answer_generated',
+      actor: 'member-sales-owner',
+      metadata: {
+        filteredCandidateCount: 1,
+        permissionTraceAvailable: true,
+        query: 'renewal risk',
+        selectedCitationCount: 1,
+      },
+      targetType: 'SignalHubSearchAnswer',
+    });
   });
 
   it('saves the current query as a search subscription and surfaces new result alerts', async () => {

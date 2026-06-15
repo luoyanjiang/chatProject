@@ -1,5 +1,8 @@
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
-import { buildSignalHubSearchIndex } from '../domain/signalHubSearch';
+import {
+  buildSignalHubSearchIndex,
+  buildSignalHubSearchPermissionTrace,
+} from '../domain/signalHubSearch';
 import type { Channel } from '../domain/types';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
 
@@ -31,5 +34,11 @@ export function buildSignalHubSearchViewModel({
       selectedChannelId,
       visibleChannelIds,
     }),
+    signalHubSearchPermissionTraceForQuery: (query: string) =>
+      buildSignalHubSearchPermissionTrace(snapshot, {
+        query,
+        selectedChannelId,
+        visibleChannelIds,
+      }),
   };
 }
