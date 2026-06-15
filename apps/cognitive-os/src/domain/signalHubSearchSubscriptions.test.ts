@@ -84,6 +84,43 @@ describe('SignalHub search subscriptions', () => {
     ]);
   });
 
+  it('ignores its own subscription lifecycle audit records while evaluating new results', () => {
+    const subscriptions: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI',
+      },
+    ];
+    const auditResult: SignalHubSearchRecord = {
+      id: 'audit-search-subscription-created',
+      kind: 'approval',
+      searchableText: '我 创建搜索订阅 ROI',
+      sourceRef: 'audit:audit-search-subscription-created',
+      sourceRefs: ['search-subscription:search-subscription-roi', 'search-query:ROI'],
+      summary: '我 创建搜索订阅 ROI',
+      title: '我 创建搜索订阅 ROI',
+      updatedAt: '2026-06-15T10:00:00.000Z',
+    };
+
+    const evaluations = evaluateSignalHubSearchSubscriptions({
+      index: [...roiResults, auditResult],
+      subscriptions,
+    });
+
+    expect(evaluations[0]).toEqual(
+      expect.objectContaining({
+        currentResultCount: 2,
+        currentSourceRefs: expect.arrayContaining(['message:message-sales-2', 'opportunity:opp-budget-roi']),
+        newResultCount: 1,
+        newSourceRefs: ['opportunity:opp-budget-roi'],
+      }),
+    );
+  });
+
   it('marks a saved search subscription seen from the current evaluation baseline', () => {
     const subscriptions: SignalHubSearchSubscription[] = [
       {

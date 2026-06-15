@@ -280,6 +280,60 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('records audit events for saved search subscription lifecycle controls', async () => {
+    await renderChannelSuiteShell({
+      savedSearchSubscriptions: [
+        {
+          createdAt: '2026-06-15T09:00:00.000Z',
+          id: 'search-subscription-roi',
+          lastSeenResultCount: 0,
+          lastSeenSourceRefs: [],
+          query: 'ROI',
+          title: 'ROI',
+        },
+      ],
+    } as ChannelSuiteSnapshotOverrides);
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '标记 ROI 新增结果已读' }));
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '暂停 ROI 搜索提醒' }));
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '恢复 ROI 搜索提醒' }));
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '取消 ROI 搜索订阅' }));
+
+    await waitFor(() => {
+      const persisted = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
+      const auditEvents = persisted.auditEvents ?? [];
+
+      expect(auditEvents.map((event: { action?: string }) => event.action)).toEqual(
+        expect.arrayContaining([
+          'search.subscription_seen',
+          'search.subscription_paused',
+          'search.subscription_resumed',
+          'search.subscription_deleted',
+        ]),
+      );
+
+      const deletedEvent = auditEvents.find(
+        (event: { action?: string }) => event.action === 'search.subscription_deleted',
+      );
+      expect(deletedEvent).toMatchObject({
+        actor: '我',
+        targetId: 'search-subscription-roi',
+        targetType: 'SignalHubSearchSubscription',
+      });
+      expect(deletedEvent?.summary).toContain('取消搜索订阅 ROI');
+      expect(deletedEvent?.sourceRefs).toEqual(
+        expect.arrayContaining(['search-subscription:search-subscription-roi', 'search-query:ROI']),
+      );
+      expect(deletedEvent?.metadata).toMatchObject({
+        query: 'ROI',
+        title: 'ROI',
+      });
+    });
+  });
+
   it('continues evaluating saved search subscriptions after a reload', async () => {
     await renderChannelSuiteShell();
 
