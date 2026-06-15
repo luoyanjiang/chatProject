@@ -964,11 +964,18 @@ export function SlackWorkflowBuilderWorkspace({
             : targetIndex < sourceIndex
               ? `回跳到第 ${targetIndex + 1} 步：${workflowBuilderSteps[targetIndex]}`
               : '目标为当前步骤';
+        const risk =
+          targetIndex < sourceIndex
+            ? `风险提示：回跳路径，最多 ${rule.maxJumpCount ?? 1} 次，需确认不会重复触发`
+            : targetIndex === sourceIndex
+              ? '风险提示：目标为当前步骤，可能形成空转'
+              : undefined;
 
         return [
           {
             detail,
             id: `${step.id}-${rule.id ?? rule.targetStepLabel}`,
+            risk,
             route: `${sourceIndex + 1} -> ${targetIndex + 1}`,
             title: `${sourceStepLabel} 到 ${workflowBuilderSteps[targetIndex]}`,
           },
@@ -4166,6 +4173,9 @@ export function SlackWorkflowBuilderWorkspace({
                         <strong>{routeHint.route}</strong>
                         <p>{routeHint.title}</p>
                         <small>{routeHint.detail}</small>
+                        {routeHint.risk ? (
+                          <small className="channel-workflow-jump-route-risk">{routeHint.risk}</small>
+                        ) : null}
                       </article>
                     ))}
                   </div>

@@ -4476,6 +4476,10 @@
   overflow-wrap: anywhere;
 }
 
+.channel-workflow-jump-route-risk {
+  color: #92400e;
+}
+
 .workflow-execution-permission-block,
 .workflow-step-execution-permissions {
   display: grid;
