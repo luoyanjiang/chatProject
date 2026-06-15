@@ -4395,12 +4395,31 @@
   font-weight: 850;
 }
 
-.channel-workflow-step-body small {
+.channel-workflow-step-body small,
+.channel-workflow-step-status {
   color: #0f766e;
   font-size: 11px;
   font-weight: 800;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.channel-workflow-step-status {
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.channel-workflow-step-status:hover,
+.channel-workflow-step-status:focus-visible {
+  color: #0d9488;
+  text-decoration: underline;
+  outline: none;
 }
 
 .workflow-execution-permission-block,

@@ -652,6 +652,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowJumpConditionValue, setWorkflowJumpConditionValue] = useState('P0');
   const [workflowJumpMaxCount, setWorkflowJumpMaxCount] = useState('1');
   const [workflowJumpTargetStepLabel, setWorkflowJumpTargetStepLabel] = useState('发送到 Jira');
+  const [editingWorkflowJumpStepId, setEditingWorkflowJumpStepId] = useState<string | null>(null);
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
   const [selectedWorkflowEvaluationRunId, setSelectedWorkflowEvaluationRunId] = useState<string | null>(null);
@@ -909,7 +910,7 @@ export function SlackWorkflowBuilderWorkspace({
     stepLabel === targetStepLabel || stepLabel.startsWith(`${targetStepLabel}：`);
   const getWorkflowJumpTargetResolution = (targetStepLabel: string): ChannelWorkflowStepJumpTargetResolution =>
     workflowBuilderSteps.some((step) => workflowStepMatchesJumpTarget(targetStepLabel, step)) ? 'resolved' : 'pending';
-  const getWorkflowBuilderStepJumpTargetStatusLabel = (stepLabel: string) => {
+  const getWorkflowBuilderStepJumpTargetStatus = (stepLabel: string) => {
     const jumpStepDetail = workflowBuilderStepDetails.find((detail) =>
       (detail.config.jumpRules ?? []).some((rule) => stepLabel === `${detail.label}：${rule.targetStepLabel}`),
     );
@@ -921,9 +922,19 @@ export function SlackWorkflowBuilderWorkspace({
       return undefined;
     }
 
-    return getWorkflowJumpTargetResolution(jumpRule.targetStepLabel) === 'resolved'
-      ? `目标已解析：${jumpRule.targetStepLabel}`
-      : `待解析目标：${jumpRule.targetStepLabel}`;
+    const resolution = getWorkflowJumpTargetResolution(jumpRule.targetStepLabel);
+
+    return {
+      conditionValue: jumpRule.condition?.value ?? '',
+      label:
+        resolution === 'resolved'
+          ? `目标已解析：${jumpRule.targetStepLabel}`
+          : `待解析目标：${jumpRule.targetStepLabel}`,
+      maxJumpCount: jumpRule.maxJumpCount ?? 1,
+      resolution,
+      stepId: jumpStepDetail?.id,
+      targetStepLabel: jumpRule.targetStepLabel,
+    };
   };
   const getWorkflowBuilderUnresolvedJumpTargets = () =>
     workflowBuilderStepDetails.flatMap((step) =>
@@ -963,6 +974,14 @@ export function SlackWorkflowBuilderWorkspace({
           },
         };
     }
+  };
+
+  const buildWorkflowTargetStepDetail = (step: WorkflowBuilderStepRow) => {
+    if (step.connectorStepType) {
+      return buildWorkflowConnectorStepDetail(step);
+    }
+
+    return undefined;
   };
 
   const toggleWorkflowScheduleDay = (value: string) => {
@@ -1247,6 +1266,7 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     if (step.label === '跳转到指定步骤') {
+      setEditingWorkflowJumpStepId(null);
       setWorkflowJumpConditionValue('P0');
       setWorkflowJumpMaxCount('1');
       setWorkflowJumpTargetStepLabel('发送到 Jira');
@@ -1278,6 +1298,27 @@ export function SlackWorkflowBuilderWorkspace({
 
     addWorkflowBuilderStep(step.label);
     setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleOpenWorkflowJumpTargetRepair = (stepLabel: string) => {
+    const jumpTargetStatus = getWorkflowBuilderStepJumpTargetStatus(stepLabel);
+
+    if (!jumpTargetStatus?.stepId) {
+      return;
+    }
+
+    setEditingWorkflowJumpStepId(jumpTargetStatus.stepId);
+    setWorkflowJumpConditionValue(jumpTargetStatus.conditionValue);
+    setWorkflowJumpMaxCount(String(jumpTargetStatus.maxJumpCount));
+    setWorkflowJumpTargetStepLabel(jumpTargetStatus.targetStepLabel);
+    setActiveWorkflowBuilderModal('jump-step');
+  };
+
+  const handleCloseWorkflowJumpStepConfig = () => {
+    const nextModal = editingWorkflowJumpStepId ? null : 'step-picker';
+
+    setEditingWorkflowJumpStepId(null);
+    setActiveWorkflowBuilderModal(nextModal);
   };
 
   const handleSaveBranchStep = () => {
@@ -1320,6 +1361,63 @@ export function SlackWorkflowBuilderWorkspace({
 
     const conditionValue = workflowJumpConditionValue.trim();
     const maxJumpCount = Math.max(1, Math.floor(Number(workflowJumpMaxCount) || 1));
+
+    if (editingWorkflowJumpStepId) {
+      const editingJumpStep = workflowBuilderStepDetails.find((step) => step.id === editingWorkflowJumpStepId);
+      const previousTargetStepLabel = editingJumpStep?.config.jumpRules?.[0]?.targetStepLabel;
+
+      if (editingJumpStep && previousTargetStepLabel) {
+        setWorkflowBuilderSteps((current) =>
+          current.map((step) =>
+            step === `${editingJumpStep.label}：${previousTargetStepLabel}`
+              ? `${editingJumpStep.label}：${targetStepLabel}`
+              : step,
+          ),
+        );
+        setWorkflowBuilderStepDetails((current) =>
+          current.map((step) => {
+            if (step.id !== editingWorkflowJumpStepId) {
+              return step;
+            }
+
+            return {
+              ...step,
+              config: {
+                ...step.config,
+                jumpRules: (step.config.jumpRules ?? []).map((rule, index) => {
+                  if (index !== 0) {
+                    return rule;
+                  }
+
+                  const nextRule = {
+                    ...rule,
+                    maxJumpCount,
+                    targetStepLabel,
+                  };
+
+                  if (conditionValue) {
+                    nextRule.condition = {
+                      operator: 'equals',
+                      value: conditionValue,
+                      variableRef: 'trigger.priority',
+                    };
+                  } else {
+                    delete nextRule.condition;
+                  }
+
+                  return nextRule;
+                }),
+              },
+            };
+          }),
+        );
+      }
+
+      setEditingWorkflowJumpStepId(null);
+      setActiveWorkflowBuilderModal(null);
+      return;
+    }
+
     const stepIndex = workflowBuilderStepDetails.length + 1;
     const detail: ChannelWorkflowStepDetail = {
       config: {
@@ -1348,6 +1446,25 @@ export function SlackWorkflowBuilderWorkspace({
     };
 
     addWorkflowBuilderStep(`跳转到指定步骤：${targetStepLabel}`, detail);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleCreateWorkflowJumpTargetStep = () => {
+    const targetStepLabel = workflowJumpTargetStepLabel.trim();
+
+    if (!targetStepLabel || getWorkflowJumpTargetResolution(targetStepLabel) === 'resolved') {
+      setEditingWorkflowJumpStepId(null);
+      setActiveWorkflowBuilderModal(null);
+      return;
+    }
+
+    const targetStep = workflowBuilderStepRows.find((step) => step.label === targetStepLabel);
+
+    addWorkflowBuilderStep(
+      targetStep?.label ?? targetStepLabel,
+      targetStep ? buildWorkflowTargetStepDetail(targetStep) : undefined,
+    );
+    setEditingWorkflowJumpStepId(null);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -3420,6 +3537,13 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     if (activeWorkflowBuilderModal === 'jump-step') {
+      const workflowJumpTargetResolution = workflowJumpTargetStepLabel.trim()
+        ? getWorkflowJumpTargetResolution(workflowJumpTargetStepLabel.trim())
+        : 'pending';
+      const canCreateWorkflowJumpTarget =
+        Boolean(editingWorkflowJumpStepId && workflowJumpTargetStepLabel.trim()) &&
+        workflowJumpTargetResolution === 'pending';
+
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
           <section
@@ -3436,7 +3560,7 @@ export function SlackWorkflowBuilderWorkspace({
               <button
                 aria-label="关闭跳转配置"
                 className="icon-button"
-                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                onClick={handleCloseWorkflowJumpStepConfig}
                 type="button"
               >
                 <X size={15} aria-hidden="true" />
@@ -3510,18 +3634,27 @@ export function SlackWorkflowBuilderWorkspace({
             <footer className="slack-workflow-detail-footer">
               <button
                 className="ghost-action compact-action"
-                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                onClick={handleCloseWorkflowJumpStepConfig}
                 type="button"
               >
                 返回
               </button>
+              {canCreateWorkflowJumpTarget ? (
+                <button
+                  className="ghost-action compact-action"
+                  onClick={handleCreateWorkflowJumpTargetStep}
+                  type="button"
+                >
+                  创建目标步骤
+                </button>
+              ) : null}
               <button
                 className="primary-action compact"
                 disabled={!workflowJumpTargetStepLabel.trim()}
                 onClick={handleSaveJumpStep}
                 type="button"
               >
-                保存跳转规则
+                {editingWorkflowJumpStepId ? '更新跳转规则' : '保存跳转规则'}
               </button>
             </footer>
           </section>
@@ -3955,14 +4088,27 @@ export function SlackWorkflowBuilderWorkspace({
               </div>
               <ol className="channel-workflow-step-list">
                 {workflowBuilderSteps.map((step, index) => {
-                  const jumpTargetStatusLabel = getWorkflowBuilderStepJumpTargetStatusLabel(step);
+                  const jumpTargetStatus = getWorkflowBuilderStepJumpTargetStatus(step);
 
                   return (
                     <li key={`${step}-${index}`}>
                       <span>{index + 1}</span>
                       <div className="channel-workflow-step-body">
                         <strong>{step}</strong>
-                        {jumpTargetStatusLabel ? <small>{jumpTargetStatusLabel}</small> : null}
+                        {jumpTargetStatus ? (
+                          jumpTargetStatus.resolution === 'pending' ? (
+                            <button
+                              className="channel-workflow-step-status"
+                              onClick={() => handleOpenWorkflowJumpTargetRepair(step)}
+                              type="button"
+                            >
+                              <RotateCcw size={12} aria-hidden="true" />
+                              {jumpTargetStatus.label}
+                            </button>
+                          ) : (
+                            <small>{jumpTargetStatus.label}</small>
+                          )
+                        ) : null}
                       </div>
                     </li>
                   );
