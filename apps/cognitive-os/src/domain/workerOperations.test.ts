@@ -425,7 +425,15 @@ describe('worker operations overview', () => {
     expect(overview.governanceSummary).toMatchObject({
       approvalRequiredCount: 3,
       auditTraceCount: 2,
-      protectedResources: ['channel_members', 'actions', 'knowledge_candidates', 'workflow_outbox_items', 'audit_events'],
+      protectedResources: [
+        'channel_members',
+        'actions',
+        'knowledge_candidates',
+        'workflow_outbox_items',
+        'audit_events',
+        'channel_canvas_blocks',
+        'channel_list_items',
+      ],
     });
     expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
       id: 'audit-governance-approved',
@@ -1591,6 +1599,98 @@ describe('worker operations overview', () => {
     ]);
     expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
       action: 'backend_resource.mutation_failed',
+      relatedRisk: 'high',
+    });
+  });
+
+  it('summarizes Canvas and List governance discovery findings for operators', () => {
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:26:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+      auditEvents: [
+        {
+          id: 'audit-governance-dlp-canvas-secret',
+          action: 'channel_artifact.governance_discovery_recorded',
+          actor: 'user-member',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-21T12:25:00.000Z',
+          metadata: {
+            artifactType: 'canvas_block',
+            evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+            findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
+            hook: 'dlp',
+            policyId: 'credential_secret_reference',
+            recommendedAction: 'restrict_export',
+            severity: 'restricted',
+          },
+          permissionScope: ['channel:channel-sales'],
+          sourceRefs: ['channel:channel-sales', 'canvas-block:canvas-block-secret'],
+          summary: '凭证或密钥线索：客户预算系统临时凭证 secret://[redacted]',
+          targetId: 'canvas-block-secret',
+          targetType: 'ChannelCanvasBlock',
+        },
+        {
+          id: 'audit-governance-discovery-list-link',
+          action: 'channel_artifact.governance_discovery_recorded',
+          actor: 'user-member',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-21T12:24:00.000Z',
+          metadata: {
+            artifactType: 'list_item',
+            evidencePreview: '外部证据 https://example.com/case',
+            findingId: 'governance-discovery-external_evidence_reference-list_item-list-item-evidence',
+            hook: 'discovery',
+            policyId: 'external_evidence_reference',
+            recommendedAction: 'preserve_evidence',
+            severity: 'info',
+          },
+          permissionScope: ['channel:channel-sales'],
+          sourceRefs: ['channel:channel-sales', 'list-item:list-item-evidence'],
+          summary: '外部证据引用：外部证据 https://example.com/case',
+          targetId: 'list-item-evidence',
+          targetType: 'ChannelListItem',
+        },
+      ],
+    });
+
+    expect(overview.governanceSummary.workArtifactDiscovery).toMatchObject({
+      byHook: {
+        discovery: 1,
+        dlp: 1,
+      },
+      bySeverity: {
+        info: 1,
+        restricted: 1,
+        review: 0,
+      },
+      operatorAttentionCount: 1,
+      total: 2,
+    });
+    expect(overview.governanceSummary.workArtifactDiscovery.recentFindings).toEqual([
+      expect.objectContaining({
+        actor: 'user-member',
+        artifactType: 'canvas_block',
+        evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+        hook: 'dlp',
+        id: 'audit-governance-dlp-canvas-secret',
+        policyId: 'credential_secret_reference',
+        recommendedAction: 'restrict_export',
+        severity: 'restricted',
+        targetId: 'canvas-block-secret',
+        targetType: 'ChannelCanvasBlock',
+      }),
+      expect.objectContaining({
+        artifactType: 'list_item',
+        hook: 'discovery',
+        id: 'audit-governance-discovery-list-link',
+        severity: 'info',
+      }),
+    ]);
+    expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
+      action: 'channel_artifact.governance_discovery_recorded',
       relatedRisk: 'high',
     });
   });

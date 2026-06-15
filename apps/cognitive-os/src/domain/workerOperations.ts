@@ -364,6 +364,32 @@ export interface WorkerOperationsGovernanceSummary {
   auditTraceCount: number;
   protectedResources: string[];
   recentAuditTraces: WorkerOperationsAuditTrace[];
+  workArtifactDiscovery: WorkerOperationsWorkArtifactGovernanceSummary;
+}
+
+export interface WorkerOperationsWorkArtifactGovernanceFinding {
+  id: string;
+  actor: string;
+  artifactType: 'canvas_block' | 'list_item' | 'unknown';
+  channelId?: string;
+  createdAt: string;
+  evidencePreview?: string;
+  hook: 'discovery' | 'dlp';
+  policyId: string;
+  recommendedAction: 'preserve_evidence' | 'restrict_export' | 'review_before_share' | 'unknown';
+  severity: 'info' | 'restricted' | 'review';
+  sourceRefs?: string[];
+  summary: string;
+  targetId: string;
+  targetType: AuditEvent['targetType'];
+}
+
+export interface WorkerOperationsWorkArtifactGovernanceSummary {
+  byHook: Record<'discovery' | 'dlp', number>;
+  bySeverity: Record<'info' | 'restricted' | 'review', number>;
+  operatorAttentionCount: number;
+  recentFindings: WorkerOperationsWorkArtifactGovernanceFinding[];
+  total: number;
 }
 
 export interface WorkerOperationsApprovalRequest {
