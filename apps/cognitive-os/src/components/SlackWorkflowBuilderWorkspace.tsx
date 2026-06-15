@@ -63,6 +63,7 @@ type WorkflowBuilderModal =
   | 'step-picker'
   | 'send-message-step'
   | 'form-step'
+  | 'rewrite-form-field-step'
   | 'branch-step'
   | 'agent-step'
   | 'publish-review'
@@ -342,6 +343,12 @@ const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
     label: '添加分支',
     description: '像 Slack Workflow Builder 一样配置 Only continue if 条件分支。',
     icon: Workflow,
+  },
+  {
+    category: '工具',
+    label: '改写表单字段',
+    description: '在步骤执行后按条件把某个表单字段改写为指定值。',
+    icon: FileText,
   },
   {
     category: '连接器',
@@ -629,6 +636,9 @@ export function SlackWorkflowBuilderWorkspace({
   const [sendMessageButtonValue, setSendMessageButtonValue] = useState('');
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
+  const [workflowRewriteConditionValue, setWorkflowRewriteConditionValue] = useState('P0');
+  const [workflowRewriteFormVariableRef, setWorkflowRewriteFormVariableRef] = useState('');
+  const [workflowRewriteValue, setWorkflowRewriteValue] = useState('');
   const [workflowBranchConditionValue, setWorkflowBranchConditionValue] = useState('P0');
   const [workflowBranchNestedEnabled, setWorkflowBranchNestedEnabled] = useState(false);
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
@@ -1181,6 +1191,16 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
+    if (step.label === '改写表单字段') {
+      const defaultVariableRef = workflowBuilderFormMessageVariables[0]?.value ?? '';
+
+      setWorkflowRewriteConditionValue('P0');
+      setWorkflowRewriteFormVariableRef(defaultVariableRef);
+      setWorkflowRewriteValue(defaultVariableRef ? `已复核：{{${defaultVariableRef}}}` : '');
+      setActiveWorkflowBuilderModal('rewrite-form-field-step');
+      return;
+    }
+
     if (step.connectorStepType) {
       addWorkflowBuilderStep(step.label, buildWorkflowConnectorStepDetail(step));
       setActiveWorkflowBuilderModal(null);
@@ -1291,6 +1311,58 @@ export function SlackWorkflowBuilderWorkspace({
     };
 
     addWorkflowBuilderStep('在表单中收集信息', detail);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const getWorkflowRewriteFormFieldLabel = (variableRef: string) =>
+    workflowBuilderFormMessageVariables.find((variable) => variable.value === variableRef)?.label ?? '表单字段';
+
+  const handleSelectWorkflowRewriteFormField = (variableRef: string) => {
+    setWorkflowRewriteFormVariableRef(variableRef);
+    setWorkflowRewriteValue((current) => current || (variableRef ? `已复核：{{${variableRef}}}` : ''));
+  };
+
+  const handleSaveWorkflowRewriteFormFieldStep = () => {
+    const targetVariableRef = workflowRewriteFormVariableRef.trim();
+    const rewriteValue = workflowRewriteValue.trim();
+
+    if (!targetVariableRef || !rewriteValue) {
+      return;
+    }
+
+    const conditionValue = workflowRewriteConditionValue.trim();
+    const fieldLabel = getWorkflowRewriteFormFieldLabel(targetVariableRef);
+    const stepIndex = workflowBuilderStepDetails.length + 1;
+    const detail: ChannelWorkflowStepDetail = {
+      config: {
+        postActions: [
+          {
+            ...(conditionValue
+              ? {
+                  conditions: [
+                    {
+                      operator: 'equals',
+                      value: conditionValue,
+                      variableRef: 'trigger.priority',
+                    },
+                  ],
+                }
+              : {}),
+            id: `post-action-rewrite-form-field-${stepIndex}`,
+            label: '改写表单字段',
+            targetVariableRef,
+            type: 'rewrite_variable',
+            value: rewriteValue,
+          },
+        ],
+        sourceRefs: [`channel:${channelId}`, `workflow-variable:${targetVariableRef}`, 'workflow-variable:trigger.priority'],
+      },
+      id: `step-rewrite-form-field-${stepIndex}`,
+      label: '改写表单字段',
+      type: 'update_list_item',
+    };
+
+    addWorkflowBuilderStep(`改写表单字段：${fieldLabel}`, detail);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -3216,6 +3288,105 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button className="primary-action compact" onClick={handleSaveBranchStep} type="button">
                 保存分支
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'rewrite-form-field-step') {
+      const selectedFieldLabel = getWorkflowRewriteFormFieldLabel(workflowRewriteFormVariableRef);
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="改写表单字段"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Post action</span>
+                <h2>改写表单字段</h2>
+              </div>
+              <button
+                aria-label="关闭字段改写配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>字段</span>
+                <p>选择前面表单步骤收集到的字段，执行后只改写后续 post action 的变量上下文。</p>
+                <label className="slack-workflow-form-field">
+                  <span>要改写的表单字段</span>
+                  <select
+                    aria-label="要改写的表单字段"
+                    onChange={(event) => handleSelectWorkflowRewriteFormField(event.target.value)}
+                    value={workflowRewriteFormVariableRef}
+                  >
+                    {workflowBuilderFormMessageVariables.length === 0 ? (
+                      <option value="">请先添加表单问题</option>
+                    ) : null}
+                    {workflowBuilderFormMessageVariables.map((variable) => (
+                      <option key={variable.value} value={variable.value}>
+                        {variable.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="slack-workflow-variable-row">
+                  <code>{workflowRewriteFormVariableRef || 'form:question-id'}</code>
+                  <small>{selectedFieldLabel}</small>
+                </div>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>触发条件</span>
+                <p>当前会在 post action 执行前判断 Webhook 优先级，未命中时跳过改写。</p>
+                <label className="slack-workflow-form-field">
+                  <span>触发条件变量</span>
+                  <input aria-label="触发条件变量" readOnly value="trigger.priority" />
+                </label>
+                <label className="slack-workflow-form-field">
+                  <span>触发条件值</span>
+                  <input
+                    aria-label="触发条件值"
+                    onChange={(event) => setWorkflowRewriteConditionValue(event.target.value)}
+                    value={workflowRewriteConditionValue}
+                  />
+                </label>
+              </section>
+              <label className="slack-workflow-form-field">
+                <span>改写后的值</span>
+                <textarea
+                  aria-label="改写后的值"
+                  onChange={(event) => setWorkflowRewriteValue(event.target.value)}
+                  placeholder="例如：已复核：{{form:question-opportunity-lead}}"
+                  value={workflowRewriteValue}
+                />
+              </label>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button
+                className="primary-action compact"
+                disabled={!workflowRewriteFormVariableRef || !workflowRewriteValue.trim()}
+                onClick={handleSaveWorkflowRewriteFormFieldStep}
+                type="button"
+              >
+                保存字段改写
               </button>
             </footer>
           </section>
