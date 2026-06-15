@@ -4,6 +4,8 @@ import type {
   WorkerOperationsApprovalHistoryEntry,
   WorkerOperationsApprovalRequest,
   WorkerOperationsGovernanceSummary,
+  WorkerOperationsWorkArtifactGovernanceFinding,
+  WorkerOperationsWorkArtifactGovernanceSummary,
 } from './workerOperations';
 
 const highRiskAuditActions = new Set<AuditEvent['action']>([
@@ -20,6 +22,100 @@ const highRiskAuditActions = new Set<AuditEvent['action']>([
   'personal_agent.external_receipt_received',
 ]);
 
+const governanceDiscoveryAction: AuditEvent['action'] = 'channel_artifact.governance_discovery_recorded';
+
+const metadataText = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return typeof value === 'string' ? value : undefined;
+};
+
+const governanceDiscoveryHook = (value: string | undefined): WorkerOperationsWorkArtifactGovernanceFinding['hook'] =>
+  value === 'dlp' ? 'dlp' : 'discovery';
+
+const governanceDiscoverySeverity = (
+  value: string | undefined,
+): WorkerOperationsWorkArtifactGovernanceFinding['severity'] =>
+  value === 'restricted' || value === 'review' ? value : 'info';
+
+const governanceDiscoveryRecommendedAction = (
+  value: string | undefined,
+): WorkerOperationsWorkArtifactGovernanceFinding['recommendedAction'] =>
+  value === 'preserve_evidence' || value === 'restrict_export' || value === 'review_before_share'
+    ? value
+    : 'unknown';
+
+const governanceDiscoveryArtifactType = (
+  value: string | undefined,
+): WorkerOperationsWorkArtifactGovernanceFinding['artifactType'] =>
+  value === 'canvas_block' || value === 'list_item' ? value : 'unknown';
+
+const governanceDiscoveryAuditEvents = (auditEvents: AuditEvent[]) =>
+  auditEvents
+    .filter((event) => event.action === governanceDiscoveryAction)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+const buildWorkArtifactGovernanceFinding = (
+  event: AuditEvent,
+): WorkerOperationsWorkArtifactGovernanceFinding => {
+  const severity = governanceDiscoverySeverity(metadataText(event.metadata, 'severity'));
+
+  return {
+    id: event.id,
+    actor: event.actor,
+    artifactType: governanceDiscoveryArtifactType(metadataText(event.metadata, 'artifactType')),
+    channelId: event.channelId,
+    createdAt: event.createdAt,
+    evidencePreview: metadataText(event.metadata, 'evidencePreview'),
+    hook: governanceDiscoveryHook(metadataText(event.metadata, 'hook')),
+    policyId: metadataText(event.metadata, 'policyId') ?? 'unknown',
+    recommendedAction: governanceDiscoveryRecommendedAction(metadataText(event.metadata, 'recommendedAction')),
+    severity,
+    sourceRefs: event.sourceRefs,
+    summary: event.summary,
+    targetId: event.targetId,
+    targetType: event.targetType,
+  };
+};
+
+export const buildWorkArtifactGovernanceSummary = (
+  auditEvents: AuditEvent[],
+): WorkerOperationsWorkArtifactGovernanceSummary => {
+  const findings = governanceDiscoveryAuditEvents(auditEvents).map(buildWorkArtifactGovernanceFinding);
+
+  return {
+    byHook: {
+      discovery: findings.filter((finding) => finding.hook === 'discovery').length,
+      dlp: findings.filter((finding) => finding.hook === 'dlp').length,
+    },
+    bySeverity: {
+      info: findings.filter((finding) => finding.severity === 'info').length,
+      restricted: findings.filter((finding) => finding.severity === 'restricted').length,
+      review: findings.filter((finding) => finding.severity === 'review').length,
+    },
+    operatorAttentionCount: findings.filter(
+      (finding) => finding.severity === 'restricted' || finding.severity === 'review',
+    ).length,
+    recentFindings: findings.slice(0, 6),
+    total: findings.length,
+  };
+};
+
+const auditTraceRisk = (event: AuditEvent): 'normal' | 'high' => {
+  if (highRiskAuditActions.has(event.action)) {
+    return 'high';
+  }
+
+  if (
+    event.action === governanceDiscoveryAction &&
+    ['restricted', 'review'].includes(metadataText(event.metadata, 'severity') ?? '')
+  ) {
+    return 'high';
+  }
+
+  return 'normal';
+};
+
 export const buildGovernanceSummary = (
   workflowOutboxItems: WorkflowOutboxItem[],
   auditEvents: AuditEvent[],
@@ -28,7 +124,15 @@ export const buildGovernanceSummary = (
     (item) => item.kind === 'human_approval' && item.status !== 'succeeded',
   ).length,
   auditTraceCount: auditEvents.length,
-  protectedResources: ['channel_members', 'actions', 'knowledge_candidates', 'workflow_outbox_items', 'audit_events'],
+  protectedResources: [
+    'channel_members',
+    'actions',
+    'knowledge_candidates',
+    'workflow_outbox_items',
+    'audit_events',
+    'channel_canvas_blocks',
+    'channel_list_items',
+  ],
   recentAuditTraces: auditEvents.slice(0, 6).map((event) => ({
     id: event.id,
     action: event.action,
@@ -45,8 +149,9 @@ export const buildGovernanceSummary = (
     summary: event.summary,
     createdAt: event.createdAt,
     timestamp: event.timestamp ?? event.createdAt,
-    relatedRisk: highRiskAuditActions.has(event.action) ? 'high' : 'normal',
+    relatedRisk: auditTraceRisk(event),
   })),
+  workArtifactDiscovery: buildWorkArtifactGovernanceSummary(auditEvents),
 });
 
 const payloadText = (payload: Record<string, unknown>, key: string, fallback: string) =>

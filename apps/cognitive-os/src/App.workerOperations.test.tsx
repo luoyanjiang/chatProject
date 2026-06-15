@@ -123,6 +123,51 @@ describe('App worker operations panel', () => {
     expect(screen.getByText(/重复命中 1 次/)).toBeTruthy();
   });
 
+  it('shows Canvas and List governance discovery findings in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const auditEvent: AuditEvent = {
+      id: 'audit-governance-dlp-canvas-secret',
+      action: 'channel_artifact.governance_discovery_recorded',
+      actor: 'user-member',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:35:00.000Z',
+      metadata: {
+        artifactType: 'canvas_block',
+        evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+        findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
+        hook: 'dlp',
+        policyId: 'credential_secret_reference',
+        recommendedAction: 'restrict_export',
+        severity: 'restricted',
+      },
+      permissionScope: ['channel:channel-sales'],
+      sourceRefs: ['channel:channel-sales', 'canvas-block:canvas-block-secret'],
+      summary: '凭证或密钥线索：客户预算系统临时凭证 secret://[redacted]',
+      targetId: 'canvas-block-secret',
+      targetType: 'ChannelCanvasBlock',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        auditEvents: [auditEvent, ...snapshot.auditEvents],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const governancePanel = (await screen.findByText('治理与审计追踪')).closest('div.panel') as HTMLElement;
+    expect(within(governancePanel).getByText('治理发现')).toBeTruthy();
+    expect(within(governancePanel).getByText('需处理 1')).toBeTruthy();
+    expect(within(governancePanel).getByText('credential_secret_reference')).toBeTruthy();
+    expect(within(governancePanel).getByText('客户预算系统临时凭证 secret://[redacted]')).toBeTruthy();
+  });
+
   it('shows research playbook task details in workflow outbox operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
