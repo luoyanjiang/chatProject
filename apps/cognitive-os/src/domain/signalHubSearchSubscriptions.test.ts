@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { SignalHubSearchRecord } from './signalHubSearch';
 import {
   buildSignalHubSearchSubscription,
+  deleteSignalHubSearchSubscription,
   evaluateSignalHubSearchSubscriptions,
   markSignalHubSearchSubscriptionSeen,
+  pauseSignalHubSearchSubscription,
+  resumeSignalHubSearchSubscription,
   type SignalHubSearchSubscription,
 } from './signalHubSearchSubscriptions';
 
@@ -114,5 +117,119 @@ describe('SignalHub search subscriptions', () => {
       lastSeenSourceRefs: ['message:message-sales-2', 'opportunity:opp-budget-roi'],
     });
     expect(nextSubscriptions[1]).toBe(subscriptions[1]);
+  });
+
+  it('pauses and resumes a saved search subscription without moving its seen baseline', () => {
+    const subscriptions: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI 预算风险',
+      },
+    ];
+
+    const pausedSubscriptions = pauseSignalHubSearchSubscription({
+      now: '2026-06-15T10:10:00.000Z',
+      subscriptionId: 'search-subscription-roi',
+      subscriptions,
+    });
+    const pausedEvaluations = evaluateSignalHubSearchSubscriptions({
+      index: roiResults,
+      subscriptions: pausedSubscriptions,
+    });
+
+    expect(pausedSubscriptions[0]).toEqual({
+      ...subscriptions[0],
+      notificationStatus: 'paused',
+      pausedAt: '2026-06-15T10:10:00.000Z',
+    });
+    expect(pausedEvaluations[0]).toEqual(
+      expect.objectContaining({
+        newResultCount: 1,
+        newSourceRefs: ['opportunity:opp-budget-roi'],
+        status: 'paused',
+        summary: 'ROI 预算风险 已暂停提醒',
+      }),
+    );
+
+    const resumedSubscriptions = resumeSignalHubSearchSubscription({
+      subscriptionId: 'search-subscription-roi',
+      subscriptions: pausedSubscriptions,
+    });
+    const resumedEvaluations = evaluateSignalHubSearchSubscriptions({
+      index: roiResults,
+      subscriptions: resumedSubscriptions,
+    });
+
+    expect(resumedSubscriptions[0]).toEqual({
+      ...subscriptions[0],
+      notificationStatus: 'active',
+    });
+    expect(resumedEvaluations[0]).toEqual(
+      expect.objectContaining({
+        newResultCount: 1,
+        status: 'new_results',
+      }),
+    );
+  });
+
+  it('keeps a paused subscription paused even when the current query has no results', () => {
+    const subscriptions: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-unknown',
+        lastSeenResultCount: 0,
+        lastSeenSourceRefs: [],
+        notificationStatus: 'paused',
+        pausedAt: '2026-06-15T10:10:00.000Z',
+        query: '不存在的线索',
+        title: '未知线索',
+      },
+    ];
+
+    const evaluations = evaluateSignalHubSearchSubscriptions({
+      index: roiResults,
+      subscriptions,
+    });
+
+    expect(evaluations[0]).toEqual(
+      expect.objectContaining({
+        currentResultCount: 0,
+        newResultCount: 0,
+        status: 'paused',
+        summary: '未知线索 已暂停提醒',
+      }),
+    );
+  });
+
+  it('deletes a saved search subscription by id', () => {
+    const subscriptions: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI 预算风险',
+      },
+      {
+        createdAt: '2026-06-15T09:10:00.000Z',
+        id: 'search-subscription-budget',
+        lastSeenResultCount: 0,
+        lastSeenSourceRefs: [],
+        query: '预算',
+        title: '预算',
+      },
+    ];
+
+    expect(
+      deleteSignalHubSearchSubscription({
+        subscriptionId: 'search-subscription-roi',
+        subscriptions,
+      }),
+    ).toEqual([subscriptions[1]]);
   });
 });

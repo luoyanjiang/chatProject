@@ -9,8 +9,11 @@ import {
 } from '../domain/signalHubSearch';
 import {
   buildSignalHubSearchSubscription,
+  deleteSignalHubSearchSubscription,
   evaluateSignalHubSearchSubscriptions,
   markSignalHubSearchSubscriptionSeen,
+  pauseSignalHubSearchSubscription,
+  resumeSignalHubSearchSubscription,
   type SignalHubSearchSubscriptionEvaluation,
   type SignalHubSearchSubscription,
 } from '../domain/signalHubSearchSubscriptions';
@@ -188,6 +191,37 @@ export function SignalHubSearchView({
     setSavedSearchStatus(`已将 ${evaluation.subscription.title} 的新增结果标记为已读`);
   };
 
+  const handlePauseSearchSubscription = (evaluation: SignalHubSearchSubscriptionEvaluation) => {
+    applySavedSearchSubscriptions(
+      pauseSignalHubSearchSubscription({
+        now,
+        subscriptionId: evaluation.subscription.id,
+        subscriptions: effectiveSavedSearchSubscriptions,
+      }),
+    );
+    setSavedSearchStatus(`已暂停 ${evaluation.subscription.title} 的搜索提醒`);
+  };
+
+  const handleResumeSearchSubscription = (evaluation: SignalHubSearchSubscriptionEvaluation) => {
+    applySavedSearchSubscriptions(
+      resumeSignalHubSearchSubscription({
+        subscriptionId: evaluation.subscription.id,
+        subscriptions: effectiveSavedSearchSubscriptions,
+      }),
+    );
+    setSavedSearchStatus(`已恢复 ${evaluation.subscription.title} 的搜索提醒`);
+  };
+
+  const handleDeleteSearchSubscription = (evaluation: SignalHubSearchSubscriptionEvaluation) => {
+    applySavedSearchSubscriptions(
+      deleteSignalHubSearchSubscription({
+        subscriptionId: evaluation.subscription.id,
+        subscriptions: effectiveSavedSearchSubscriptions,
+      }),
+    );
+    setSavedSearchStatus(`已取消订阅 ${evaluation.subscription.title}`);
+  };
+
   const handleResultAction = (action: SignalHubSearchResultAction, result: SignalHubSearchRecord) => {
     const actionConfig = {
       create_list_item: {
@@ -300,7 +334,13 @@ export function SignalHubSearchView({
                 </div>
                 <div className="signalhub-search-subscription-meta">
                   <span>{evaluation.currentResultCount} 条结果</span>
-                  <span>{evaluation.status === 'new_results' ? `新增 ${evaluation.newResultCount}` : '暂无新增'}</span>
+                  <span>
+                    {evaluation.status === 'paused'
+                      ? '提醒已暂停'
+                      : evaluation.status === 'new_results'
+                        ? `新增 ${evaluation.newResultCount}`
+                        : '暂无新增'}
+                  </span>
                   {evaluation.newSourceRefs.slice(0, 3).map((sourceRef) => (
                     <span key={`${evaluation.subscription.id}-${sourceRef}`}>{sourceRef}</span>
                   ))}
@@ -314,6 +354,33 @@ export function SignalHubSearchView({
                       标记已读
                     </button>
                   )}
+                  {evaluation.status === 'paused' ? (
+                    <button
+                      aria-label={`恢复 ${evaluation.subscription.title} 搜索提醒`}
+                      className="ghost-action compact-action"
+                      onClick={() => handleResumeSearchSubscription(evaluation)}
+                      type="button"
+                    >
+                      恢复
+                    </button>
+                  ) : (
+                    <button
+                      aria-label={`暂停 ${evaluation.subscription.title} 搜索提醒`}
+                      className="ghost-action compact-action"
+                      onClick={() => handlePauseSearchSubscription(evaluation)}
+                      type="button"
+                    >
+                      暂停
+                    </button>
+                  )}
+                  <button
+                    aria-label={`取消 ${evaluation.subscription.title} 搜索订阅`}
+                    className="ghost-action compact-action"
+                    onClick={() => handleDeleteSearchSubscription(evaluation)}
+                    type="button"
+                  >
+                    取消
+                  </button>
                 </div>
               </article>
             ))}

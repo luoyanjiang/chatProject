@@ -1,12 +1,15 @@
 import { searchSignalHub, type SignalHubSearchRecord } from './signalHubSearch';
 
-export type SignalHubSearchSubscriptionStatus = 'empty' | 'new_results' | 'steady';
+export type SignalHubSearchSubscriptionStatus = 'empty' | 'new_results' | 'paused' | 'steady';
+export type SignalHubSearchSubscriptionNotificationStatus = 'active' | 'paused';
 
 export interface SignalHubSearchSubscription {
   createdAt: string;
   id: string;
   lastSeenResultCount: number;
   lastSeenSourceRefs: string[];
+  notificationStatus?: SignalHubSearchSubscriptionNotificationStatus;
+  pausedAt?: string;
   query: string;
   title: string;
 }
@@ -51,6 +54,7 @@ export function buildSignalHubSearchSubscription({
     id: `search-subscription-${slugifyQuery(trimmedQuery)}-${compactTimestamp(now)}`,
     lastSeenResultCount: results.length,
     lastSeenSourceRefs: sourceRefs,
+    notificationStatus: 'active',
     query: trimmedQuery,
     title: title?.trim() || trimmedQuery,
   };
@@ -68,8 +72,14 @@ export function evaluateSignalHubSearchSubscriptions({
     const currentSourceRefs = sourceRefsFromResults(currentResults);
     const seenSourceRefs = new Set(subscription.lastSeenSourceRefs);
     const newSourceRefs = currentSourceRefs.filter((sourceRef) => !seenSourceRefs.has(sourceRef));
-    const status =
-      currentResults.length === 0 ? 'empty' : newSourceRefs.length > 0 ? 'new_results' : 'steady';
+    const isPaused = subscription.notificationStatus === 'paused';
+    const status = isPaused
+      ? 'paused'
+      : currentResults.length === 0
+        ? 'empty'
+        : newSourceRefs.length > 0
+          ? 'new_results'
+          : 'steady';
 
     return {
       currentResultCount: currentResults.length,
@@ -81,6 +91,8 @@ export function evaluateSignalHubSearchSubscriptions({
       summary:
         status === 'new_results'
           ? `${subscription.title} 有 ${newSourceRefs.length} 条新结果`
+          : status === 'paused'
+            ? `${subscription.title} 已暂停提醒`
           : `${subscription.title} 暂无新结果`,
     };
   });
@@ -108,4 +120,56 @@ export function markSignalHubSearchSubscriptionSeen({
         }
       : subscription,
   );
+}
+
+export function pauseSignalHubSearchSubscription({
+  now,
+  subscriptionId,
+  subscriptions,
+}: {
+  now: string;
+  subscriptionId: string;
+  subscriptions: SignalHubSearchSubscription[];
+}): SignalHubSearchSubscription[] {
+  return subscriptions.map((subscription) =>
+    subscription.id === subscriptionId
+      ? {
+          ...subscription,
+          notificationStatus: 'paused',
+          pausedAt: now,
+        }
+      : subscription,
+  );
+}
+
+export function resumeSignalHubSearchSubscription({
+  subscriptionId,
+  subscriptions,
+}: {
+  subscriptionId: string;
+  subscriptions: SignalHubSearchSubscription[];
+}): SignalHubSearchSubscription[] {
+  return subscriptions.map((subscription) => {
+    if (subscription.id !== subscriptionId) {
+      return subscription;
+    }
+
+    const nextSubscription: SignalHubSearchSubscription = {
+      ...subscription,
+      notificationStatus: 'active',
+    };
+
+    delete nextSubscription.pausedAt;
+    return nextSubscription;
+  });
+}
+
+export function deleteSignalHubSearchSubscription({
+  subscriptionId,
+  subscriptions,
+}: {
+  subscriptionId: string;
+  subscriptions: SignalHubSearchSubscription[];
+}): SignalHubSearchSubscription[] {
+  return subscriptions.filter((subscription) => subscription.id !== subscriptionId);
 }
