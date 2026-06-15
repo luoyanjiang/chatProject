@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignalHubInboxView, type SignalHubInboxItem } from './SignalHubInboxView';
 
@@ -141,6 +142,19 @@ describe('SignalHubInboxView', () => {
         summary: 'List 条目需要更新。',
         title: 'List 条目需要处理',
       },
+      {
+        actionLabel: '打开搜索',
+        channelLabel: 'Sales',
+        createdAt: '2026-06-15T09:05:00.000Z',
+        id: 'inbox-search-subscription-roi',
+        kind: 'search_subscription_result',
+        priority: 'P1',
+        requiresAction: true,
+        sourceLabel: '搜索订阅',
+        sourceRefs: ['search-subscription:roi', 'opportunity:opp-budget-roi'],
+        summary: 'ROI 预算风险 有 1 条新结果。',
+        title: '搜索订阅有新结果',
+      },
     ];
 
     render(
@@ -155,10 +169,71 @@ describe('SignalHubInboxView', () => {
 
     const coreQueue = screen.getByRole('region', { name: '核心待处理队列' });
     expect(within(coreQueue).getByText('Activity Queue')).toBeTruthy();
-    expect(within(coreQueue).getByText('4')).toBeTruthy();
+    expect(within(coreQueue).getByText('5')).toBeTruthy();
     expect(within(coreQueue).getByText('提及我')).toBeTruthy();
     expect(within(coreQueue).getByText('线程回复')).toBeTruthy();
     expect(within(coreQueue).getByText('Workflow 审批')).toBeTruthy();
     expect(within(coreQueue).getByText('Agent 请求')).toBeTruthy();
+    expect(within(coreQueue).getByText('搜索订阅')).toBeTruthy();
+    expect(screen.getByText('搜索订阅有新结果')).toBeTruthy();
+    expect(screen.getByText('opportunity:opp-budget-roi')).toBeTruthy();
+  });
+
+  it('filters search subscription inbox items separately from system approvals', async () => {
+    const onFilterChange = vi.fn();
+    const onMarkHandled = vi.fn();
+    const items: SignalHubInboxItem[] = [
+      {
+        actionLabel: '审批',
+        channelLabel: 'Ops',
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'system-approval-1',
+        kind: 'system',
+        priority: 'P1',
+        requiresAction: true,
+        sourceLabel: '系统审批',
+        summary: '需要管理员确认。',
+        title: '系统审批待处理',
+      },
+      {
+        actionLabel: '打开搜索',
+        channelLabel: 'Sales',
+        createdAt: '2026-06-15T09:05:00.000Z',
+        id: 'inbox-search-subscription-roi',
+        kind: 'search_subscription_result',
+        priority: 'P1',
+        requiresAction: true,
+        sourceLabel: '搜索订阅',
+        sourceRefs: ['search-subscription:roi'],
+        summary: 'ROI 有 1 条新结果。',
+        title: '搜索订阅有新结果',
+      },
+    ];
+
+    const { rerender } = render(
+      <SignalHubInboxView
+        activeFilter="all"
+        handledItemIds={[]}
+        items={items}
+        onFilterChange={onFilterChange}
+        onMarkHandled={onMarkHandled}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索订阅' }));
+    expect(onFilterChange).toHaveBeenCalledWith('search_subscriptions');
+
+    rerender(
+      <SignalHubInboxView
+        activeFilter="search_subscriptions"
+        handledItemIds={[]}
+        items={items}
+        onFilterChange={onFilterChange}
+        onMarkHandled={onMarkHandled}
+      />,
+    );
+
+    expect(screen.getByText('搜索订阅有新结果')).toBeTruthy();
+    expect(screen.queryByText('系统审批待处理')).toBeNull();
   });
 });

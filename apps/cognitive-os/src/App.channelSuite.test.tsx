@@ -233,6 +233,34 @@ describe('App channel collaboration suite', () => {
     expect(within(citations).getByText('opportunity:opp-budget-roi')).toBeTruthy();
   });
 
+  it('routes saved search subscription new results into the inbox activity queue', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
+    await userEvent.click(within(searchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
+    expect(await within(searchWorkspace).findByText('已订阅 ROI')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '新增 ROI 预算证明材料，客户 champion 已确认可转述。');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(
+      await screen.findByRole('article', {
+        name: '频道消息：新增 ROI 预算证明材料，客户 champion 已确认可转述。',
+      }),
+    ).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+    const activityQueue = within(inbox).getByRole('region', { name: '核心待处理队列' });
+    expect(within(activityQueue).getByText('搜索订阅')).toBeTruthy();
+    expect(await within(inbox).findByText('搜索订阅有新结果')).toBeTruthy();
+    expect(within(inbox).getByText(/ROI 有 1 条新结果/)).toBeTruthy();
+    expect(within(inbox).getByText(/message:message-channel-sales-/)).toBeTruthy();
+  });
+
   it('adds channel message attachments and indexes them in SignalHub search', async () => {
     await renderChannelSuiteShell();
 

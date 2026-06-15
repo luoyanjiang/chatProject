@@ -87,6 +87,8 @@ interface SignalHubSearchViewProps {
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
   onOpenContextHub?: (result: SignalHubSearchRecord) => void;
   onRequestAgentAnalysisFromResult?: (result: SignalHubSearchRecord) => boolean;
+  onSavedSearchSubscriptionsChange?: (subscriptions: SignalHubSearchSubscription[]) => void;
+  savedSearchSubscriptions?: SignalHubSearchSubscription[];
 }
 
 const isContextSearchResult = (result: SignalHubSearchRecord) =>
@@ -106,22 +108,25 @@ export function SignalHubSearchView({
   onInsertResultToDocument,
   onOpenContextHub,
   onRequestAgentAnalysisFromResult,
+  onSavedSearchSubscriptionsChange,
+  savedSearchSubscriptions,
 }: SignalHubSearchViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [answer, setAnswer] = useState<SignalHubSearchAnswer | undefined>();
   const [actionStatuses, setActionStatuses] = useState<SignalHubSearchActionStatus[]>([]);
   const [savedSearchStatus, setSavedSearchStatus] = useState('');
-  const [savedSearchSubscriptions, setSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>(
+  const [localSavedSearchSubscriptions, setLocalSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>(
     initialSavedSearchSubscriptions,
   );
+  const effectiveSavedSearchSubscriptions = savedSearchSubscriptions ?? localSavedSearchSubscriptions;
   const results = useMemo(() => searchSignalHub(index, query), [index, query]);
   const subscriptionEvaluations = useMemo(
     () =>
       evaluateSignalHubSearchSubscriptions({
         index,
-        subscriptions: savedSearchSubscriptions,
+        subscriptions: effectiveSavedSearchSubscriptions,
       }),
-    [index, savedSearchSubscriptions],
+    [effectiveSavedSearchSubscriptions, index],
   );
   const groupedResults = useMemo(
     () =>
@@ -146,17 +151,26 @@ export function SignalHubSearchView({
     setAnswer(buildSignalHubSearchAnswer({ query: trimmedQuery, results }));
   };
 
+  const applySavedSearchSubscriptions = (nextSubscriptions: SignalHubSearchSubscription[]) => {
+    if (savedSearchSubscriptions === undefined) {
+      setLocalSavedSearchSubscriptions(nextSubscriptions);
+    }
+
+    onSavedSearchSubscriptionsChange?.(nextSubscriptions);
+  };
+
   const handleSaveSearchSubscription = () => {
     const nextSubscription = buildSignalHubSearchSubscription({
       now,
       query: trimmedQuery,
       results,
     });
-
-    setSavedSearchSubscriptions((current) => [
+    const nextSubscriptions = [
       nextSubscription,
-      ...current.filter((subscription) => subscription.query !== nextSubscription.query),
-    ]);
+      ...effectiveSavedSearchSubscriptions.filter((subscription) => subscription.query !== nextSubscription.query),
+    ];
+
+    applySavedSearchSubscriptions(nextSubscriptions);
     setSavedSearchStatus(`已订阅 ${nextSubscription.title}`);
   };
 
