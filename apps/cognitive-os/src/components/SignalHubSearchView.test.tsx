@@ -62,6 +62,12 @@ describe('SignalHubSearchView', () => {
     expect(within(grounding).getByText('仅基于当前用户可见频道与工具记录生成，不引用不可见频道内容。')).toBeTruthy();
     expect(within(grounding).getByText('按搜索分数和更新时间选择前 5 条可见结果。')).toBeTruthy();
 
+    const trace = within(answer).getByRole('region', { name: '回答生成 Trace' });
+    expect(within(trace).getByText('候选记录')).toBeTruthy();
+    expect(within(trace).getByText('2')).toBeTruthy();
+    expect(within(trace).getByText('已引用 2')).toBeTruthy();
+    expect(within(trace).getByText('未引用 0')).toBeTruthy();
+
     const messageCitation = within(citations).getByRole('article', { name: '引用：message:message-sales-2' });
     expect(within(messageCitation).getByText('销售负责人 · ROI 证明不足')).toBeTruthy();
     expect(within(messageCitation).getByText('预算审批阻塞更接近 ROI 证明不足，需要补齐客户案例。')).toBeTruthy();

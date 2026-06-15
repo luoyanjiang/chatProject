@@ -75,11 +75,29 @@ export interface SignalHubSearchAnswerSourceCoverage {
   total: number;
 }
 
+export interface SignalHubSearchAnswerCitationQuality {
+  citationsWithMatchReasons: number;
+  citationsWithPermissionScope: number;
+  omittedCandidateCount: number;
+  selectedCount: number;
+}
+
+export interface SignalHubSearchAnswerTrace {
+  candidateCount: number;
+  citationQuality: SignalHubSearchAnswerCitationQuality;
+  omittedCandidateSourceRefs: string[];
+  query: string;
+  selectedCitationSourceRefs: string[];
+  selectionPolicy: string;
+  visiblePermissionScope: string[];
+}
+
 export interface SignalHubSearchAnswer {
   citations: SignalHubSearchAnswerCitation[];
   grounding: SignalHubSearchAnswerGrounding;
   sourceCoverage: SignalHubSearchAnswerSourceCoverage;
   summary: string;
+  trace: SignalHubSearchAnswerTrace;
 }
 
 export interface SignalHubSearchOptions {
@@ -497,6 +515,33 @@ const buildAnswerGrounding = ({
     unresolvedGaps: buildAnswerUnresolvedGaps(sourceCoverage),
   };
 };
+
+const buildAnswerTrace = ({
+  citations,
+  grounding,
+  query,
+  results,
+  sourceCoverage,
+}: {
+  citations: SignalHubSearchAnswerCitation[];
+  grounding: SignalHubSearchAnswerGrounding;
+  query: string;
+  results: SignalHubSearchRecord[];
+  sourceCoverage: SignalHubSearchAnswerSourceCoverage;
+}): SignalHubSearchAnswerTrace => ({
+  candidateCount: results.length,
+  citationQuality: {
+    citationsWithMatchReasons: citations.filter((citation) => citation.matchReasons.length > 0).length,
+    citationsWithPermissionScope: citations.filter((citation) => (citation.permissionScope ?? []).length > 0).length,
+    omittedCandidateCount: Math.max(results.length - citations.length, 0),
+    selectedCount: citations.length,
+  },
+  omittedCandidateSourceRefs: uniqueStrings(results.slice(citations.length).map((result) => result.sourceRef)),
+  query,
+  selectedCitationSourceRefs: citations.map((citation) => citation.sourceRef),
+  selectionPolicy: grounding.selectionPolicy,
+  visiblePermissionScope: sourceCoverage.permissionScope,
+});
 
 export function buildSignalHubSearchIndex(
   snapshot: CognitiveOsSnapshot,
@@ -1206,6 +1251,13 @@ export function buildSignalHubSearchAnswer({
   const citations = results.slice(0, 5).map((result, index) => buildAnswerCitation(result, query, index));
   const sourceCoverage = buildAnswerSourceCoverage(citations);
   const grounding = buildAnswerGrounding({ citations, query, sourceCoverage });
+  const trace = buildAnswerTrace({
+    citations,
+    grounding,
+    query,
+    results,
+    sourceCoverage,
+  });
 
   if (citations.length > 0) {
     const lead = results[0];
@@ -1231,6 +1283,7 @@ export function buildSignalHubSearchAnswer({
         supporting ? `可继续查看 ${supporting}` : undefined,
         sourceCoverageSummary,
       ),
+      trace,
     };
   }
 
@@ -1239,5 +1292,6 @@ export function buildSignalHubSearchAnswer({
     grounding,
     sourceCoverage,
     summary: `没有找到与 ${query} 相关的可见记录。`,
+    trace,
   };
 }
