@@ -6,6 +6,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const captureConsoleErrors = () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  return {
+    consoleError,
+    messages: () => consoleError.mock.calls.map((call) => call.map(String).join(' ')),
+  };
+};
+
 describe('App Idea discussion', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -15,6 +24,7 @@ describe('App Idea discussion', () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     window.localStorage.clear();
   });
@@ -59,6 +69,7 @@ describe('App Idea discussion', () => {
   });
 
   it('extracts an Idea discussion message into structured evidence, assumptions, counter evidence, and risks', async () => {
+    const consoleErrors = captureConsoleErrors();
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
     window.localStorage.setItem(
@@ -164,5 +175,6 @@ describe('App Idea discussion', () => {
     expect(within(validationSections).getByText('预算委员会行业样本已出现三次明确需求')).toBeTruthy();
     expect(within(validationSections).getByRole('heading', { name: '风险' })).toBeTruthy();
     expect(within(validationSections).getByText('风险：预算委员会行业样本已出现三次明确需求')).toBeTruthy();
+    expect(consoleErrors.messages().filter((message) => message.includes('Encountered two children with the same key'))).toEqual([]);
   });
 });

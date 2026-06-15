@@ -45,6 +45,16 @@ const suiteMessage: ChannelMessage = {
 };
 
 const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+const captureConsoleErrors = () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  return {
+    consoleError,
+    messages: () => consoleError.mock.calls.map((call) => call.map(String).join(' ')),
+  };
+};
+const messagesMatching = (messages: string[], pattern: string) =>
+  messages.filter((message) => message.includes(pattern));
 
 const buildWorkflowGenerationAuditEvents = (): AuditEvent[] => [
   {
@@ -182,6 +192,7 @@ describe('App channel collaboration suite', () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     window.localStorage.clear();
@@ -3577,6 +3588,8 @@ describe('App channel collaboration suite', () => {
   });
 
   it('creates typed document blocks from the slash menu', async () => {
+    const consoleErrors = captureConsoleErrors();
+
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -3675,6 +3688,7 @@ describe('App channel collaboration suite', () => {
         saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 | <br> |')),
       ).toBe(true);
     });
+    expect(messagesMatching(consoleErrors.messages(), 'not wrapped in act')).toEqual([]);
   });
 
   it('opens a single role agent chat from the secondary agent menu before producing content', async () => {
@@ -4658,6 +4672,8 @@ describe('App channel collaboration suite', () => {
   });
 
   it('supports range, row, column selection, color choices, and real table filtering', async () => {
+    const consoleErrors = captureConsoleErrors();
+
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -4762,6 +4778,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '清空筛选：表格' }));
     expect(filterInput.value).toBe('');
     expect(within(tableBlock).getAllByDisplayValue('一月').length).toBeGreaterThan(0);
+    expect(messagesMatching(consoleErrors.messages(), 'not wrapped in act')).toEqual([]);
   });
 
   it('keeps the document insert row lightweight and accepts direct text input', async () => {
@@ -5665,6 +5682,7 @@ describe('App channel collaboration suite', () => {
   });
 
   it('adds the next Lists row when Enter is pressed in a name cell', async () => {
+    const consoleErrors = captureConsoleErrors();
     const messageBubble = await renderChannelSuiteApp();
 
     await addMessageToChannelList(messageBubble);
@@ -5689,6 +5707,7 @@ describe('App channel collaboration suite', () => {
 
     expect(within(table).getByRole('textbox', { name: '编辑名称：第一条连续录入' })).toBeTruthy();
     expect(within(table).getByRole('textbox', { name: '编辑名称：第二条连续录入' })).toBeTruthy();
+    expect(messagesMatching(consoleErrors.messages(), 'not wrapped in act')).toEqual([]);
   });
 
   it('deletes Lists rows from a row menu after confirmation', async () => {
