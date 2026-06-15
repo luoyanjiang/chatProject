@@ -875,6 +875,7 @@ export interface CognitiveOsBackendCommandApi {
     channelId: string,
     input: {
       actorId: string;
+      executionPermissions?: ChannelWorkflowDraft['executionPermissions'];
       schedule?: ChannelWorkflowScheduleConfig;
       scope?: ChannelWorkflowDraft['scope'];
       sourceRefs?: string[];
@@ -895,6 +896,7 @@ export interface CognitiveOsBackendCommandApi {
     input: {
       actorId: string;
       failureReason?: string;
+      inputVariables?: Record<string, unknown>;
       status?: ChannelWorkflowRunStatus;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;

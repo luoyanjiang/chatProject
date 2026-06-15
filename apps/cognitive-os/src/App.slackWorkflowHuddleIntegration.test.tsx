@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
-import type { ChannelWorkflowDraft } from './domain/types';
+import type { ChannelWorkflowDraft, ChannelWorkflowStepDetail } from './domain/types';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -434,6 +434,67 @@ describe('App Slack workflow builder and huddle integration', () => {
       trigger: 'Webhook 传入',
     });
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
+  }, 10000);
+
+  it('saves Workflow Builder execution permissions for drafts and individual steps', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:00:00.000Z');
+    const onSaveDraft = vi.fn(
+      async (draft: {
+        executionPermissions?: ChannelWorkflowDraft['executionPermissions'];
+        stepDetails?: ChannelWorkflowStepDetail[];
+      }) => {
+        void draft;
+      },
+    );
+    const { SlackWorkflowBuilderWorkspace } = await import('./components/SlackWorkflowBuilderWorkspace');
+
+    render(
+      <SlackWorkflowBuilderWorkspace
+        activeCanvasCount={1}
+        activeListCount={1}
+        channelId="channel-sales"
+        channelMembers={snapshot.channelMembers}
+        channelName="B2C"
+        currentActorId="member-sales-owner"
+        onSaveDraft={onSaveDraft}
+      />,
+    );
+
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    const workflowExecutionPermissions = within(builderWorkspace).getByRole('group', {
+      name: '工作流执行权限',
+    });
+
+    await userEvent.click(within(workflowExecutionPermissions).getByRole('button', { name: /客户成功/ }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), '执行权限测试');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+
+    const stepExecutionPermissions = within(builderWorkspace).getByRole('group', { name: '步骤执行权限' });
+    await userEvent.click(within(stepExecutionPermissions).getByRole('button', { name: '产品经理' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalledTimes(1));
+    expect(onSaveDraft.mock.calls[0][0]).toMatchObject({
+      executionPermissions: {
+        allowedActorIds: ['member-cs'],
+      },
+      stepDetails: [
+        {
+          config: {
+            executionPermissions: {
+              allowedActorIds: ['member-product'],
+            },
+            message: '执行权限测试',
+          },
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+    });
   }, 10000);
 
   it('generates a workflow candidate from natural language and applies it to the builder before saving', async () => {

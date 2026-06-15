@@ -478,6 +478,30 @@ const parseWorkflowReadChannelIds = (value: string) =>
     ),
   );
 
+const activeHumanWorkflowMembers = (members: ChannelMember[]) =>
+  members.filter(
+    (member) =>
+      member.kind === 'human' &&
+      member.invitationStatus !== 'pending' &&
+      member.invitationStatus !== 'rejected' &&
+      member.invitationStatus !== 'expired',
+  );
+
+const toggleWorkflowActorId = (actorIds: string[], actorId: string) =>
+  actorIds.includes(actorId) ? actorIds.filter((item) => item !== actorId) : [...actorIds, actorId];
+
+const workflowExecutionPermissionsFromActorIds = (actorIds: string[]) =>
+  actorIds.length > 0 ? { allowedActorIds: actorIds } : undefined;
+
+const workflowStepExecutionActorIdsFromDetails = (stepDetails: ChannelWorkflowStepDetail[]) =>
+  Object.fromEntries(
+    stepDetails.flatMap((step) =>
+      step.config.executionPermissions?.allowedActorIds.length
+        ? [[step.id, step.config.executionPermissions.allowedActorIds]]
+        : [],
+    ),
+  );
+
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
@@ -531,6 +555,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   ) => Promise<void> | void;
   onSaveDraft?: (draft: {
     status?: ChannelWorkflowDraft['status'];
+    executionPermissions?: ChannelWorkflowDraft['executionPermissions'];
     schedule?: ChannelWorkflowScheduleConfig;
     scope?: ChannelWorkflowScope;
     sourceRefs?: string[];
@@ -571,6 +596,10 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowBuilderReadChannelIdsDraft, setWorkflowBuilderReadChannelIdsDraft] = useState('');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
+  const [workflowBuilderExecutionActorIds, setWorkflowBuilderExecutionActorIds] = useState<string[]>([]);
+  const [workflowBuilderStepExecutionActorIds, setWorkflowBuilderStepExecutionActorIds] = useState<
+    Record<string, string[]>
+  >({});
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
   const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
@@ -618,6 +647,7 @@ export function SlackWorkflowBuilderWorkspace({
     useState<WorkflowGenerationCandidatePreview | null>(null);
   const [workflowGenerationStatus, setWorkflowGenerationStatus] = useState('');
   const latestWorkflowDraft = workflowDrafts[0];
+  const workflowHumanMembers = activeHumanWorkflowMembers(channelMembers);
   const filteredWorkflowRuns =
     workflowActivityFilter === 'all'
       ? workflowRuns
@@ -999,6 +1029,53 @@ export function SlackWorkflowBuilderWorkspace({
   const getWorkflowDraftSchedulePayload = () =>
     selectedWorkflowBuilderTrigger === '按时间表' && workflowScheduleConfig ? { schedule: workflowScheduleConfig } : {};
 
+  const getWorkflowDraftExecutionPermissionsPayload = () => {
+    const executionPermissions = workflowExecutionPermissionsFromActorIds(workflowBuilderExecutionActorIds);
+
+    return executionPermissions ? { executionPermissions } : {};
+  };
+
+  const getWorkflowStepExecutionActorIds = (step: ChannelWorkflowStepDetail) =>
+    workflowBuilderStepExecutionActorIds[step.id] ?? step.config.executionPermissions?.allowedActorIds ?? [];
+
+  const getWorkflowBuilderStepDetailsPayload = () =>
+    workflowBuilderStepDetails.map((step) => {
+      const allowedActorIds = getWorkflowStepExecutionActorIds(step);
+      const config = { ...step.config };
+
+      delete config.executionPermissions;
+
+      return {
+        ...step,
+        config: {
+          ...config,
+          ...(allowedActorIds.length > 0
+            ? {
+                executionPermissions: {
+                  allowedActorIds,
+                },
+              }
+            : {}),
+        },
+      };
+    });
+
+  const getWorkflowActorNames = (actorIds: string[]) =>
+    actorIds
+      .flatMap((actorId) => workflowHumanMembers.find((member) => member.id === actorId)?.name ?? [])
+      .join('、');
+
+  const handleToggleWorkflowExecutionActor = (actorId: string) => {
+    setWorkflowBuilderExecutionActorIds((current) => toggleWorkflowActorId(current, actorId));
+  };
+
+  const handleToggleWorkflowStepExecutionActor = (stepId: string, actorId: string) => {
+    setWorkflowBuilderStepExecutionActorIds((current) => ({
+      ...current,
+      [stepId]: toggleWorkflowActorId(current[stepId] ?? [], actorId),
+    }));
+  };
+
   const getWorkflowDraftScopePayload = (): ChannelWorkflowScope => {
     const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
 
@@ -1342,11 +1419,12 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在保存草稿...');
     Promise.resolve(
       onSaveDraft?.({
+        ...getWorkflowDraftExecutionPermissionsPayload(),
         ...getWorkflowDraftSchedulePayload(),
         ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
         scope: getWorkflowDraftScopePayload(),
         status: 'draft',
-        stepDetails: workflowBuilderStepDetails,
+        stepDetails: getWorkflowBuilderStepDetailsPayload(),
         steps: workflowBuilderSteps,
         title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
@@ -1360,11 +1438,12 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在提交发布审核...');
     Promise.resolve(
       onSaveDraft?.({
+        ...getWorkflowDraftExecutionPermissionsPayload(),
         ...getWorkflowDraftSchedulePayload(),
         ...(workflowBuilderSourceRefs.length > 0 ? { sourceRefs: workflowBuilderSourceRefs } : {}),
         scope: getWorkflowDraftScopePayload(),
         status: 'published',
-        stepDetails: workflowBuilderStepDetails,
+        stepDetails: getWorkflowBuilderStepDetailsPayload(),
         steps: workflowBuilderSteps,
         title: workflowBuilderTitle.trim() || undefined,
         trigger: selectedWorkflowBuilderTrigger,
@@ -1381,6 +1460,7 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus(`正在禁用 ${draft.title}...`);
     Promise.resolve(
       onSaveDraft?.({
+        ...(draft.executionPermissions ? { executionPermissions: draft.executionPermissions } : {}),
         ...(draft.schedule ? { schedule: draft.schedule } : {}),
         ...(draft.scope ? { scope: draft.scope } : {}),
         sourceRefs: draft.sourceRefs,
@@ -1436,6 +1516,9 @@ export function SlackWorkflowBuilderWorkspace({
     setSelectedWorkflowBuilderTrigger(workflowGenerationCandidate.trigger);
     setWorkflowBuilderSteps(workflowGenerationCandidate.steps);
     setWorkflowBuilderStepDetails(workflowGenerationCandidate.stepDetails ?? []);
+    setWorkflowBuilderStepExecutionActorIds(
+      workflowStepExecutionActorIdsFromDetails(workflowGenerationCandidate.stepDetails ?? []),
+    );
     setWorkflowBuilderSourceRefs(workflowGenerationCandidate.sourceRefs);
     setWorkflowScheduleConfig(workflowGenerationCandidate.schedule);
     setWorkflowBuilderSaveStatus('候选草稿已应用，可继续编辑后保存。');
@@ -3364,6 +3447,29 @@ export function SlackWorkflowBuilderWorkspace({
                     ? '公开跨频道，等待超级管理员审批'
                     : '当前频道，等待频道管理员审批'}
               </p>
+              <div className="workflow-execution-permission-block" aria-label="工作流执行权限" role="group">
+                <div className="workflow-execution-permission-heading">
+                  <strong>执行权限</strong>
+                  <small>
+                    {workflowBuilderExecutionActorIds.length > 0
+                      ? getWorkflowActorNames(workflowBuilderExecutionActorIds)
+                      : '分享范围内成员'}
+                  </small>
+                </div>
+                <div className="workflow-execution-member-grid">
+                  {workflowHumanMembers.map((member) => (
+                    <button
+                      className={workflowBuilderExecutionActorIds.includes(member.id) ? 'active' : undefined}
+                      key={member.id}
+                      onClick={() => handleToggleWorkflowExecutionActor(member.id)}
+                      type="button"
+                    >
+                      <strong>{member.name}</strong>
+                      <small>{member.role}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
               {workflowBuilderScopeKind === 'personal' ? (
                 <label className="slack-workflow-form-field">
                   <span>只读频道</span>
@@ -3418,6 +3524,38 @@ export function SlackWorkflowBuilderWorkspace({
                   </li>
                 ))}
               </ol>
+              {workflowBuilderStepDetails.length > 0 ? (
+                <div className="workflow-step-execution-permissions" aria-label="步骤执行权限" role="group">
+                  {workflowBuilderStepDetails.map((step) => {
+                    const stepActorIds = getWorkflowStepExecutionActorIds(step);
+
+                    return (
+                      <article key={step.id}>
+                        <div className="workflow-execution-permission-heading">
+                          <strong>{step.label} 权限</strong>
+                          <small>
+                            {stepActorIds.length > 0
+                              ? getWorkflowActorNames(stepActorIds)
+                              : '继承工作流执行权限'}
+                          </small>
+                        </div>
+                        <div className="workflow-execution-member-grid compact">
+                          {workflowHumanMembers.map((member) => (
+                            <button
+                              className={stepActorIds.includes(member.id) ? 'active' : undefined}
+                              key={`${step.id}-${member.id}`}
+                              onClick={() => handleToggleWorkflowStepExecutionActor(step.id, member.id)}
+                              type="button"
+                            >
+                              <strong>{member.name}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : null}
               {workflowNestedBranchGraphs.length > 0 ? (
                 <div className="slack-workflow-branch-graph" aria-label="嵌套分支图">
                   <span>嵌套分支图</span>

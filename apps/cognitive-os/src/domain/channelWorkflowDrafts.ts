@@ -8,6 +8,7 @@ import type {
   ChannelWorkflowFormResponse,
   ChannelWorkflowContextScope,
   ChannelWorkflowConditionBranchPath,
+  ChannelWorkflowExecutionPermissions,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
@@ -217,6 +218,18 @@ const toStringArray = (value: unknown) =>
 
 const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
+const normalizeWorkflowExecutionPermissions = (
+  value: unknown,
+): ChannelWorkflowExecutionPermissions | undefined => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const allowedActorIds = toStringArray((value as { allowedActorIds?: unknown }).allowedActorIds);
+
+  return allowedActorIds.length > 0 ? { allowedActorIds } : undefined;
+};
+
 const personalWorkflowChannelRef = (actorId: string) => `personal-channel:${actorId}`;
 
 const normalizeWorkflowScopeKind = (scope: unknown): ChannelWorkflowScopeKind => {
@@ -417,6 +430,13 @@ export interface ChannelWorkflowManagerDecision {
   requiredRoleLabel: string;
 }
 
+export interface ChannelWorkflowExecutionDecision {
+  allowed: boolean;
+  deniedStepId?: string;
+  reason: string;
+  requiredActorIds?: string[];
+}
+
 const findWorkflowOwnerMember = ({
   channelMembers,
   draft,
@@ -470,6 +490,150 @@ const isWorkflowChannelAdminActor = ({
       member.isAdmin &&
       isSameWorkflowHumanActor(actor, member),
   );
+
+const workflowExecutionScopeChannelIds = (
+  draft: Pick<ChannelWorkflowDraft, 'channelId' | 'scope'>,
+) => (draft.scope?.channelIds.length ? draft.scope.channelIds : [draft.channelId]);
+
+const isWorkflowExecutionWorkspaceMember = ({
+  actor,
+  channelMembers,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+}) =>
+  channelMembers.some(
+    (member) =>
+      isActiveChannelMember(member) &&
+      member.kind === 'human' &&
+      isSameWorkflowHumanActor(actor, member),
+  );
+
+const isWorkflowExecutionScopeMember = ({
+  actor,
+  channelMembers,
+  draft,
+}: {
+  actor: ChannelMember;
+  channelMembers: ChannelMember[];
+  draft: Pick<ChannelWorkflowDraft, 'actorId' | 'channelId' | 'scope'>;
+}) => {
+  if (draft.scope?.kind === 'personal') {
+    return isWorkflowOwnerActor({ actor, channelMembers, draft });
+  }
+
+  if (draft.scope?.kind === 'public') {
+    return isWorkflowExecutionWorkspaceMember({ actor, channelMembers });
+  }
+
+  const channelIds = workflowExecutionScopeChannelIds(draft);
+
+  return channelMembers.some(
+    (member) =>
+      channelIds.includes(member.channelId) &&
+      isActiveChannelMember(member) &&
+      member.kind === 'human' &&
+      isSameWorkflowHumanActor(actor, member),
+  );
+};
+
+const isWorkflowExecutionActorAllowedByList = ({
+  actor,
+  allowedActorIds,
+  channelMembers,
+}: {
+  actor: ChannelMember;
+  allowedActorIds: string[];
+  channelMembers: ChannelMember[];
+}) =>
+  allowedActorIds.some((allowedActorId) => {
+    if (actor.id === allowedActorId) {
+      return true;
+    }
+
+    const allowedMember = channelMembers.find((member) => member.id === allowedActorId);
+
+    return allowedMember ? isSameWorkflowHumanActor(actor, allowedMember) : false;
+  });
+
+export function buildChannelWorkflowExecutionDecision({
+  actor,
+  channelMembers,
+  draft,
+}: {
+  actor?: ChannelMember;
+  channelMembers: ChannelMember[];
+  draft: Pick<
+    ChannelWorkflowDraft,
+    'actorId' | 'channelId' | 'executionPermissions' | 'id' | 'scope' | 'status' | 'stepDetails'
+  >;
+}): ChannelWorkflowExecutionDecision {
+  if (!actor || actor.kind !== 'human' || !isActiveChannelMember(actor)) {
+    return {
+      allowed: false,
+      reason: '当前操作者不能执行此工作流。',
+    };
+  }
+
+  if (!isWorkflowExecutionScopeMember({ actor, channelMembers, draft })) {
+    return {
+      allowed: false,
+      reason:
+        draft.scope?.kind === 'personal'
+          ? '个人工作流只能由创建者执行。'
+          : '当前成员不在工作流作用范围内。',
+    };
+  }
+
+  const draftAllowedActorIds = draft.executionPermissions?.allowedActorIds ?? [];
+
+  if (
+    draftAllowedActorIds.length > 0 &&
+    !isWorkflowExecutionActorAllowedByList({
+      actor,
+      allowedActorIds: draftAllowedActorIds,
+      channelMembers,
+    })
+  ) {
+    return {
+      allowed: false,
+      reason: '此工作流只允许指定成员执行。',
+      requiredActorIds: draftAllowedActorIds,
+    };
+  }
+
+  const deniedStep = (draft.stepDetails ?? []).find((step) => {
+    const stepAllowedActorIds = step.config.executionPermissions?.allowedActorIds ?? [];
+
+    return (
+      stepAllowedActorIds.length > 0 &&
+      !isWorkflowExecutionActorAllowedByList({
+        actor,
+        allowedActorIds: stepAllowedActorIds,
+        channelMembers,
+      })
+    );
+  });
+
+  if (deniedStep) {
+    return {
+      allowed: false,
+      deniedStepId: deniedStep.id,
+      reason: `步骤“${deniedStep.label}”只允许指定成员执行。`,
+      requiredActorIds: deniedStep.config.executionPermissions?.allowedActorIds ?? [],
+    };
+  }
+
+  return {
+    allowed: true,
+    reason:
+      draftAllowedActorIds.length > 0
+        ? '当前成员在工作流执行名单内。'
+        : draft.scope?.kind === 'personal'
+          ? '个人工作流创建者可以执行。'
+          : '共享工作流未限制执行人，频道成员可以执行。',
+  };
+}
 
 export function buildChannelWorkflowManagerDecision({
   actor,
@@ -1670,6 +1834,7 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
     const variables = toStringArray(configCandidate.variables);
     const buttons = normalizeWorkflowStepButtons(configCandidate.buttons);
     const form = normalizeWorkflowFormConfig(configCandidate.form);
+    const executionPermissions = normalizeWorkflowExecutionPermissions(configCandidate.executionPermissions);
     const riskLevel = isWorkflowRiskLevel(configCandidate.riskLevel) ? configCandidate.riskLevel : 'L1';
     const isAgentStep = workflowAgentStepDetailTypes.has(candidate.type);
     const sourceRefs = toStringArray(configCandidate.sourceRefs);
@@ -1702,6 +1867,10 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     if (form) {
       config.form = form;
+    }
+
+    if (executionPermissions) {
+      config.executionPermissions = executionPermissions;
     }
 
     if (candidate.type === 'condition_branch' && conditionBranch) {
@@ -1774,6 +1943,7 @@ export function buildChannelWorkflowDraftSave({
   actor,
   channel,
   existingDrafts,
+  executionPermissions,
   now = new Date(0).toISOString(),
   schedule,
   scope,
@@ -1787,6 +1957,7 @@ export function buildChannelWorkflowDraftSave({
   actor: ChannelMember;
   channel: Channel;
   existingDrafts: ChannelWorkflowDraft[];
+  executionPermissions?: unknown;
   now?: string;
   schedule?: ChannelWorkflowScheduleConfig;
   scope?: unknown;
@@ -1803,6 +1974,7 @@ export function buildChannelWorkflowDraftSave({
   const normalizedSchedule =
     normalizedTrigger === '按时间表' ? normalizeChannelWorkflowScheduleConfig(schedule) : undefined;
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
+  const normalizedExecutionPermissions = normalizeWorkflowExecutionPermissions(executionPermissions);
   const formTitles = uniqueStrings(
     normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
   );
@@ -1839,6 +2011,7 @@ export function buildChannelWorkflowDraftSave({
     actorId: actor.id,
     channelId: channel.id,
     createdAt: existingDraft?.createdAt ?? now,
+    ...(normalizedExecutionPermissions ? { executionPermissions: normalizedExecutionPermissions } : {}),
     sourceRefs,
     ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
     scope: normalizedScope,

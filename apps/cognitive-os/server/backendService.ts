@@ -147,6 +147,7 @@ import {
 } from '../src/domain/channelHuddleNotes';
 import {
   buildChannelWorkflowDraftSave,
+  buildChannelWorkflowExecutionDecision,
   buildChannelWorkflowFormResponseMessageContent,
   buildChannelWorkflowManagerDecision,
   buildChannelWorkflowRunRecord,
@@ -10918,6 +10919,7 @@ export function createCognitiveOsBackendService(
       if (channelWorkflowDraftCreateMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actorId?: string;
+          executionPermissions?: unknown;
           schedule?: ChannelWorkflowScheduleConfig;
           scope?: unknown;
           sourceRefs?: unknown;
@@ -11011,6 +11013,7 @@ export function createCognitiveOsBackendService(
           actor,
           channel,
           existingDrafts: snapshot.channelWorkflowDrafts,
+          executionPermissions: body.executionPermissions,
           now: eventTime,
           ...(body.schedule ? { schedule: body.schedule } : {}),
           scope: body.scope,
@@ -11181,6 +11184,23 @@ export function createCognitiveOsBackendService(
 
         if (!actor) {
           return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+        });
+
+        if (!executionDecision.allowed) {
+          return jsonResponse(
+            {
+              deniedStepId: executionDecision.deniedStepId,
+              error: executionDecision.reason,
+              requiredActorIds: executionDecision.requiredActorIds,
+            },
+            403,
+          );
         }
 
         const idempotencyKey =
@@ -11419,6 +11439,23 @@ export function createCognitiveOsBackendService(
 
         if (!actor) {
           return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const executionDecision = buildChannelWorkflowExecutionDecision({
+          actor,
+          channelMembers: snapshot.channelMembers,
+          draft,
+        });
+
+        if (!executionDecision.allowed) {
+          return jsonResponse(
+            {
+              deniedStepId: executionDecision.deniedStepId,
+              error: executionDecision.reason,
+              requiredActorIds: executionDecision.requiredActorIds,
+            },
+            403,
+          );
         }
 
         const requestIdempotencyKey = request.headers.get('idempotency-key')?.trim();

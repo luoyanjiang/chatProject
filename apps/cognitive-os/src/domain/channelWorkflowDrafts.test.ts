@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelWorkflowSchedulePreviewTicks,
   buildChannelWorkflowDraftSave,
+  buildChannelWorkflowExecutionDecision,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   buildChannelWorkflowManagerDecision,
@@ -294,6 +295,99 @@ describe('channel workflow drafts', () => {
     ).toMatchObject({
       allowed: true,
       reason: '创建者可以管理此工作流。',
+    });
+  });
+
+  it('allows shared channel workflows to be executed by channel members by default', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs');
+
+    expect(
+      buildChannelWorkflowExecutionDecision({
+        actor,
+        channelMembers: snapshot.channelMembers,
+        draft: {
+          actorId: 'member-sales-owner',
+          channelId: 'channel-sales',
+          id: 'workflow-shared-sales-digest',
+          scope: {
+            approvalRequired: true,
+            channelIds: ['channel-sales'],
+            kind: 'channel',
+            label: 'B2C业务 频道内工作流',
+            readChannelIds: [],
+            requiredApproverRole: 'channel_admin',
+            visibility: 'channel',
+          },
+          status: 'published',
+          stepDetails: [],
+        },
+      }),
+    ).toMatchObject({
+      allowed: true,
+      reason: '共享工作流未限制执行人，频道成员可以执行。',
+    });
+  });
+
+  it('denies workflow execution when draft-level allowed actors exclude the current member', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs');
+
+    expect(
+      buildChannelWorkflowExecutionDecision({
+        actor,
+        channelMembers: snapshot.channelMembers,
+        draft: {
+          actorId: 'member-sales-owner',
+          channelId: 'channel-sales',
+          executionPermissions: {
+            allowedActorIds: ['member-sales-owner'],
+          },
+          id: 'workflow-restricted-sales-digest',
+          status: 'published',
+          stepDetails: [],
+        },
+      }),
+    ).toMatchObject({
+      allowed: false,
+      reason: '此工作流只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+  });
+
+  it('denies workflow execution when a step-level allowed actor list excludes the current member', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T09:00:00.000Z');
+    const actor = snapshot.channelMembers.find((member) => member.id === 'member-cs');
+
+    expect(
+      buildChannelWorkflowExecutionDecision({
+        actor,
+        channelMembers: snapshot.channelMembers,
+        draft: {
+          actorId: 'member-sales-owner',
+          channelId: 'channel-sales',
+          id: 'workflow-step-restricted-sales-digest',
+          status: 'published',
+          stepDetails: [
+            {
+              config: {
+                executionPermissions: {
+                  allowedActorIds: ['member-sales-owner'],
+                },
+                message: '仅负责人可执行此步骤',
+              },
+              id: 'step-send-manager-only',
+              label: '向频道发送消息',
+              type: 'send_message',
+            },
+          ],
+        },
+      }),
+    ).toMatchObject({
+      allowed: false,
+      deniedStepId: 'step-send-manager-only',
+      reason: '步骤“向频道发送消息”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
     });
   });
 

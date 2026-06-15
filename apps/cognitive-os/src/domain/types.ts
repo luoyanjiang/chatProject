@@ -356,6 +356,10 @@ export interface ChannelWorkflowApprovalState {
   status: ChannelWorkflowApprovalStatus;
 }
 
+export interface ChannelWorkflowExecutionPermissions {
+  allowedActorIds: string[];
+}
+
 export interface ChannelWorkflowDraft {
   id: string;
   channelId: string;
@@ -366,6 +370,7 @@ export interface ChannelWorkflowDraft {
   stepDetails?: ChannelWorkflowStepDetail[];
   scope?: ChannelWorkflowScope;
   approval?: ChannelWorkflowApprovalState;
+  executionPermissions?: ChannelWorkflowExecutionPermissions;
   status: 'draft' | 'published' | 'disabled' | 'archived';
   sourceRefs: string[];
   actorId: string;
@@ -517,6 +522,7 @@ export interface ChannelWorkflowStepConfig {
   conditionBranch?: ChannelWorkflowConditionBranchConfig;
   contextScope?: ChannelWorkflowContextScope;
   evaluation?: ChannelWorkflowEvaluationConfig;
+  executionPermissions?: ChannelWorkflowExecutionPermissions;
   externalAction?: ChannelWorkflowExternalActionConfig;
   form?: ChannelWorkflowFormConfig;
   humanCheckpointRequired?: boolean;

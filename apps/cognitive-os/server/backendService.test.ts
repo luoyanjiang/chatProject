@@ -13620,6 +13620,202 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(generatedMessage);
   });
 
+  it('allows shared Workflow Builder execution by channel members when no execution actors are restricted', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:00:00.000Z');
+    let currentTime = '2026-06-14T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-execution-default': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-execution-default/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '共享工作流由 {{trigger_user}} 运行',
+              variables: ['trigger_user'],
+            },
+            id: 'step-send-shared-execution',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['向频道发送消息'],
+        title: '共享执行默认开放',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string; status: string } }>(draftResponse);
+
+    currentTime = '2026-06-14T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-execution-default/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-cs',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      createdMessages?: ChannelMessage[];
+      run: { actorId: string; status: string };
+    }>(runResponse);
+
+    expect(draftResponse.status).toBe(200);
+    expect(draftPayload.draft.status).toBe('published');
+    expect(runResponse.status).toBe(200);
+    expect(payload.run).toMatchObject({
+      actorId: 'member-cs',
+      status: 'complete',
+    });
+    expect(payload.createdMessages?.[0]).toMatchObject({
+      authorId: 'member-cs',
+      content: '共享工作流由 客户成功 运行',
+    });
+  });
+
+  it('rejects Workflow Builder execution when draft-level actor restrictions exclude the runner', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:10:00.000Z');
+    let currentTime = '2026-06-14T10:15:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-execution-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-execution-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        executionPermissions: {
+          allowedActorIds: ['member-sales-owner'],
+        },
+        status: 'published',
+        steps: ['向频道发送消息'],
+        title: '执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: {
+        executionPermissions?: { allowedActorIds: string[] };
+        id: string;
+      };
+    }>(draftResponse);
+
+    currentTime = '2026-06-14T10:16:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-execution-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-cs',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string; requiredActorIds?: string[] }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-execution-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(draftPayload.draft.executionPermissions).toEqual({
+      allowedActorIds: ['member-sales-owner'],
+    });
+    expect(runResponse.status).toBe(403);
+    expect(payload).toMatchObject({
+      error: '此工作流只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.channelWorkflowRuns).toHaveLength(0);
+  });
+
+  it('rejects Workflow Builder execution when a step-level actor restriction excludes the runner', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-14T10:20:00.000Z');
+    let currentTime = '2026-06-14T10:25:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-step-execution-restricted': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-step-execution-restricted/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              executionPermissions: {
+                allowedActorIds: ['member-sales-owner'],
+              },
+              message: '仅负责人可执行此步骤',
+            },
+            id: 'step-send-manager-only',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['向频道发送消息'],
+        title: '步骤执行名单限制',
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: {
+        id: string;
+        stepDetails?: Array<{
+          config: {
+            executionPermissions?: { allowedActorIds: string[] };
+          };
+          id: string;
+        }>;
+      };
+    }>(draftResponse);
+
+    currentTime = '2026-06-14T10:26:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-step-execution-restricted/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-cs',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{ deniedStepId?: string; error: string; requiredActorIds?: string[] }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-step-execution-restricted');
+
+    expect(draftResponse.status).toBe(200);
+    expect(draftPayload.draft.stepDetails?.[0].config.executionPermissions).toEqual({
+      allowedActorIds: ['member-sales-owner'],
+    });
+    expect(runResponse.status).toBe(403);
+    expect(payload).toMatchObject({
+      deniedStepId: 'step-send-manager-only',
+      error: '步骤“向频道发送消息”只允许指定成员执行。',
+      requiredActorIds: ['member-sales-owner'],
+    });
+    expect(persisted.channelWorkflowRuns).toHaveLength(0);
+  });
+
   it('evaluates Workflow Builder conditional branches with run input variables', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
     let currentTime = '2026-06-12T10:05:00.000Z';

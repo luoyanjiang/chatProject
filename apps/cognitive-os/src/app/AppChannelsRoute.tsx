@@ -174,6 +174,7 @@ export function AppChannelsRoute({
   const handleSaveWorkflowDraft =
     commandApi && workflowDraftActor
       ? async (draft: {
+          executionPermissions?: ChannelWorkflowDraft['executionPermissions'];
           schedule?: ChannelWorkflowScheduleConfig;
           scope?: ChannelWorkflowDraft['scope'];
           sourceRefs?: string[];
@@ -185,6 +186,7 @@ export function AppChannelsRoute({
         }) => {
           const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
             actorId: workflowDraftActor.id,
+            ...(draft.executionPermissions ? { executionPermissions: draft.executionPermissions } : {}),
             ...(draft.schedule ? { schedule: draft.schedule } : {}),
             ...(draft.scope ? { scope: draft.scope } : {}),
             ...(draft.sourceRefs ? { sourceRefs: draft.sourceRefs } : {}),
