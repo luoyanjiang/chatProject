@@ -43,6 +43,7 @@ import type {
   ChannelPinnedItem,
   ChannelThread,
   ChannelWorkflowDraft,
+  ChannelWorkflowRun,
   CognitiveDiff,
   KnowledgeInteractionRecord,
   Opportunity,
@@ -8696,9 +8697,29 @@ describe('cognitive os backend service', () => {
       targetSystem: 'plane' as const,
       updatedAt: '2026-05-24T09:05:00.000Z',
     };
+    const workflowRun: ChannelWorkflowRun = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: 'workflow-draft-operator-escalation',
+      id: 'workflow-run-operator-waiting-receipt',
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', 'workflow-draft:workflow-draft-operator-escalation'],
+      startedAt: '2026-05-24T09:04:00.000Z',
+      status: 'in_progress',
+      stepResults: [
+        {
+          status: 'waiting_external_receipt',
+          step: 'Create Jira issue',
+        },
+      ],
+      title: 'Renewal risk escalation',
+      trigger: 'Emoji reaction',
+    };
     const workspaceSnapshot = {
       ...snapshot,
       actions: [validationAction, ...snapshot.actions],
+      channelWorkflowRuns: [workflowRun],
       connectorRemediationRecords: [connectorRemediationRecord],
       connectorJobs: {
         'idea-roi:plane': acceptedJob,
@@ -8719,6 +8740,11 @@ describe('cognitive os backend service', () => {
     await resourceRepository.seedWorkspace('ws-worker-operations-overview', workspaceSnapshot);
     const service = createCognitiveOsBackendService({
       resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-worker-operations-overview': workspaceSnapshot,
+        },
+      }),
       now: () => '2026-05-24T09:10:00.000Z',
     });
 
@@ -8749,6 +8775,11 @@ describe('cognitive os backend service', () => {
           queueDepth: number;
           staleWorkerCount: number;
         };
+        workflowRunSummary: {
+          operatorAttentionCount: number;
+          total: number;
+          waitingExternalReceipt: number;
+        };
       };
     }>(response);
 
@@ -8773,6 +8804,11 @@ describe('cognitive os backend service', () => {
         latestWorkerId: 'outbox-worker-a',
         queueDepth: 2,
         staleWorkerCount: 1,
+      },
+      workflowRunSummary: {
+        operatorAttentionCount: 1,
+        total: 1,
+        waitingExternalReceipt: 1,
       },
     });
     expect(payload.overview?.failureSignals).toEqual(expect.arrayContaining([

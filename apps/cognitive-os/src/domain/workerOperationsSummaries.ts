@@ -3,6 +3,8 @@ import type {
   ActionItem,
   AgentRuntimeRun,
   AgentTraceProjection,
+  ChannelWorkflowRun,
+  ChannelWorkflowRunStatus,
   ConnectorRemediationRecord,
   KnowledgeInteractionRecord,
   Opportunity,
@@ -15,6 +17,8 @@ import type {
   InnovationOperationsSummary,
   ResourceMutationAuditTrailEntry,
   ResourceMutationOperationsSummary,
+  WorkflowRunOperationsEntry,
+  WorkflowRunOperationsSummary,
 } from './workerOperations';
 
 export const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntimeOperationsSummary => {
@@ -29,6 +33,88 @@ export const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntime
     blocked: runs.filter((run) => run.status === 'blocked').length,
     running: runs.filter((run) => run.status === 'running' || run.status === 'queued').length,
     latestRunId: latestRun?.id,
+  };
+};
+
+const workflowRunStatuses: ChannelWorkflowRunStatus[] = [
+  'complete',
+  'in_progress',
+  'workflow_error',
+  'canceled',
+  'awaiting_user_action',
+];
+
+const sortWorkflowRunsByStartedAt = (runs: ChannelWorkflowRun[]) =>
+  [...runs].sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+
+const buildWorkflowRunOperationsEntry = (run: ChannelWorkflowRun): WorkflowRunOperationsEntry => {
+  const waitingStepCount = run.stepResults.filter((step) =>
+    ['awaiting_user_action', 'blocked', 'waiting_external_receipt'].includes(step.status),
+  ).length;
+  const failedStepCount = run.stepResults.filter((step) => step.status === 'workflow_error').length;
+  const hasWaitingExternalReceipt = run.stepResults.some((step) => step.status === 'waiting_external_receipt');
+  const hasUserActionStep = run.stepResults.some((step) =>
+    ['awaiting_user_action', 'blocked'].includes(step.status),
+  );
+  const nextOperatorAction: WorkflowRunOperationsEntry['nextOperatorAction'] =
+    run.status === 'workflow_error'
+      ? run.retryAvailable
+        ? 'retry_run'
+        : 'inspect_failure'
+      : run.status === 'awaiting_user_action' || hasUserActionStep
+        ? 'collect_user_input'
+        : hasWaitingExternalReceipt
+          ? 'record_external_receipt'
+          : run.status === 'in_progress'
+            ? 'monitor'
+            : 'none';
+
+  return {
+    id: run.id,
+    channelId: run.channelId,
+    completedAt: run.completedAt,
+    draftId: run.draftId,
+    failedStepCount,
+    failureReason: run.failureReason,
+    nextOperatorAction,
+    retryAvailable: run.retryAvailable,
+    retryCount: run.retryCount,
+    sourceRefs: run.sourceRefs,
+    startedAt: run.startedAt,
+    status: run.status,
+    title: run.title,
+    trigger: run.trigger,
+    waitingStepCount,
+  };
+};
+
+export const summarizeChannelWorkflowRuns = (runs: ChannelWorkflowRun[]): WorkflowRunOperationsSummary => {
+  const byStatus = Object.fromEntries(workflowRunStatuses.map((status) => [status, 0])) as Record<
+    ChannelWorkflowRunStatus,
+    number
+  >;
+
+  runs.forEach((run) => {
+    byStatus[run.status] += 1;
+  });
+
+  const entries = sortWorkflowRunsByStartedAt(runs).map(buildWorkflowRunOperationsEntry);
+  const attentionRuns = entries.filter((entry) =>
+    ['collect_user_input', 'inspect_failure', 'record_external_receipt', 'retry_run'].includes(
+      entry.nextOperatorAction,
+    ),
+  );
+
+  return {
+    attentionRuns: attentionRuns.slice(0, 8),
+    byStatus,
+    operatorAttentionCount: attentionRuns.length,
+    recentRuns: entries.slice(0, 8),
+    retryable: runs.filter((run) => run.retryAvailable).length,
+    total: runs.length,
+    waitingExternalReceipt: runs.filter((run) =>
+      run.stepResults.some((step) => step.status === 'waiting_external_receipt'),
+    ).length,
   };
 };
 
