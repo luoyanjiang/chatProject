@@ -170,6 +170,7 @@ GET  /api/workspaces/:workspaceId/resources/service_credentials
 GET  /api/workspaces/:workspaceId/worker-health
 GET  /api/workspaces/:workspaceId/metrics
 GET  /api/workspaces/:workspaceId/audit/export
+POST /api/workspaces/:workspaceId/search/answer
 POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run
 POST /api/external-scanner/webhooks/results
 GET  /api/workflow-outbox?workspaceId=:workspaceId
@@ -488,6 +489,8 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 `GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、project status polling、approvals 四个 component 状态、队列/死信/重试计数和前 5 个 failure signals。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
 
 `GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId`、`eventCount`、`pagination` 和当前页 `events`。查询参数支持 `actor`、`action`、`targetType`、`from`、`to`、`limit`、`cursor`，并支持 `governance=work_artifact` 与 `governanceSeverity=info|review|restricted` 导出 Canvas/List 治理发现审计行；该过滤只基于 SignalHub-local audit rows，不替代企业 DLP/eDiscovery 系统。
+
+`POST /api/workspaces/:workspaceId/search/answer` 生成权限感知的 SignalHub 搜索回答。请求体为 `{ actorId?, query, visibleChannelIds, selectedChannelId?, maxResults? }`。企业模式下，后端会对 `visibleChannelIds` 逐一执行 `channel.read` 授权，返回裁剪后的 `effectiveVisibleChannelIds`；如果没有任何请求频道被允许，会在生成隐藏候选 trace 前返回 403。响应包含可见 `results`、带引用和 permission trace 的 `answer`、`requestedVisibleChannelIds`、`effectiveVisibleChannelIds`，以及 `search.answer_generated` 的 `auditEventDraft`。该端点不直接写入搜索审计，后续运营动作需要通过显式审计写入路径持久化。
 
 审计导出支持服务端过滤与分页：`actor` 做大小写不敏感包含匹配，`action`、`targetType` 做精确匹配，`from/to` 按 `createdAt` ISO 时间过滤；`limit` 默认 100，最大 500，`cursor` 是当前匹配结果集的 offset-style 游标。响应中的 `pagination.totalMatchingEvents` 表示过滤后的总条数，`returnedEvents` 表示本页条数，`nextCursor` 为下一页游标或 `null`。审计事件保留 repository 当前的最新优先顺序，便于运营人员先检查最新权限和系统动作。
 

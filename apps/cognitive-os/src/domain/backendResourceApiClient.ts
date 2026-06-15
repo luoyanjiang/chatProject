@@ -16,6 +16,7 @@ import {
   planeConnectorValidatePath,
   postLaunchReviewPath,
   resourceMutationBatchPath,
+  signalHubSearchAnswerPath,
   workspaceResourcePath,
 } from './backendApiPaths';
 import { readJson, writeJson } from './backendHttp';
@@ -48,6 +49,7 @@ import type {
   CognitiveOsBackendResourceApi,
   CognitiveOsBackendResourceRow,
   CognitiveOsBackendResourceTableName,
+  CognitiveOsBackendSearchAnswerResponse,
   CognitiveOsBackendWorkerOperations,
   JiraConnectorValidationResult,
   PlaneConnectorValidationResult,
@@ -171,6 +173,13 @@ export function createCognitiveOsBackendResourceApi(
     queryKnowledgeIntegration: async (request) =>
       readJson<CognitiveOsBackendKnowledgeIntegrationQueryResponse>(
         await fetchFn(knowledgeIntegrationQueryPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ),
+    querySignalHubSearchAnswer: async (request) =>
+      readJson<CognitiveOsBackendSearchAnswerResponse>(
+        await fetchFn(signalHubSearchAnswerPath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(request),
         }),

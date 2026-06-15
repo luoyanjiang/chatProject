@@ -19,6 +19,10 @@ import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type { ChannelThreadReadReceiptEvent } from './readReceiptEvents';
 import type { ConnectorRemediationActionOptions } from './connectorRemediation';
+import type {
+  SignalHubSearchAnswerReadModelRequest,
+  SignalHubSearchAnswerReadModelResponse,
+} from './signalHubSearchAnswerReadModel';
 import type { ChannelNotificationLevel, UserChannelPreference } from './workspaceNavigation';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
@@ -761,6 +765,10 @@ export interface CognitiveOsBackendKnowledgeIntegrationQueryResponse {
   result: CognitiveOsKnowledgeIntegrationQueryResult;
 }
 
+export type CognitiveOsSignalHubSearchAnswerRequest = SignalHubSearchAnswerReadModelRequest;
+
+export type CognitiveOsBackendSearchAnswerResponse = SignalHubSearchAnswerReadModelResponse;
+
 export interface AdminApprovalTokenMintRequest {
   channelId: string;
   operation: string;
@@ -1387,6 +1395,9 @@ export interface CognitiveOsBackendResourceApi {
   queryKnowledgeIntegration: (
     request: CognitiveOsKnowledgeIntegrationQueryRequest,
   ) => Promise<CognitiveOsBackendKnowledgeIntegrationQueryResponse>;
+  querySignalHubSearchAnswer: (
+    request: CognitiveOsSignalHubSearchAnswerRequest,
+  ) => Promise<CognitiveOsBackendSearchAnswerResponse>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
   validateJiraConnector: (config: JiraConnectorValidationRequest) => Promise<JiraConnectorValidationResult>;
   dryRunAgentModelRoute: (request: AgentModelDryRunRequest) => Promise<AgentModelDryRunResult>;

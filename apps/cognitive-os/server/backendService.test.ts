@@ -2986,6 +2986,214 @@ describe('cognitive os backend service', () => {
     expect(exportPayload.pagination.totalMatchingEvents).toBe(1);
   });
 
+  it('builds permission-filtered search answers with redacted hidden candidate trace', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:30:00.000Z');
+    const visibleMessage: ChannelMessage = {
+      id: 'message-search-visible-renewal-risk',
+      channelId: 'channel-sales',
+      authorId: 'member-sales-owner',
+      authorName: '销售负责人',
+      authorKind: 'human',
+      authorRole: '频道创建者',
+      content: 'renewal risk is rising because the customer needs a new ROI approval packet.',
+      createdAt: '2026-05-25T20:31:00.000Z',
+      kind: 'message',
+    };
+    const hiddenMessage: ChannelMessage = {
+      id: 'message-search-hidden-renewal-risk',
+      channelId: 'channel-review',
+      authorId: 'member-review-owner',
+      authorName: '增长负责人',
+      authorKind: 'human',
+      authorRole: '频道创建者',
+      content: 'renewal risk secretMargin-42 should stay inside the review channel.',
+      createdAt: '2026-05-25T20:32:00.000Z',
+      kind: 'message',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-search-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-search-answer',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-search-answer': {
+            ...snapshot,
+            channelMessages: [...snapshot.channelMessages, visibleMessage, hiddenMessage],
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:35:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-search-answer/search/answer',
+        {
+          actorId: 'user-sales-member',
+          query: 'renewal risk',
+          visibleChannelIds: ['channel-sales', 'channel-review'],
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-sales-member',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{
+      answer: {
+        citations: Array<{ sourceRef: string }>;
+        permissionTrace?: {
+          filteredCandidateCount: number;
+          filteredCandidates: Array<{ channelId?: string; kind: string; requiredPermission: string }>;
+          filteredPermissionScope: string[];
+          visiblePermissionScope: string[];
+        };
+        trace: {
+          filteredCandidateCount: number;
+          filteredPermissionScope: string[];
+          selectedCitationSourceRefs: string[];
+          visibleCandidateCount: number;
+        };
+      };
+      auditEventDraft: AuditEvent;
+      effectiveVisibleChannelIds: string[];
+      query: string;
+      results: Array<{ channelId?: string; sourceRef: string; summary: string }>;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.query).toBe('renewal risk');
+    expect(payload.effectiveVisibleChannelIds).toEqual(['channel-sales']);
+    expect(payload.results.map((result) => result.sourceRef)).toContain('message:message-search-visible-renewal-risk');
+    expect(payload.results.map((result) => result.sourceRef)).not.toContain('message:message-search-hidden-renewal-risk');
+    expect(payload.answer.trace.selectedCitationSourceRefs).toContain('message:message-search-visible-renewal-risk');
+    expect(payload.answer.trace.visibleCandidateCount).toBeGreaterThanOrEqual(1);
+    expect(payload.answer.trace.filteredCandidateCount).toBeGreaterThanOrEqual(1);
+    expect(payload.answer.trace.filteredPermissionScope).toContain('channel:channel-review');
+    expect(payload.answer.permissionTrace).toMatchObject({
+      filteredCandidateCount: expect.any(Number),
+      filteredCandidates: [
+        expect.objectContaining({
+          channelId: 'channel-review',
+          kind: 'message',
+          requiredPermission: 'channel.read',
+        }),
+      ],
+      filteredPermissionScope: expect.arrayContaining(['channel:channel-review']),
+      visiblePermissionScope: expect.arrayContaining(['channel:channel-sales']),
+    });
+    expect(payload.auditEventDraft).toMatchObject({
+      action: 'search.answer_generated',
+      actor: 'user-sales-member',
+      targetType: 'SignalHubSearchAnswer',
+    });
+    expect(payload.auditEventDraft.metadata).toMatchObject({
+      filteredCandidateCount: expect.any(Number),
+      filteredPermissionScope: expect.arrayContaining(['channel:channel-review']),
+      permissionTraceAvailable: true,
+      query: 'renewal risk',
+      visiblePermissionScope: expect.arrayContaining(['channel:channel-sales']),
+    });
+    expect(JSON.stringify(payload)).not.toContain('secretMargin-42');
+  });
+
+  it('builds search answers from normalized resource repository rows', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:40:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T20:41:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-search-answer-resource', snapshot);
+    await resourceRepository.upsert('ws-search-answer-resource', 'channel_messages', {
+      id: 'message-search-resource-only',
+      channelId: 'channel-sales',
+      authorId: 'member-sales-owner',
+      authorName: '销售负责人',
+      authorKind: 'human',
+      authorRole: '频道创建者',
+      content: 'resourceOnlyRenewalSignal exists only in the normalized resource database.',
+      createdAt: '2026-05-25T20:41:00.000Z',
+      kind: 'message',
+    });
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-search-answer-resource': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T20:42:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-search-answer-resource/search/answer', {
+        query: 'resourceOnlyRenewalSignal',
+        visibleChannelIds: ['channel-sales'],
+      }),
+    );
+    const payload = await readJson<{
+      answer: {
+        trace: {
+          selectedCitationSourceRefs: string[];
+        };
+      };
+      results: Array<{ sourceRef: string }>;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.results.map((result) => result.sourceRef)).toContain('message:message-search-resource-only');
+    expect(payload.answer.trace.selectedCitationSourceRefs).toContain('message:message-search-resource-only');
+  });
+
+  it('rejects enterprise search answers before trace generation when no requested channel is authorized', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-search-answer-no-scope': createInitialCognitiveOsSnapshot('2026-05-25T20:50:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:51:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-search-answer-no-scope/search/answer',
+        {
+          query: 'budget',
+          visibleChannelIds: ['channel-does-not-exist'],
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-sales-member',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ answer?: unknown; error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('No authorized search channels are available.');
+    expect(payload.answer).toBeUndefined();
+  });
+
   it('enforces enterprise read permissions for generic resource endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
@@ -20617,6 +20825,7 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/metrics',
         'GET /api/workspaces/:workspaceId/audit/export',
         'GET /api/workspaces/:workspaceId/channels/:channelId/read-receipts/events',
+        'POST /api/workspaces/:workspaceId/search/answer',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
         'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),

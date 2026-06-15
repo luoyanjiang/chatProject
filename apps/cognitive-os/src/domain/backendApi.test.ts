@@ -2932,6 +2932,101 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('queries SignalHub search answers through the resource api facade', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-search-answer',
+      fetchFn: async (input, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return jsonResponse({
+          answer: {
+            citations: [],
+            grounding: {
+              confidence: 'low',
+              confidenceLabel: '低置信度',
+              evidenceCount: 0,
+              permissionBoundary: '仅基于可见记录',
+              rankingReasons: [],
+              selectionPolicy: 'visible-search-results',
+              unresolvedGaps: [],
+            },
+            sourceCoverage: {
+              byKind: [],
+              channelNames: [],
+              permissionScope: [],
+              sourceRefs: [],
+              total: 0,
+            },
+            summary: '没有找到与 renewal risk 相关的可见记录。',
+            trace: {
+              candidateCount: 0,
+              citationQuality: {
+                citationsWithMatchReasons: 0,
+                citationsWithPermissionScope: 0,
+                omittedCandidateCount: 0,
+                selectedCount: 0,
+              },
+              filteredCandidateCount: 0,
+              filteredPermissionScope: [],
+              omittedCandidateSourceRefs: [],
+              permissionTraceAvailable: true,
+              query: 'renewal risk',
+              selectedCitationSourceRefs: [],
+              selectionPolicy: 'visible-search-results',
+              visibleCandidateCount: 0,
+              visiblePermissionScope: ['channel:channel-sales'],
+            },
+          },
+          auditEventDraft: {
+            id: 'audit-search-answer-renewal-risk-20260525203500000',
+            action: 'search.answer_generated',
+            actor: 'user-sales-member',
+            createdAt: '2026-05-25T20:35:00.000Z',
+            summary: 'user-sales-member 生成搜索回答：renewal risk',
+            targetId: 'search-answer:renewal-risk',
+            targetType: 'SignalHubSearchAnswer',
+          },
+          effectiveVisibleChannelIds: ['channel-sales'],
+          query: 'renewal risk',
+          requestedVisibleChannelIds: ['channel-sales'],
+          results: [],
+          selectedChannelId: 'channel-sales',
+        });
+      },
+    });
+
+    const response = await resourceApi.querySignalHubSearchAnswer({
+      actorId: 'user-sales-member',
+      maxResults: 8,
+      query: 'renewal risk',
+      selectedChannelId: 'channel-sales',
+      visibleChannelIds: ['channel-sales'],
+    });
+
+    expect(response.answer.trace.visiblePermissionScope).toEqual(['channel:channel-sales']);
+    expect(response.auditEventDraft.action).toBe('search.answer_generated');
+    expect(response.effectiveVisibleChannelIds).toEqual(['channel-sales']);
+    expect(requests).toEqual([
+      {
+        body: {
+          actorId: 'user-sales-member',
+          maxResults: 8,
+          query: 'renewal risk',
+          selectedChannelId: 'channel-sales',
+          visibleChannelIds: ['channel-sales'],
+        },
+        method: 'POST',
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-search-answer/search/answer',
+      },
+    ]);
+  });
+
   it('mints channel admin approval tokens through the backend identity endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
