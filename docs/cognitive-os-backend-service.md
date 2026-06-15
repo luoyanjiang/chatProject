@@ -487,7 +487,9 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 
 `GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、project status polling、approvals 四个 component 状态、队列/死信/重试计数和前 5 个 failure signals。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
 
-`GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId` 和 `events`。
+`GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId`、`eventCount`、`pagination` 和当前页 `events`。
+
+审计导出支持服务端过滤与分页：`actor` 做大小写不敏感包含匹配，`action`、`targetType` 做精确匹配，`from/to` 按 `createdAt` ISO 时间过滤；`limit` 默认 100，最大 500，`cursor` 是当前匹配结果集的 offset-style 游标。响应中的 `pagination.totalMatchingEvents` 表示过滤后的总条数，`returnedEvents` 表示本页条数，`nextCursor` 为下一页游标或 `null`。审计事件保留 repository 当前的最新优先顺序，便于运营人员先检查最新权限和系统动作。
 
 `GET /api/workspaces/:workspaceId/metrics` 返回 `text/plain; version=0.0.4` 的 Prometheus 指标，口径与 worker operations overview 相同。当前指标包括：
 

@@ -2768,6 +2768,135 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.events.map((event) => event.action)).toContain('enterprise.permission_denied');
   });
 
+  it('paginates filtered audit exports from the backend data plane', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-workspace-admin',
+            principalId: 'user-workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-audit-export-pagination',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export-pagination',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-audit-export-pagination',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export-pagination',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-audit-export-pagination': createInitialCognitiveOsSnapshot('2026-05-25T20:20:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:20:00.000Z',
+    });
+    const auditEvents: AuditEvent[] = [
+      {
+        action: 'search.subscription_created',
+        actor: 'user-subscriber',
+        createdAt: '2026-05-25T20:01:00.000Z',
+        id: 'audit-search-1',
+        summary: 'Search subscription created.',
+        targetId: 'search-subscription-1',
+        targetType: 'SignalHubSearchSubscription',
+      },
+      {
+        action: 'search.subscription_created',
+        actor: 'user-subscriber',
+        createdAt: '2026-05-25T20:02:00.000Z',
+        id: 'audit-search-2',
+        summary: 'Search subscription created.',
+        targetId: 'search-subscription-2',
+        targetType: 'SignalHubSearchSubscription',
+      },
+      {
+        action: 'search.subscription_created',
+        actor: 'user-subscriber',
+        createdAt: '2026-05-25T20:03:00.000Z',
+        id: 'audit-search-3',
+        summary: 'Search subscription created.',
+        targetId: 'search-subscription-3',
+        targetType: 'SignalHubSearchSubscription',
+      },
+      {
+        action: 'search.subscription_created',
+        actor: 'user-subscriber',
+        createdAt: '2026-05-25T20:04:00.000Z',
+        id: 'audit-search-4',
+        summary: 'Search subscription created.',
+        targetId: 'search-subscription-4',
+        targetType: 'SignalHubSearchSubscription',
+      },
+    ];
+
+    for (const auditEvent of auditEvents) {
+      const response = await service.handle(
+        jsonRequest(
+          `/api/workspaces/ws-audit-export-pagination/resources/audit_events/${auditEvent.id}`,
+          auditEvent,
+          {
+            headers: {
+              'x-cognitive-os-actor': 'user-workspace-admin',
+            },
+            method: 'PUT',
+          },
+        ),
+      );
+
+      expect(response.status).toBe(200);
+    }
+
+    const exportResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-audit-export-pagination/audit/export?action=search.subscription_created&targetType=SignalHubSearchSubscription&actor=subscriber&limit=2&cursor=1',
+        undefined,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-auditor',
+          },
+        },
+      ),
+    );
+    const exportPayload = await readJson<{
+      eventCount: number;
+      events: AuditEvent[];
+      pagination: {
+        cursor: string;
+        limit: number;
+        nextCursor: string | null;
+        returnedEvents: number;
+        totalMatchingEvents: number;
+      };
+    }>(exportResponse);
+
+    expect(exportResponse.status).toBe(200);
+    expect(exportPayload.eventCount).toBe(2);
+    expect(exportPayload.events.map((event) => event.id)).toEqual(['audit-search-3', 'audit-search-2']);
+    expect(exportPayload.pagination).toEqual({
+      cursor: '1',
+      limit: 2,
+      nextCursor: '3',
+      returnedEvents: 2,
+      totalMatchingEvents: 4,
+    });
+  });
+
   it('enforces enterprise read permissions for generic resource endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

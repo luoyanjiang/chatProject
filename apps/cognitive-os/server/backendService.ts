@@ -1745,6 +1745,33 @@ const parseAuditExportTime = (value: string | null) => {
   return Number.isFinite(timestamp) ? timestamp : undefined;
 };
 
+const defaultAuditExportLimit = 100;
+const maxAuditExportLimit = 500;
+
+const parseAuditExportPositiveInteger = (value: string | null, fallback: number, max?: number) => {
+  const normalizedValue = value?.trim();
+  if (!normalizedValue) {
+    return fallback;
+  }
+
+  const parsed = Number(normalizedValue);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return fallback;
+  }
+
+  return max === undefined ? parsed : Math.min(parsed, max);
+};
+
+const parseAuditExportCursor = (value: string | null) => {
+  const normalizedValue = value?.trim();
+  if (!normalizedValue) {
+    return 0;
+  }
+
+  const parsed = Number(normalizedValue);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+};
+
 const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
   const actor = url.searchParams.get('actor')?.trim().toLowerCase();
   const action = url.searchParams.get('action')?.trim();
@@ -1780,6 +1807,29 @@ const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
 
     return true;
   });
+};
+
+const paginateAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
+  const filteredEvents = filterAuditEventsForExportRequest(events, url);
+  const limit = parseAuditExportPositiveInteger(
+    url.searchParams.get('limit'),
+    defaultAuditExportLimit,
+    maxAuditExportLimit,
+  );
+  const cursorOffset = parseAuditExportCursor(url.searchParams.get('cursor'));
+  const pageEvents = filteredEvents.slice(cursorOffset, cursorOffset + limit);
+  const nextOffset = cursorOffset + pageEvents.length;
+
+  return {
+    events: pageEvents,
+    pagination: {
+      cursor: String(cursorOffset),
+      limit,
+      nextCursor: nextOffset < filteredEvents.length ? String(nextOffset) : null,
+      returnedEvents: pageEvents.length,
+      totalMatchingEvents: filteredEvents.length,
+    },
+  };
 };
 
 const buildResourceMutationApi = (
@@ -8000,7 +8050,7 @@ export function createCognitiveOsBackendService(
         const identity = readEnterpriseRequestIdentity(request, undefined, {
           enterpriseRequired: false,
         });
-        const events = filterAuditEventsForExportRequest(
+        const auditExport = paginateAuditEventsForExportRequest(
           await resourceRepository.list(workspaceId, 'audit_events'),
           url,
         );
@@ -8013,7 +8063,9 @@ export function createCognitiveOsBackendService(
           tenantId: options.enterpriseAccess?.tenantId,
           workspaceId,
           authorizationDecision: authorization?.decision,
-          events,
+          eventCount: auditExport.events.length,
+          events: auditExport.events,
+          pagination: auditExport.pagination,
         });
       }
 
