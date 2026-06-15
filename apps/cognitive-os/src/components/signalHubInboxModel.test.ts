@@ -880,6 +880,7 @@ describe('buildSignalHubInboxItems', () => {
       id: 'inbox-search-subscription-search-subscription-roi',
       priority: 'P1',
       requiresAction: true,
+      searchQuery: 'ROI',
       sourceLabel: '搜索订阅',
       title: '搜索订阅有新结果',
     });

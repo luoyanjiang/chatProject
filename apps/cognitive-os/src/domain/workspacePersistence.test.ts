@@ -57,8 +57,18 @@ describe('workspace persistence strategy', () => {
     ]);
   });
 
-  it('patches only uiState in backend mode so resource writes are not overwritten by autosave', async () => {
+  it('patches uiState and saved search subscriptions in backend mode without overwriting resource writes', async () => {
     const { api, calls, snapshot } = createRecordingApi();
+    const savedSearchSubscriptions = [
+      {
+        createdAt: '2026-06-15T10:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 2,
+        lastSeenSourceRefs: ['message:message-sales-1', 'opportunity:opp-budget-roi'],
+        query: 'ROI',
+        title: 'ROI',
+      },
+    ];
 
     await persistWorkspaceSnapshot(
       api,
@@ -79,6 +89,7 @@ describe('workspace persistence strategy', () => {
           ...snapshot.uiState,
           activeView: 'package',
         },
+        savedSearchSubscriptions,
       },
     );
 
@@ -86,6 +97,7 @@ describe('workspace persistence strategy', () => {
       {
         method: 'patchSnapshot',
         body: {
+          savedSearchSubscriptions,
           uiState: expect.objectContaining({
             activeView: 'package',
           }),
@@ -125,6 +137,7 @@ describe('workspace persistence strategy', () => {
       {
         method: 'patchSnapshot',
         body: {
+          savedSearchSubscriptions: nextSnapshot.savedSearchSubscriptions,
           uiState: expect.objectContaining({
             activeChannelTab: 'canvas',
           }),

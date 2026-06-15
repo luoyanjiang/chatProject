@@ -84,7 +84,10 @@ export async function persistWorkspaceSnapshot(
   if (apiMode.mode === 'backend') {
     mirrorWorkspaceSnapshotOffline(snapshot, options.offlineStorage);
     try {
-      return await api.patchSnapshot({ uiState: snapshot.uiState });
+      return await api.patchSnapshot({
+        savedSearchSubscriptions: snapshot.savedSearchSubscriptions,
+        uiState: snapshot.uiState,
+      });
     } catch {
       return snapshot;
     }

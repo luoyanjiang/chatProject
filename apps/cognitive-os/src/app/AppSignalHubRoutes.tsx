@@ -25,6 +25,7 @@ interface AppSignalHubRoutesProps {
   globalSearchQuery?: string;
   models: ReturnType<typeof useAppWorkspaceModels>;
   onOpenChannelThreadFromInbox: (channelId: string, rootMessageId: string) => void;
+  onOpenGlobalSearchFromInbox: (query: string) => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -35,6 +36,7 @@ export function AppSignalHubRoutes({
   globalSearchQuery = '',
   models,
   onOpenChannelThreadFromInbox,
+  onOpenGlobalSearchFromInbox,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -116,6 +118,11 @@ export function AppSignalHubRoutes({
     .map((channel) => channel.id);
 
   const handleOpenInboxItem = (item: SignalHubInboxItem) => {
+    if (item.kind === 'search_subscription_result' && item.searchQuery) {
+      onOpenGlobalSearchFromInbox(item.searchQuery);
+      return;
+    }
+
     const threadId =
       item.kind === 'thread_reply'
         ? item.id.slice('inbox-thread-'.length)

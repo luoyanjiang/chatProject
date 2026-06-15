@@ -193,7 +193,9 @@ export function useAppSnapshotState() {
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
   const [signalHubInboxFilter, setSignalHubInboxFilter] = useState<SignalHubInboxFilterKey>('all');
   const [handledSignalHubInboxItemIds, setHandledSignalHubInboxItemIds] = useState<string[]>([]);
-  const [savedSearchSubscriptions, setSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>([]);
+  const [savedSearchSubscriptions, setSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>(
+    initialSnapshot.savedSearchSubscriptions,
+  );
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
   const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
   const [opportunityRows, setOpportunityRows] = useState<Opportunity[]>(initialSnapshot.opportunities);
@@ -386,6 +388,7 @@ export function useAppSnapshotState() {
     backendResourceMutationReceipts,
     notificationDeliveryIntents,
     notificationDeliveryReceipts,
+    savedSearchSubscriptions,
     agentRuntimeRuns,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -446,6 +449,7 @@ export function useAppSnapshotState() {
     managedAgents,
     notificationDeliveryIntents,
     notificationDeliveryReceipts,
+    savedSearchSubscriptions,
     opportunityRows,
     personalAgentSubmissionReceipts,
     personalAgentWorkflowDrafts,
@@ -524,6 +528,7 @@ export function useAppSnapshotState() {
       setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
       setNotificationDeliveryIntents(snapshot.notificationDeliveryIntents);
       setNotificationDeliveryReceipts(snapshot.notificationDeliveryReceipts);
+      setSavedSearchSubscriptions(snapshot.savedSearchSubscriptions);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
