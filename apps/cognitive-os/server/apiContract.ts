@@ -108,7 +108,12 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'PUT', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Replace a mutable normalized resource row.' },
           { method: 'PATCH', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Patch a mutable normalized resource row.' },
           { method: 'DELETE', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Delete a mutable normalized resource row.' },
-          { method: 'POST', path: '/api/workspaces/:workspaceId/resource-mutations/run-batch', summary: 'Run an auditable normalized resource mutation batch.' },
+          {
+            method: 'POST',
+            path: '/api/workspaces/:workspaceId/resource-mutations/run-batch',
+            summary:
+              'Run an auditable normalized resource mutation batch and record Canvas/List governance discovery findings for affected work artifacts.',
+          },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation resources plus the computed operations overview.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/operations/innovation', summary: 'Load innovation operations summary and drilldown signals.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-health', summary: 'Expose a compact worker health probe with component status and failure signals.' },
