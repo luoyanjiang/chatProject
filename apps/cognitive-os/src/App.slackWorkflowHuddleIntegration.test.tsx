@@ -661,6 +661,8 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(jumpConfig).getByRole('textbox', { name: '目标步骤名称' }), '发送到 Jira');
     await userEvent.clear(within(jumpConfig).getByRole('textbox', { name: '跳转条件值' }));
     await userEvent.type(within(jumpConfig).getByRole('textbox', { name: '跳转条件值' }), 'P0');
+    await userEvent.clear(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }));
+    await userEvent.type(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }), '2');
     await userEvent.click(within(jumpConfig).getByRole('button', { name: '保存跳转规则' }));
     expect(within(builderWorkspace).getByText('跳转到指定步骤：发送到 Jira')).toBeTruthy();
 
@@ -685,6 +687,7 @@ describe('App Slack workflow builder and huddle integration', () => {
                     variableRef: 'trigger.priority',
                   },
                   label: '跳转到指定步骤',
+                  maxJumpCount: 2,
                   targetStepLabel: '发送到 Jira',
                 },
               ],

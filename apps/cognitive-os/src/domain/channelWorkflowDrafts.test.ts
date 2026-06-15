@@ -1119,6 +1119,7 @@ describe('channel workflow drafts', () => {
               },
               id: 'jump-high-priority-approval',
               label: '高优先级跳转审批',
+              maxJumpCount: 2,
               targetStepLabel: '请求负责人审批',
             },
           ],
@@ -1150,6 +1151,7 @@ describe('channel workflow drafts', () => {
         },
         id: 'jump-high-priority-approval',
         label: '高优先级跳转审批',
+        maxJumpCount: 2,
         targetStepLabel: '请求负责人审批',
       },
     ]);
@@ -1223,6 +1225,85 @@ describe('channel workflow drafts', () => {
           sourceStepLabel: '判断线索路径',
           targetStepLabel: '请求负责人审批',
           variableRef: 'trigger.priority',
+        },
+      ],
+    });
+  });
+
+  it('supports a bounded backward jump and continues after the jump limit is reached', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T11:40:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const stepDetails: NonNullable<Parameters<typeof buildChannelWorkflowDraftSave>[0]['stepDetails']> = [
+      {
+        config: {
+          jumpRules: [
+            {
+              condition: {
+                operator: 'equals',
+                value: 'needs-review',
+                variableRef: 'review.status',
+              },
+              id: 'jump-review-back-to-fill',
+              label: '返工补充字段',
+              targetStepLabel: '补充字段',
+            },
+          ],
+        },
+        id: 'step-review-fields',
+        label: '复核字段',
+        type: 'condition_branch',
+      },
+    ];
+    const { draft } = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-15T11:41:00.000Z',
+      stepDetails,
+      steps: ['接收线索', '补充字段', '复核字段', '发送摘要'],
+      trigger: 'Webhook 传入',
+    });
+
+    const result = buildChannelWorkflowRunRecord({
+      actor,
+      draft,
+      existingRuns: [],
+      inputVariables: {
+        'review.status': 'needs-review',
+      },
+      now: '2026-06-15T11:42:00.000Z',
+      status: 'complete',
+    });
+
+    expect(result.run.status).toBe('complete');
+    expect(result.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '接收线索' }),
+      expect.objectContaining({ status: 'complete', step: '补充字段' }),
+      expect.objectContaining({ status: 'complete', step: '复核字段' }),
+      expect.objectContaining({ status: 'complete', step: '发送摘要' }),
+    ]);
+    expect(result.auditEvent.metadata).toMatchObject({
+      stepJumpDecisions: [
+        {
+          direction: 'backward',
+          jumpCount: 1,
+          maxJumpCount: 1,
+          ruleId: 'jump-review-back-to-fill',
+          sourceStepLabel: '复核字段',
+          targetStepLabel: '补充字段',
+          variableRef: 'review.status',
+        },
+        {
+          blockedByMaxJumpCount: true,
+          direction: 'backward',
+          jumpCount: 1,
+          maxJumpCount: 1,
+          ruleId: 'jump-review-back-to-fill',
+          sourceStepLabel: '复核字段',
+          targetStepLabel: '补充字段',
+          variableRef: 'review.status',
         },
       ],
     });

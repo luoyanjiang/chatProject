@@ -1647,6 +1647,19 @@ const normalizeWorkflowStepValidationRules = (
   });
 };
 
+const normalizeWorkflowStepJumpCount = (value: unknown) => {
+  const numericValue =
+    typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value.trim()) : undefined;
+
+  if (typeof numericValue !== 'number' || !Number.isFinite(numericValue)) {
+    return undefined;
+  }
+
+  const normalized = Math.floor(numericValue);
+
+  return normalized >= 1 ? normalized : undefined;
+};
+
 const normalizeWorkflowStepJumpRules = (
   value: unknown,
 ): NonNullable<ChannelWorkflowStepDetail['config']['jumpRules']> => {
@@ -1669,12 +1682,14 @@ const normalizeWorkflowStepJumpRules = (
     const condition = normalizeWorkflowConditionRule(candidate.condition);
     const id = toTrimmedString(candidate.id) || `jump-rule-${index + 1}`;
     const label = toTrimmedString(candidate.label) || `跳转到 ${targetStepLabel}`;
+    const maxJumpCount = normalizeWorkflowStepJumpCount(candidate.maxJumpCount);
 
     return [
       {
         ...(condition ? { condition } : {}),
         id,
         label,
+        ...(maxJumpCount ? { maxJumpCount } : {}),
         targetStepLabel,
       },
     ];
@@ -2717,8 +2732,14 @@ interface ChannelWorkflowStepValidationFailure {
   variableRef?: string;
 }
 
+type ChannelWorkflowStepJumpDirection = 'backward' | 'forward';
+
 interface ChannelWorkflowStepJumpDecision {
+  blockedByMaxJumpCount?: boolean;
+  direction: ChannelWorkflowStepJumpDirection;
+  jumpCount: number;
   matched: boolean;
+  maxJumpCount: number;
   ruleId: string;
   ruleLabel: string;
   skippedStepLabels: string[];
@@ -2727,6 +2748,9 @@ interface ChannelWorkflowStepJumpDecision {
   targetStepLabel: string;
   variableRef?: string;
 }
+
+const DEFAULT_WORKFLOW_STEP_JUMP_COUNT = 1;
+const WORKFLOW_STEP_TRANSITION_LIMIT = 200;
 
 const getWorkflowStepDetailForResult = (draft: ChannelWorkflowDraft, stepResult: ChannelWorkflowRunStep) =>
   (draft.stepDetails ?? []).find((step) => workflowStepLabelMatches(step.label, stepResult.step));
@@ -2753,6 +2777,30 @@ const evaluateWorkflowStepJumpRule = (
 
 const getWorkflowStepResultIndexByLabel = (stepResults: ChannelWorkflowRunStep[], stepLabel: string) =>
   stepResults.findIndex((stepResult) => workflowStepLabelMatches(stepLabel, stepResult.step));
+
+const getWorkflowStepJumpDirection = (
+  sourceStepIndex: number,
+  targetStepIndex: number,
+): ChannelWorkflowStepJumpDirection => (targetStepIndex > sourceStepIndex ? 'forward' : 'backward');
+
+const getWorkflowStepJumpLimit = (
+  rule: NonNullable<ChannelWorkflowStepDetail['config']['jumpRules']>[number],
+) => rule.maxJumpCount ?? DEFAULT_WORKFLOW_STEP_JUMP_COUNT;
+
+const applyWorkflowStepJumpSkips = (
+  stepResults: ChannelWorkflowRunStep[],
+  skippedStepIndexes: Set<number>,
+): ChannelWorkflowRunStep[] =>
+  stepResults.map((stepResult, index) => {
+    if (!skippedStepIndexes.has(index) || stepResult.status !== 'complete') {
+      return stepResult;
+    }
+
+    return {
+      status: 'skipped',
+      step: stepResult.step,
+    };
+  });
 
 const applyWorkflowStepLifecycleRules = ({
   draft,
@@ -2800,19 +2848,37 @@ const applyWorkflowStepLifecycleRules = ({
   const validationFailures: ChannelWorkflowStepValidationFailure[] = [];
   const jumpDecisions: ChannelWorkflowStepJumpDecision[] = [];
   const routedStepResults: ChannelWorkflowRunStep[] = [...triggerAppliedStepResults];
+  const skippedByJumpIndexes = new Set<number>();
+  const jumpCountsByRuleKey = new Map<string, number>();
   let blockedStepIndex = -1;
+  let lifecycleFailureReason: string | undefined;
+  let stepIndex = 0;
+  let transitionCount = 0;
 
-  for (const [index, stepResult] of routedStepResults.entries()) {
+  while (stepIndex < routedStepResults.length) {
+    transitionCount += 1;
+
+    if (transitionCount > WORKFLOW_STEP_TRANSITION_LIMIT) {
+      lifecycleFailureReason = '工作流程跳转次数超过安全上限。';
+      blockedStepIndex = stepIndex;
+      break;
+    }
+
+    const stepResult = routedStepResults[stepIndex];
+
     if (stepResult.status !== 'complete') {
+      stepIndex += 1;
       continue;
     }
 
+    skippedByJumpIndexes.delete(stepIndex);
     const step = getWorkflowStepDetailForResult(draft, stepResult);
     const failedRule = (step?.config.validationRules ?? []).find(
       (rule) => !evaluateWorkflowStepValidationRule(rule, inputVariables),
     );
 
     if (!step) {
+      stepIndex += 1;
       continue;
     }
 
@@ -2825,7 +2891,7 @@ const applyWorkflowStepLifecycleRules = ({
         stepLabel: step.label,
         ...(failedRule.variableRef ? { variableRef: failedRule.variableRef } : {}),
       });
-      blockedStepIndex = index;
+      blockedStepIndex = stepIndex;
       break;
     }
 
@@ -2834,35 +2900,60 @@ const applyWorkflowStepLifecycleRules = ({
     );
 
     if (!matchedJumpRule) {
+      stepIndex += 1;
       continue;
     }
 
     const targetStepIndex = getWorkflowStepResultIndexByLabel(routedStepResults, matchedJumpRule.targetStepLabel);
 
-    if (targetStepIndex <= index) {
+    if (targetStepIndex < 0 || targetStepIndex === stepIndex) {
+      stepIndex += 1;
       continue;
     }
 
-    const skippedStepLabels = routedStepResults
-      .slice(index + 1, targetStepIndex)
-      .filter((candidate) => candidate.status === 'complete')
-      .map((candidate) => candidate.step);
+    const direction = getWorkflowStepJumpDirection(stepIndex, targetStepIndex);
+    const maxJumpCount = getWorkflowStepJumpLimit(matchedJumpRule);
+    const jumpRuleKey = `${step.id}:${matchedJumpRule.id}`;
+    const jumpCount = jumpCountsByRuleKey.get(jumpRuleKey) ?? 0;
 
-    if (skippedStepLabels.length === 0) {
+    if (jumpCount >= maxJumpCount) {
+      jumpDecisions.push({
+        blockedByMaxJumpCount: true,
+        direction,
+        jumpCount,
+        matched: true,
+        maxJumpCount,
+        ruleId: matchedJumpRule.id,
+        ruleLabel: matchedJumpRule.label,
+        skippedStepLabels: [],
+        sourceStepId: step.id,
+        sourceStepLabel: step.label,
+        targetStepLabel: matchedJumpRule.targetStepLabel,
+        ...(matchedJumpRule.condition ? { variableRef: matchedJumpRule.condition.variableRef } : {}),
+      });
+      stepIndex += 1;
       continue;
     }
 
-    for (let skippedIndex = index + 1; skippedIndex < targetStepIndex; skippedIndex += 1) {
-      if (routedStepResults[skippedIndex].status === 'complete') {
-        routedStepResults[skippedIndex] = {
-          status: 'skipped',
-          step: routedStepResults[skippedIndex].step,
-        };
+    const nextJumpCount = jumpCount + 1;
+    jumpCountsByRuleKey.set(jumpRuleKey, nextJumpCount);
+    const skippedStepLabels: string[] = [];
+
+    if (direction === 'forward') {
+      for (let skippedIndex = stepIndex + 1; skippedIndex < targetStepIndex; skippedIndex += 1) {
+        if (routedStepResults[skippedIndex].status === 'complete') {
+          skippedByJumpIndexes.add(skippedIndex);
+          skippedStepLabels.push(routedStepResults[skippedIndex].step);
+        }
       }
     }
 
+    skippedByJumpIndexes.delete(targetStepIndex);
     jumpDecisions.push({
+      direction,
+      jumpCount: nextJumpCount,
       matched: true,
+      maxJumpCount,
       ruleId: matchedJumpRule.id,
       ruleLabel: matchedJumpRule.label,
       skippedStepLabels,
@@ -2871,26 +2962,30 @@ const applyWorkflowStepLifecycleRules = ({
       targetStepLabel: matchedJumpRule.targetStepLabel,
       ...(matchedJumpRule.condition ? { variableRef: matchedJumpRule.condition.variableRef } : {}),
     });
+    stepIndex = targetStepIndex;
   }
+
+  const jumpAppliedStepResults = applyWorkflowStepJumpSkips(routedStepResults, skippedByJumpIndexes);
 
   if (blockedStepIndex < 0) {
     return {
       jumpDecisions,
-      stepResults: routedStepResults,
+      stepResults: jumpAppliedStepResults,
       triggerDecisions,
       validationFailures,
     };
   }
 
   const failure = validationFailures[0];
+  const failureMessage = failure?.message ?? lifecycleFailureReason ?? '工作流程运行失败。';
 
   return {
-    failureReason: failure.message,
+    failureReason: failureMessage,
     jumpDecisions,
-    stepResults: routedStepResults.map((stepResult, index) => {
+    stepResults: jumpAppliedStepResults.map((stepResult, index) => {
       if (index === blockedStepIndex) {
         return {
-          error: failure.message,
+          error: failureMessage,
           status: 'blocked' as const,
           step: stepResult.step,
         };

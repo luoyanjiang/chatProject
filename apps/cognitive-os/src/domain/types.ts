@@ -524,6 +524,7 @@ export interface ChannelWorkflowStepJumpRule {
   condition?: ChannelWorkflowConditionRule;
   id: string;
   label: string;
+  maxJumpCount?: number;
   targetStepLabel: string;
 }
 

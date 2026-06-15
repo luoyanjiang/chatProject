@@ -649,6 +649,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowBranchConditionValue, setWorkflowBranchConditionValue] = useState('P0');
   const [workflowBranchNestedEnabled, setWorkflowBranchNestedEnabled] = useState(false);
   const [workflowJumpConditionValue, setWorkflowJumpConditionValue] = useState('P0');
+  const [workflowJumpMaxCount, setWorkflowJumpMaxCount] = useState('1');
   const [workflowJumpTargetStepLabel, setWorkflowJumpTargetStepLabel] = useState('发送到 Jira');
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
@@ -1202,6 +1203,7 @@ export function SlackWorkflowBuilderWorkspace({
 
     if (step.label === '跳转到指定步骤') {
       setWorkflowJumpConditionValue('P0');
+      setWorkflowJumpMaxCount('1');
       setWorkflowJumpTargetStepLabel('发送到 Jira');
       setActiveWorkflowBuilderModal('jump-step');
       return;
@@ -1272,6 +1274,7 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     const conditionValue = workflowJumpConditionValue.trim();
+    const maxJumpCount = Math.max(1, Math.floor(Number(workflowJumpMaxCount) || 1));
     const stepIndex = workflowBuilderStepDetails.length + 1;
     const detail: ChannelWorkflowStepDetail = {
       config: {
@@ -1288,6 +1291,7 @@ export function SlackWorkflowBuilderWorkspace({
               : {}),
             id: `jump-rule-${stepIndex}`,
             label: '跳转到指定步骤',
+            maxJumpCount,
             targetStepLabel,
           },
         ],
@@ -3388,7 +3392,7 @@ export function SlackWorkflowBuilderWorkspace({
               </section>
               <section className="slack-workflow-detail-card">
                 <span>跳转条件</span>
-                <p>当前使用 Webhook 优先级作为跳转条件；不填条件值时会无条件跳转。</p>
+                <p>当前使用 Webhook 优先级作为跳转条件；不填条件值时会无条件跳转，回跳会受最大次数限制。</p>
                 <label className="slack-workflow-form-field">
                   <span>跳转条件变量</span>
                   <input aria-label="跳转条件变量" readOnly value="trigger.priority" />
@@ -3399,6 +3403,17 @@ export function SlackWorkflowBuilderWorkspace({
                     aria-label="跳转条件值"
                     onChange={(event) => setWorkflowJumpConditionValue(event.target.value)}
                     value={workflowJumpConditionValue}
+                  />
+                </label>
+                <label className="slack-workflow-form-field">
+                  <span>最大跳转次数</span>
+                  <input
+                    aria-label="最大跳转次数"
+                    min={1}
+                    onChange={(event) => setWorkflowJumpMaxCount(event.target.value)}
+                    step={1}
+                    type="number"
+                    value={workflowJumpMaxCount}
                   />
                 </label>
               </section>
