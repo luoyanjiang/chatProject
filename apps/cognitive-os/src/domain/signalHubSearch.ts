@@ -45,8 +45,23 @@ type SignalHubSearchWorkflowGenerationCandidate = WorkflowGenerationCandidate & 
 
 export interface SignalHubSearchAnswerCitation
   extends Pick<SignalHubSearchRecord, 'sourceRef' | 'title' | 'kind' | 'channelName' | 'permissionScope'> {
+  matchReasons: string[];
+  rank: number;
+  score?: number;
   sourceRefs: string[];
   summary: string;
+}
+
+export type SignalHubSearchAnswerConfidence = 'high' | 'medium' | 'low';
+
+export interface SignalHubSearchAnswerGrounding {
+  confidence: SignalHubSearchAnswerConfidence;
+  confidenceLabel: string;
+  evidenceCount: number;
+  permissionBoundary: string;
+  rankingReasons: string[];
+  selectionPolicy: string;
+  unresolvedGaps: string[];
 }
 
 export interface SignalHubSearchAnswerSourceCoverage {
@@ -62,6 +77,7 @@ export interface SignalHubSearchAnswerSourceCoverage {
 
 export interface SignalHubSearchAnswer {
   citations: SignalHubSearchAnswerCitation[];
+  grounding: SignalHubSearchAnswerGrounding;
   sourceCoverage: SignalHubSearchAnswerSourceCoverage;
   summary: string;
 }
@@ -87,6 +103,25 @@ const compactText = (...values: Array<string | undefined>) =>
 
 const uniqueStrings = (values: Array<string | undefined>) =>
   Array.from(new Set(values.filter((value): value is string => Boolean(value?.trim()))));
+
+const displaySearchTerms = (query: string) =>
+  query
+    .trim()
+    .split(/\s+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const matchedDisplayTerms = (query: string, value: string | undefined) => {
+  const normalizedValue = normalizeSearchText(value ?? '');
+
+  return displaySearchTerms(query).filter((term) => normalizedValue.includes(normalizeSearchText(term)));
+};
+
+const matchReason = (label: string, query: string, value: string | undefined) => {
+  const terms = uniqueStrings(matchedDisplayTerms(query, value));
+
+  return terms.length > 0 ? `${label}匹配 ${terms.join(' / ')}` : undefined;
+};
 
 const summarize = (value: string, maxLength = 120) => {
   const normalized = value.replace(/\s+/g, ' ').trim();
@@ -341,10 +376,30 @@ const citationPermissionScopeFrom = (record: SignalHubSearchRecord) =>
     record.channelId ? `channel:${record.channelId}` : undefined,
   ]);
 
-const buildAnswerCitation = (record: SignalHubSearchRecord): SignalHubSearchAnswerCitation => ({
+const buildAnswerCitationMatchReasons = (record: SignalHubSearchRecord, query: string) => {
+  const permissionScope = citationPermissionScopeFrom(record);
+
+  return uniqueStrings([
+    matchReason('标题', query, record.title),
+    matchReason('摘要', query, record.summary),
+    matchReason('频道', query, record.channelName),
+    matchReason('来源', query, record.sourceRef),
+    record.score !== undefined ? `排序分 ${record.score}` : undefined,
+    ...permissionScope.map((scope) => `权限范围 ${scope}`),
+  ]);
+};
+
+const buildAnswerCitation = (
+  record: SignalHubSearchRecord,
+  query: string,
+  index: number,
+): SignalHubSearchAnswerCitation => ({
   channelName: record.channelName,
   kind: record.kind,
+  matchReasons: buildAnswerCitationMatchReasons(record, query),
   permissionScope: citationPermissionScopeFrom(record),
+  rank: index + 1,
+  score: record.score,
   sourceRef: record.sourceRef,
   sourceRefs: citationSourceRefsFrom(record),
   summary: summarize(record.summary, 180),
@@ -367,6 +422,79 @@ const buildAnswerSourceCoverage = (
     permissionScope: uniqueStrings(citations.flatMap((citation) => citation.permissionScope ?? [])),
     sourceRefs: uniqueStrings(citations.flatMap((citation) => citation.sourceRefs)),
     total: citations.length,
+  };
+};
+
+const confidenceLabelByConfidence: Record<SignalHubSearchAnswerConfidence, string> = {
+  high: '高',
+  low: '低',
+  medium: '中',
+};
+
+const confidenceFromCoverage = (
+  citations: SignalHubSearchAnswerCitation[],
+  sourceCoverage: SignalHubSearchAnswerSourceCoverage,
+): SignalHubSearchAnswerConfidence => {
+  if (citations.length >= 4 && sourceCoverage.byKind.length >= 3) {
+    return 'high';
+  }
+
+  if (citations.length >= 2 && sourceCoverage.byKind.length >= 2) {
+    return 'medium';
+  }
+
+  return 'low';
+};
+
+const buildAnswerRankingReasons = (
+  query: string,
+  citations: SignalHubSearchAnswerCitation[],
+  sourceCoverage: SignalHubSearchAnswerSourceCoverage,
+) => {
+  const queryTermSummary = displaySearchTerms(query).join(' / ');
+
+  return uniqueStrings([
+    citations.some((citation) => citation.matchReasons.some((reason) => reason.startsWith('标题匹配')))
+      ? `标题匹配 ${queryTermSummary}`
+      : undefined,
+    citations.some((citation) => citation.matchReasons.some((reason) => reason.startsWith('摘要匹配')))
+      ? `摘要匹配 ${queryTermSummary}`
+      : undefined,
+    sourceCoverage.byKind.length >= 2 ? '多类型证据交叉验证' : undefined,
+    citations.some((citation) => citation.score !== undefined) ? '搜索分数优先，同分按更新时间排序' : undefined,
+  ]);
+};
+
+const buildAnswerUnresolvedGaps = (sourceCoverage: SignalHubSearchAnswerSourceCoverage) => {
+  if (sourceCoverage.total === 0) {
+    return ['没有可见证据'];
+  }
+
+  return uniqueStrings([
+    sourceCoverage.byKind.length < 2 ? '来源类型不足，建议补充其他产物' : undefined,
+    sourceCoverage.channelNames.length === 1 ? `频道覆盖集中在 ${sourceCoverage.channelNames[0]}` : undefined,
+  ]);
+};
+
+const buildAnswerGrounding = ({
+  citations,
+  query,
+  sourceCoverage,
+}: {
+  citations: SignalHubSearchAnswerCitation[];
+  query: string;
+  sourceCoverage: SignalHubSearchAnswerSourceCoverage;
+}): SignalHubSearchAnswerGrounding => {
+  const confidence = confidenceFromCoverage(citations, sourceCoverage);
+
+  return {
+    confidence,
+    confidenceLabel: confidenceLabelByConfidence[confidence],
+    evidenceCount: citations.length,
+    permissionBoundary: '仅基于当前用户可见频道与工具记录生成，不引用不可见频道内容。',
+    rankingReasons: buildAnswerRankingReasons(query, citations, sourceCoverage),
+    selectionPolicy: '按搜索分数和更新时间选择前 5 条可见结果。',
+    unresolvedGaps: buildAnswerUnresolvedGaps(sourceCoverage),
   };
 };
 
@@ -1074,8 +1202,9 @@ export function buildSignalHubSearchAnswer({
   query: string;
   results: SignalHubSearchRecord[];
 }): SignalHubSearchAnswer {
-  const citations = results.slice(0, 5).map(buildAnswerCitation);
+  const citations = results.slice(0, 5).map((result, index) => buildAnswerCitation(result, query, index));
   const sourceCoverage = buildAnswerSourceCoverage(citations);
+  const grounding = buildAnswerGrounding({ citations, query, sourceCoverage });
 
   if (citations.length > 0) {
     const lead = results[0];
@@ -1092,6 +1221,7 @@ export function buildSignalHubSearchAnswer({
 
     return {
       citations,
+      grounding,
       sourceCoverage,
       summary: compactText(
         permissionNotice,
@@ -1105,6 +1235,7 @@ export function buildSignalHubSearchAnswer({
 
   return {
     citations: [],
+    grounding,
     sourceCoverage,
     summary: `没有找到与 ${query} 相关的可见记录。`,
   };

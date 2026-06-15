@@ -236,6 +236,24 @@ export function SignalHubSearchView({
               ))}
             </div>
           </section>
+          <section className="signalhub-search-answer-grounding" aria-label="回答可信度与权限边界">
+            <div className="signalhub-search-answer-grounding-score">
+              <span>可信度</span>
+              <strong>{answer.grounding.confidenceLabel}</strong>
+            </div>
+            <div className="signalhub-search-answer-grounding-body">
+              <p>{answer.grounding.permissionBoundary}</p>
+              <p>{answer.grounding.selectionPolicy}</p>
+              <div className="signalhub-search-answer-grounding-pills">
+                {answer.grounding.rankingReasons.map((reason) => (
+                  <span key={reason}>{reason}</span>
+                ))}
+                {answer.grounding.unresolvedGaps.map((gap) => (
+                  <span key={gap}>{gap}</span>
+                ))}
+              </div>
+            </div>
+          </section>
           <div className="signalhub-search-citations" aria-label="引用来源" role="region">
             {answer.citations.map((citation) => (
               <article aria-label={`引用：${citation.sourceRef}`} key={citation.sourceRef}>
@@ -251,6 +269,9 @@ export function SignalHubSearchView({
                     .map((sourceRef) => (
                       <span key={`${citation.sourceRef}-${sourceRef}`}>{sourceRef}</span>
                     ))}
+                  {citation.matchReasons.slice(0, 4).map((reason) => (
+                    <span key={`${citation.sourceRef}-${reason}`}>{reason}</span>
+                  ))}
                 </div>
               </article>
             ))}
