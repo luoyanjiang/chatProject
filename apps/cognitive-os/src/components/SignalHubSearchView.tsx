@@ -583,6 +583,37 @@ export function SignalHubSearchView({
               ))}
             </div>
           </section>
+          {answer.permissionTrace && (
+            <section className="signalhub-search-permission-trace" aria-label="权限过滤 Trace">
+              <div className="signalhub-search-permission-trace-summary">
+                <span>{`可见候选 ${answer.permissionTrace.visibleCandidateCount}`}</span>
+                <span>{`隐藏候选 ${answer.permissionTrace.filteredCandidateCount}`}</span>
+                {answer.permissionTrace.visiblePermissionScope.slice(0, 4).map((scope) => (
+                  <span key={`visible-permission-${scope}`}>{`可见范围 ${scope}`}</span>
+                ))}
+                {answer.permissionTrace.filteredPermissionScope.slice(0, 4).map((scope) => (
+                  <span key={`blocked-permission-${scope}`}>{`过滤范围 ${scope}`}</span>
+                ))}
+              </div>
+              {answer.permissionTrace.filteredCandidates.length > 0 ? (
+                <div className="signalhub-search-permission-candidates">
+                  {answer.permissionTrace.filteredCandidates.slice(0, 4).map((candidate, index) => (
+                    <article
+                      aria-label={`隐藏候选：${candidate.kind}`}
+                      key={`permission-trace-${candidate.kind}-${candidate.channelId ?? index}`}
+                    >
+                      <strong>{`隐藏候选 ${candidate.kind}`}</strong>
+                      <span>{candidate.channelName ?? candidate.channelId ?? '未知频道'}</span>
+                      <span>{`需要 ${candidate.requiredPermission}`}</span>
+                      {candidate.requiredPermissionScope.slice(0, 3).map((scope) => (
+                        <span key={`permission-trace-scope-${candidate.kind}-${scope}`}>{scope}</span>
+                      ))}
+                    </article>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          )}
           <div className="signalhub-search-citations" aria-label="引用来源" role="region">
             {answer.citations.map((citation) => (
               <article aria-label={`引用：${citation.sourceRef}`} key={citation.sourceRef}>
