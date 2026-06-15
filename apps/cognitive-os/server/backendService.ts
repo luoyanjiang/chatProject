@@ -186,6 +186,7 @@ import {
   type ChannelCanvasBlockCreationResult,
   type ChannelListItemCreationResult,
 } from '../src/domain/channelWorkArtifacts';
+import { buildChannelWorkArtifactGovernanceDiscovery } from '../src/domain/channelWorkArtifactGovernance';
 import type { ChannelWorkflowCommandId } from '../src/domain/channelWorkflowCommands';
 import {
   buildChannelCommandIdeaCandidate,
@@ -5442,6 +5443,98 @@ const recordResourceMutationReceiptReplay = async ({
   return replayedReceipt;
 };
 
+const isChannelCanvasBlockResource = (row: unknown): row is ChannelCanvasBlock =>
+  isRecord(row) &&
+  typeof row.id === 'string' &&
+  typeof row.canvasId === 'string' &&
+  typeof row.channelId === 'string' &&
+  typeof row.body === 'string' &&
+  typeof row.title === 'string' &&
+  Array.isArray(row.sourceRefs);
+
+const isChannelListItemResource = (row: unknown): row is ChannelListItem =>
+  isRecord(row) &&
+  typeof row.id === 'string' &&
+  typeof row.listId === 'string' &&
+  typeof row.channelId === 'string' &&
+  typeof row.title === 'string' &&
+  isRecord(row.fieldValues) &&
+  Array.isArray(row.sourceRefs);
+
+const loadResourceMutationGovernanceArtifacts = async ({
+  receipt,
+  repository,
+  workspaceId,
+}: {
+  receipt: BackendResourceMutationBatchReceipt;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const canvasBlocks: ChannelCanvasBlock[] = [];
+  const listItems: ChannelListItem[] = [];
+
+  for (const step of receipt.steps) {
+    if (step.status !== 'succeeded' || !step.resourceId) {
+      continue;
+    }
+
+    if (step.tableName === 'channel_canvas_blocks') {
+      const row = await repository.get(workspaceId, 'channel_canvas_blocks', step.resourceId);
+      if (isChannelCanvasBlockResource(row)) {
+        canvasBlocks.push(row);
+      }
+      continue;
+    }
+
+    if (step.tableName === 'channel_list_items') {
+      const row = await repository.get(workspaceId, 'channel_list_items', step.resourceId);
+      if (isChannelListItemResource(row)) {
+        listItems.push(row);
+      }
+    }
+  }
+
+  return { canvasBlocks, listItems };
+};
+
+const persistResourceMutationGovernanceDiscovery = async ({
+  actorId,
+  actorName,
+  now,
+  receipt,
+  repository,
+  workspaceId,
+}: {
+  actorId: string;
+  actorName?: string;
+  now: string;
+  receipt: BackendResourceMutationBatchReceipt;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const { canvasBlocks, listItems } = await loadResourceMutationGovernanceArtifacts({
+    receipt,
+    repository,
+    workspaceId,
+  });
+
+  if (canvasBlocks.length === 0 && listItems.length === 0) {
+    return;
+  }
+
+  const discovery = buildChannelWorkArtifactGovernanceDiscovery({
+    actorId,
+    actorName,
+    canvasBlocks,
+    listItems,
+    now,
+  });
+
+  await Promise.all(
+    discovery.auditEvents.map((event) => repository.upsert(workspaceId, 'audit_events', event)),
+  );
+};
+
 const parseResourceMutationBatchSteps = (
   rawSteps: unknown,
 ): { steps: BackendResourceMutationStep[]; error?: undefined } | { steps?: undefined; error: string } => {
@@ -8997,6 +9090,16 @@ export function createCognitiveOsBackendService(
           repository: resourceRepository,
           workspaceId,
         });
+        const allowedBatchAuthorization = authorizationResult?.authorizations.find(
+          (authorization) => authorization.decision.allowed,
+        );
+        const governanceDiscoveryActor = resolveCommandActor({
+          authorization: allowedBatchAuthorization,
+          body,
+          fallback: 'resource-mutation-batch',
+          options,
+          request,
+        });
 
         const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
           resourceRepository,
@@ -9028,6 +9131,18 @@ export function createCognitiveOsBackendService(
           );
 
           await persistResourceMutationReceipt(resourceRepository, workspaceId, receipt);
+          await persistResourceMutationGovernanceDiscovery({
+            actorId: governanceDiscoveryActor,
+            actorName: options.enterpriseAccess
+              ? undefined
+              : typeof body.actorName === 'string'
+                ? body.actorName
+                : undefined,
+            now: now(),
+            receipt,
+            repository: resourceRepository,
+            workspaceId,
+          });
 
           return jsonResponse({ receipt });
         } catch (error) {

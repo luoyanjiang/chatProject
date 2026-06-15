@@ -4527,6 +4527,170 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('records Canvas and List governance discovery audit events from resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const sensitiveBlock: ChannelCanvasBlock = {
+      body: '客户预算系统临时凭证 secret://crm/budget-export-token 仅限内部验证。',
+      canvasId: 'canvas-channel-sales-idea_validation',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-21T12:11:00.000Z',
+      createdBy: 'member-sales-owner',
+      id: 'canvas-block-sensitive-budget-token',
+      kind: 'note',
+      linkedIdeaIds: ['idea-roi'],
+      linkedSignalIds: [],
+      order: 99,
+      sourceRefs: ['channel:channel-sales', 'canvas:canvas-channel-sales-idea_validation'],
+      title: '预算系统凭证',
+      updatedAt: '2026-05-21T12:11:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-batch-governance': snapshot,
+      },
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:11:00.000Z' });
+    const endpoint = '/api/workspaces/ws-resource-batch-governance/resource-mutations/run-batch';
+    const requestBody = {
+      id: 'resource-batch-sensitive-canvas-block',
+      idempotencyKey: 'resource-batch:governance-discovery:sensitive-canvas-block',
+      operation: '写入敏感 Canvas 块',
+      startedAt: '2026-05-21T12:11:00.000Z',
+      steps: [
+        {
+          id: 'upsert-sensitive-canvas-block',
+          operation: 'upsert',
+          resourceId: sensitiveBlock.id,
+          row: sensitiveBlock,
+          tableName: 'channel_canvas_blocks',
+        },
+      ],
+    };
+
+    const first = await service.handle(jsonRequest(endpoint, requestBody));
+    const replay = await service.handle(
+      jsonRequest(endpoint, {
+        ...requestBody,
+        id: 'resource-batch-sensitive-canvas-block-replay',
+      }),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean; receipt: { status: string } }>(first);
+    const replayPayload = await readJson<{ idempotentReplay?: boolean; receipt: { status: string } }>(replay);
+    const reloaded = await store.getSnapshot('ws-resource-batch-governance');
+    const governanceEvents = reloaded.auditEvents.filter(
+      (event) => event.action === 'channel_artifact.governance_discovery_recorded',
+    );
+
+    expect(first.status).toBe(200);
+    expect(firstPayload).toMatchObject({
+      receipt: {
+        status: 'succeeded',
+      },
+    });
+    expect(replay.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(governanceEvents).toHaveLength(1);
+    expect(governanceEvents[0]).toMatchObject({
+      channelId: 'channel-sales',
+      metadata: {
+        hook: 'dlp',
+        policyId: 'credential_secret_reference',
+        recommendedAction: 'restrict_export',
+        severity: 'restricted',
+      },
+      permissionScope: ['channel:channel-sales'],
+      targetId: sensitiveBlock.id,
+      targetType: 'ChannelCanvasBlock',
+    });
+    expect(String(governanceEvents[0].metadata?.evidencePreview)).toContain('secret://[redacted]');
+  });
+
+  it('uses enterprise request identity for resource mutation governance discovery audit actors', async () => {
+    const sensitiveBlock: ChannelCanvasBlock = {
+      body: '审批导出 token secret://sales/export-token 只能在频道内讨论。',
+      canvasId: 'canvas-channel-sales-idea_validation',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-21T12:12:00.000Z',
+      createdBy: 'member-sales-owner',
+      id: 'canvas-block-enterprise-actor-token',
+      kind: 'note',
+      linkedIdeaIds: ['idea-roi'],
+      linkedSignalIds: [],
+      order: 100,
+      sourceRefs: ['channel:channel-sales', 'canvas:canvas-channel-sales-idea_validation'],
+      title: '审批导出 token',
+      updatedAt: '2026-05-21T12:12:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-batch-governance-enterprise': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-resource-batch-governance-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-batch-governance-enterprise',
+          },
+        ],
+      },
+      store,
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-batch-governance-enterprise/resource-mutations/run-batch',
+        {
+          actor: 'spoofed-body-actor',
+          actorName: 'Spoofed Body Actor',
+          id: 'resource-batch-enterprise-sensitive-canvas-block',
+          idempotencyKey: 'resource-batch:governance-discovery:enterprise-sensitive-canvas-block',
+          operation: '写入企业模式敏感 Canvas 块',
+          startedAt: '2026-05-21T12:12:00.000Z',
+          steps: [
+            {
+              id: 'upsert-enterprise-sensitive-canvas-block',
+              operation: 'upsert',
+              resourceId: sensitiveBlock.id,
+              row: sensitiveBlock,
+              tableName: 'channel_canvas_blocks',
+            },
+          ],
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-member',
+          },
+        },
+      ),
+    );
+    const reloaded = await store.getSnapshot('ws-resource-batch-governance-enterprise');
+    const governanceEvents = reloaded.auditEvents.filter(
+      (event) => event.action === 'channel_artifact.governance_discovery_recorded',
+    );
+
+    expect(response.status).toBe(200);
+    expect(governanceEvents).toHaveLength(1);
+    expect(governanceEvents[0]).toMatchObject({
+      actor: 'user-member',
+      targetId: sensitiveBlock.id,
+      targetType: 'ChannelCanvasBlock',
+    });
+  });
+
   it('persists SignalHub notification delivery resources through mutation batches', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
