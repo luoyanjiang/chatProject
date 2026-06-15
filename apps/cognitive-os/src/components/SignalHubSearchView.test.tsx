@@ -132,4 +132,66 @@ describe('SignalHubSearchView', () => {
     expect(within(subscriptions).getByText('已订阅 ROI')).toBeTruthy();
     expect(within(subscriptions).getAllByText('ROI')).toHaveLength(2);
   });
+
+  it('pauses, resumes, and cancels saved search subscription alerts', async () => {
+    const index: SignalHubSearchRecord[] = [
+      {
+        channelId: 'channel-sales',
+        channelName: 'B2B Sales',
+        id: 'message-sales-2',
+        kind: 'message',
+        searchableText: 'roi 预算审批阻塞',
+        sourceRef: 'message:message-sales-2',
+        summary: '预算审批阻塞更接近 ROI 证明不足，需要补齐客户案例。',
+        title: '销售负责人 · ROI 证明不足',
+        updatedAt: '2026-06-15T10:00:00.000Z',
+      },
+      {
+        channelId: 'channel-sales',
+        channelName: 'B2B Sales',
+        id: 'opp-budget-roi',
+        kind: 'opportunity',
+        searchableText: 'roi 预算委员会 机会',
+        sourceRef: 'opportunity:opp-budget-roi',
+        summary: '预算委员会需要 ROI 证明包，机会热度较高。',
+        title: '预算委员会 ROI 证明包',
+        updatedAt: '2026-06-15T10:01:00.000Z',
+      },
+    ];
+    const initialSavedSearches: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI 预算风险',
+      },
+    ];
+
+    render(
+      <SignalHubSearchView
+        initialSavedSearchSubscriptions={initialSavedSearches}
+        index={index}
+        now="2026-06-15T10:05:00.000Z"
+      />,
+    );
+
+    const subscriptions = screen.getByRole('region', { name: '搜索订阅' });
+    expect(within(subscriptions).getByText('新增 1')).toBeTruthy();
+
+    await userEvent.click(within(subscriptions).getByRole('button', { name: '暂停 ROI 预算风险 搜索提醒' }));
+    expect(within(subscriptions).getByText('已暂停 ROI 预算风险 的搜索提醒')).toBeTruthy();
+    expect(within(subscriptions).getByText('提醒已暂停')).toBeTruthy();
+    expect(within(subscriptions).queryByText('新增 1')).toBeNull();
+    expect(within(subscriptions).queryByRole('button', { name: '标记 ROI 预算风险 新增结果已读' })).toBeNull();
+
+    await userEvent.click(within(subscriptions).getByRole('button', { name: '恢复 ROI 预算风险 搜索提醒' }));
+    expect(within(subscriptions).getByText('已恢复 ROI 预算风险 的搜索提醒')).toBeTruthy();
+    expect(within(subscriptions).getByText('新增 1')).toBeTruthy();
+
+    await userEvent.click(within(subscriptions).getByRole('button', { name: '取消 ROI 预算风险 搜索订阅' }));
+    expect(within(subscriptions).getByText('已取消订阅 ROI 预算风险')).toBeTruthy();
+    expect(within(subscriptions).queryByRole('button', { name: '取消 ROI 预算风险 搜索订阅' })).toBeNull();
+  });
 });
