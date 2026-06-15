@@ -1773,14 +1773,36 @@ const parseAuditExportCursor = (value: string | null) => {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
 };
 
+const governanceDiscoveryAuditAction: AuditEvent['action'] = 'channel_artifact.governance_discovery_recorded';
+
+const auditMetadataText = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return typeof value === 'string' ? value : undefined;
+};
+
+const isWorkArtifactGovernanceDiscoveryAuditEvent = (event: AuditEvent) =>
+  event.action === governanceDiscoveryAuditAction &&
+  (event.targetType === 'ChannelCanvasBlock' || event.targetType === 'ChannelListItem');
+
 const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
   const actor = url.searchParams.get('actor')?.trim().toLowerCase();
   const action = url.searchParams.get('action')?.trim();
   const targetType = url.searchParams.get('targetType')?.trim();
+  const governance = url.searchParams.get('governance')?.trim();
+  const governanceSeverity = url.searchParams.get('governanceSeverity')?.trim();
   const from = parseAuditExportTime(url.searchParams.get('from'));
   const to = parseAuditExportTime(url.searchParams.get('to'));
 
   return events.filter((event) => {
+    if (governance === 'work_artifact' && !isWorkArtifactGovernanceDiscoveryAuditEvent(event)) {
+      return false;
+    }
+
+    if (governanceSeverity && auditMetadataText(event.metadata, 'severity') !== governanceSeverity) {
+      return false;
+    }
+
     if (actor && !event.actor.toLowerCase().includes(actor)) {
       return false;
     }

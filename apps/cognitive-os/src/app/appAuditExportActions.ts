@@ -31,6 +31,12 @@ export function createAuditExportActions({
       if (filters.targetType && filters.targetType !== 'all') {
         endpoint.searchParams.set('targetType', filters.targetType);
       }
+      if (filters.governance && filters.governance !== 'all') {
+        endpoint.searchParams.set('governance', filters.governance);
+      }
+      if (filters.governanceSeverity && filters.governanceSeverity !== 'all') {
+        endpoint.searchParams.set('governanceSeverity', filters.governanceSeverity);
+      }
       if (filters.from?.trim()) {
         endpoint.searchParams.set('from', filters.from.trim());
       }

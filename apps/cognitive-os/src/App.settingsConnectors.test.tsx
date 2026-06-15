@@ -354,4 +354,89 @@ describe('App settings connector configuration', () => {
     expect(within(exportPanel!).getByText('1 条')).toBeTruthy();
     expect(within(exportPanel!).getByText(/最近导出 1 条审计事件/)).toBeTruthy();
   });
+
+  it('filters audit export to Canvas and List governance discovery severity', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const auditEvents: AuditEvent[] = [
+      {
+        id: 'audit-governance-dlp-canvas-secret',
+        action: 'channel_artifact.governance_discovery_recorded',
+        actor: 'user-member',
+        channelId: 'channel-sales',
+        createdAt: '2026-05-25T13:00:00.000Z',
+        metadata: {
+          artifactType: 'canvas_block',
+          evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+          findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
+          hook: 'dlp',
+          policyId: 'credential_secret_reference',
+          recommendedAction: 'restrict_export',
+          severity: 'restricted',
+        },
+        permissionScope: ['channel:channel-sales'],
+        sourceRefs: ['channel:channel-sales', 'canvas-block:canvas-block-secret'],
+        summary: '凭证或密钥线索：客户预算系统临时凭证 secret://[redacted]',
+        targetId: 'canvas-block-secret',
+        targetType: 'ChannelCanvasBlock',
+      },
+      {
+        id: 'audit-governance-discovery-list-link',
+        action: 'channel_artifact.governance_discovery_recorded',
+        actor: 'user-member',
+        channelId: 'channel-sales',
+        createdAt: '2026-05-25T12:50:00.000Z',
+        metadata: {
+          artifactType: 'list_item',
+          evidencePreview: '外部证据 https://example.com/case',
+          findingId: 'governance-discovery-external_evidence_reference-list_item-list-item-evidence',
+          hook: 'discovery',
+          policyId: 'external_evidence_reference',
+          recommendedAction: 'preserve_evidence',
+          severity: 'info',
+        },
+        permissionScope: ['channel:channel-sales'],
+        sourceRefs: ['channel:channel-sales', 'list-item:list-item-evidence'],
+        summary: '外部证据引用：外部证据 https://example.com/case',
+        targetId: 'list-item-evidence',
+        targetType: 'ChannelListItem',
+      },
+      {
+        id: 'audit-project-approved-restricted-metadata',
+        action: 'project.approved',
+        actor: 'channel-admin',
+        createdAt: '2026-05-25T12:40:00.000Z',
+        metadata: {
+          severity: 'restricted',
+        },
+        summary: 'Project approved.',
+        targetId: 'project-package-roi',
+        targetType: 'ProjectInitiationPackage',
+      },
+    ];
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        auditEvents,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'settings',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const exportPanel = (await screen.findByText('审计导出')).closest('div.panel') as HTMLElement | null;
+    expect(exportPanel).toBeTruthy();
+    await userEvent.selectOptions(within(exportPanel!).getByLabelText('审计治理范围筛选'), 'work_artifact');
+    await userEvent.selectOptions(within(exportPanel!).getByLabelText('治理发现严重性筛选'), 'restricted');
+    await userEvent.click(within(exportPanel!).getByRole('button', { name: '导出审计 JSON' }));
+
+    expect(within(exportPanel!).getByText('匹配事件')).toBeTruthy();
+    expect(within(exportPanel!).getByText('1 条')).toBeTruthy();
+    expect(within(exportPanel!).getAllByText('channel_artifact.governance_discovery_recorded').length).toBeGreaterThan(0);
+    expect(within(exportPanel!).getByText(/最近导出 1 条审计事件/)).toBeTruthy();
+  });
 });
