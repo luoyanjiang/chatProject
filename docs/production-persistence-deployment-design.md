@@ -29,6 +29,8 @@ CREATE TABLE resource_rows (
 
 运营与运行强类型表采用镜像策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入审计事件、outbox item、connector job、role binding、service credential、知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。`project_management.status_polling_run` 审计事件会额外镜像到 `project_status_polling_runs`，保留 `projectPackageId`、`externalProjectId`、callback 成功/失败数、`lastSyncAt/nextSyncAt` 游标和原始审计载荷。授权决策以资源仓库中的 `role_bindings` 为事实来源，强类型表用于审计查询和运营分析，不成为另一套分叉授权配置。`claimPostgresWorkflowOutboxItems()`、`markPostgresWorkflowOutboxFailure()`、`markPostgresWorkflowOutboxDeadLetter()` 这些直接更新 outbox 状态的 helper 也会回填 `workflow_outbox_items` 强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
 
+企业查询索引采用“typed fact 优先、`resource_rows` 补足权限范围”的策略：审计导出走 `audit_events` 的 workspace/time/action/target 索引；outbox、connector 和 backend worker operator 页面走强类型表的 status/due/latest 索引；频道权限过滤、Lists/Canvas/消息等频道内资源仍通过 `resource_rows_channel_scope_updated_idx` 先按 `tenant_id/workspace_id/table_name/channelId/updated_at` 收敛候选集。`resource_rows_workflow_run_status_idx` 预留给后续把 `channelWorkflowRuns` 正式纳入 normalized resource 时的 dashboard/status 查询。
+
 迁移执行：
 
 - `buildPostgresProductionMigrations()` 生成生产迁移 SQL。
@@ -49,6 +51,13 @@ CREATE TABLE resource_rows (
 - `005_outbox_claim_indexes`：为 Postgres outbox worker 的租户/工作区/status/nextAttemptAt/leaseExpiresAt claim 查询建立表达式索引。
 - `006_tenant_workspace_rls_policies`：为所有带 `tenant_id/workspace_id` 的生产表安装可选 RLS policy scaffold，但不默认 `ENABLE ROW LEVEL SECURITY`，避免尚未设置 session scope 的连接被锁死。
 - `007_project_status_polling_runs`：为 Jira project status polling worker 建立强类型运行事实表、按 workspace/project 的时间索引，以及对应租户/工作区 RLS policy scaffold。
+- `008_role_binding_status`：为 RBAC binding 增加 status 列和按 workspace/status/role 的运营索引。
+- `009_connector_job_claim_indexes`：为 Postgres connector worker 的租户/工作区/status/nextRunAt/leaseExpiresAt claim 查询建立表达式索引。
+- `010_connector_worker_runs`：为 durable connector worker run 建立强类型运行事实表、心跳索引和 RLS policy scaffold。
+- `011_workflow_outbox_worker_run_operational_counts`：为 workflow outbox worker run 增加 claimed/processed/succeeded/failed/blocked/dead-letter/retry/queue-depth 运营计数和 status 索引。
+- `012_connector_worker_run_operational_counts`：为 connector worker run 增加 retry/queue-depth 运营计数和 status 索引。
+- `013_connector_remediation_records`：为 connector dead-letter/failure remediation 建立强类型记录、job/status 索引和 RLS policy scaffold。
+- `014_enterprise_query_indexes`：为 paginated audit export、operator dashboard、typed outbox/connector 查询、backend cycle 最新记录、频道权限过滤和 workflow run status 预留查询建立企业索引。
 
 ## 3. 租户隔离
 

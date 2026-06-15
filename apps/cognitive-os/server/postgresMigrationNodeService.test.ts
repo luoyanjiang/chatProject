@@ -76,6 +76,7 @@ describe('Postgres migration node service', () => {
         '011_workflow_outbox_worker_run_operational_counts',
         '012_connector_worker_run_operational_counts',
         '013_connector_remediation_records',
+        '014_enterprise_query_indexes',
       ],
       mode: 'apply',
       skippedIds: [],
@@ -111,6 +112,7 @@ describe('Postgres migration node service', () => {
       '011_workflow_outbox_worker_run_operational_counts',
       '012_connector_worker_run_operational_counts',
       '013_connector_remediation_records',
+      '014_enterprise_query_indexes',
     ]);
     expect(result.seedResult?.tableCount).toBeGreaterThan(0);
     expect(result.seedResult?.rowCount).toBeGreaterThan(0);

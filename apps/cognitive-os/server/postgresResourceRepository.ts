@@ -33,7 +33,8 @@ export interface PostgresProductionMigration {
     | '010_connector_worker_runs'
     | '011_workflow_outbox_worker_run_operational_counts'
     | '012_connector_worker_run_operational_counts'
-    | '013_connector_remediation_records';
+    | '013_connector_remediation_records'
+    | '014_enterprise_query_indexes';
   description: string;
   sql: string;
 }
@@ -543,6 +544,65 @@ CREATE POLICY connector_remediation_records_tenant_workspace_isolation
   );
 COMMENT ON POLICY connector_remediation_records_tenant_workspace_isolation ON connector_remediation_records
   IS 'Cognitive OS tenant/workspace RLS policy scaffold for connector remediation records.';
+      `.trim(),
+    },
+    {
+      id: '014_enterprise_query_indexes',
+      description: 'Add enterprise query indexes for paginated audit exports, permission-scoped resources and operator dashboards.',
+      sql: `
+CREATE INDEX IF NOT EXISTS audit_events_workspace_created_idx
+  ON audit_events (tenant_id, workspace_id, created_at DESC, event_id);
+CREATE INDEX IF NOT EXISTS audit_events_workspace_action_created_idx
+  ON audit_events (tenant_id, workspace_id, action, created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_events_workspace_target_created_idx
+  ON audit_events (tenant_id, workspace_id, target_type, target_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_outbox_items_workspace_status_due_idx
+  ON workflow_outbox_items (tenant_id, workspace_id, status, next_attempt_at, updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_outbox_items_workspace_kind_status_idx
+  ON workflow_outbox_items (tenant_id, workspace_id, kind, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_outbox_items_workspace_idempotency_idx
+  ON workflow_outbox_items (tenant_id, workspace_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS connector_jobs_workspace_status_due_idx
+  ON connector_jobs (tenant_id, workspace_id, status, next_run_at, updated_at DESC);
+CREATE INDEX IF NOT EXISTS connector_jobs_workspace_target_status_idx
+  ON connector_jobs (tenant_id, workspace_id, target_system, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS connector_jobs_workspace_idempotency_idx
+  ON connector_jobs (tenant_id, workspace_id, idempotency_key);
+CREATE INDEX IF NOT EXISTS backend_worker_cycles_workspace_latest_idx
+  ON backend_worker_cycles (tenant_id, workspace_id, completed_at DESC, started_at DESC);
+CREATE INDEX IF NOT EXISTS resource_rows_channel_scope_updated_idx
+  ON resource_rows (
+    tenant_id,
+    workspace_id,
+    table_name,
+    ((row_data->>'channelId')),
+    updated_at DESC
+  )
+  WHERE table_name IN (
+    'channel_messages',
+    'channel_members',
+    'channel_threads',
+    'channel_discussions',
+    'channel_pinned_items',
+    'channel_canvases',
+    'channel_canvas_blocks',
+    'channel_lists',
+    'channel_list_items',
+    'channel_huddle_notes',
+    'cognitive_diffs',
+    'channel_knowledge_packets',
+    'notification_delivery_intents',
+    'notification_delivery_receipts'
+  );
+CREATE INDEX IF NOT EXISTS resource_rows_workflow_run_status_idx
+  ON resource_rows (
+    tenant_id,
+    workspace_id,
+    ((row_data->>'channelId')),
+    ((row_data->>'status')),
+    updated_at DESC
+  )
+  WHERE table_name = 'channel_workflow_runs';
       `.trim(),
     },
   ];

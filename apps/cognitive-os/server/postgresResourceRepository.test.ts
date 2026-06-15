@@ -61,6 +61,7 @@ describe('Postgres resource repository', () => {
       '011_workflow_outbox_worker_run_operational_counts',
       '012_connector_worker_run_operational_counts',
       '013_connector_remediation_records',
+      '014_enterprise_query_indexes',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -95,6 +96,15 @@ describe('Postgres resource repository', () => {
     expect(migrations[12].sql).toContain('CREATE TABLE IF NOT EXISTS connector_remediation_records');
     expect(migrations[12].sql).toContain('connector_remediation_records_workspace_job_idx');
     expect(migrations[12].sql).toContain('connector_remediation_records_tenant_workspace_isolation');
+    expect(migrations[13].sql).toContain('audit_events_workspace_created_idx');
+    expect(migrations[13].sql).toContain('audit_events_workspace_action_created_idx');
+    expect(migrations[13].sql).toContain('workflow_outbox_items_workspace_status_due_idx');
+    expect(migrations[13].sql).toContain('connector_jobs_workspace_status_due_idx');
+    expect(migrations[13].sql).toContain('backend_worker_cycles_workspace_latest_idx');
+    expect(migrations[13].sql).toContain('resource_rows_channel_scope_updated_idx');
+    expect(migrations[13].sql).toContain("row_data->>'channelId'");
+    expect(migrations[13].sql).toContain('resource_rows_workflow_run_status_idx');
+    expect(migrations[13].sql).toContain('channel_workflow_runs');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -120,13 +130,14 @@ describe('Postgres resource repository', () => {
         '011_workflow_outbox_worker_run_operational_counts',
         '012_connector_worker_run_operational_counts',
         '013_connector_remediation_records',
+        '014_enterprise_query_indexes',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(12);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(12);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(13);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(13);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -139,7 +150,9 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS claimed_count integer'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS retry_scheduled_count integer'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_remediation_records'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(12);
+    expect(client.calls.some((call) => call.sql.includes('resource_rows_channel_scope_updated_idx'))).toBe(true);
+    expect(client.calls.some((call) => call.sql.includes('workflow_outbox_items_workspace_status_due_idx'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(13);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
