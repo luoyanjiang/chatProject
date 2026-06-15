@@ -3,6 +3,7 @@ import type { SignalHubSearchRecord } from './signalHubSearch';
 import {
   buildSignalHubSearchSubscription,
   evaluateSignalHubSearchSubscriptions,
+  markSignalHubSearchSubscriptionSeen,
   type SignalHubSearchSubscription,
 } from './signalHubSearchSubscriptions';
 
@@ -78,5 +79,40 @@ describe('SignalHub search subscriptions', () => {
         subscription: subscriptions[0],
       }),
     ]);
+  });
+
+  it('marks a saved search subscription seen from the current evaluation baseline', () => {
+    const subscriptions: SignalHubSearchSubscription[] = [
+      {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI 预算风险',
+      },
+      {
+        createdAt: '2026-06-15T09:10:00.000Z',
+        id: 'search-subscription-budget',
+        lastSeenResultCount: 0,
+        lastSeenSourceRefs: [],
+        query: '预算',
+        title: '预算',
+      },
+    ];
+
+    const nextSubscriptions = markSignalHubSearchSubscriptionSeen({
+      currentResultCount: roiResults.length,
+      currentSourceRefs: roiResults.map((result) => result.sourceRef),
+      subscriptionId: 'search-subscription-roi',
+      subscriptions,
+    });
+
+    expect(nextSubscriptions[0]).toEqual({
+      ...subscriptions[0],
+      lastSeenResultCount: 2,
+      lastSeenSourceRefs: ['message:message-sales-2', 'opportunity:opp-budget-roi'],
+    });
+    expect(nextSubscriptions[1]).toBe(subscriptions[1]);
   });
 });

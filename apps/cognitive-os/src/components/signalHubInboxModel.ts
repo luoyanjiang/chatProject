@@ -511,7 +511,10 @@ export function buildSignalHubInboxItems({
       kind: 'search_subscription_result' as const,
       priority: 'P1' as const,
       requiresAction: true,
+      searchCurrentResultCount: evaluation.currentResultCount,
+      searchCurrentSourceRefs: evaluation.currentSourceRefs,
       searchQuery: evaluation.subscription.query,
+      searchSubscriptionId: evaluation.subscription.id,
       sourceLabel: '搜索订阅',
       sourceRefs: uniqueStrings([
         `search-subscription:${evaluation.subscription.id}`,

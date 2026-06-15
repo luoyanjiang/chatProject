@@ -85,3 +85,27 @@ export function evaluateSignalHubSearchSubscriptions({
     };
   });
 }
+
+export function markSignalHubSearchSubscriptionSeen({
+  currentResultCount,
+  currentSourceRefs,
+  subscriptionId,
+  subscriptions,
+}: {
+  currentResultCount: number;
+  currentSourceRefs: string[];
+  subscriptionId: string;
+  subscriptions: SignalHubSearchSubscription[];
+}): SignalHubSearchSubscription[] {
+  const nextSourceRefs = Array.from(new Set(currentSourceRefs));
+
+  return subscriptions.map((subscription) =>
+    subscription.id === subscriptionId
+      ? {
+          ...subscription,
+          lastSeenResultCount: currentResultCount,
+          lastSeenSourceRefs: nextSourceRefs,
+        }
+      : subscription,
+  );
+}

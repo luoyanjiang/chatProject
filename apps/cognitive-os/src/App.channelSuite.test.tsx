@@ -337,6 +337,19 @@ describe('App channel collaboration suite', () => {
     expect(searchInput.value).toBe('ROI');
     expect(within(searchWorkspace).getByText('搜索订阅')).toBeTruthy();
     expect(within(searchWorkspace).getAllByText('ROI').length).toBeGreaterThan(0);
+    await waitFor(() => {
+      const persisted = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
+      const subscription = persisted.savedSearchSubscriptions?.find(
+        (candidate: { id?: string }) => candidate.id === 'search-subscription-roi',
+      );
+
+      expect(subscription?.lastSeenResultCount).toBeGreaterThan(0);
+      expect(subscription?.lastSeenSourceRefs).toContain('opportunity:opp-budget-roi');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
+    const refreshedInbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
+    expect(within(refreshedInbox).queryByText('搜索订阅有新结果')).toBeNull();
   });
 
   it('adds channel message attachments and indexes them in SignalHub search', async () => {

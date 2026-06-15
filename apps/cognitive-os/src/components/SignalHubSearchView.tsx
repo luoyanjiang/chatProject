@@ -10,6 +10,8 @@ import {
 import {
   buildSignalHubSearchSubscription,
   evaluateSignalHubSearchSubscriptions,
+  markSignalHubSearchSubscriptionSeen,
+  type SignalHubSearchSubscriptionEvaluation,
   type SignalHubSearchSubscription,
 } from '../domain/signalHubSearchSubscriptions';
 
@@ -174,6 +176,18 @@ export function SignalHubSearchView({
     setSavedSearchStatus(`已订阅 ${nextSubscription.title}`);
   };
 
+  const handleMarkSearchSubscriptionSeen = (evaluation: SignalHubSearchSubscriptionEvaluation) => {
+    applySavedSearchSubscriptions(
+      markSignalHubSearchSubscriptionSeen({
+        currentResultCount: evaluation.currentResultCount,
+        currentSourceRefs: evaluation.currentSourceRefs,
+        subscriptionId: evaluation.subscription.id,
+        subscriptions: effectiveSavedSearchSubscriptions,
+      }),
+    );
+    setSavedSearchStatus(`已将 ${evaluation.subscription.title} 的新增结果标记为已读`);
+  };
+
   const handleResultAction = (action: SignalHubSearchResultAction, result: SignalHubSearchRecord) => {
     const actionConfig = {
       create_list_item: {
@@ -290,6 +304,16 @@ export function SignalHubSearchView({
                   {evaluation.newSourceRefs.slice(0, 3).map((sourceRef) => (
                     <span key={`${evaluation.subscription.id}-${sourceRef}`}>{sourceRef}</span>
                   ))}
+                  {evaluation.status === 'new_results' && (
+                    <button
+                      aria-label={`标记 ${evaluation.subscription.title} 新增结果已读`}
+                      className="ghost-action compact-action"
+                      onClick={() => handleMarkSearchSubscriptionSeen(evaluation)}
+                      type="button"
+                    >
+                      标记已读
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
