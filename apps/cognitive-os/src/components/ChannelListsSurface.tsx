@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -175,29 +176,40 @@ export function ChannelListsSurface({
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
   const activeListTitle = activeList?.title.trim() || '未命名表格';
-  const targetFocusItemId = pendingFocusItemId ?? focusItemId;
+  const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
+    ? focusItemId
+    : (pendingFocusItemId ?? focusItemId);
   const targetFocusListId = focusItemId
     ? workspace.listItems.find((item) => item.id === focusItemId)?.listId
     : focusListId;
+  const validTargetFocusListId =
+    targetFocusListId && workspace.lists.some((list) => list.id === targetFocusListId)
+      ? targetFocusListId
+      : undefined;
+  const [appliedFocusListId, setAppliedFocusListId] = useState<string | undefined>(validTargetFocusListId);
+  if (
+    validTargetFocusListId &&
+    (appliedFocusListId !== validTargetFocusListId || activeListId !== validTargetFocusListId)
+  ) {
+    setAppliedFocusListId(validTargetFocusListId);
+    if (activeListId !== validTargetFocusListId) {
+      setActiveListId(validTargetFocusListId);
+    }
+  }
   const closeOpenListMenus = useCallback(() => {
     setActiveColumnMenuFieldId(null);
     setActiveRowMenuItemId(null);
   }, []);
 
   useEffect(() => {
-    if (!targetFocusListId || !workspace.lists.some((list) => list.id === targetFocusListId)) {
+    if (!validTargetFocusListId) {
       return;
     }
 
-    const focusTimer = window.setTimeout(() => {
-      setActiveListId(targetFocusListId);
-      onFocusListSettled?.(targetFocusListId);
-    }, 0);
+    onFocusListSettled?.(validTargetFocusListId);
+  }, [onFocusListSettled, validTargetFocusListId]);
 
-    return () => window.clearTimeout(focusTimer);
-  }, [onFocusListSettled, targetFocusListId, workspace.lists]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       !targetFocusItemId ||
       !pendingFocusInputRef.current ||
@@ -209,8 +221,10 @@ export function ChannelListsSurface({
     pendingFocusInputRef.current.focus();
     pendingFocusInputRef.current.select();
     lastFocusedItemIdRef.current = targetFocusItemId;
-    onFocusItemSettled?.(targetFocusItemId);
-  }, [onFocusItemSettled, targetFocusItemId, visibleListRows.length]);
+    if (pendingFocusItemId !== targetFocusItemId) {
+      onFocusItemSettled?.(targetFocusItemId);
+    }
+  }, [onFocusItemSettled, pendingFocusItemId, targetFocusItemId, visibleListRows.length]);
 
   useEffect(() => {
     if (!activeColumnMenuFieldId && !activeRowMenuItemId) {

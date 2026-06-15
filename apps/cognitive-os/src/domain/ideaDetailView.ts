@@ -114,6 +114,18 @@ const average = (values: number[]) => {
 
 const clampScore = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
 const getCounterEvidence = (idea: IdeaRecord) => idea.counterEvidence ?? [];
+const uniqueById = <Item extends { id: string }>(items: Item[]) => {
+  const seenIds = new Set<string>();
+
+  return items.filter((item) => {
+    if (seenIds.has(item.id)) {
+      return false;
+    }
+
+    seenIds.add(item.id);
+    return true;
+  });
+};
 
 const assumptionStatusToHypothesisStatus: Record<IdeaRecord['assumptions'][number]['status'], HypothesisStatus> = {
   contradicted: 'contradicted',
@@ -284,14 +296,15 @@ const buildEvidenceGraph = (
       confidence: 0.58,
     })),
   );
-  const nodes = [...evidenceNodes, ...counterEvidenceNodes, ...hypothesisNodes, ...knowledgeNodes, ...riskNodes];
+  const nodes = uniqueById([...evidenceNodes, ...counterEvidenceNodes, ...hypothesisNodes, ...knowledgeNodes, ...riskNodes]);
+  const links = uniqueById([...supportLinks, ...contradictionLinks]);
 
   return {
     id: `evidence-graph-${idea.id}`,
     opportunityId: idea.id,
     nodeRefs: nodes.map((node) => node.id),
     nodes,
-    links: [...supportLinks, ...contradictionLinks],
+    links,
     ontologyRefs: idea.knowledgeLinks,
     updatedAt: now,
   };

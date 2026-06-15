@@ -290,6 +290,73 @@ describe('validation lab', () => {
     expect(dossier.risks).toContain('客户可能不信任 ROI 模板中的假设');
   });
 
+  it('deduplicates repeated counter evidence refs from multiple unresolved hypotheses', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const ideaWithCounterEvidence = {
+      ...idea,
+      counterEvidence: [
+        {
+          id: 'ce-message-channel-sales-5',
+          label: '预算委员会行业样本已出现三次明确需求',
+          sourceMessageId: 'message-channel-sales-5',
+          strength: 0.64,
+        },
+      ],
+    };
+    const researchDossier = buildIdeaResearchDossier(ideaWithCounterEvidence, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+
+    const dossier = buildValidationDossier({
+      idea: ideaWithCounterEvidence,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [
+            {
+              id: 'hyp-idea-roi-asm-1',
+              opportunityId: idea.id,
+              statement: '行业化 ROI 材料能提高 champion 内部推动能力',
+              status: 'draft',
+              evidenceRefs: ['ev-1'],
+              ontologyRefs: [],
+              createdAt: '2026-05-23T11:00:00.000Z',
+              updatedAt: '2026-05-23T11:00:00.000Z',
+              counterEvidenceRefs: ['counter_evidence:ce-message-channel-sales-5'],
+              reactionSummary: {
+                support: 0,
+                questions: 1,
+                counterEvidence: 1,
+              },
+            },
+            {
+              id: 'hyp-idea-roi-asm-2',
+              opportunityId: idea.id,
+              statement: '销售能稳定记录审批结果',
+              status: 'draft',
+              evidenceRefs: ['ev-1'],
+              ontologyRefs: [],
+              createdAt: '2026-05-23T11:00:00.000Z',
+              updatedAt: '2026-05-23T11:00:00.000Z',
+              counterEvidenceRefs: ['counter_evidence:ce-message-channel-sales-5'],
+              reactionSummary: {
+                support: 0,
+                questions: 1,
+                counterEvidence: 1,
+              },
+            },
+          ],
+          counterEvidenceCount: 2,
+          supportedCount: 0,
+          unresolvedCount: 2,
+        },
+      },
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier.counterEvidence.filter((item) => item === 'counter_evidence:ce-message-channel-sales-5')).toHaveLength(1);
+    expect(dossier.sectionSources.counterEvidence.filter((source) => source.label === 'counter_evidence:ce-message-channel-sales-5')).toHaveLength(1);
+  });
+
   it('turns an experiment card into a stable action queue item', () => {
     const action = buildValidationExperimentAction({
       card: {

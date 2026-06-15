@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -100,6 +101,7 @@ export function ChannelCanvasTableBlockEditor({
   const skipNextFocusSelectionRef = useRef(false);
   const tableSelectionAnchorRef = useRef<ChannelCanvasTableCellPosition | undefined>(undefined);
   const tableRangeSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
+  const settledPendingTableFocusRef = useRef<ChannelCanvasTableCellPosition | undefined>(undefined);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
 
   const {
@@ -162,7 +164,7 @@ export function ChannelCanvasTableBlockEditor({
     element.style.height = `${Math.max(defaultChannelCanvasTableRowHeight, element.scrollHeight)}px`;
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pendingTableFocus) {
       return;
     }
@@ -171,9 +173,12 @@ export function ChannelCanvasTableBlockEditor({
     if (!targetInput) {
       return;
     }
+    if (settledPendingTableFocusRef.current === pendingTableFocus) {
+      return;
+    }
 
     targetInput.focus();
-    setPendingTableFocus(undefined);
+    settledPendingTableFocusRef.current = pendingTableFocus;
   }, [pendingTableFocus, tableColumnCount, tableRows.length]);
 
   useEffect(() => {
@@ -222,16 +227,42 @@ export function ChannelCanvasTableBlockEditor({
 
     setPendingTableFocus(cell);
   };
+  const isSameTableCell = (
+    left: ChannelCanvasTableCellPosition | undefined,
+    right: ChannelCanvasTableCellPosition | undefined,
+  ) => left?.rowIndex === right?.rowIndex && left?.columnIndex === right?.columnIndex;
+  const isSameTableRange = (
+    left: ChannelCanvasTableSelectionRange | undefined,
+    right: ChannelCanvasTableSelectionRange | undefined,
+  ) => isSameTableCell(left?.start, right?.start) && isSameTableCell(left?.end, right?.end);
   const selectTableRange = (
     start: ChannelCanvasTableCellPosition,
     end: ChannelCanvasTableCellPosition,
     activeCell = end,
     mode: ChannelCanvasTableSelectionMode = 'cell',
   ) => {
-    setTableSelectionMode(mode);
-    setTableSelectionAnchor(start);
-    setActiveTableCell(activeCell);
-    setSelectedTableRange({ end, start });
+    const nextSelectedTableRange = { end, start };
+    if (
+      tableSelectionMode === mode &&
+      isSameTableCell(tableSelectionAnchor, start) &&
+      isSameTableCell(activeTableCell, activeCell) &&
+      isSameTableRange(selectedTableRange, nextSelectedTableRange)
+    ) {
+      return;
+    }
+
+    if (tableSelectionMode !== mode) {
+      setTableSelectionMode(mode);
+    }
+    if (!isSameTableCell(tableSelectionAnchor, start)) {
+      setTableSelectionAnchor(start);
+    }
+    if (!isSameTableCell(activeTableCell, activeCell)) {
+      setActiveTableCell(activeCell);
+    }
+    if (!isSameTableRange(selectedTableRange, nextSelectedTableRange)) {
+      setSelectedTableRange(nextSelectedTableRange);
+    }
   };
   const selectTableCell = (
     cell: ChannelCanvasTableCellPosition,
@@ -239,15 +270,32 @@ export function ChannelCanvasTableBlockEditor({
     anchorOverride?: ChannelCanvasTableCellPosition,
   ) => {
     const selectionStart = extendSelection ? (anchorOverride ?? tableSelectionAnchor ?? activeTableCell ?? cell) : cell;
-    if (!extendSelection) {
-      setTableSelectionAnchor(cell);
-    }
-    setTableSelectionMode('cell');
-    setActiveTableCell(cell);
-    setSelectedTableRange({
+    const nextSelectedTableRange = {
       end: cell,
       start: selectionStart,
-    });
+    };
+    const shouldUpdateSelectionAnchor = !extendSelection && !isSameTableCell(tableSelectionAnchor, cell);
+    if (
+      tableSelectionMode === 'cell' &&
+      !shouldUpdateSelectionAnchor &&
+      isSameTableCell(activeTableCell, cell) &&
+      isSameTableRange(selectedTableRange, nextSelectedTableRange)
+    ) {
+      return;
+    }
+
+    if (shouldUpdateSelectionAnchor) {
+      setTableSelectionAnchor(cell);
+    }
+    if (tableSelectionMode !== 'cell') {
+      setTableSelectionMode('cell');
+    }
+    if (!isSameTableCell(activeTableCell, cell)) {
+      setActiveTableCell(cell);
+    }
+    if (!isSameTableRange(selectedTableRange, nextSelectedTableRange)) {
+      setSelectedTableRange(nextSelectedTableRange);
+    }
   };
   const stopTableRangeSelection = () => {
     isSelectingTableRangeRef.current = false;

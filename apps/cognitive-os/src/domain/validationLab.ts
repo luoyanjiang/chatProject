@@ -119,6 +119,20 @@ const makeSource = (label: string, sourceRefs: string[]): ValidationDossierSecti
   sourceRefs: uniqueStrings(sourceRefs),
 });
 
+const uniqueSourcesByLabel = (sources: ValidationDossierSectionSource[]) => {
+  const sourcesByLabel = new Map<string, ValidationDossierSectionSource>();
+
+  for (const source of sources) {
+    const existing = sourcesByLabel.get(source.label);
+    sourcesByLabel.set(source.label, {
+      label: source.label,
+      sourceRefs: uniqueStrings([...(existing?.sourceRefs ?? []), ...source.sourceRefs]),
+    });
+  }
+
+  return Array.from(sourcesByLabel.values());
+};
+
 const buildExperimentCards = ({
   dossierId,
   idea,
@@ -187,7 +201,7 @@ export function buildValidationDossier({
     researchDossier.feasibility.rationale,
     ...(ideaDetail.maturity ? [`成熟度 ${ideaDetail.maturity.overall}/100。`] : []),
   ];
-  const counterEvidence = [...structuredCounterEvidence, ...counterEvidenceFromHypotheses];
+  const counterEvidence = uniqueStrings([...structuredCounterEvidence, ...counterEvidenceFromHypotheses]);
   const recommendationRationale =
     unresolvedHypotheses.length > 0
       ? `仍有 ${unresolvedHypotheses.length} 个假设需要实验验证。`
@@ -219,12 +233,12 @@ export function buildValidationDossier({
     openQuestions: researchDossier.researchQuestions.map((question) =>
       makeSource(question, [`idea-research-dossier:${researchDossier.id}`]),
     ),
-    counterEvidence: [
+    counterEvidence: uniqueSourcesByLabel([
       ...(idea.counterEvidence ?? []).map((item) =>
         makeSource(item.label, [`idea:${idea.id}`, `counter_evidence:${item.id}`]),
       ),
       ...counterEvidenceFromHypotheses.map((ref) => makeSource(ref, [ref])),
-    ],
+    ]),
     risks: idea.risks.map((risk, index) => makeSource(risk, [`idea:${idea.id}`, `risk:${idea.id}:${index + 1}`])),
     recommendation: [makeSource(recommendationRationale, [`idea-research-dossier:${researchDossier.id}`])],
   };

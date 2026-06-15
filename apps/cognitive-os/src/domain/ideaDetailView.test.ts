@@ -141,4 +141,47 @@ describe('idea detail view model', () => {
       rationale: '已登记 1 条反证与 1 个风险入口。',
     });
   });
+
+  it('keeps evidence graph node refs unique when counter evidence is replayed', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const channel = snapshot.channels.find((item) => item.id === idea.sourceChannelId)!;
+    const replayedCounterEvidence = {
+      id: 'ce-message-channel-sales-5',
+      label: '预算委员会行业样本已出现三次明确需求',
+      sourceMessageId: 'message-channel-sales-5',
+      strength: 0.64,
+    };
+    const ideaWithReplayedCounterEvidence = {
+      ...idea,
+      counterEvidence: [replayedCounterEvidence, replayedCounterEvidence],
+    };
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const learningEntries = buildWorkOrderLearningEntries(workOrders);
+    const learningLoop = buildLearningLoopReview(projectPackage, pipeline, learningEntries);
+    const productionStatus = buildProductionSystemStatusRecord(projectPackage, pipeline, undefined, workOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, productionStatus);
+    const reviewSession = buildPostLaunchReviewSession(projectPackage, analysis, learningLoop);
+    const intakePackage = buildReviewKnowledgeIntakePackage(reviewSession, analysis, learningEntries);
+
+    const viewModel = buildIdeaDetailViewModel({
+      analysis,
+      channel,
+      handoff,
+      idea: ideaWithReplayedCounterEvidence,
+      messages: snapshot.channelMessages,
+      researchDossier: buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates),
+      reviewSession,
+      reviewKnowledgeIntakePackage: intakePackage,
+    });
+
+    expect(viewModel.evidenceGraph.nodeRefs.filter((nodeRef) => nodeRef === 'counter_evidence:ce-message-channel-sales-5')).toHaveLength(1);
+    expect(new Set(viewModel.evidenceGraph.nodeRefs).size).toBe(viewModel.evidenceGraph.nodeRefs.length);
+  });
 });

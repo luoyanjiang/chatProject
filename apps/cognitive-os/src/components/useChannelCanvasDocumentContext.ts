@@ -14,7 +14,19 @@ export function useChannelCanvasDocumentContext({
   onFocusCanvasSettled,
   workspace,
 }: UseChannelCanvasDocumentContextOptions) {
-  const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
+  const validFocusCanvasId = focusCanvasId && workspace.canvases.some((canvas) => canvas.id === focusCanvasId)
+    ? focusCanvasId
+    : undefined;
+  const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(
+    validFocusCanvasId ?? workspace.canvases[0]?.id,
+  );
+  const [appliedFocusCanvasId, setAppliedFocusCanvasId] = useState<string | undefined>();
+  if (validFocusCanvasId && (appliedFocusCanvasId !== validFocusCanvasId || activeCanvasId !== validFocusCanvasId)) {
+    setAppliedFocusCanvasId(validFocusCanvasId);
+    if (activeCanvasId !== validFocusCanvasId) {
+      setActiveCanvasId(validFocusCanvasId);
+    }
+  }
   const blocksByCanvasId = useMemo(() => {
     const nextBlocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
     for (const block of workspace.canvasBlocks) {
@@ -27,17 +39,12 @@ export function useChannelCanvasDocumentContext({
   }, [workspace.canvasBlocks]);
 
   useEffect(() => {
-    if (!focusCanvasId || !workspace.canvases.some((canvas) => canvas.id === focusCanvasId)) {
+    if (!validFocusCanvasId) {
       return;
     }
 
-    const focusTimer = window.setTimeout(() => {
-      setActiveCanvasId(focusCanvasId);
-      onFocusCanvasSettled?.(focusCanvasId);
-    }, 0);
-
-    return () => window.clearTimeout(focusTimer);
-  }, [focusCanvasId, onFocusCanvasSettled, workspace.canvases]);
+    onFocusCanvasSettled?.(validFocusCanvasId);
+  }, [onFocusCanvasSettled, validFocusCanvasId]);
 
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);

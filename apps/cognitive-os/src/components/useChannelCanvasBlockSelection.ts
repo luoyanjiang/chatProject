@@ -59,9 +59,24 @@ export function useChannelCanvasBlockSelection() {
   }, []);
 
   const selectSingleBlock = (blockId?: string) => {
-    setIsBlockNativeSelectionMode(false);
-    setBlockLineSelectionSegments([]);
-    setSelectedBlockIds(blockId ? [blockId] : []);
+    const nextSelectedBlockIds = blockId ? [blockId] : [];
+    const hasSameSelectedBlocks =
+      selectedBlockIds.length === nextSelectedBlockIds.length &&
+      selectedBlockIds.every((selectedBlockId, index) => selectedBlockId === nextSelectedBlockIds[index]);
+
+    if (!isBlockNativeSelectionMode && blockLineSelectionSegments.length === 0 && hasSameSelectedBlocks) {
+      return;
+    }
+
+    if (isBlockNativeSelectionMode) {
+      setIsBlockNativeSelectionMode(false);
+    }
+    if (blockLineSelectionSegments.length > 0) {
+      setBlockLineSelectionSegments([]);
+    }
+    if (!hasSameSelectedBlocks) {
+      setSelectedBlockIds(nextSelectedBlockIds);
+    }
   };
 
   const selectBlockFromEditorFocus = (blockId: string) => {
