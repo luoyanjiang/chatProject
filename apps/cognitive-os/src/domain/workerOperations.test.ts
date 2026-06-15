@@ -1695,6 +1695,90 @@ describe('worker operations overview', () => {
     });
   });
 
+  it('summarizes permission-filtered search answer audit traces for operators', () => {
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:30:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+      auditEvents: [
+        {
+          id: 'audit-search-answer-renewal-risk',
+          action: 'search.answer_generated',
+          actor: 'member-sales-owner',
+          createdAt: '2026-05-21T12:29:00.000Z',
+          metadata: {
+            filteredCandidateCount: 2,
+            filteredPermissionScope: ['channel:channel-private-margin'],
+            permissionTraceAvailable: true,
+            query: 'renewal risk',
+            selectedCitationCount: 3,
+            visibleCandidateCount: 4,
+            visiblePermissionScope: ['channel:channel-sales'],
+          },
+          sourceRefs: [
+            'search-query:renewal risk',
+            'message:message-sales-renewal-risk',
+            'channel:channel-sales',
+            'channel:channel-private-margin',
+          ],
+          summary: 'member-sales-owner 生成搜索回答：renewal risk',
+          targetId: 'search-answer:renewal-risk',
+          targetType: 'SignalHubSearchAnswer',
+        },
+        {
+          id: 'audit-search-answer-roi',
+          action: 'search.answer_generated',
+          actor: 'member-sales-owner',
+          createdAt: '2026-05-21T12:28:00.000Z',
+          metadata: {
+            filteredCandidateCount: 0,
+            permissionTraceAvailable: true,
+            query: 'ROI',
+            selectedCitationCount: 2,
+            visibleCandidateCount: 2,
+            visiblePermissionScope: ['channel:channel-sales'],
+          },
+          sourceRefs: ['search-query:ROI', 'message:message-sales-2', 'channel:channel-sales'],
+          summary: 'member-sales-owner 生成搜索回答：ROI',
+          targetId: 'search-answer:roi',
+          targetType: 'SignalHubSearchAnswer',
+        },
+      ],
+    });
+
+    expect(overview.governanceSummary.searchAnswerTrace).toMatchObject({
+      filteredCandidateCount: 2,
+      permissionTraceAvailableCount: 2,
+      selectedCitationCount: 5,
+      total: 2,
+      visibleCandidateCount: 6,
+    });
+    expect(overview.governanceSummary.searchAnswerTrace.filteredPermissionScope).toEqual([
+      'channel:channel-private-margin',
+    ]);
+    expect(overview.governanceSummary.searchAnswerTrace.recentAnswers).toEqual([
+      expect.objectContaining({
+        id: 'audit-search-answer-renewal-risk',
+        actor: 'member-sales-owner',
+        filteredCandidateCount: 2,
+        query: 'renewal risk',
+        selectedCitationCount: 3,
+        visibleCandidateCount: 4,
+      }),
+      expect.objectContaining({
+        id: 'audit-search-answer-roi',
+        filteredCandidateCount: 0,
+        query: 'ROI',
+      }),
+    ]);
+    expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
+      action: 'search.answer_generated',
+      relatedRisk: 'high',
+    });
+  });
+
   it('summarizes backend resource mutation batch receipts for operations triage', () => {
     const overview = buildWorkerOperationsOverview({
       backendResourceMutationReceipts: [

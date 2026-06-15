@@ -43,6 +43,7 @@ export function SettingsAuditExportPanel({
     to: auditToFilter,
   });
   const recentAuditRows = filteredAuditEvents.slice(0, 20);
+  const searchAnswerAuditCount = auditEvents.filter((event) => event.action === 'search.answer_generated').length;
 
   return (
     <div className="panel">
@@ -149,6 +150,20 @@ export function SettingsAuditExportPanel({
         </label>
       </div>
       <div className="package-actions">
+        {searchAnswerAuditCount > 0 && (
+          <button
+            className="secondary-action"
+            onClick={() =>
+              onAuditExport({
+                action: 'search.answer_generated',
+                targetType: 'SignalHubSearchAnswer',
+              })
+            }
+            type="button"
+          >
+            导出 AI 搜索回答审计
+          </button>
+        )}
         <button
           className="secondary-action"
           onClick={() =>

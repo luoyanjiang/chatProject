@@ -359,11 +359,38 @@ export interface WorkerOperationsAuditTrace {
   relatedRisk: 'normal' | 'high';
 }
 
+export interface WorkerOperationsSearchAnswerTraceEntry {
+  id: string;
+  actor: string;
+  createdAt: string;
+  filteredCandidateCount: number;
+  filteredPermissionScope: string[];
+  permissionTraceAvailable: boolean;
+  query: string;
+  selectedCitationCount: number;
+  sourceRefs?: string[];
+  summary: string;
+  targetId: string;
+  visibleCandidateCount: number;
+  visiblePermissionScope: string[];
+}
+
+export interface WorkerOperationsSearchAnswerTraceSummary {
+  filteredCandidateCount: number;
+  filteredPermissionScope: string[];
+  permissionTraceAvailableCount: number;
+  recentAnswers: WorkerOperationsSearchAnswerTraceEntry[];
+  selectedCitationCount: number;
+  total: number;
+  visibleCandidateCount: number;
+}
+
 export interface WorkerOperationsGovernanceSummary {
   approvalRequiredCount: number;
   auditTraceCount: number;
   protectedResources: string[];
   recentAuditTraces: WorkerOperationsAuditTrace[];
+  searchAnswerTrace: WorkerOperationsSearchAnswerTraceSummary;
   workArtifactDiscovery: WorkerOperationsWorkArtifactGovernanceSummary;
 }
 

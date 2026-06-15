@@ -26,6 +26,7 @@ export function GovernanceAuditTracePanel({
 }) {
   const workArtifactDiscovery =
     operationsOverview.governanceSummary.workArtifactDiscovery ?? emptyWorkArtifactDiscovery;
+  const searchAnswerTrace = operationsOverview.governanceSummary.searchAnswerTrace;
 
   return (
     <div className="panel wide" role="region" aria-label="治理与审计追踪">
@@ -53,6 +54,49 @@ export function GovernanceAuditTracePanel({
           <span key={resource}>{resource}</span>
         ))}
       </div>
+      {searchAnswerTrace.total > 0 ? (
+        <section aria-label="AI 搜索回答审计">
+          <div className="connector-job-summary">
+            <div>
+              <span>AI 搜索回答</span>
+              <strong>{searchAnswerTrace.total}</strong>
+            </div>
+            <div>
+              <span>权限过滤候选</span>
+              <strong>{searchAnswerTrace.filteredCandidateCount}</strong>
+            </div>
+            <div>
+              <span>可见候选</span>
+              <strong>{searchAnswerTrace.visibleCandidateCount}</strong>
+            </div>
+            <div>
+              <span>引用数</span>
+              <strong>{searchAnswerTrace.selectedCitationCount}</strong>
+            </div>
+          </div>
+          <div className="connector-config-meta">
+            <span>{`Trace 可用 ${searchAnswerTrace.permissionTraceAvailableCount}`}</span>
+            <span>{`过滤范围 ${searchAnswerTrace.filteredPermissionScope.length}`}</span>
+          </div>
+          <div className="audit-list">
+            {searchAnswerTrace.recentAnswers.map((answer) => (
+              <article className="audit-row" key={answer.id}>
+                <strong>{answer.query}</strong>
+                <span>{`${answer.targetId} · 可见候选 ${answer.visibleCandidateCount} · 权限过滤 ${answer.filteredCandidateCount} · 引用 ${answer.selectedCitationCount}`}</span>
+                <div className="connector-config-meta">
+                  {answer.visiblePermissionScope.map((scope) => (
+                    <span key={`${answer.id}-${scope}`}>{scope}</span>
+                  ))}
+                  {answer.filteredPermissionScope.map((scope) => (
+                    <span key={`${answer.id}-filtered-${scope}`}>{scope}</span>
+                  ))}
+                </div>
+                <Badge tone={answer.filteredCandidateCount > 0 ? 'warn' : 'accent'}>{answer.actor}</Badge>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {workArtifactDiscovery.total > 0 ? (
         <>
           <div className="connector-job-summary" aria-label="治理发现">
