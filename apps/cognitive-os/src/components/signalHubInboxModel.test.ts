@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildOpportunityRadarRows } from '../domain/opportunityRadar';
 import { createInitialCognitiveOsSnapshot } from '../domain/mockApi';
+import type { SignalHubSearchSubscriptionEvaluation } from '../domain/signalHubSearchSubscriptions';
 import type {
   AuditEvent,
   ChannelCanvas,
@@ -828,6 +829,64 @@ describe('buildSignalHubInboxItems', () => {
     expect(errorItem?.summary).toContain('signature mismatch');
     expect(errorItem?.sourceRefs).toEqual(
       expect.arrayContaining([`channel:${channel.id}`, 'subscription:github-payment-service']),
+    );
+  });
+
+  it('surfaces saved search subscription new results in the unified inbox queue', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const searchSubscriptionEvaluation: SignalHubSearchSubscriptionEvaluation = {
+      currentResultCount: 2,
+      currentSourceRefs: ['message:message-sales-2', 'opportunity:opp-budget-roi'],
+      newResultCount: 1,
+      newSourceRefs: ['opportunity:opp-budget-roi'],
+      status: 'new_results',
+      subscription: {
+        createdAt: '2026-06-15T09:00:00.000Z',
+        id: 'search-subscription-roi',
+        lastSeenResultCount: 1,
+        lastSeenSourceRefs: ['message:message-sales-2'],
+        query: 'ROI',
+        title: 'ROI 预算风险',
+      },
+      summary: 'ROI 预算风险 有 1 条新结果',
+    };
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      activeWorkflowOpportunity: snapshot.opportunities[0],
+      auditEvents: [],
+      canvases: [],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [],
+      opportunityRows: [],
+      searchSubscriptionEvaluations: [searchSubscriptionEvaluation],
+      selectedOpportunityRow: undefined,
+      summaryUpdatedAt: '2026-06-15T10:10:00.000Z',
+      threads: [],
+      workflowOutboxItems: [],
+    });
+
+    const subscriptionItem = items.find((item) => item.kind === 'search_subscription_result');
+    expect(subscriptionItem).toMatchObject({
+      actionLabel: '打开搜索',
+      channelLabel: channel.name,
+      createdAt: '2026-06-15T10:10:00.000Z',
+      id: 'inbox-search-subscription-search-subscription-roi',
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '搜索订阅',
+      title: '搜索订阅有新结果',
+    });
+    expect(subscriptionItem?.summary).toContain('ROI 预算风险 有 1 条新结果');
+    expect(subscriptionItem?.summary).toContain('ROI');
+    expect(subscriptionItem?.sourceRefs).toEqual(
+      expect.arrayContaining(['search-subscription:search-subscription-roi', 'opportunity:opp-budget-roi']),
     );
   });
 });

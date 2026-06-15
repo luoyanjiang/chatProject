@@ -2038,7 +2038,7 @@
 
 .signalhub-inbox-item {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(104px, 132px) minmax(0, 1fr) max-content;
   gap: 14px;
   align-items: center;
   padding: 12px 14px;
@@ -2101,19 +2101,28 @@
 }
 
 .signalhub-inbox-meta span {
+  max-width: 100%;
   padding: 2px 7px;
   border-radius: 999px;
   background: #f1f5f9;
   color: #64748b;
   font-size: 11px;
   font-weight: 760;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .signalhub-inbox-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: max-content;
+}
+
+.signalhub-inbox-actions .compact-action {
+  white-space: nowrap;
 }
 
 .signalhub-inbox-handled {
@@ -2143,6 +2152,46 @@
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .signalhub-inbox-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .signalhub-inbox-total {
+    justify-items: start;
+  }
+
+  .signalhub-read-state-overview,
+  .signalhub-core-activity-queue {
+    grid-template-columns: 1fr;
+  }
+
+  .signalhub-read-state-metrics,
+  .signalhub-core-activity-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .signalhub-inbox-item {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .signalhub-inbox-actions {
+    justify-content: flex-start;
+    min-width: 0;
+  }
+
+  .signalhub-inbox-actions .compact-action {
+    max-width: 100%;
+  }
+
+  .signalhub-inbox-filterbar span {
+    margin-left: 0;
+  }
 }
 
 .signalhub-search {

@@ -52,12 +52,14 @@ export function AppSignalHubRoutes({
     handledSignalHubInboxItemIds,
     organizationScope,
     riskFilter,
+    savedSearchSubscriptions,
     selectedChannelId,
     setSelectedChannelId,
     setAuditEvents,
     setChannelMessageRows,
     setHandledSignalHubInboxItemIds,
     setRiskFilter,
+    setSavedSearchSubscriptions,
     setSignalHubInboxFilter,
     signalHubInboxFilter,
     userChannelPreferences,
@@ -223,6 +225,8 @@ export function AppSignalHubRoutes({
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}
           onOpenContextHub={() => runtimeActions.openWorkspaceView('context')}
+          onSavedSearchSubscriptionsChange={setSavedSearchSubscriptions}
+          savedSearchSubscriptions={savedSearchSubscriptions}
         />
       )}
       {activeView === 'context' && (

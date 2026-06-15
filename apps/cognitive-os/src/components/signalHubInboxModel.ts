@@ -1,4 +1,5 @@
 import type { OpportunityRadarRow } from '../domain/opportunityRadar';
+import type { SignalHubSearchSubscriptionEvaluation } from '../domain/signalHubSearchSubscriptions';
 import type {
   AuditEvent,
   Channel,
@@ -34,6 +35,7 @@ export interface BuildSignalHubInboxItemsInput {
   listItems: ChannelListItem[];
   messages: ChannelMessage[];
   opportunityRows: OpportunityRadarRow[];
+  searchSubscriptionEvaluations?: SignalHubSearchSubscriptionEvaluation[];
   selectedOpportunityRow?: OpportunityRadarRow;
   signals?: Signal[];
   summaryUpdatedAt: string;
@@ -276,6 +278,7 @@ export function buildSignalHubInboxItems({
   listItems,
   messages,
   opportunityRows,
+  searchSubscriptionEvaluations = [],
   selectedOpportunityRow,
   signals = [],
   summaryUpdatedAt,
@@ -498,6 +501,24 @@ export function buildSignalHubInboxItems({
         title: '上下文订阅异常',
       };
     });
+  const searchSubscriptionInboxItems: SignalHubInboxItem[] = searchSubscriptionEvaluations
+    .filter((evaluation) => evaluation.status === 'new_results' && evaluation.newResultCount > 0)
+    .map((evaluation) => ({
+      actionLabel: '打开搜索',
+      channelLabel: channel.name,
+      createdAt: summaryUpdatedAt,
+      id: `inbox-search-subscription-${evaluation.subscription.id}`,
+      kind: 'search_subscription_result' as const,
+      priority: 'P1' as const,
+      requiresAction: true,
+      sourceLabel: '搜索订阅',
+      sourceRefs: uniqueStrings([
+        `search-subscription:${evaluation.subscription.id}`,
+        ...evaluation.newSourceRefs,
+      ]),
+      summary: `${evaluation.summary} · query:${evaluation.subscription.query}`,
+      title: '搜索订阅有新结果',
+    }));
   const threadArtifactActivities = buildThreadArtifactActivities({
     canvases,
     channel,
@@ -597,6 +618,7 @@ export function buildSignalHubInboxItems({
     },
     ...contextSignalInboxItems,
     ...contextSubscriptionErrorItems,
+    ...searchSubscriptionInboxItems,
     {
       actionLabel: '进入机会',
       channelLabel: pendingOpportunityRow?.channelNames[0] ?? channel.name,

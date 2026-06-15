@@ -7,6 +7,7 @@ import {
   ListChecks,
   MessageCircle,
   Network,
+  Search,
   ShieldCheck,
   Sparkles,
   Workflow,
@@ -26,6 +27,7 @@ export type SignalHubInboxItemKind =
   | 'workflow_generation_review'
   | 'context_signal_critical'
   | 'context_subscription_error'
+  | 'search_subscription_result'
   | 'agent_evaluation_request'
   | 'agent_improvement_update'
   | 'agent_recommendation_adopted'
@@ -42,6 +44,7 @@ export type SignalHubInboxFilterKey =
   | 'workflows'
   | 'comments'
   | 'agent'
+  | 'search_subscriptions'
   | 'opportunities'
   | 'system'
   | 'cleared';
@@ -67,6 +70,7 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   agent_recommendation_adopted: 'Agent 推荐',
   context_signal_critical: '关键上下文',
   context_subscription_error: '订阅异常',
+  search_subscription_result: '搜索订阅',
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
@@ -87,6 +91,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
   agent_recommendation_adopted: Bot,
   context_signal_critical: Network,
   context_subscription_error: ShieldCheck,
+  search_subscription_result: Search,
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
@@ -109,6 +114,7 @@ const filterOptions: Array<{ key: SignalHubInboxFilterKey; label: string }> = [
   { key: 'workflows', label: 'Workflow' },
   { key: 'comments', label: '评论' },
   { key: 'agent', label: 'Agent' },
+  { key: 'search_subscriptions', label: '搜索订阅' },
   { key: 'opportunities', label: '机会' },
   { key: 'system', label: '系统' },
   { key: 'cleared', label: '已清理' },
@@ -168,11 +174,19 @@ function filterInboxItems(
       );
     }
 
+    if (activeFilter === 'search_subscriptions') {
+      return item.kind === 'search_subscription_result';
+    }
+
     if (activeFilter === 'opportunities') {
       return item.kind === 'opportunity';
     }
 
-    return item.kind === 'system' || item.kind === 'context_signal_critical' || item.kind === 'context_subscription_error';
+    return (
+      item.kind === 'system' ||
+      item.kind === 'context_signal_critical' ||
+      item.kind === 'context_subscription_error'
+    );
   });
 }
 
@@ -190,7 +204,8 @@ const isCoreActivityQueueItem = (item: SignalHubInboxItem) =>
   (isDirectMentionItem(item) ||
     item.kind === 'thread_reply' ||
     item.kind === 'workflow_approval' ||
-    item.kind === 'agent_request');
+    item.kind === 'agent_request' ||
+    item.kind === 'search_subscription_result');
 
 function formatInboxTime(timestamp: string) {
   const date = new Date(timestamp);
@@ -241,10 +256,13 @@ export function SignalHubInboxView({
   const agentCount = openItems.filter(isAgentInboxItem).length;
   const agentRequestCount = openItems.filter((item) => item.kind === 'agent_request').length;
   const workflowApprovalCount = openItems.filter((item) => item.kind === 'workflow_approval').length;
+  const searchSubscriptionCount = openItems.filter((item) => item.kind === 'search_subscription_result').length;
   const opportunityCount = openItems.filter((item) => item.kind === 'opportunity').length;
   const systemCount = openItems.filter(
     (item) =>
-      item.kind === 'system' || item.kind === 'context_signal_critical' || item.kind === 'context_subscription_error',
+      item.kind === 'system' ||
+      item.kind === 'context_signal_critical' ||
+      item.kind === 'context_subscription_error',
   ).length;
   const pendingCount = openItems.filter((item) => item.requiresAction).length;
   const coreQueueCount = openItems.filter(isCoreActivityQueueItem).length;
@@ -319,13 +337,14 @@ export function SignalHubInboxView({
         <div className="signalhub-core-activity-heading">
           <span>Activity Queue</span>
           <strong>{coreQueueCount}</strong>
-          <small>@我、线程回复、Workflow 审批、Agent 请求</small>
+          <small>@我、线程回复、Workflow 审批、Agent 请求、搜索订阅</small>
         </div>
         <div className="signalhub-core-activity-metrics">
           <InboxSummaryCard label="提及我" value={directMentionCount} />
           <InboxSummaryCard label="线程回复" value={threadReplyCount} />
           <InboxSummaryCard label="Workflow 审批" value={workflowApprovalCount} />
           <InboxSummaryCard label="Agent 请求" value={agentRequestCount} />
+          <InboxSummaryCard label="搜索订阅" value={searchSubscriptionCount} />
         </div>
       </section>
 
@@ -336,6 +355,7 @@ export function SignalHubInboxView({
         <InboxSummaryCard label="List 分配" value={listCount} />
         <InboxSummaryCard label="Workflow 审批" value={workflowApprovalCount} />
         <InboxSummaryCard label="Agent 请求" value={agentCount} />
+        <InboxSummaryCard label="搜索订阅" value={searchSubscriptionCount} />
         <InboxSummaryCard label="机会待处理" value={opportunityCount} />
         <InboxSummaryCard label="系统审批" value={systemCount} />
       </div>

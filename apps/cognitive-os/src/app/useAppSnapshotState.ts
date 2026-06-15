@@ -33,6 +33,7 @@ import {
   type AgentModelServiceCredential,
 } from '../domain/agentModelSettings';
 import type { PersonalAgentWorkflowDraft } from '../domain/channelWorkflowDrafts';
+import type { SignalHubSearchSubscription } from '../domain/signalHubSearchSubscriptions';
 import type {
   ActionItem,
   AgentFeedbackRecord,
@@ -192,6 +193,7 @@ export function useAppSnapshotState() {
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
   const [signalHubInboxFilter, setSignalHubInboxFilter] = useState<SignalHubInboxFilterKey>('all');
   const [handledSignalHubInboxItemIds, setHandledSignalHubInboxItemIds] = useState<string[]>([]);
+  const [savedSearchSubscriptions, setSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
   const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
   const [opportunityRows, setOpportunityRows] = useState<Opportunity[]>(initialSnapshot.opportunities);
@@ -691,6 +693,7 @@ export function useAppSnapshotState() {
     promotedReviewActionIds,
     riskFilter,
     roleBindings,
+    savedSearchSubscriptions,
     selectedChannelId,
     selectedIdeaId,
     selectedOpportunityId,
@@ -769,6 +772,7 @@ export function useAppSnapshotState() {
     setPromotedReviewActionIds,
     setRiskFilter,
     setRoleBindings,
+    setSavedSearchSubscriptions,
     setSelectedChannelId,
     setSelectedIdeaId,
     setSelectedOpportunityId,

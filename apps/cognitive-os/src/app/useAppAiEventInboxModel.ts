@@ -18,6 +18,7 @@ import type {
   Signal,
 } from '../domain/types';
 import type { OpportunityRadarRow } from '../domain/opportunityRadar';
+import type { SignalHubSearchSubscriptionEvaluation } from '../domain/signalHubSearchSubscriptions';
 import {
   buildSignalHubReadStateOverview,
   getVisibleSignalHubChannels,
@@ -56,6 +57,7 @@ export function useAppAiEventInboxModel({
   messages,
   opportunityRows,
   selectedOpportunityRow,
+  searchSubscriptionEvaluations,
   signals,
   summaryUpdatedAt,
   threads,
@@ -76,6 +78,7 @@ export function useAppAiEventInboxModel({
   messages: ChannelMessage[];
   opportunityRows: OpportunityRadarRow[];
   selectedOpportunityRow: OpportunityRadarRow | undefined;
+  searchSubscriptionEvaluations: SignalHubSearchSubscriptionEvaluation[];
   signals: Signal[];
   summaryUpdatedAt: string;
   threads: ChannelThread[];
@@ -113,6 +116,7 @@ export function useAppAiEventInboxModel({
     messages,
     opportunityRows,
     selectedOpportunityRow,
+    searchSubscriptionEvaluations,
     signals,
     summaryUpdatedAt,
     threads,

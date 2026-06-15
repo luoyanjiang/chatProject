@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { buildIdeaDetailViewModel } from '../domain/ideaDetailView';
 import { buildChannelNavigationTree } from '../domain/channelNavigation';
 import { getActionItemsByRisk } from '../domain/selectors';
+import { evaluateSignalHubSearchSubscriptions } from '../domain/signalHubSearchSubscriptions';
 import { buildSignalHubSearchViewModel } from './appSignalHubSearchModel';
 import {
   cognitiveOsApiMode,
@@ -71,6 +72,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     projectApprovalGrants,
     projectStatuses,
     riskFilter,
+    savedSearchSubscriptions,
     selectedChannelId,
     selectedIdeaId,
     selectedOpportunityId,
@@ -214,6 +216,20 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     [channelOperating.channelActor?.id, channelRows, channelThreads],
   );
   const currentSnapshot = buildCurrentSnapshot();
+  const { signalHubSearchIndex } = buildSignalHubSearchViewModel({
+    channelRows,
+    selectedChannelId: workspaceSelection.selectedChannel.id,
+    snapshot: currentSnapshot,
+    userChannelPreferences,
+  });
+  const searchSubscriptionEvaluations = useMemo(
+    () =>
+      evaluateSignalHubSearchSubscriptions({
+        index: signalHubSearchIndex,
+        subscriptions: savedSearchSubscriptions,
+      }),
+    [savedSearchSubscriptions, signalHubSearchIndex],
+  );
 
   const operationsOverview = useAppOperationsOverviewModel({
     backendInnovationOperations,
@@ -240,6 +256,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     messages: channelMessageRows,
     opportunityRows: workspaceSelection.opportunityRadarRows,
     selectedOpportunityRow: workspaceSelection.selectedOpportunityRow,
+    searchSubscriptionEvaluations,
     signals: signalRows,
     summaryUpdatedAt: channelOperating.channelSummary.updatedAt,
     threads: channelThreads,
@@ -255,13 +272,6 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     setBackendResourceMutationReceipts,
     setNotificationDeliveryIntents,
     setNotificationDeliveryReceipts,
-  });
-
-  const { signalHubSearchIndex } = buildSignalHubSearchViewModel({
-    channelRows,
-    selectedChannelId: workspaceSelection.selectedChannel.id,
-    snapshot: currentSnapshot,
-    userChannelPreferences,
   });
 
   return {
