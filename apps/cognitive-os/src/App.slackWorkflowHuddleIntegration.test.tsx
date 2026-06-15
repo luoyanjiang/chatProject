@@ -672,6 +672,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }), '2');
     await userEvent.click(within(jumpConfig).getByRole('button', { name: '保存跳转规则' }));
     expect(within(builderWorkspace).getByText('跳转到指定步骤：发送到 Jira')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('待解析目标：发送到 Jira')).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const intermediateStepPicker = await screen.findByRole('dialog', { name: '操作' });
@@ -679,6 +680,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const targetStepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(targetStepPicker).getByRole('button', { name: /发送到 Jira/ }));
+    expect(within(builderWorkspace).getByText('目标已解析：发送到 Jira')).toBeTruthy();
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
     await waitFor(() => {

@@ -909,6 +909,22 @@ export function SlackWorkflowBuilderWorkspace({
     stepLabel === targetStepLabel || stepLabel.startsWith(`${targetStepLabel}：`);
   const getWorkflowJumpTargetResolution = (targetStepLabel: string): ChannelWorkflowStepJumpTargetResolution =>
     workflowBuilderSteps.some((step) => workflowStepMatchesJumpTarget(targetStepLabel, step)) ? 'resolved' : 'pending';
+  const getWorkflowBuilderStepJumpTargetStatusLabel = (stepLabel: string) => {
+    const jumpStepDetail = workflowBuilderStepDetails.find((detail) =>
+      (detail.config.jumpRules ?? []).some((rule) => stepLabel === `${detail.label}：${rule.targetStepLabel}`),
+    );
+    const jumpRule = jumpStepDetail?.config.jumpRules?.find(
+      (rule) => stepLabel === `${jumpStepDetail.label}：${rule.targetStepLabel}`,
+    );
+
+    if (!jumpRule) {
+      return undefined;
+    }
+
+    return getWorkflowJumpTargetResolution(jumpRule.targetStepLabel) === 'resolved'
+      ? `目标已解析：${jumpRule.targetStepLabel}`
+      : `待解析目标：${jumpRule.targetStepLabel}`;
+  };
   const getWorkflowBuilderUnresolvedJumpTargets = () =>
     workflowBuilderStepDetails.flatMap((step) =>
       (step.config.jumpRules ?? []).flatMap((rule) =>
@@ -3938,12 +3954,19 @@ export function SlackWorkflowBuilderWorkspace({
                 <h2>频道自动化动作</h2>
               </div>
               <ol className="channel-workflow-step-list">
-                {workflowBuilderSteps.map((step, index) => (
-                  <li key={`${step}-${index}`}>
-                    <span>{index + 1}</span>
-                    <strong>{step}</strong>
-                  </li>
-                ))}
+                {workflowBuilderSteps.map((step, index) => {
+                  const jumpTargetStatusLabel = getWorkflowBuilderStepJumpTargetStatusLabel(step);
+
+                  return (
+                    <li key={`${step}-${index}`}>
+                      <span>{index + 1}</span>
+                      <div className="channel-workflow-step-body">
+                        <strong>{step}</strong>
+                        {jumpTargetStatusLabel ? <small>{jumpTargetStatusLabel}</small> : null}
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
               {workflowBuilderStepDetails.length > 0 ? (
                 <div className="workflow-step-execution-permissions" aria-label="步骤执行权限" role="group">
