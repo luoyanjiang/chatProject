@@ -55,9 +55,17 @@ describe('SignalHubSearchView', () => {
     expect(within(coverage).getByText('opportunity 1')).toBeTruthy();
     expect(within(coverage).getByText('B2B Sales')).toBeTruthy();
 
+    const grounding = within(answer).getByRole('region', { name: '回答可信度与权限边界' });
+    expect(within(grounding).getByText('可信度')).toBeTruthy();
+    expect(within(grounding).getByText('中')).toBeTruthy();
+    expect(within(grounding).getByText('仅基于当前用户可见频道与工具记录生成，不引用不可见频道内容。')).toBeTruthy();
+    expect(within(grounding).getByText('按搜索分数和更新时间选择前 5 条可见结果。')).toBeTruthy();
+
     const messageCitation = within(citations).getByRole('article', { name: '引用：message:message-sales-2' });
     expect(within(messageCitation).getByText('销售负责人 · ROI 证明不足')).toBeTruthy();
     expect(within(messageCitation).getByText('预算审批阻塞更接近 ROI 证明不足，需要补齐客户案例。')).toBeTruthy();
     expect(within(messageCitation).getByText('channel:channel-sales')).toBeTruthy();
+    expect(within(messageCitation).getByText('标题匹配 ROI')).toBeTruthy();
+    expect(within(messageCitation).getByText('排序分 7')).toBeTruthy();
   });
 });

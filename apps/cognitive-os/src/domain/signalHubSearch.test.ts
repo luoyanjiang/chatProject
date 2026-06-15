@@ -520,4 +520,34 @@ describe('SignalHub global search', () => {
       expect.arrayContaining(['opportunity:opp-budget-roi', 'channel:channel-sales']),
     );
   });
+
+  it('explains answer confidence permission boundary and citation match reasons', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T10:00:00.000Z');
+    const index = buildSignalHubSearchIndex(snapshot, {
+      visibleChannelIds: ['channel-sales'],
+    });
+    const results = searchSignalHub(index, 'ROI');
+
+    const answer = buildSignalHubSearchAnswer({
+      query: 'ROI',
+      results,
+    });
+
+    const messageCitation = answer.citations.find((citation) => citation.sourceRef === 'message:message-sales-2');
+
+    expect(answer.grounding).toMatchObject({
+      confidence: 'high',
+      confidenceLabel: '高',
+      evidenceCount: answer.citations.length,
+      permissionBoundary: '仅基于当前用户可见频道与工具记录生成，不引用不可见频道内容。',
+      selectionPolicy: '按搜索分数和更新时间选择前 5 条可见结果。',
+    });
+    expect(answer.grounding.rankingReasons).toEqual(
+      expect.arrayContaining(['标题匹配 ROI', '摘要匹配 ROI', '多类型证据交叉验证']),
+    );
+    expect(answer.grounding.unresolvedGaps).toEqual(expect.arrayContaining(['频道覆盖集中在 B2C']));
+    expect(messageCitation?.matchReasons).toEqual(
+      expect.arrayContaining(['摘要匹配 ROI', '排序分 7', '权限范围 channel:channel-sales']),
+    );
+  });
 });
