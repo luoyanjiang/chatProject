@@ -3022,6 +3022,13 @@ export function SlackWorkflowBuilderWorkspace({
       const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
       const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
       const unresolvedJumpTargets = getWorkflowBuilderUnresolvedJumpTargets();
+      const jumpRouteRisks = workflowBuilderJumpRouteHints.filter((routeHint) => routeHint.risk);
+      const jumpRouteRiskApprovalLabel =
+        workflowBuilderScopeKind === 'public'
+          ? '超级管理员审批'
+          : workflowBuilderScopeKind === 'personal'
+            ? '作者本人确认'
+            : '频道管理员审批';
 
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -3074,6 +3081,20 @@ export function SlackWorkflowBuilderWorkspace({
                     >
                       <strong>{target.sourceStepLabel}</strong>
                       <small>{target.targetStepLabel}</small>
+                    </div>
+                  ))}
+                </section>
+              ) : null}
+              {jumpRouteRisks.length > 0 ? (
+                <section className="slack-workflow-detail-card">
+                  <span>跳转路径风险</span>
+                  <p>已解析的回跳或自跳路径不会阻止提交，但需要在发布审核中确认不会重复执行。</p>
+                  <p>审批责任：{jumpRouteRiskApprovalLabel}</p>
+                  {jumpRouteRisks.map((routeHint) => (
+                    <div className="slack-workflow-variable-row" key={routeHint.id}>
+                      <strong>{routeHint.route}</strong>
+                      <small>{routeHint.detail}</small>
+                      <small className="channel-workflow-jump-route-risk">{routeHint.risk}</small>
                     </div>
                   ))}
                 </section>

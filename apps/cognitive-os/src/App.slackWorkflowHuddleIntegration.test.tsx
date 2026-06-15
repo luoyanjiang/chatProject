@@ -813,6 +813,123 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('风险提示：回跳路径，最多 2 次，需确认不会重复触发')).toBeTruthy();
   }, 10000);
 
+  it('surfaces resolved jump route risks in Workflow Builder publish review', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-step-jump-publish-risk');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-15T12:10:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-step-jump-publish-risk/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-step-jump-publish-risk/channels/channel-sales/workflow-drafts') &&
+        method === 'POST'
+      ) {
+        const requestBody = body as { status?: string; steps?: string[]; title?: string } | undefined;
+
+        return jsonResponse({
+          auditEvent: {
+            id: `audit-channel-workflow-draft-step-jump-publish-risk-${requestBody?.status ?? 'draft'}`,
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: `workflow-draft-channel-sales-step-jump-publish-risk-${requestBody?.status ?? 'draft'}`,
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人提交 B2C业务 工作流程发布审核。',
+            createdAt: '2026-06-15T12:12:00.000Z',
+          },
+          draft: {
+            id: `workflow-draft-channel-sales-step-jump-publish-risk-${requestBody?.status ?? 'draft'}`,
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-15T12:12:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: requestBody?.status ?? 'draft',
+            steps: requestBody?.steps ?? ['筛选频道消息', '写入审批队列'],
+            stepDetails: [],
+            title: requestBody?.title ?? 'B2C业务 工作流程草稿',
+            trigger: 'Webhook 传入',
+            updatedAt: '2026-06-15T12:12:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '选择事件' }));
+    const triggerPicker = await screen.findByRole('dialog', { name: '如何开始' });
+    await userEvent.click(within(triggerPicker).getByRole('button', { name: /从 webhook/ }));
+    const webhookConfig = await screen.findByRole('dialog', { name: '从 webhook' });
+    await userEvent.click(within(webhookConfig).getByRole('button', { name: '继续' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const intermediateStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(intermediateStepPicker).getByRole('button', { name: /更新 List 项/ }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const jumpStepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(jumpStepPicker).getByRole('button', { name: /跳转到指定步骤/ }));
+    const jumpConfig = await screen.findByRole('dialog', { name: '跳转到指定步骤' });
+    await userEvent.selectOptions(
+      within(jumpConfig).getByRole('combobox', { name: '选择已有目标步骤' }),
+      '写入审批队列',
+    );
+    await userEvent.clear(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }));
+    await userEvent.type(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }), '2');
+    await userEvent.click(within(jumpConfig).getByRole('button', { name: '保存跳转规则' }));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    expect(within(publishModal).getByText('跳转路径风险')).toBeTruthy();
+    expect(within(publishModal).getByText('4 -> 2')).toBeTruthy();
+    expect(within(publishModal).getByText('回跳到第 2 步：写入审批队列')).toBeTruthy();
+    expect(within(publishModal).getByText('风险提示：回跳路径，最多 2 次，需确认不会重复触发')).toBeTruthy();
+    expect(within(publishModal).getByText('审批责任：频道管理员审批')).toBeTruthy();
+    expect((within(publishModal).getByRole('button', { name: '提交发布审核' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+
+    await userEvent.click(within(publishModal).getByRole('button', { name: '提交发布审核' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/workflow-drafts') &&
+            (request.body as { status?: string } | undefined)?.status === 'published',
+        ),
+      ).toBe(true);
+    });
+  }, 10000);
+
   it('repairs unresolved jump targets from the Workflow Builder step list', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-step-jump-repair');
