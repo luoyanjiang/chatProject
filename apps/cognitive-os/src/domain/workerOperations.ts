@@ -21,6 +21,7 @@ import {
   sortResourceMutationReceipts,
   summarizeActionsByOriginType,
   summarizeAgentRuntimeRuns,
+  summarizeChannelWorkflowRuns,
   summarizeConnectorRemediationRecords,
   summarizeResourceMutationReceipts,
 } from './workerOperationsSummaries';
@@ -33,6 +34,8 @@ import type {
   AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
+  ChannelWorkflowRun,
+  ChannelWorkflowRunStatus,
   ConnectorRemediationKind,
   ConnectorRemediationRecord,
   ConnectorRemediationStatus,
@@ -191,6 +194,42 @@ export interface ConnectorRemediationOperationsSummary {
   unresolvedRecords: ConnectorRemediationRecord[];
 }
 
+export type WorkflowRunOperatorAction =
+  | 'collect_user_input'
+  | 'inspect_failure'
+  | 'monitor'
+  | 'none'
+  | 'record_external_receipt'
+  | 'retry_run';
+
+export interface WorkflowRunOperationsEntry {
+  id: string;
+  channelId: string;
+  completedAt?: string;
+  draftId: string;
+  failedStepCount: number;
+  failureReason?: string;
+  nextOperatorAction: WorkflowRunOperatorAction;
+  retryAvailable: boolean;
+  retryCount: number;
+  sourceRefs: string[];
+  startedAt: string;
+  status: ChannelWorkflowRunStatus;
+  title: string;
+  trigger: string;
+  waitingStepCount: number;
+}
+
+export interface WorkflowRunOperationsSummary {
+  attentionRuns: WorkflowRunOperationsEntry[];
+  byStatus: Record<ChannelWorkflowRunStatus, number>;
+  operatorAttentionCount: number;
+  recentRuns: WorkflowRunOperationsEntry[];
+  retryable: number;
+  total: number;
+  waitingExternalReceipt: number;
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -206,6 +245,7 @@ export interface WorkerOperationsOverview {
   connectorSummary: ProjectManagementConnectorJobSummary;
   connectorRemediationSummary: ConnectorRemediationOperationsSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
+  workflowRunSummary: WorkflowRunOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
   validationExperimentSummary: ValidationExperimentActionOperationsSummary;
   researchPlaybookTaskSummary: ActionOperationsSummary;
@@ -396,6 +436,7 @@ export function buildWorkerOperationsOverview({
   agentRuntimeRuns = [],
   backendResourceMutationReceipts = [],
   backendWorkerCycles,
+  channelWorkflowRuns = [],
   connectorJobs,
   connectorRemediationRecords = [],
   connectorWorkerRuns = [],
@@ -413,6 +454,7 @@ export function buildWorkerOperationsOverview({
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  channelWorkflowRuns?: ChannelWorkflowRun[];
   connectorJobs: ProjectManagementConnectorJob[];
   connectorRemediationRecords?: ConnectorRemediationRecord[];
   connectorWorkerRuns?: ConnectorWorkerRun[];
@@ -428,6 +470,7 @@ export function buildWorkerOperationsOverview({
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
   const connectorRemediationSummary = summarizeConnectorRemediationRecords(connectorRemediationRecords);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
+  const workflowRunSummary = summarizeChannelWorkflowRuns(channelWorkflowRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
   const validationExperimentSummary = summarizeActionsByOriginType(actions, 'ValidationExperiment');
   const researchPlaybookTaskSummary = summarizeActionsByOriginType(actions, 'ResearchPlaybookTask');
@@ -502,6 +545,7 @@ export function buildWorkerOperationsOverview({
     connectorSummary,
     connectorRemediationSummary,
     agentRuntimeSummary,
+    workflowRunSummary,
     resourceMutationSummary,
     validationExperimentSummary,
     researchPlaybookTaskSummary,

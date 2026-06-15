@@ -20,6 +20,7 @@ import {
 } from './workflowOutbox';
 import type {
   ActionItem,
+  ChannelWorkflowRun,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
   KnowledgeInteractionRecord,
@@ -33,6 +34,140 @@ import {
 } from './workerOperations';
 
 describe('worker operations overview', () => {
+  it('surfaces workflow run dashboard facts for operators', () => {
+    const workflowRuns: ChannelWorkflowRun[] = [
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-05-21T12:03:00.000Z',
+        draftId: 'workflow-renewal-risk',
+        failureReason: 'DeliveryHub receipt rejected the payload.',
+        id: 'workflow-run-failed',
+        retryAvailable: true,
+        retryCount: 1,
+        sourceRefs: ['channel:channel-sales', 'workflow-draft:workflow-renewal-risk'],
+        startedAt: '2026-05-21T12:00:00.000Z',
+        status: 'workflow_error',
+        stepResults: [
+          {
+            error: 'DeliveryHub receipt rejected the payload.',
+            status: 'workflow_error',
+            step: 'Send handoff',
+          },
+        ],
+        title: 'Renewal risk handoff',
+        trigger: 'Webhook',
+      },
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        draftId: 'workflow-escalation',
+        id: 'workflow-run-waiting-receipt',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', 'workflow-draft:workflow-escalation'],
+        startedAt: '2026-05-21T12:05:00.000Z',
+        status: 'in_progress',
+        stepResults: [
+          {
+            status: 'waiting_external_receipt',
+            step: 'Create Jira issue',
+          },
+        ],
+        title: 'Escalation workflow',
+        trigger: 'Emoji reaction',
+      },
+      {
+        actorId: 'member-product',
+        channelId: 'channel-product',
+        draftId: 'workflow-intake-form',
+        id: 'workflow-run-awaiting-user',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-product', 'workflow-draft:workflow-intake-form'],
+        startedAt: '2026-05-21T12:08:00.000Z',
+        status: 'awaiting_user_action',
+        stepResults: [
+          {
+            status: 'awaiting_user_action',
+            step: 'Collect launch details',
+          },
+        ],
+        title: 'Launch intake',
+        trigger: 'Link click',
+      },
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-05-21T12:11:00.000Z',
+        draftId: 'workflow-digest',
+        id: 'workflow-run-complete',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', 'workflow-draft:workflow-digest'],
+        startedAt: '2026-05-21T12:10:00.000Z',
+        status: 'complete',
+        stepResults: [
+          {
+            completedAt: '2026-05-21T12:11:00.000Z',
+            status: 'complete',
+            step: 'Send digest',
+          },
+        ],
+        title: 'Daily digest',
+        trigger: 'Schedule',
+      },
+    ];
+    const input = {
+      backendWorkerCycles: [],
+      channelWorkflowRuns: workflowRuns,
+      connectorJobs: [],
+      now: '2026-05-21T12:15:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    } as Parameters<typeof buildWorkerOperationsOverview>[0] & { channelWorkflowRuns: ChannelWorkflowRun[] };
+
+    const overview = buildWorkerOperationsOverview(input);
+    const workflowRunSummary = (
+      overview as typeof overview & {
+        workflowRunSummary: {
+          attentionRuns: Array<{ id: string; nextOperatorAction: string; waitingStepCount: number }>;
+          byStatus: Record<ChannelWorkflowRun['status'], number>;
+          operatorAttentionCount: number;
+          recentRuns: Array<{ id: string }>;
+          retryable: number;
+          total: number;
+          waitingExternalReceipt: number;
+        };
+      }
+    ).workflowRunSummary;
+
+    expect(workflowRunSummary).toMatchObject({
+      byStatus: {
+        awaiting_user_action: 1,
+        canceled: 0,
+        complete: 1,
+        in_progress: 1,
+        workflow_error: 1,
+      },
+      operatorAttentionCount: 3,
+      retryable: 1,
+      total: 4,
+      waitingExternalReceipt: 1,
+    });
+    expect(workflowRunSummary.recentRuns.map((run) => run.id)).toEqual([
+      'workflow-run-complete',
+      'workflow-run-awaiting-user',
+      'workflow-run-waiting-receipt',
+      'workflow-run-failed',
+    ]);
+    expect(workflowRunSummary.attentionRuns.map((run) => [run.id, run.nextOperatorAction, run.waitingStepCount])).toEqual([
+      ['workflow-run-awaiting-user', 'collect_user_input', 1],
+      ['workflow-run-waiting-receipt', 'record_external_receipt', 1],
+      ['workflow-run-failed', 'retry_run', 0],
+    ]);
+  });
+
   it('summarizes backend cycles, connector jobs, retryable outbox failures, and dead letters', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];

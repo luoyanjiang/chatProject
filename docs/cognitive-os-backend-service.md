@@ -483,7 +483,7 @@ JIRA_SOURCE_ID_FIELD=customfield_12000
 
 worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"`，把 Jira issue 状态映射为标准 `ProjectManagementStatusCallback`，再调用 Cognitive OS 的 project-management status callback 命令。CLI 输出包含 `nextSyncAt`，所有回写成功时推进到本轮最大 `occurredAt`；若存在回写失败则保持 `lastSyncAt`，方便调度器保守重试。企业模式下，`COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送，服务账号需要 `connector.sync_callback`。每轮 polling 结束还会调用 `POST /api/workspaces/:workspaceId/connectors/jira/status-polling-runs`，带上每轮唯一的 `idempotency-key`，写入 `project_management.status_polling_run` 审计事件，记录 callback 数、成功/失败数和游标推进结果。
 
-`GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
+`GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。`overview.workflowRunSummary` 汇总 Workflow Builder 运行数、状态分布、可重试数量、等待外部回执数量、最近运行和 `attentionRuns`，其中 `attentionRuns` 会给 operator 标出下一步动作：收集用户输入、记录外部回执、重试运行或检查失败原因。
 
 `GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、project status polling、approvals 四个 component 状态、队列/死信/重试计数和前 5 个 failure signals。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
 

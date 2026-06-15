@@ -50,6 +50,7 @@ export function useAppOperationsOverviewModel({
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     backendWorkerCycles: snapshot.backendWorkerCycles,
+    channelWorkflowRuns: snapshot.channelWorkflowRuns,
     connectorJobs,
     connectorRemediationRecords: snapshot.connectorRemediationRecords,
     connectorWorkerRuns: snapshot.connectorWorkerRuns,

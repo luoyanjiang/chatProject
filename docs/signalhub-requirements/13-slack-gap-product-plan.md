@@ -263,6 +263,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持外部回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `external.status`、`external.target_system`、`external.operation`、`external.record_id`、`external.result_summary`、`external.url` 和 `external.receipt_id`，并继续执行后续频道消息；Workflow Builder 消息配置会在存在外部动作步骤时显示这些变量按钮。
 - 已支持 Agent-management 回执变量穿透到后续 `send_message` 步骤：accepted 回执会写入 `agent_management.status`、`agent_management.proposal_id`、`agent_management.result_summary`、`agent_management.url` 和 `agent_management.receipt_id`，并且 send-message effect 不会越过未完成的 checkpoint、表单、评价或外部动作节点提前执行。
 - 已支持 Workflow Builder Activity log 展示所有 `ChannelWorkflowRun` 外部动作回执卡片，即使工作流没有 Agent 节点；普通 connector/Jira 回执会显示目标系统、accepted/rejected 状态、外部记录 ID 和回执摘要。
+- 已支持运营视角的 Workflow run dashboard summary：`worker-operations` overview 会汇总运行状态、失败数、可重试数、等待外部回执数、最近运行和 operator attention runs；后台运营面板可直接显示等待人工输入、等待外部回执、可重试失败和需检查失败原因的运行。
 - 已支持 Workflow Builder `工具 / 添加分支` 入口，条件分支保存为 `condition_branch`，运行创建时根据 `inputVariables` 递归计算根分支和 `nestedBranches` 命中情况，并把未激活路径及其子树标记为 `skipped`；审计记录分支决策、嵌套 branch id、父路径和变量引用，Builder 也可保存嵌套分支图元数据并在画布预览命中路径下的子条件节点。
 - 已支持 Workflow Builder `按时间表` 触发器配置浮层，可保存 Slack 对齐的 `once` / `hourly` / `daily` / `weekly` / `monthly` / `yearly` 轻量调度规则和 `cronExpression` 表达式规则到草稿 `schedule`，并支持 `endAt` / `occurrenceCount` 停止边界、`daysOfWeek` 星期选择、monthly `weekOfMonth` 规则、`skipDates` 异常日期策略、`holidayCalendar` 固定节假日规则集、`holidayCalendarSourceRef` 外部日历源引用，以及基于同一 due-check 规则的接下来几次运行时间预览；配置浮层也已支持可跨月导航的可视化日历网格，用户可点击日期写入或移除本地 `skipDates`。
 - 已支持后端 scheduled runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-scheduled` 只会幂等执行已发布且当前 tick 到期的 `按时间表` 工作流草稿，并用 scheduled tick sourceRef 防止重复运行；scheduler 可传入 `holidayCalendarDates` 作为外部日历源解析结果，命中日期会跳过对应草稿并在 batch audit 中记录 source ref 和 skipped draft。
@@ -370,7 +371,7 @@ Slack 官方参考：
 
 | 领域 | Slack 成熟能力 | 当前实现状态 | 主要差距 | 下一步 |
 | --- | --- | --- | --- | --- |
-| Workflow Builder 起步方式 | link、webhook、schedule、list update、message posted、member joined、emoji reaction | 后端 runner 和真实频道事件触发已覆盖主触发器，且有幂等键 | 触发器管理 UI、触发器测试、权限/可发现范围、workflow dashboard 还不完整 | 做 workflow dashboard：按状态、owner、触发器、最近运行、失败、可见范围管理 |
+| Workflow Builder 起步方式 | link、webhook、schedule、list update、message posted、member joined、emoji reaction | 后端 runner 和真实频道事件触发已覆盖主触发器，且有幂等键；运营面已能看到 workflow run 状态分布、失败、可重试和 attention runs | 触发器管理 UI、触发器测试、权限/可发现范围、workflow managers、按 owner/可见范围筛选还不完整 | 继续深化 workflow dashboard：补 owner/触发器/可见范围筛选、workflow managers、test run 和版本变更记录 |
 | Workflow Builder authoring | 模板、从零构建、连接器步骤、workflow managers、发布/更新流程 | 独立工作区、发布审核、Jira 连接器入口、Agent 节点已具备 | 缺模板库、复制/共享、manager 权限、版本历史、发布变更对比、测试运行沙盒 | 先实现模板库 + test run + manager 权限，再做版本 diff/rollback |
 | 条件分支 | 条件分支、最多 15 分支、主分支下嵌套、编辑/重排/复制/删除 | 领域模型可保存并递归计算 nested branches，UI 有图预览 | 还缺完整拖拽编排、节点级操作、branch copy/delete/reorder、复杂变量格式化 | 把分支从 label matching 升级为可编辑图模型，但运行态仍保持兼容线性 step results |
 | 表单与 Lists | 表单可收集信息、写入 List，List 有字段/视图/评论/权限 | collect-form 可暂停续跑，List 更新可触发工作流 | 缺 form response CSV、form-to-list 一体化、List subtasks、保存视图、权限共享和评论线程深度 | 补 List item 详情、字段视图和 form-to-list workflow 模板 |

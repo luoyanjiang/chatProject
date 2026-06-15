@@ -1106,6 +1106,7 @@ export interface CognitiveOsBackendCommandApi {
 export interface CognitiveOsBackendWorkerOperations {
   auditEvents: AuditEvent[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  channelWorkflowRuns?: ChannelWorkflowRun[];
   connectorJobs: ProjectManagementConnectorJob[];
   connectorRemediationRecords?: ConnectorRemediationRecord[];
   connectorWorkerRuns?: ConnectorWorkerRun[];

@@ -2,7 +2,16 @@ import { Gauge, RefreshCw } from 'lucide-react';
 
 import { PanelHeader } from './commonUi';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
-import type { WorkerOperationsOverview } from '../domain/workerOperations';
+import type { WorkerOperationsOverview, WorkflowRunOperatorAction } from '../domain/workerOperations';
+
+const workflowOperatorActionLabel: Record<WorkflowRunOperatorAction, string> = {
+  collect_user_input: '等待用户输入',
+  inspect_failure: '检查失败原因',
+  monitor: '观察运行',
+  none: '无需处理',
+  record_external_receipt: '等待外部回执',
+  retry_run: '可重试',
+};
 
 export function WorkerOperationsOverviewPanel({
   apiMode,
@@ -108,6 +117,47 @@ export function WorkerOperationsOverviewPanel({
           <strong>{operationsOverview.connectorWorkerDeployment.retryScheduledCount}</strong>
         </div>
       </div>
+      <div className="connector-job-summary worker-summary validation-action-summary">
+        <div>
+          <span>Workflow Runs</span>
+          <strong>总数 {operationsOverview.workflowRunSummary.total}</strong>
+        </div>
+        <div>
+          <span>运行中</span>
+          <strong>{operationsOverview.workflowRunSummary.byStatus.in_progress}</strong>
+        </div>
+        <div>
+          <span>等待人工</span>
+          <strong>{operationsOverview.workflowRunSummary.byStatus.awaiting_user_action}</strong>
+        </div>
+        <div>
+          <span>等待回执</span>
+          <strong>{operationsOverview.workflowRunSummary.waitingExternalReceipt}</strong>
+        </div>
+        <div>
+          <span>失败</span>
+          <strong>{operationsOverview.workflowRunSummary.byStatus.workflow_error}</strong>
+        </div>
+        <div>
+          <span>可重试</span>
+          <strong>{operationsOverview.workflowRunSummary.retryable}</strong>
+        </div>
+      </div>
+      {operationsOverview.workflowRunSummary.attentionRuns.length > 0 && (
+        <div className="failure-signal-list">
+          {operationsOverview.workflowRunSummary.attentionRuns.slice(0, 4).map((run) => (
+            <article className="failure-signal-card" key={run.id}>
+              <div>
+                <strong>{run.title}</strong>
+                <span>
+                  {run.status} · {workflowOperatorActionLabel[run.nextOperatorAction]} · {run.startedAt}
+                </span>
+              </div>
+              <p>{run.failureReason ?? `${run.waitingStepCount} 个步骤等待处理`}</p>
+            </article>
+          ))}
+        </div>
+      )}
       <div className="connector-job-summary worker-summary validation-action-summary">
         <div>
           <span>验证实验行动</span>
