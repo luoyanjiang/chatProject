@@ -2209,7 +2209,7 @@
 
 .signalhub-search-box {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -2245,6 +2245,63 @@
 .signalhub-search-box button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+.signalhub-search-subscriptions {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff;
+}
+
+.signalhub-search-subscriptions-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.signalhub-search-subscriptions-heading strong {
+  color: #0f766e;
+  font-size: 18px;
+}
+
+.signalhub-search-subscriptions p {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.signalhub-search-subscription-status {
+  font-weight: 760;
+}
+
+.signalhub-search-subscription-list {
+  display: grid;
+  gap: 8px;
+}
+
+.signalhub-search-subscription-list article {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.7fr) minmax(240px, 1.3fr);
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.signalhub-search-subscription-list article strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.signalhub-search-subscription-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: start;
 }
 
 .signalhub-search-answer {
@@ -2342,6 +2399,7 @@
 .signalhub-search-answer-coverage-pills span,
 .signalhub-search-answer-grounding-pills span,
 .signalhub-search-citation-meta span,
+.signalhub-search-subscription-meta span,
 .signalhub-search-result-meta span {
   padding: 2px 7px;
   border-radius: 999px;
@@ -18373,6 +18431,8 @@ button:focus-visible {
   .signalhub-core-activity-metrics,
   .signalhub-search-answer-coverage,
   .signalhub-search-answer-grounding,
+  .signalhub-search-box,
+  .signalhub-search-subscription-list article,
   .signalhub-read-state-overview,
   .signalhub-read-state-metrics,
   .invite-grid,

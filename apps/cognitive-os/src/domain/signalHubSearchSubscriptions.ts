@@ -1,0 +1,87 @@
+import { searchSignalHub, type SignalHubSearchRecord } from './signalHubSearch';
+
+export type SignalHubSearchSubscriptionStatus = 'empty' | 'new_results' | 'steady';
+
+export interface SignalHubSearchSubscription {
+  createdAt: string;
+  id: string;
+  lastSeenResultCount: number;
+  lastSeenSourceRefs: string[];
+  query: string;
+  title: string;
+}
+
+export interface SignalHubSearchSubscriptionEvaluation {
+  currentResultCount: number;
+  currentSourceRefs: string[];
+  newResultCount: number;
+  newSourceRefs: string[];
+  status: SignalHubSearchSubscriptionStatus;
+  subscription: SignalHubSearchSubscription;
+  summary: string;
+}
+
+const compactTimestamp = (value: string) => value.replace(/\D/g, '');
+
+const slugifyQuery = (query: string) =>
+  query
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'search';
+
+const sourceRefsFromResults = (results: SignalHubSearchRecord[]) => results.map((result) => result.sourceRef);
+
+export function buildSignalHubSearchSubscription({
+  now,
+  query,
+  results,
+  title,
+}: {
+  now: string;
+  query: string;
+  results: SignalHubSearchRecord[];
+  title?: string;
+}): SignalHubSearchSubscription {
+  const trimmedQuery = query.trim();
+  const sourceRefs = sourceRefsFromResults(results);
+
+  return {
+    createdAt: now,
+    id: `search-subscription-${slugifyQuery(trimmedQuery)}-${compactTimestamp(now)}`,
+    lastSeenResultCount: results.length,
+    lastSeenSourceRefs: sourceRefs,
+    query: trimmedQuery,
+    title: title?.trim() || trimmedQuery,
+  };
+}
+
+export function evaluateSignalHubSearchSubscriptions({
+  index,
+  subscriptions,
+}: {
+  index: SignalHubSearchRecord[];
+  subscriptions: SignalHubSearchSubscription[];
+}): SignalHubSearchSubscriptionEvaluation[] {
+  return subscriptions.map((subscription) => {
+    const currentResults = searchSignalHub(index, subscription.query);
+    const currentSourceRefs = sourceRefsFromResults(currentResults);
+    const seenSourceRefs = new Set(subscription.lastSeenSourceRefs);
+    const newSourceRefs = currentSourceRefs.filter((sourceRef) => !seenSourceRefs.has(sourceRef));
+    const status =
+      currentResults.length === 0 ? 'empty' : newSourceRefs.length > 0 ? 'new_results' : 'steady';
+
+    return {
+      currentResultCount: currentResults.length,
+      currentSourceRefs,
+      newResultCount: newSourceRefs.length,
+      newSourceRefs,
+      status,
+      subscription,
+      summary:
+        status === 'new_results'
+          ? `${subscription.title} 有 ${newSourceRefs.length} 条新结果`
+          : `${subscription.title} 暂无新结果`,
+    };
+  });
+}

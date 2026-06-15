@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bot, FileText, ListChecks, MessageSquareText, Network, Paperclip, Search, Workflow } from 'lucide-react';
+import { Bell, Bot, FileText, ListChecks, MessageSquareText, Network, Paperclip, Search, Workflow } from 'lucide-react';
 import {
   buildSignalHubSearchAnswer,
   searchSignalHub,
@@ -7,6 +7,11 @@ import {
   type SignalHubSearchRecord,
   type SignalHubSearchResultKind,
 } from '../domain/signalHubSearch';
+import {
+  buildSignalHubSearchSubscription,
+  evaluateSignalHubSearchSubscriptions,
+  type SignalHubSearchSubscription,
+} from '../domain/signalHubSearchSubscriptions';
 
 const resultKindLabels: Record<SignalHubSearchResultKind, string> = {
   approval: '审批',
@@ -74,7 +79,9 @@ interface SignalHubSearchActionStatus {
 
 interface SignalHubSearchViewProps {
   initialQuery?: string;
+  initialSavedSearchSubscriptions?: SignalHubSearchSubscription[];
   index: SignalHubSearchRecord[];
+  now?: string;
   onCreateListItemFromResult?: (result: SignalHubSearchRecord) => boolean;
   onCreateOpportunityFromResult?: (result: SignalHubSearchRecord) => boolean;
   onInsertResultToDocument?: (result: SignalHubSearchRecord) => boolean;
@@ -91,7 +98,9 @@ const isContextSearchResult = (result: SignalHubSearchRecord) =>
 
 export function SignalHubSearchView({
   initialQuery = '',
+  initialSavedSearchSubscriptions = [],
   index,
+  now = '2026-06-15T10:00:00.000Z',
   onCreateListItemFromResult,
   onCreateOpportunityFromResult,
   onInsertResultToDocument,
@@ -101,7 +110,19 @@ export function SignalHubSearchView({
   const [query, setQuery] = useState(initialQuery);
   const [answer, setAnswer] = useState<SignalHubSearchAnswer | undefined>();
   const [actionStatuses, setActionStatuses] = useState<SignalHubSearchActionStatus[]>([]);
+  const [savedSearchStatus, setSavedSearchStatus] = useState('');
+  const [savedSearchSubscriptions, setSavedSearchSubscriptions] = useState<SignalHubSearchSubscription[]>(
+    initialSavedSearchSubscriptions,
+  );
   const results = useMemo(() => searchSignalHub(index, query), [index, query]);
+  const subscriptionEvaluations = useMemo(
+    () =>
+      evaluateSignalHubSearchSubscriptions({
+        index,
+        subscriptions: savedSearchSubscriptions,
+      }),
+    [index, savedSearchSubscriptions],
+  );
   const groupedResults = useMemo(
     () =>
       resultKindOrder
@@ -123,6 +144,20 @@ export function SignalHubSearchView({
 
   const handleBuildAnswer = () => {
     setAnswer(buildSignalHubSearchAnswer({ query: trimmedQuery, results }));
+  };
+
+  const handleSaveSearchSubscription = () => {
+    const nextSubscription = buildSignalHubSearchSubscription({
+      now,
+      query: trimmedQuery,
+      results,
+    });
+
+    setSavedSearchSubscriptions((current) => [
+      nextSubscription,
+      ...current.filter((subscription) => subscription.query !== nextSubscription.query),
+    ]);
+    setSavedSearchStatus(`已订阅 ${nextSubscription.title}`);
   };
 
   const handleResultAction = (action: SignalHubSearchResultAction, result: SignalHubSearchRecord) => {
@@ -207,7 +242,46 @@ export function SignalHubSearchView({
         <button disabled={!trimmedQuery || results.length === 0} onClick={handleBuildAnswer} type="button">
           生成带引用回答
         </button>
+        <button disabled={!trimmedQuery || results.length === 0} onClick={handleSaveSearchSubscription} type="button">
+          订阅当前搜索
+        </button>
       </form>
+
+      <section className="signalhub-search-subscriptions" aria-label="搜索订阅">
+        <div className="signalhub-search-subscriptions-heading">
+          <span className="module-kicker">
+            <Bell size={14} aria-hidden="true" />
+            搜索订阅
+          </span>
+          <strong>{subscriptionEvaluations.length}</strong>
+        </div>
+        {savedSearchStatus && (
+          <p className="signalhub-search-subscription-status" aria-live="polite">
+            {savedSearchStatus}
+          </p>
+        )}
+        {subscriptionEvaluations.length === 0 ? (
+          <p>订阅当前搜索后，SignalHub 会提示新增的可见结果。</p>
+        ) : (
+          <div className="signalhub-search-subscription-list">
+            {subscriptionEvaluations.map((evaluation) => (
+              <article key={evaluation.subscription.id}>
+                <div>
+                  <strong>{evaluation.subscription.title}</strong>
+                  <p>{evaluation.subscription.query}</p>
+                </div>
+                <div className="signalhub-search-subscription-meta">
+                  <span>{evaluation.currentResultCount} 条结果</span>
+                  <span>{evaluation.status === 'new_results' ? `新增 ${evaluation.newResultCount}` : '暂无新增'}</span>
+                  {evaluation.newSourceRefs.slice(0, 3).map((sourceRef) => (
+                    <span key={`${evaluation.subscription.id}-${sourceRef}`}>{sourceRef}</span>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {answer && (
         <section className="signalhub-search-answer" aria-label="AI 带引用回答">
