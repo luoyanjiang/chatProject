@@ -70,6 +70,8 @@ const metadataStringArray = (metadata: Record<string, unknown> | undefined, key:
   return isStringArray(value) ? value : [];
 };
 
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter((value) => value.trim().length > 0)));
+
 const channelRefsFrom = (sourceRefs: string[] = []) =>
   sourceRefs
     .filter((sourceRef) => sourceRef.startsWith('channel:'))
@@ -134,6 +136,50 @@ const sortMessagesByCreatedAt = (left: ChannelMessage, right: ChannelMessage) =>
   left.createdAt.localeCompare(right.createdAt);
 
 const threadActivityTimestamp = (thread: ChannelThread) => thread.lastReplyAt ?? thread.updatedAt ?? thread.createdAt;
+
+const isPendingOutboxStatus = (status: WorkflowOutboxItem['status']) =>
+  status === 'blocked' || status === 'queued' || status === 'running';
+
+const isWorkflowApprovalOutboxItem = (item: WorkflowOutboxItem) => {
+  if (
+    item.kind !== 'human_approval' ||
+    item.targetSystem !== 'human-approval' ||
+    !isPendingOutboxStatus(item.status)
+  ) {
+    return false;
+  }
+
+  const operation = metadataString(item.payload, 'operation');
+  const targetType = metadataString(item.payload, 'targetType');
+
+  return (
+    item.sourceType === 'ChannelWorkflowDraft' ||
+    item.sourceType === 'ChannelWorkflowRun' ||
+    targetType === 'ChannelWorkflowDraft' ||
+    targetType === 'ChannelWorkflowRun' ||
+    operation?.startsWith('channel_workflow') === true
+  );
+};
+
+const workflowApprovalSourceLabel = (requiredRole?: string) => {
+  if (requiredRole === 'super_admin') {
+    return '超级管理员审批';
+  }
+
+  if (requiredRole === 'channel_admin') {
+    return '频道管理员审批';
+  }
+
+  return 'Workflow 审批';
+};
+
+const workflowApprovalTargetRef = (item: WorkflowOutboxItem) => {
+  const targetId = metadataString(item.payload, 'targetId') ?? item.sourceId;
+
+  return item.sourceType === 'ChannelWorkflowRun'
+    ? `channel-workflow-run:${targetId}`
+    : `channel-workflow-draft:${targetId}`;
+};
 
 const addThreadArtifactLabel = (
   activitiesByThreadId: Map<string, ThreadArtifactActivity>,
@@ -334,9 +380,48 @@ export function buildSignalHubInboxItems({
         }))
     : [];
   const pendingOpportunityRow = selectedOpportunityRow ?? opportunityRows[0];
+  const workflowApprovalOutboxItems = workflowOutboxItems.filter(isWorkflowApprovalOutboxItem);
+  const workflowApprovalOutboxItemIds = new Set(workflowApprovalOutboxItems.map((item) => item.id));
+  const nonWorkflowApprovalOutboxItems = workflowOutboxItems.filter(
+    (item) => !workflowApprovalOutboxItemIds.has(item.id),
+  );
+  const workflowApprovalInboxItems: SignalHubInboxItem[] = workflowApprovalOutboxItems
+    .flatMap((item) => {
+      const approvalChannelId = metadataString(item.payload, 'channelId');
+      const approvalChannel = approvalChannelId ? visibleChannelById.get(approvalChannelId) : channel;
+
+      if (!approvalChannel) {
+        return [];
+      }
+
+      const requiredRole = metadataString(item.payload, 'requiredRole');
+      const requestedActionLabel = metadataString(item.payload, 'requestedActionLabel') ?? item.summary;
+      const reason = metadataString(item.payload, 'reason');
+      const sourceRefs = uniqueStrings([
+        `channel:${approvalChannel.id}`,
+        `workflow-outbox:${item.id}`,
+        workflowApprovalTargetRef(item),
+        ...metadataStringArray(item.payload, 'sourceRefs'),
+      ]);
+
+      return [{
+        actionLabel: '查看审批',
+        channelLabel: approvalChannel.name,
+        createdAt: item.createdAt,
+        id: `inbox-workflow-approval-${item.id}`,
+        kind: 'workflow_approval' as const,
+        priority: 'P0' as const,
+        requiresAction: true,
+        sourceLabel: workflowApprovalSourceLabel(requiredRole),
+        sourceRefs,
+        summary: [requestedActionLabel, item.status, reason].filter(Boolean).join(' · '),
+        title: item.sourceType === 'ChannelWorkflowRun' ? 'Workflow 运行等待审批' : 'Workflow 发布等待审批',
+      }];
+    })
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const pendingOutboxItem =
-    workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
-    workflowOutboxItems[0];
+    nonWorkflowApprovalOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
+    nonWorkflowApprovalOutboxItems[0];
   const channelRef = `channel:${channel.id}`;
   const workflowGenerationInboxItems: SignalHubInboxItem[] = auditEvents
     .filter((event) => event.action === 'channel_workflow.generation_candidate_created')
@@ -456,6 +541,9 @@ export function buildSignalHubInboxItems({
       priority: 'P1',
       requiresAction: true,
       sourceLabel: mentionedMessage ? '提及我' : '频道讨论',
+      sourceRefs: firstChannelMessage
+        ? [`channel:${channel.id}`, `message:${firstChannelMessage.id}`]
+        : [`channel:${channel.id}`],
       summary:
         firstChannelMessage?.content ??
         '频道中有新的提及和讨论需要你确认，处理后可继续沉淀为文档或机会线索。',
@@ -464,6 +552,7 @@ export function buildSignalHubInboxItems({
     ...reminderInboxItems,
     ...keywordInboxItems,
     ...unreadThreadInboxItems,
+    ...workflowApprovalInboxItems,
     ...threadArtifactInboxItems,
     {
       actionLabel: '打开文档',
@@ -500,6 +589,9 @@ export function buildSignalHubInboxItems({
       priority: 'P0',
       requiresAction: true,
       sourceLabel: '文档讨论区',
+      sourceRefs: aiEvent
+        ? [`channel:${channel.id}`, `audit:${aiEvent.id}`]
+        : [`channel:${channel.id}`],
       summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
       title: '写入文档前需要确认',
     },
