@@ -5,6 +5,7 @@ import {
   buildSignalHubSearchIndex,
   searchSignalHub,
 } from './signalHubSearch';
+import type { SignalHubSearchRecord } from './signalHubSearch';
 import type { AgentRuntimeRun } from './types';
 
 describe('SignalHub global search', () => {
@@ -549,5 +550,42 @@ describe('SignalHub global search', () => {
     expect(messageCitation?.matchReasons).toEqual(
       expect.arrayContaining(['摘要匹配 ROI', '排序分 7', '权限范围 channel:channel-sales']),
     );
+  });
+
+  it('adds an auditable answer trace for selected and omitted visible sources', () => {
+    const results: SignalHubSearchRecord[] = Array.from({ length: 6 }, (_, index) => ({
+      id: `search-result-${index + 1}`,
+      channelId: 'channel-sales',
+      channelName: 'B2C',
+      kind: index % 2 === 0 ? 'message' : 'opportunity',
+      permissionScope: ['channel:channel-sales'],
+      score: 10 - index,
+      searchableText: 'roi budget committee',
+      sourceRef: `source:${index + 1}`,
+      sourceRefs: [`source:${index + 1}`, 'channel:channel-sales'],
+      summary: `ROI candidate ${index + 1} explains budget committee evidence.`,
+      title: `ROI source ${index + 1}`,
+      updatedAt: `2026-06-15T10:0${index}:00.000Z`,
+    }));
+
+    const answer = buildSignalHubSearchAnswer({
+      query: 'ROI',
+      results,
+    });
+
+    expect(answer.trace).toMatchObject({
+      candidateCount: 6,
+      citationQuality: {
+        citationsWithMatchReasons: 5,
+        citationsWithPermissionScope: 5,
+        omittedCandidateCount: 1,
+        selectedCount: 5,
+      },
+      omittedCandidateSourceRefs: ['source:6'],
+      query: 'ROI',
+      selectedCitationSourceRefs: ['source:1', 'source:2', 'source:3', 'source:4', 'source:5'],
+      selectionPolicy: '按搜索分数和更新时间选择前 5 条可见结果。',
+      visiblePermissionScope: ['channel:channel-sales'],
+    });
   });
 });

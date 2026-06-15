@@ -471,6 +471,21 @@ export function SignalHubSearchView({
               </div>
             </div>
           </section>
+          <section className="signalhub-search-answer-coverage" aria-label="回答生成 Trace">
+            <div>
+              <span>候选记录</span>
+              <strong>{answer.trace.candidateCount}</strong>
+            </div>
+            <div className="signalhub-search-answer-coverage-pills">
+              <span>{`已引用 ${answer.trace.citationQuality.selectedCount}`}</span>
+              <span>{`未引用 ${answer.trace.citationQuality.omittedCandidateCount}`}</span>
+              <span>{`有匹配原因 ${answer.trace.citationQuality.citationsWithMatchReasons}`}</span>
+              <span>{`有权限范围 ${answer.trace.citationQuality.citationsWithPermissionScope}`}</span>
+              {answer.trace.omittedCandidateSourceRefs.slice(0, 4).map((sourceRef) => (
+                <span key={`omitted-${sourceRef}`}>{`未引用 ${sourceRef}`}</span>
+              ))}
+            </div>
+          </section>
           <div className="signalhub-search-citations" aria-label="引用来源" role="region">
             {answer.citations.map((citation) => (
               <article aria-label={`引用：${citation.sourceRef}`} key={citation.sourceRef}>
