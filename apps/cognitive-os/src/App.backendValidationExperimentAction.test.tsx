@@ -30,7 +30,18 @@ describe('App backend validation experiment action queue', () => {
   });
 
   it('queues a validation experiment action through the backend command endpoint', async () => {
-    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const snapshot = {
+      ...baseSnapshot,
+      ideas: baseSnapshot.ideas.map((item) =>
+        item.id === 'idea-roi' ? { ...item, sourceChannelId: 'channel-car-purchase' } : item,
+      ),
+      uiState: {
+        ...baseSnapshot.uiState,
+        selectedIdeaId: 'idea-roi',
+        selectedChannelId: 'channel-car-purchase',
+      },
+    };
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
     const action: ActionItem = {
       id: 'action-experiment-validation-dossier-idea-roi-1',

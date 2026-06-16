@@ -142,7 +142,9 @@ describe('channel navigation grouping', () => {
     const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
 
     expect(salesNode?.unreadBadgeCount).toBe(2);
-    expect(salesNode?.children?.map((child) => child.unreadBadgeCount)).toEqual([undefined, undefined]);
+    expect(salesNode?.children?.map((child) => child.label)).toEqual(['收车专项']);
+    expect(salesNode?.children?.map((child) => child.unreadBadgeCount)).toEqual([undefined]);
+    expect(ownedNode?.children?.map((child) => child.label)).toEqual(['加盟商专项']);
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
   });
 });

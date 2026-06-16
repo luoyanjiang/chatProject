@@ -29,7 +29,7 @@ describe('App Slack assistant popover integration', () => {
           ...snapshot.uiState,
           activeView: 'channels',
           activeChannelTab: 'discussion',
-          selectedChannelId: 'channel-sales',
+          selectedChannelId: 'channel-car-purchase',
         },
       }),
     );

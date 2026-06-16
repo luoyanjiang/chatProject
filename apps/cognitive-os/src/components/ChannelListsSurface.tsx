@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Share2,
   SlidersHorizontal,
   TableProperties,
   X,
@@ -39,6 +40,8 @@ import {
   type ChannelListSortState,
   type ChannelListViewFilter,
 } from './channelListModel';
+
+type ListSidePanelMode = 'config' | 'sharing';
 
 export function ChannelListsSurface({
   focusListId,
@@ -88,7 +91,7 @@ export function ChannelListsSurface({
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
   const [isListSortOpen, setIsListSortOpen] = useState(false);
   const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
-  const [isSlackListConfigOpen, setIsSlackListConfigOpen] = useState(false);
+  const [listSidePanelMode, setListSidePanelMode] = useState<ListSidePanelMode | null>(null);
   const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
   const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
   const lastFocusedItemIdRef = useRef<string | undefined>(undefined);
@@ -176,6 +179,8 @@ export function ChannelListsSurface({
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
   const activeListTitle = activeList?.title.trim() || '未命名表格';
+  const isSlackListConfigOpen = listSidePanelMode === 'config';
+  const isSlackListSharingOpen = listSidePanelMode === 'sharing';
   const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
     ? focusItemId
     : (pendingFocusItemId ?? focusItemId);
@@ -315,6 +320,7 @@ export function ChannelListsSurface({
     setListSort(undefined);
     setListViewFilter('all');
     setIsColumnFormOpen(false);
+    setListSidePanelMode(null);
     closeOpenListMenus();
     resetEditColumnState();
   };
@@ -334,6 +340,7 @@ export function ChannelListsSurface({
     setIsListSortOpen(false);
     setIsListViewMenuOpen(false);
     setListViewFilter('all');
+    setListSidePanelMode(null);
   };
   const handleToggleListViewMenu = () => {
     closeOpenListMenus();
@@ -357,7 +364,13 @@ export function ChannelListsSurface({
   };
   const handleToggleSlackListConfig = () => {
     closeOpenListMenus();
-    setIsSlackListConfigOpen((isOpen) => !isOpen);
+    setIsColumnFormOpen(false);
+    setListSidePanelMode((current) => (current === 'config' ? null : 'config'));
+  };
+  const handleToggleSlackListSharing = () => {
+    closeOpenListMenus();
+    setIsColumnFormOpen(false);
+    setListSidePanelMode((current) => (current === 'sharing' ? null : 'sharing'));
   };
   const handleOpenSlackListSearch = () => {
     closeOpenListMenus();
@@ -600,12 +613,6 @@ export function ChannelListsSurface({
                 onToggleListViewMenu={handleToggleListViewMenu}
                 onUpdateTitle={(title) => onUpdateList(activeList.id, { title })}
               />
-              <ChannelSharingGovernancePanel
-                artifactTitle={activeListTitle}
-                channel={workspace.channel}
-                kind="list"
-                sourceCount={activeListSourceCount}
-              />
               <section className="slack-list-action-strip" aria-label="Slack 式 List 操作">
                 <div className="slack-list-action-summary">
                   <TableProperties size={16} aria-hidden="true" />
@@ -617,6 +624,15 @@ export function ChannelListsSurface({
                   </div>
                 </div>
                 <div className="slack-list-action-buttons">
+                  <button
+                    aria-expanded={isSlackListSharingOpen}
+                    className={isSlackListSharingOpen ? 'active' : undefined}
+                    onClick={handleToggleSlackListSharing}
+                    type="button"
+                  >
+                    <Share2 size={15} aria-hidden="true" />
+                    共享
+                  </button>
                   <button
                     aria-expanded={isSlackListConfigOpen}
                     className={isSlackListConfigOpen ? 'active' : undefined}
@@ -642,7 +658,7 @@ export function ChannelListsSurface({
               </section>
 
               <div
-                className={`slack-list-editing-area${isSlackListConfigOpen ? ' with-slack-config' : ''}`}
+                className={`slack-list-editing-area${listSidePanelMode ? ' with-slack-config' : ''}`}
                 role="region"
                 aria-label="List 编辑区"
               >
@@ -675,76 +691,121 @@ export function ChannelListsSurface({
                   onToggleRowMenu={handleToggleRowMenu}
                   onUpdateItem={onUpdateItem}
                 />
-                {isSlackListConfigOpen ? (
-                  <aside className="slack-list-config-panel" aria-label="Slack 式 List 配置">
-                    <div className="slack-list-config-header">
-                      <div>
-                        <span>List 设置</span>
-                        <strong>{activeListTitle}</strong>
-                      </div>
-                      <button aria-label="关闭 List 配置" onClick={() => setIsSlackListConfigOpen(false)} type="button">
-                        <X size={15} aria-hidden="true" />
+                {listSidePanelMode ? (
+                  <aside
+                    className="slack-list-config-panel"
+                    aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}
+                  >
+                    <div className="slack-list-side-panel-tabs" role="tablist" aria-label="List 辅助栏模式">
+                      <button
+                        aria-selected={listSidePanelMode === 'config'}
+                        className={listSidePanelMode === 'config' ? 'active' : undefined}
+                        onClick={() => setListSidePanelMode('config')}
+                        role="tab"
+                        type="button"
+                      >
+                        配置
+                      </button>
+                      <button
+                        aria-selected={listSidePanelMode === 'sharing'}
+                        className={listSidePanelMode === 'sharing' ? 'active' : undefined}
+                        onClick={() => setListSidePanelMode('sharing')}
+                        role="tab"
+                        type="button"
+                      >
+                        共享
                       </button>
                     </div>
-                    <div className="slack-list-config-stats" aria-label="List 当前状态">
-                      <span>{visibleListRows.length} 可见行</span>
-                      <span>{activeListFilterCount} 个筛选</span>
-                      <span>{activeListSortLabel ?? '未排序'}</span>
-                    </div>
-                    <div className="slack-list-config-section">
-                      <div className="slack-list-config-section-title">
-                        <Settings2 size={14} aria-hidden="true" />
-                        <span>字段</span>
-                      </div>
-                      <div className="slack-list-config-field-list">
-                        {activeList.fields.map((field) => {
-                          const isPrimaryField = field.id === primaryField?.id;
-                          return (
-                            <div className="slack-list-config-field" key={field.id}>
-                              <div>
-                                <strong>{field.label}</strong>
-                                <span>
-                                  {field.type}
-                                  {isPrimaryField ? ' · 主字段' : ''}
-                                </span>
-                              </div>
-                              <div>
-                                <button onClick={() => openEditColumnDialog(field)} type="button">
-                                  编辑
-                                </button>
-                                <button
-                                  disabled={isPrimaryField}
-                                  onClick={() => handleRequestDeleteColumn(field)}
-                                  type="button"
-                                >
-                                  删除
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="slack-list-config-section">
-                      <div className="slack-list-config-section-title">
-                        <SlidersHorizontal size={14} aria-hidden="true" />
-                        <span>视图</span>
-                      </div>
-                      <div className="slack-list-config-actions">
-                        <button onClick={handleOpenSlackListSearch} type="button">
-                          打开搜索
-                        </button>
-                        <button onClick={handleToggleListFilter} type="button">
-                          设置筛选
-                        </button>
-                        <button onClick={handleToggleListSort} type="button">
-                          设置排序
-                        </button>
-                        <button onClick={handleAddItem} type="button">
-                          添加项目
-                        </button>
-                      </div>
-                    </div>
+                    {listSidePanelMode === 'config' ? (
+                      <>
+                        <div className="slack-list-config-header">
+                          <div>
+                            <span>List 设置</span>
+                            <strong>{activeListTitle}</strong>
+                          </div>
+                          <button aria-label="关闭 List 配置" onClick={() => setListSidePanelMode(null)} type="button">
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <div className="slack-list-config-stats" aria-label="List 当前状态">
+                          <span>{visibleListRows.length} 可见行</span>
+                          <span>{activeListFilterCount} 个筛选</span>
+                          <span>{activeListSortLabel ?? '未排序'}</span>
+                        </div>
+                        <div className="slack-list-config-section">
+                          <div className="slack-list-config-section-title">
+                            <Settings2 size={14} aria-hidden="true" />
+                            <span>字段</span>
+                          </div>
+                          <div className="slack-list-config-field-list">
+                            {activeList.fields.map((field) => {
+                              const isPrimaryField = field.id === primaryField?.id;
+                              return (
+                                <div className="slack-list-config-field" key={field.id}>
+                                  <div>
+                                    <strong>{field.label}</strong>
+                                    <span>
+                                      {field.type}
+                                      {isPrimaryField ? ' · 主字段' : ''}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <button onClick={() => openEditColumnDialog(field)} type="button">
+                                      编辑
+                                    </button>
+                                    <button
+                                      disabled={isPrimaryField}
+                                      onClick={() => handleRequestDeleteColumn(field)}
+                                      type="button"
+                                    >
+                                      删除
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="slack-list-config-section">
+                          <div className="slack-list-config-section-title">
+                            <SlidersHorizontal size={14} aria-hidden="true" />
+                            <span>视图</span>
+                          </div>
+                          <div className="slack-list-config-actions">
+                            <button onClick={handleOpenSlackListSearch} type="button">
+                              打开搜索
+                            </button>
+                            <button onClick={handleToggleListFilter} type="button">
+                              设置筛选
+                            </button>
+                            <button onClick={handleToggleListSort} type="button">
+                              设置排序
+                            </button>
+                            <button onClick={handleAddItem} type="button">
+                              添加项目
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="slack-list-config-header">
+                          <div>
+                            <span>List 共享</span>
+                            <strong>{activeListTitle}</strong>
+                          </div>
+                          <button aria-label="关闭 List 共享" onClick={() => setListSidePanelMode(null)} type="button">
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <ChannelSharingGovernancePanel
+                          artifactTitle={activeListTitle}
+                          channel={workspace.channel}
+                          kind="list"
+                          sourceCount={activeListSourceCount}
+                        />
+                      </>
+                    )}
                   </aside>
                 ) : null}
                 <ChannelListDialogs

@@ -49,10 +49,10 @@ describe('App Slack sidebar context menu integration', () => {
       '已复制频道链接：signalhub://channels/channel-sales',
     );
 
-    await userEvent.click(within(channelTree).getByRole('button', { name: '项目A 侧栏更多操作' }));
+    await userEvent.click(within(channelTree).getByRole('button', { name: '收车专项 侧栏更多操作' }));
     sidebarMenu = await screen.findByRole('region', { name: 'Slack 式侧栏菜单' });
     await userEvent.click(within(sidebarMenu).getByRole('menuitem', { name: /打开频道/ }));
-    expect((await screen.findByRole('status', { name: '侧栏操作状态' })).textContent).toContain('已打开频道：项目A');
+    expect((await screen.findByRole('status', { name: '侧栏操作状态' })).textContent).toContain('已打开频道：收车专项');
 
     await userEvent.click(within(channelTree).getByLabelText('领域分组更多操作'));
     sidebarMenu = await screen.findByRole('region', { name: 'Slack 式侧栏菜单' });

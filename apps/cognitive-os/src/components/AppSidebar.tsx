@@ -285,25 +285,52 @@ export function AppSidebar({
 
   const sidebarMenuKindLabel =
     sidebarMenu?.type === 'channel' ? '频道菜单' : sidebarMenu?.type === 'group' ? '分组菜单' : '管理菜单';
+  const productRailItems = settingsNavItem ? [...topPrimaryNavItems, settingsNavItem] : topPrimaryNavItems;
+  const productRailShortLabelByKey: Record<PrimaryWorkspaceKey, string> = {
+    agents: 'AI',
+    channels: '#',
+    directory: '目录',
+    dms: 'DM',
+    huddles: '抱团',
+    inbox: '收件',
+    opportunities: '机会',
+    search: '搜索',
+    settings: '管理',
+  };
 
   return (
     <>
       <aside className="product-rail" aria-label="NexaOS 应用切换">
         <div className="product-rail-brand">
-          <strong>NX</strong>
+          <strong>N</strong>
           <span>NexaOS</span>
         </div>
-        <button className="product-rail-item active" type="button" aria-label="SignalHub">
-          SH
-        </button>
-        <button className="product-rail-item" type="button" aria-label="OntoCore">
-          OC
-        </button>
-        <button className="product-rail-item" type="button" aria-label="DeliveryHub">
-          DH
-        </button>
-        <button className="product-rail-item" type="button" aria-label="管理后台">
-          ADM
+        <nav className="product-rail-nav" aria-label="SignalHub 工作区">
+          {productRailItems.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <button
+                aria-label={item.label}
+                className={activePrimaryWorkspace === item.key ? 'product-rail-item active' : 'product-rail-item'}
+                key={item.key}
+                onClick={() => onPrimaryWorkspaceSelect(item.key)}
+                title={item.description}
+                type="button"
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{productRailShortLabelByKey[item.key]}</span>
+              </button>
+            );
+          })}
+        </nav>
+        <button
+          aria-label="新建频道或工作区对象"
+          className="product-rail-create"
+          onClick={onOpenChannelManagement}
+          type="button"
+        >
+          +
         </button>
       </aside>
       <aside className="sidebar" aria-label="主导航">
@@ -317,7 +344,7 @@ export function AppSidebar({
           </div>
         </div>
 
-        <section className="sidebar-section primary-nav-section">
+        <section className="sidebar-section primary-nav-section" hidden>
           <div className="section-label">主导航</div>
           <nav className="nav-list">
             {topPrimaryNavItems.map((item) => {
@@ -472,7 +499,7 @@ export function AppSidebar({
             const SettingsIcon = settingsNavItem.icon;
 
             return (
-              <section className="sidebar-section sidebar-bottom">
+              <section className="sidebar-section sidebar-bottom" hidden>
                 <button
                   className={activePrimaryWorkspace === 'settings' ? 'nav-item active' : 'nav-item'}
                   onClick={() => onPrimaryWorkspaceSelect('settings')}
