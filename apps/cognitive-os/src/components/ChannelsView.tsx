@@ -210,6 +210,8 @@ type SlackDetailTabKey = 'about' | 'members' | 'tabs' | 'integrations' | 'settin
 
 type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
 
+type SlackFilesPanelMode = 'filters' | 'detail' | null;
+
 type ChannelSidePanelMode = 'overview' | 'groups' | 'people' | 'pins' | 'context';
 
 type SlackFileDirectoryItem = {
@@ -605,6 +607,7 @@ export function ChannelsView({
   const [isSlackFilesOpen, setIsSlackFilesOpen] = useState(false);
   const [slackFilesQuery, setSlackFilesQuery] = useState('');
   const [slackFilesKindFilter, setSlackFilesKindFilter] = useState<SlackFileDirectoryKind | 'all'>('all');
+  const [slackFilesPanelMode, setSlackFilesPanelMode] = useState<SlackFilesPanelMode>(null);
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
@@ -1652,7 +1655,15 @@ export function ChannelsView({
             </button>
             <button
               className={isSlackFilesOpen ? 'active' : undefined}
-              onClick={() => setIsSlackFilesOpen((current) => !current)}
+              onClick={() => {
+                setIsSlackFilesOpen((current) => {
+                  const nextOpen = !current;
+                  if (nextOpen) {
+                    setSlackFilesPanelMode(null);
+                  }
+                  return nextOpen;
+                });
+              }}
               type="button"
             >
               <Folder size={15} aria-hidden="true" />
@@ -1741,6 +1752,29 @@ export function ChannelsView({
                       value={slackFilesQuery}
                     />
                   </label>
+                  <div aria-label="文件目录场景" className="channel-files-directory-tools" role="group">
+                    <button
+                      className={slackFilesPanelMode === 'filters' ? 'active' : undefined}
+                      onClick={() =>
+                        setSlackFilesPanelMode((current) => (current === 'filters' ? null : 'filters'))
+                      }
+                      type="button"
+                    >
+                      <SlidersHorizontal size={15} aria-hidden="true" />
+                      筛选
+                    </button>
+                    <button
+                      className={slackFilesPanelMode === 'detail' ? 'active' : undefined}
+                      disabled={!selectedSlackFileDirectoryItem}
+                      onClick={() => setSlackFilesPanelMode('detail')}
+                      type="button"
+                    >
+                      <FileText size={15} aria-hidden="true" />
+                      详情
+                    </button>
+                  </div>
+                </div>
+                {slackFilesPanelMode === 'filters' && (
                   <div aria-label="文件类型筛选" className="channel-files-directory-filters" role="group">
                     {(['all', 'attachment', 'shared_post', 'document', 'list', 'folder'] as Array<
                       SlackFileDirectoryKind | 'all'
@@ -1756,8 +1790,10 @@ export function ChannelsView({
                       </button>
                     ))}
                   </div>
-                </div>
-                <div className="channel-files-directory-body">
+                )}
+                <div
+                  className={`channel-files-directory-body${slackFilesPanelMode === 'detail' ? ' with-detail' : ''}`}
+                >
                   <div aria-label="频道文件目录列表" className="channel-files-directory-list">
                     {filteredSlackFileDirectoryItems.length > 0 ? (
                       filteredSlackFileDirectoryItems.map((item) => (
@@ -1765,7 +1801,10 @@ export function ChannelsView({
                           aria-label={`查看文件：${item.title}`}
                           className={selectedSlackFileDirectoryItem?.id === item.id ? 'active' : undefined}
                           key={item.id}
-                          onClick={() => setSelectedSlackFileId(item.id)}
+                          onClick={() => {
+                            setSelectedSlackFileId(item.id);
+                            setSlackFilesPanelMode('detail');
+                          }}
                           type="button"
                         >
                           <span className="channel-files-directory-kind" aria-hidden="true">
@@ -1793,43 +1832,45 @@ export function ChannelsView({
                       </div>
                     )}
                   </div>
-                  <aside className="channel-files-directory-detail" aria-label="文件详情">
-                    {selectedSlackFileDirectoryItem ? (
-                      <>
-                        <span>{slackFileDirectoryKindLabels[selectedSlackFileDirectoryItem.kind]}</span>
-                        <h4>{selectedSlackFileDirectoryItem.title}</h4>
-                        <p>{selectedSlackFileDirectoryItem.detail}</p>
-                        <dl>
-                          <div>
-                            <dt>来源</dt>
-                            <dd>{selectedSlackFileDirectoryItem.sourceLabel}</dd>
-                          </div>
-                          <div>
-                            <dt>负责人</dt>
-                            <dd>{selectedSlackFileDirectoryItem.owner ?? '频道'}</dd>
-                          </div>
-                          <div>
-                            <dt>更新时间</dt>
-                            <dd>
-                              {selectedSlackFileDirectoryItem.updatedAt
-                                ? new Date(selectedSlackFileDirectoryItem.updatedAt).toLocaleDateString('zh-CN')
-                                : '频道内'}
-                            </dd>
-                          </div>
-                        </dl>
-                        <button
-                          className="primary-action"
-                          onClick={() => handleOpenSlackFileDirectoryItem(selectedSlackFileDirectoryItem)}
-                          type="button"
-                        >
-                          <ExternalLink size={15} aria-hidden="true" />
-                          {selectedSlackFileDirectoryItem.actionLabel}
-                        </button>
-                      </>
-                    ) : (
-                      <p>此频道还没有可展示的文件或文档。</p>
-                    )}
-                  </aside>
+                  {slackFilesPanelMode === 'detail' && (
+                    <aside className="channel-files-directory-detail" aria-label="文件详情">
+                      {selectedSlackFileDirectoryItem ? (
+                        <>
+                          <span>{slackFileDirectoryKindLabels[selectedSlackFileDirectoryItem.kind]}</span>
+                          <h4>{selectedSlackFileDirectoryItem.title}</h4>
+                          <p>{selectedSlackFileDirectoryItem.detail}</p>
+                          <dl>
+                            <div>
+                              <dt>来源</dt>
+                              <dd>{selectedSlackFileDirectoryItem.sourceLabel}</dd>
+                            </div>
+                            <div>
+                              <dt>负责人</dt>
+                              <dd>{selectedSlackFileDirectoryItem.owner ?? '频道'}</dd>
+                            </div>
+                            <div>
+                              <dt>更新时间</dt>
+                              <dd>
+                                {selectedSlackFileDirectoryItem.updatedAt
+                                  ? new Date(selectedSlackFileDirectoryItem.updatedAt).toLocaleDateString('zh-CN')
+                                  : '频道内'}
+                              </dd>
+                            </div>
+                          </dl>
+                          <button
+                            className="primary-action"
+                            onClick={() => handleOpenSlackFileDirectoryItem(selectedSlackFileDirectoryItem)}
+                            type="button"
+                          >
+                            <ExternalLink size={15} aria-hidden="true" />
+                            {selectedSlackFileDirectoryItem.actionLabel}
+                          </button>
+                        </>
+                      ) : (
+                        <p>此频道还没有可展示的文件或文档。</p>
+                      )}
+                    </aside>
+                  )}
                 </div>
                 {slackFilesStatus && (
                   <p className="channel-files-directory-status" role="status">

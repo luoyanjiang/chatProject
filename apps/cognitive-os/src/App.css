@@ -8181,6 +8181,35 @@
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.1);
 }
 
+.slack-list-side-panel-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e3d7e8;
+  border-radius: 8px;
+  background: #fbf8fc;
+}
+
+.slack-list-side-panel-tabs button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.slack-list-side-panel-tabs button:hover,
+.slack-list-side-panel-tabs button:focus-visible,
+.slack-list-side-panel-tabs button.active {
+  background: #f4edf7;
+  color: #611f69;
+  outline: 0;
+}
+
 .slack-list-config-header,
 .slack-list-config-field {
   display: flex;
@@ -8282,6 +8311,20 @@
 
 .slack-list-config-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.slack-list-config-panel .channel-sharing-governance {
+  flex-direction: column;
+  align-items: stretch;
+  background: #fbf8fc;
+}
+
+.slack-list-config-panel .sharing-governance-main .connector-config-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.slack-list-config-panel .sharing-governance-actions {
+  justify-content: space-between;
 }
 
 .slack-list-column-form {
@@ -14035,7 +14078,7 @@
   gap: 14px;
   margin: 0 0 16px;
   padding: 14px;
-  border: 1px solid #d4e2dd;
+  border: 1px solid #e3d7e8;
   border-radius: 8px;
   background: #ffffff;
 }
@@ -14079,6 +14122,44 @@
   gap: 10px;
   align-items: center;
   min-width: 0;
+}
+
+.channel-files-directory-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.channel-files-directory-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #e3d7e8;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.channel-files-directory-tools button:hover,
+.channel-files-directory-tools button:focus-visible,
+.channel-files-directory-tools button.active {
+  border-color: #b89cc8;
+  background: #f4edf7;
+  color: #611f69;
+  outline: none;
+}
+
+.channel-files-directory-tools button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .channel-files-directory-search {
@@ -14161,9 +14242,12 @@
 
 .channel-files-directory-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
   gap: 12px;
   min-width: 0;
+}
+
+.channel-files-directory-body.with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
 }
 
 .channel-files-directory-list {

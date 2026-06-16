@@ -1971,6 +1971,8 @@ describe('App channel collaboration suite', () => {
     expect(within(documentGovernance).getByText('共享前需确认外部成员范围、来源引用和敏感信息。')).toBeTruthy();
 
     await userEvent.click(await screen.findByRole('button', { name: /^Lists/ }));
+    const listAction = await screen.findByRole('region', { name: 'Slack 式 List 操作' });
+    await userEvent.click(within(listAction).getByRole('button', { name: '共享' }));
     const listGovernance = await screen.findByRole('region', { name: 'List 共享治理' });
     expect(within(listGovernance).getByText('外部协作频道')).toBeTruthy();
     expect(within(listGovernance).getByText('customer:acme')).toBeTruthy();
