@@ -100,6 +100,7 @@ export function ChannelWorkspaceTabs({
   const addToolButtonRef = useRef<HTMLButtonElement>(null);
   const addToolMenuRef = useRef<HTMLDivElement>(null);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
+  const isProjectChannel = workspace.channel.type === '项目型';
   const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
     canvas: workspace.canvases.length,
     lists: workspace.lists.length,
@@ -275,30 +276,32 @@ export function ChannelWorkspaceTabs({
         </div>
       </section>
 
-      <nav className="channel-nav-group channel-stage-group" aria-label="孵化流程阶段">
-        <span className="channel-nav-label">流程</span>
-        <div className="channel-tabbar stage">
-          {channelLifecycleStages.map((stage) => {
-            const Icon = channelTabIconByKey[stage.key];
-            const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
+      {isProjectChannel && (
+        <nav className="channel-nav-group channel-stage-group" aria-label="项目阶段">
+          <span className="channel-nav-label">项目阶段</span>
+          <div className="channel-tabbar stage">
+            {channelLifecycleStages.map((stage) => {
+              const Icon = channelTabIconByKey[stage.key];
+              const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
 
-            return (
-              <button
-                aria-label={typeof count === 'number' ? `${stage.label} ${count}` : stage.label}
-                className={activeLifecycleStage === stage.key ? 'channel-tab stage active' : 'channel-tab stage'}
-                key={stage.key}
-                onClick={() => onSelectTab(stage.key)}
-                title={stage.description}
-                type="button"
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>{stage.label}</span>
-                {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+              return (
+                <button
+                  aria-label={typeof count === 'number' ? `${stage.label} ${count}` : stage.label}
+                  className={activeLifecycleStage === stage.key ? 'channel-tab stage active' : 'channel-tab stage'}
+                  key={stage.key}
+                  onClick={() => onSelectTab(stage.key)}
+                  title={stage.description}
+                  type="button"
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{stage.label}</span>
+                  {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       <button
         aria-label={channelGovernanceEntry.label}

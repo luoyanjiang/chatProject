@@ -210,6 +210,8 @@ type SlackDetailTabKey = 'about' | 'members' | 'tabs' | 'integrations' | 'settin
 
 type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
 
+type ChannelSidePanelMode = 'overview' | 'groups' | 'people' | 'pins' | 'context';
+
 type SlackFileDirectoryItem = {
   actionLabel: string;
   detail: string;
@@ -238,6 +240,17 @@ const slackDetailTabs: Array<{ icon: LucideIcon; id: SlackDetailTabKey; label: s
   { icon: Workflow, id: 'integrations', label: '集成' },
   { icon: SlidersHorizontal, id: 'settings', label: '设置' },
 ];
+
+const discussionSidePanelModes: ChannelSidePanelMode[] = ['groups', 'overview', 'people', 'pins', 'context'];
+const nonDiscussionSidePanelModes: ChannelSidePanelMode[] = ['overview', 'pins', 'context'];
+
+const channelSidePanelModeLabels: Record<ChannelSidePanelMode, string> = {
+  context: '上下文',
+  groups: '讨论群',
+  overview: '概览',
+  people: '成员',
+  pins: '置顶',
+};
 
 const composerFormatOptions: Array<{
   icon: LucideIcon;
@@ -597,7 +610,8 @@ export function ChannelsView({
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
   const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
-  const [isChannelContextPanelOpen, setIsChannelContextPanelOpen] = useState(false);
+  const [discussionSidePanelMode, setDiscussionSidePanelMode] = useState<ChannelSidePanelMode>('groups');
+  const [auxiliarySidePanelMode, setAuxiliarySidePanelMode] = useState<ChannelSidePanelMode>('overview');
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
   const [folderDraftName, setFolderDraftName] = useState('频道资料');
   const [channelFolders, setChannelFolders] = useState([
@@ -657,6 +671,8 @@ export function ChannelsView({
   ];
   const activeDiscussionGroup =
     channelDiscussionGroups.find((group) => group.id === activeDiscussionGroupId) ?? channelDiscussionGroups[0];
+  const availableSidePanelModes = activeTab === 'discussion' ? discussionSidePanelModes : nonDiscussionSidePanelModes;
+  const activeSidePanelMode = activeTab === 'discussion' ? discussionSidePanelMode : auxiliarySidePanelMode;
   const composerMentionOptions = useMemo(
     () =>
       [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants]
@@ -795,6 +811,7 @@ export function ChannelsView({
     filteredSlackFileDirectoryItems.find((item) => item.id === selectedSlackFileId) ??
     filteredSlackFileDirectoryItems[0] ??
     slackFileDirectoryItems[0];
+
   const listIdsByMessageId = new Map<string, Set<string>>();
   for (const item of workspace.listItems) {
     const messageRefs = item.sourceRefs.filter((ref) => ref.startsWith('message:'));
@@ -1531,6 +1548,29 @@ export function ChannelsView({
     setCopiedMessageId(message.id);
   };
 
+  const handleSelectSidePanelMode = (mode: ChannelSidePanelMode) => {
+    if (activeTab === 'discussion') {
+      setDiscussionSidePanelMode(mode);
+      return;
+    }
+
+    if (mode === 'groups' || mode === 'people') {
+      return;
+    }
+
+    setAuxiliarySidePanelMode(mode);
+  };
+
+  const handlePinMessage = (message: ChannelMessage) => {
+    onPinMessage(message);
+    if (activeTab === 'discussion') {
+      setDiscussionSidePanelMode('pins');
+      return;
+    }
+
+    setAuxiliarySidePanelMode('pins');
+  };
+
   const handleThreadReplySubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -1602,8 +1642,8 @@ export function ChannelsView({
               搜索频道
             </button>
             <button
-              className={isChannelContextPanelOpen ? 'active' : undefined}
-              onClick={() => setIsChannelContextPanelOpen((current) => !current)}
+              className={activeSidePanelMode === 'context' ? 'active' : undefined}
+              onClick={() => handleSelectSidePanelMode('context')}
               title={channelRightPanelEntries[0]?.description}
               type="button"
             >
@@ -1889,7 +1929,7 @@ export function ChannelsView({
                     onEvaluateAgentOutput={(payload) => onEvaluateAgentOutput(message, payload)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
-                    onPin={() => onPinMessage(message)}
+                    onPin={() => handlePinMessage(message)}
                     onRecommendAgent={(agentId) => onRecommendAgent(message, agentId)}
                     onReply={() => setReplyToMessageId(message.id)}
                     onSuggestAgentImprovement={(payload) => onSuggestAgentImprovement(message, payload)}
@@ -2722,68 +2762,83 @@ export function ChannelsView({
       </div>
 
       {!isToolFullscreenTab && (
-      <aside className="channel-context" aria-label="频道上下文">
-        {isChannelContextPanelOpen && (
-          <ChannelContextPanel
-            channel={workspace.channel}
-            contextSignals={contextSignals}
-            contextSnapshots={contextSnapshots}
-          />
-        )}
-        {activeTab === 'discussion' && (
-          <ChannelDiscussionGroupCards
-            activeGroup={activeDiscussionGroup}
-            activeGroupId={activeDiscussionGroupId}
-            aiRoleKeys={discussionGroupAiRoleKeys}
-            groups={channelDiscussionGroups}
-            isAiPickerOpen={isDiscussionGroupAiPickerOpen}
-            onAddAiRole={handleAddDiscussionGroupAiRole}
-            onGroupChange={setActiveDiscussionGroupId}
-            onToggleAiPicker={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
-          />
-        )}
-        {activeTab === 'discussion' && (
-          <ChannelParticipantsCard
-            channelAiMode={workspace.channel.aiMode}
-            governancePolicy={governancePolicy}
-            participants={workspace.participants}
-            onDecideInvitation={onDecideInvitation}
-            onRemoveMember={onRemoveMember}
-            onUpdateMemberRole={onUpdateMemberRole}
-          />
-        )}
-
-        <ChannelPinnedItemsCard pinnedItems={workspace.pinnedItems} />
-
-        <section className="channel-card">
-          <ChannelSmartPanel
-            activeTab={activeTab}
-            activeSmartLink={activeSmartLink}
-            actions={actions}
-            dailyInsight={dailyInsight}
-            diffs={relatedDiffs}
-            externalScannerJobs={externalScannerJobs}
-            externalSources={externalSources}
-            governancePolicy={governancePolicy}
-            ideaCandidate={ideaCandidate}
-            ideaCandidateFeedbackCounts={ideaCandidateFeedbackCounts}
-            knowledgeCandidates={knowledgeCandidates}
-            knowledgePacket={knowledgePacket}
-            learningReview={learningReview}
-            onCreateExternalSource={onCreateExternalSource}
-            onCreateDailyDiff={onCreateDailyDiff}
-            onQueueExternalScanJob={onQueueExternalScanJob}
-            onPromoteApprovedActionToIdea={onPromoteApprovedActionToIdea}
-            onPromoteDailyDiffAction={onPromoteDailyDiffAction}
-            onReviewIdeaCandidate={onReviewIdeaCandidate}
-            onReviewKnowledgePacket={onReviewKnowledgePacket}
-            onRecordIdeaCandidateFeedback={onRecordIdeaCandidateFeedback}
-            summary={summary}
-            topics={relatedTopics}
-            workspace={workspace}
-          />
-        </section>
-      </aside>
+        <aside className="channel-context" aria-label="频道上下文">
+          <div className="channel-side-panel-tabs" role="toolbar" aria-label="频道侧栏模式">
+            {availableSidePanelModes.map((mode) => (
+              <button
+                aria-pressed={activeSidePanelMode === mode}
+                className={activeSidePanelMode === mode ? 'active' : undefined}
+                key={mode}
+                onClick={() => handleSelectSidePanelMode(mode)}
+                type="button"
+              >
+                {channelSidePanelModeLabels[mode]}
+              </button>
+            ))}
+          </div>
+          <div className="channel-side-panel-body">
+            {activeSidePanelMode === 'groups' && activeTab === 'discussion' ? (
+              <ChannelDiscussionGroupCards
+                activeGroup={activeDiscussionGroup}
+                activeGroupId={activeDiscussionGroupId}
+                aiRoleKeys={discussionGroupAiRoleKeys}
+                groups={channelDiscussionGroups}
+                isAiPickerOpen={isDiscussionGroupAiPickerOpen}
+                onAddAiRole={handleAddDiscussionGroupAiRole}
+                onGroupChange={setActiveDiscussionGroupId}
+                onToggleAiPicker={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
+              />
+            ) : null}
+            {activeSidePanelMode === 'people' && activeTab === 'discussion' ? (
+              <ChannelParticipantsCard
+                channelAiMode={workspace.channel.aiMode}
+                governancePolicy={governancePolicy}
+                participants={workspace.participants}
+                onDecideInvitation={onDecideInvitation}
+                onRemoveMember={onRemoveMember}
+                onUpdateMemberRole={onUpdateMemberRole}
+              />
+            ) : null}
+            {activeSidePanelMode === 'pins' ? <ChannelPinnedItemsCard pinnedItems={workspace.pinnedItems} /> : null}
+            {activeSidePanelMode === 'context' ? (
+              <ChannelContextPanel
+                channel={workspace.channel}
+                contextSignals={contextSignals}
+                contextSnapshots={contextSnapshots}
+              />
+            ) : null}
+            {activeSidePanelMode === 'overview' ? (
+              <section className="channel-card channel-overview-card">
+                <ChannelSmartPanel
+                  activeTab={activeTab}
+                  activeSmartLink={activeSmartLink}
+                  actions={actions}
+                  dailyInsight={dailyInsight}
+                  diffs={relatedDiffs}
+                  externalScannerJobs={externalScannerJobs}
+                  externalSources={externalSources}
+                  governancePolicy={governancePolicy}
+                  ideaCandidate={ideaCandidate}
+                  ideaCandidateFeedbackCounts={ideaCandidateFeedbackCounts}
+                  knowledgeCandidates={knowledgeCandidates}
+                  knowledgePacket={knowledgePacket}
+                  learningReview={learningReview}
+                  onCreateExternalSource={onCreateExternalSource}
+                  onCreateDailyDiff={onCreateDailyDiff}
+                  onQueueExternalScanJob={onQueueExternalScanJob}
+                  onPromoteApprovedActionToIdea={onPromoteApprovedActionToIdea}
+                  onPromoteDailyDiffAction={onPromoteDailyDiffAction}
+                  onReviewIdeaCandidate={onReviewIdeaCandidate}
+                  onReviewKnowledgePacket={onReviewKnowledgePacket}
+                  onRecordIdeaCandidateFeedback={onRecordIdeaCandidateFeedback}
+                  summary={summary}
+                  topics={relatedTopics}
+                  workspace={workspace}
+                />
+              </section>
+            ) : null}
+          </div>
+        </aside>
       )}
 
       {isSlackDetailPanelOpen && !isToolFullscreenTab && (

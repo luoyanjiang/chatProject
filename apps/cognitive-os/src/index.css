@@ -1,12 +1,12 @@
 :root {
-  --app-bg: #eef2f4;
+  --app-bg: #f8f8f8;
   --surface: #ffffff;
-  --text: #475569;
-  --text-muted: #64748b;
-  --text-strong: #0f172a;
-  --border: #dbe3ea;
-  --selected-bg: #edf8f6;
-  --selected-border: #bde8df;
+  --text: #616061;
+  --text-muted: #7d7c7d;
+  --text-strong: #1d1c1d;
+  --border: #ddd4df;
+  --selected-bg: #f4edf7;
+  --selected-border: #d4c0dd;
   color: var(--text);
   background: var(--app-bg);
   font-family:

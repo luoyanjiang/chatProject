@@ -53,6 +53,8 @@ import type {
   ChannelListPatch,
 } from './channelWorkArtifactTypes';
 
+type CanvasSidePanelMode = 'discussion' | 'comments' | 'sharing';
+
 export function ChannelCanvasSurface({
   documentAgentApi,
   focusCanvasId,
@@ -90,7 +92,7 @@ export function ChannelCanvasSurface({
 }) {
   const [isSlackShareOpen, setIsSlackShareOpen] = useState(false);
   const [isSlackMoreOpen, setIsSlackMoreOpen] = useState(false);
-  const [isSlackCommentDockOpen, setIsSlackCommentDockOpen] = useState(false);
+  const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode>('discussion');
   const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
   const {
     blockDragSelection,
@@ -331,8 +333,9 @@ export function ChannelCanvasSurface({
                       <span className="slack-canvas-action-shell">
                         <button
                           aria-expanded={isSlackShareOpen}
-                          className={isSlackShareOpen ? 'active' : undefined}
+                          className={isSlackShareOpen || canvasSidePanelMode === 'sharing' ? 'active' : undefined}
                           onClick={() => {
+                            setCanvasSidePanelMode('sharing');
                             setIsSlackShareOpen((current) => !current);
                             setIsSlackMoreOpen(false);
                           }}
@@ -362,8 +365,12 @@ export function ChannelCanvasSurface({
                         )}
                       </span>
                       <button
-                        className={isSlackCommentDockOpen ? 'active' : undefined}
-                        onClick={() => setIsSlackCommentDockOpen((current) => !current)}
+                        className={canvasSidePanelMode === 'comments' ? 'active' : undefined}
+                        onClick={() => {
+                          setCanvasSidePanelMode('comments');
+                          setIsSlackShareOpen(false);
+                          setIsSlackMoreOpen(false);
+                        }}
                         type="button"
                       >
                         <MessageSquareText size={15} aria-hidden="true" />
@@ -407,7 +414,15 @@ export function ChannelCanvasSurface({
                               <Download size={14} aria-hidden="true" />
                               导出 PDF
                             </button>
-                            <button onClick={() => setSlackCanvasStatus('频道治理权限已确认')} role="menuitem" type="button">
+                            <button
+                              onClick={() => {
+                                setCanvasSidePanelMode('sharing');
+                                setSlackCanvasStatus('频道治理权限已确认');
+                                setIsSlackMoreOpen(false);
+                              }}
+                              role="menuitem"
+                              type="button"
+                            >
                               <ShieldCheck size={14} aria-hidden="true" />
                               检查共享权限
                             </button>
@@ -429,12 +444,6 @@ export function ChannelCanvasSurface({
                     </div>
                     {slackCanvasStatus && <span className="slack-canvas-action-status">{slackCanvasStatus}</span>}
                   </section>
-                  <ChannelSharingGovernancePanel
-                    artifactTitle={activeCanvasTitle}
-                    channel={workspace.channel}
-                    kind="document"
-                    sourceCount={activeCanvas.sourceRefs.length}
-                  />
                   <ChannelCanvasDocumentArticle
                     blockCount={activeCanvasBlocks.length}
                     canvas={activeCanvas}
@@ -512,58 +521,94 @@ export function ChannelCanvasSurface({
                   onGenerate={() => void handleGenerateAgentDocumentContent()}
                 />
               ) : null}
-
-              <ChannelCanvasDocumentComments
-                activeCanvasTitle={activeCanvasTitle}
-                comments={activeCanvasComments}
-                draft={documentCommentDraft}
-                onChangeDraft={setDocumentCommentDraft}
-                onSubmit={handleSubmitDocumentComment}
-              />
                   </ChannelCanvasDocumentArticle>
                 </>
               )}
             </div>
             {activeCanvas ? (
-              <ChannelCanvasDocumentDiscussionPanel
-                activeCanvasTitle={activeCanvasTitle}
-                availableAgentKeys={documentDiscussionAvailableAgentKeys}
-                availableManagedAgents={documentDiscussionAvailableManagedAgents}
-                availableMembers={documentDiscussionAvailableMembers}
-                draft={documentDiscussionDraft}
-                isAgentPickerOpen={isDocumentDiscussionAgentPickerOpen}
-                isMemberPickerOpen={isDocumentDiscussionMemberPickerOpen}
-                managedAgents={documentDiscussionManagedAgents}
-                members={documentDiscussionMembers}
-                messages={documentDiscussionMessages}
-                roleKeys={documentDiscussionRoleKeys}
-                onAddAgent={handleAddDocumentDiscussionAgent}
-                onAddManagedAgent={handleAddDocumentDiscussionManagedAgent}
-                onAddMember={handleAddDocumentDiscussionMember}
-                onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
-                onChangeDraft={setDocumentDiscussionDraft}
-                onRequestAction={handleDocumentDiscussionAction}
-                onSubmitMessage={handleSubmitDocumentDiscussionMessage}
-                onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
-                onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
-              />
+              <aside className="slack-canvas-side-panel" aria-label="文档辅助栏">
+                <div className="slack-canvas-side-panel-tabs" role="tablist" aria-label="文档辅助栏模式">
+                  <button
+                    aria-selected={canvasSidePanelMode === 'discussion'}
+                    className={canvasSidePanelMode === 'discussion' ? 'active' : undefined}
+                    onClick={() => setCanvasSidePanelMode('discussion')}
+                    role="tab"
+                    type="button"
+                  >
+                    讨论
+                  </button>
+                  <button
+                    aria-selected={canvasSidePanelMode === 'comments'}
+                    className={canvasSidePanelMode === 'comments' ? 'active' : undefined}
+                    onClick={() => setCanvasSidePanelMode('comments')}
+                    role="tab"
+                    type="button"
+                  >
+                    评论
+                    <span>{activeCanvasComments.length}</span>
+                  </button>
+                  <button
+                    aria-selected={canvasSidePanelMode === 'sharing'}
+                    className={canvasSidePanelMode === 'sharing' ? 'active' : undefined}
+                    onClick={() => setCanvasSidePanelMode('sharing')}
+                    role="tab"
+                    type="button"
+                  >
+                    共享
+                  </button>
+                </div>
+                <div className="slack-canvas-side-panel-body">
+                  {canvasSidePanelMode === 'discussion' ? (
+                    <ChannelCanvasDocumentDiscussionPanel
+                      activeCanvasTitle={activeCanvasTitle}
+                      availableAgentKeys={documentDiscussionAvailableAgentKeys}
+                      availableManagedAgents={documentDiscussionAvailableManagedAgents}
+                      availableMembers={documentDiscussionAvailableMembers}
+                      draft={documentDiscussionDraft}
+                      isAgentPickerOpen={isDocumentDiscussionAgentPickerOpen}
+                      isMemberPickerOpen={isDocumentDiscussionMemberPickerOpen}
+                      managedAgents={documentDiscussionManagedAgents}
+                      members={documentDiscussionMembers}
+                      messages={documentDiscussionMessages}
+                      roleKeys={documentDiscussionRoleKeys}
+                      onAddAgent={handleAddDocumentDiscussionAgent}
+                      onAddManagedAgent={handleAddDocumentDiscussionManagedAgent}
+                      onAddMember={handleAddDocumentDiscussionMember}
+                      onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
+                      onChangeDraft={setDocumentDiscussionDraft}
+                      onRequestAction={handleDocumentDiscussionAction}
+                      onSubmitMessage={handleSubmitDocumentDiscussionMessage}
+                      onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
+                      onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
+                    />
+                  ) : null}
+                  {canvasSidePanelMode === 'comments' ? (
+                    <aside className="slack-canvas-comment-dock" aria-label="Slack 式文档评论抽屉" role="complementary">
+                      <ChannelCanvasDocumentComments
+                        activeCanvasTitle={activeCanvasTitle}
+                        comments={activeCanvasComments}
+                        draft={documentCommentDraft}
+                        onChangeDraft={setDocumentCommentDraft}
+                        onSubmit={handleSubmitDocumentComment}
+                      />
+                    </aside>
+                  ) : null}
+                  {canvasSidePanelMode === 'sharing' ? (
+                    <ChannelSharingGovernancePanel
+                      artifactTitle={activeCanvasTitle}
+                      channel={workspace.channel}
+                      kind="document"
+                      sourceCount={activeCanvas.sourceRefs.length}
+                    />
+                  ) : null}
+                </div>
+              </aside>
             ) : null}
             <ChannelCanvasDocumentActionConfirmation
               actionCandidate={activeDocumentDiscussionActionCandidate}
               onCancel={handleCancelDocumentDiscussionAction}
               onConfirm={handleConfirmDocumentDiscussionAction}
             />
-            {isSlackCommentDockOpen ? (
-              <aside className="slack-canvas-comment-dock" aria-label="Slack 式文档评论抽屉">
-                <ChannelCanvasDocumentComments
-                  activeCanvasTitle={activeCanvasTitle}
-                  comments={activeCanvasComments}
-                  draft={documentCommentDraft}
-                  onChangeDraft={setDocumentCommentDraft}
-                  onSubmit={handleSubmitDocumentComment}
-                />
-              </aside>
-            ) : null}
           </div>
         </div>
       )}

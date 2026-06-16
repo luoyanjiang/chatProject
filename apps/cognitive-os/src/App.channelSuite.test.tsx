@@ -120,10 +120,13 @@ const buildWorkflowGenerationAuditEvents = (): AuditEvent[] => [
   },
 ];
 
-type ChannelSuiteSnapshotOverrides = Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>>;
+type ChannelSuiteSnapshot = ReturnType<typeof createInitialCognitiveOsSnapshot>;
+type ChannelSuiteSnapshotOverrides = Partial<Omit<ChannelSuiteSnapshot, 'uiState'>> & {
+  uiState?: Partial<ChannelSuiteSnapshot['uiState']>;
+};
 
 async function renderChannelSuiteShell(
-  snapshotOverrides: Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>> = {},
+  snapshotOverrides: ChannelSuiteSnapshotOverrides = {},
 ) {
   const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
   const nextSnapshot = {
@@ -134,7 +137,7 @@ async function renderChannelSuiteShell(
       ...snapshot.uiState,
       ...snapshotOverrides.uiState,
       activeView: 'channels' as const,
-      selectedChannelId: 'channel-sales',
+      selectedChannelId: snapshotOverrides.uiState?.selectedChannelId ?? 'channel-sales',
     },
   };
   window.localStorage.setItem(
@@ -183,6 +186,12 @@ async function openMessageMoreMenu(messageBubble: HTMLElement, message: ChannelM
   return within(messageBubble).findByRole('menu', { name: `消息更多操作：${message.content}` });
 }
 
+async function selectChannelSidePanel(modeLabel: string) {
+  const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+  await userEvent.click(within(rightRail).getByRole('button', { name: modeLabel }));
+  return rightRail;
+}
+
 describe('App channel collaboration suite', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -211,9 +220,9 @@ describe('App channel collaboration suite', () => {
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '项目A' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '项目B' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '收车专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '自营业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /部门频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '增长策略' })).toBeTruthy();
@@ -1181,6 +1190,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
 
     const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+    expect(within(rightRail).getByRole('button', { name: '讨论群' })).toBeTruthy();
     const discussionGroups = within(rightRail).getByRole('region', { name: '本频道讨论群' });
     expect(within(discussionGroups).getByRole('button', { name: '预算审批叙事' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: '客户样本' })).toBeTruthy();
@@ -1951,6 +1961,8 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '分享' }));
     const documentGovernance = await within(canvasRegion).findByRole('region', { name: '文档共享治理' });
     expect(within(documentGovernance).getByText('外部协作频道')).toBeTruthy();
     expect(within(documentGovernance).getByText('customer:acme')).toBeTruthy();
@@ -2024,6 +2036,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(salesChannelRow).getByRole('button', { name: '打开频道' }));
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    await selectChannelSidePanel('成员');
     const participantPanel = (await screen.findByRole('heading', { name: '参与人' })).closest('section');
 
     if (!participantPanel) {
@@ -3023,6 +3036,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '置顶' }));
 
+    await selectChannelSidePanel('置顶');
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(suiteMessage.content)).toBeTruthy();
   });
@@ -4831,10 +4845,12 @@ describe('App channel collaboration suite', () => {
     const annotationInput = within(canvasRegion).getByRole('textbox', { name: '批注内容：验证假设' });
     await userEvent.type(annotationInput, '需要补充预算委员会证据');
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '保存批注' }));
-    expect(within(canvasRegion).getByText('需要补充预算委员会证据')).toBeTruthy();
     expect(assumptionBlock.querySelector('.slack-canvas-annotation-mark')).toBeTruthy();
 
-    const documentComments = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '评论' }));
+    const documentComments = await within(canvasRegion).findByRole('region', { name: 'Idea 验证文档 文档评论' });
+    expect(within(documentComments).getByText('需要补充预算委员会证据')).toBeTruthy();
     const documentCommentInput = within(documentComments).getByRole('textbox', { name: '文档评论输入' });
     await userEvent.type(documentCommentInput, '整体文档需要同步给销售负责人');
     await userEvent.click(within(documentComments).getByRole('button', { name: '发表评论' }));
@@ -5002,29 +5018,32 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).queryByRole('textbox', { name: '编辑块：实验闭环' })).toBeNull();
   });
 
-  it('renders documents and Lists as tools apart from lifecycle stages', async () => {
+  it('renders documents and Lists as tools without exposing project stages in a domain channel', async () => {
     await renderChannelSuiteApp();
 
     const tools = await screen.findByRole('region', { name: '频道工具' });
     expect(within(tools).getByRole('button', { name: /文档 1/ })).toBeTruthy();
     expect(within(tools).getByRole('button', { name: /Lists 2/ })).toBeTruthy();
-
-    const stages = screen.getByRole('navigation', { name: '孵化流程阶段' });
-    expect(within(stages).getByRole('button', { name: /每日洞察 5/ })).toBeTruthy();
-    expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
-    expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
-    expect(within(stages).getByRole('button', { name: '立项包' })).toBeTruthy();
-    expect(within(stages).queryByRole('button', { name: /^文档/ })).toBeNull();
-    expect(within(stages).queryByRole('button', { name: /Lists/ })).toBeNull();
-    expect(within(stages).queryByRole('button', { name: '频道治理' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '项目阶段' })).toBeNull();
 
     expect(screen.getByRole('button', { name: '频道治理' })).toBeTruthy();
   });
 
-  it('keeps the selected lifecycle stage visible when opening a channel tool', async () => {
-    await renderChannelSuiteApp();
+  it('keeps project stages visible inside a project channel when opening a channel tool', async () => {
+    await renderChannelSuiteShell({
+      uiState: {
+        selectedChannelId: 'channel-car-purchase',
+      },
+    });
 
-    const stages = await screen.findByRole('navigation', { name: '孵化流程阶段' });
+    const stages = await screen.findByRole('navigation', { name: '项目阶段' });
+    expect(within(stages).getByRole('button', { name: /每日洞察/ })).toBeTruthy();
+    expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
+    expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
+    expect(within(stages).queryByRole('button', { name: /^文档/ })).toBeNull();
+    expect(within(stages).queryByRole('button', { name: /Lists/ })).toBeNull();
+    expect(within(stages).queryByRole('button', { name: '频道治理' })).toBeNull();
+
     await userEvent.click(within(stages).getByRole('button', { name: '立项包' }));
     const packageStage = within(stages).getByRole('button', { name: '立项包' });
     expect(packageStage.className).toContain('active');
@@ -5032,7 +5051,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
 
     expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
-    expect(within(screen.getByRole('navigation', { name: '孵化流程阶段' })).getByRole('button', { name: '立项包' }).className).toContain('active');
+    expect(within(screen.getByRole('navigation', { name: '项目阶段' })).getByRole('button', { name: '立项包' }).className).toContain('active');
   });
 
   it('previews registered slash commands in the channel composer', async () => {
@@ -6067,6 +6086,7 @@ describe('App channel collaboration suite', () => {
 
     expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    await selectChannelSidePanel('成员');
     expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
 
     await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
@@ -6078,6 +6098,7 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    await selectChannelSidePanel('成员');
     expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
   });
 
@@ -6399,6 +6420,7 @@ describe('App channel collaboration suite', () => {
 
     expect(await screen.findByRole('heading', { name: canonicalDiscussion.title })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: responseDiscussion.title })).toBeNull();
+    await selectChannelSidePanel('置顶');
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(canonicalPin.label)).toBeTruthy();
     expect(within(pinnedRail).queryByText(responsePin.label)).toBeNull();

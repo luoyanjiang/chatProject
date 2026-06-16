@@ -49,6 +49,8 @@ describe('App Slack AI role modal integration', () => {
     await userEvent.click(within(aiRoleDialog).getByRole('button', { name: /确认添加/ }));
 
     expect(screen.queryByRole('dialog', { name: '添加 AI 角色' })).toBeNull();
+    const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+    await userEvent.click(within(rightRail).getByRole('button', { name: '成员' }));
     const participantPanel = (await screen.findByRole('heading', { name: '参与人' })).closest('section');
 
     if (!participantPanel) {
