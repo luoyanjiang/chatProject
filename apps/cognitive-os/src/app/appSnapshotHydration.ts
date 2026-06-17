@@ -21,7 +21,7 @@ import type {
   WorkerOperationsOverview,
 } from '../domain/workerOperations';
 import {
-  loadWorkspaceSnapshotWithOfflineFallback,
+  loadWorkspaceSnapshotWithOfflineFallbackResult,
   persistWorkspaceSnapshot,
 } from '../domain/workspacePersistence';
 
@@ -29,25 +29,27 @@ export interface AppSnapshotHydrationResult {
   backendApiContract?: CognitiveOsApiContract;
   backendHealth?: CognitiveOsBackendHealth;
   backendInnovationOperations?: InnovationOperationsReadModel;
+  isBackendOfflineFallback: boolean;
   backendReadiness?: CognitiveOsBackendReadiness;
   backendWorkerOperationsOverview?: WorkerOperationsOverview;
   snapshot: CognitiveOsSnapshot;
 }
 
 export async function loadAppSnapshotHydration(): Promise<AppSnapshotHydrationResult> {
-  const loadedSnapshot = await loadWorkspaceSnapshotWithOfflineFallback(cognitiveOsApi, cognitiveOsApiMode);
+  const loadResult = await loadWorkspaceSnapshotWithOfflineFallbackResult(cognitiveOsApi, cognitiveOsApiMode);
   const result: AppSnapshotHydrationResult = {
-    snapshot: loadedSnapshot,
+    isBackendOfflineFallback: loadResult.usedOfflineFallback,
+    snapshot: loadResult.snapshot,
   };
 
-  if (cognitiveOsResourceApi) {
+  if (cognitiveOsResourceApi && !loadResult.usedOfflineFallback) {
     try {
       const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
-      result.snapshot = hydrateSnapshotWithBackendResources(loadedSnapshot, backendResources);
+      result.snapshot = hydrateSnapshotWithBackendResources(loadResult.snapshot, backendResources);
       result.backendInnovationOperations = backendResources.innovationOperations;
       result.backendWorkerOperationsOverview = backendResources.workerOperations?.overview;
     } catch {
-      result.snapshot = loadedSnapshot;
+      result.snapshot = loadResult.snapshot;
       result.backendInnovationOperations = undefined;
       result.backendWorkerOperationsOverview = undefined;
     }
@@ -86,6 +88,9 @@ export async function loadAppSnapshotHydration(): Promise<AppSnapshotHydrationRe
   return result;
 }
 
-export function persistAppSnapshot(snapshot: CognitiveOsSnapshot) {
-  return persistWorkspaceSnapshot(cognitiveOsApi, cognitiveOsApiMode, snapshot);
+export function persistAppSnapshot(
+  snapshot: CognitiveOsSnapshot,
+  options: { preferOfflineOnly?: boolean } = {},
+) {
+  return persistWorkspaceSnapshot(cognitiveOsApi, cognitiveOsApiMode, snapshot, options);
 }

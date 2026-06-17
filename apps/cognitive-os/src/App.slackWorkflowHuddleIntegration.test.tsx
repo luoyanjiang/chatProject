@@ -1271,6 +1271,19 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.type(within(jumpConfig).getByRole('spinbutton', { name: '最大跳转次数' }), '2');
     await userEvent.click(within(jumpConfig).getByRole('button', { name: '保存跳转规则' }));
 
+    const readinessPanel = within(builderWorkspace).getByRole('region', { name: '工作流发布准备' });
+    expect(within(readinessPanel).getByText('还需确认 2 个发布点')).toBeTruthy();
+    expect(within(readinessPanel).getByText('跳转路径风险')).toBeTruthy();
+    expect(within(readinessPanel).getByText('高风险节点')).toBeTruthy();
+    await userEvent.click(within(readinessPanel).getByRole('button', { name: '添加人工确认步骤' }));
+
+    const checkpointFromReadiness = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
+    expect(within(checkpointFromReadiness).getByText('人工确认：审阅 Agent 输出')).toBeTruthy();
+    await userEvent.click(within(checkpointFromReadiness).getByRole('button', { name: '保存 Agent 步骤' }));
+
+    expect(within(readinessPanel).getByText('还需确认 1 个发布点')).toBeTruthy();
+    expect(within(readinessPanel).queryByRole('button', { name: '添加人工确认步骤' })).toBeNull();
+
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
     const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
     const checklist = within(publishModal).getByRole('region', { name: '发布审核清单' });
@@ -1278,18 +1291,8 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(checklist).getByText('需要确认：1 条路径')).toBeTruthy();
     expect(within(checklist).getByText('审批：频道管理员审批')).toBeTruthy();
     expect(within(checklist).getByText('高风险节点')).toBeTruthy();
-    expect(within(checklist).getByText('需要补充人工确认')).toBeTruthy();
-    await userEvent.click(within(checklist).getByRole('button', { name: '添加人工确认步骤' }));
-
-    const checkpointStepConfig = await screen.findByRole('dialog', { name: 'Agent 编排步骤' });
-    expect(within(checkpointStepConfig).getByText('人工确认：审阅 Agent 输出')).toBeTruthy();
-    await userEvent.click(within(checkpointStepConfig).getByRole('button', { name: '保存 Agent 步骤' }));
-
-    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
-    const updatedPublishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
-    const updatedChecklist = within(updatedPublishModal).getByRole('region', { name: '发布审核清单' });
-    expect(within(updatedChecklist).getByText('已配置人工确认')).toBeTruthy();
-    expect(within(updatedChecklist).queryByRole('button', { name: '添加人工确认步骤' })).toBeNull();
+    expect(within(checklist).getByText('已配置人工确认')).toBeTruthy();
+    expect(within(checklist).queryByRole('button', { name: '添加人工确认步骤' })).toBeNull();
   }, 10000);
 
   it('generates a workflow candidate from natural language and applies it to the builder before saving', async () => {
@@ -1405,6 +1408,16 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(screen.getByRole('button', { name: '应用到构建器' }));
     expect(within(builderWorkspace).getByDisplayValue('每日销售风险摘要')).toBeTruthy();
     expect(within(builderWorkspace).getByText('向频道发送消息')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('工作流来源上下文')).toBeTruthy();
+    expect(within(builderWorkspace).getAllByText('model-run-ui-001').length).toBeGreaterThan(0);
+    const generatedReadinessPanel = within(builderWorkspace).getByRole('region', { name: '工作流发布准备' });
+    expect(within(generatedReadinessPanel).getByText('可以提交发布审核')).toBeTruthy();
+
+    await userEvent.click(within(generatedReadinessPanel).getByRole('button', { name: '进入发布审核' }));
+    const generatedPublishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    expect(within(generatedPublishModal).getByText('候选上下文')).toBeTruthy();
+    expect(within(generatedPublishModal).getAllByText('model-run-ui-001').length).toBeGreaterThan(0);
+    await userEvent.click(within(generatedPublishModal).getByRole('button', { name: '取消' }));
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
     await waitFor(() => {
@@ -1648,14 +1661,48 @@ describe('App Slack workflow builder and huddle integration', () => {
     const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
     const candidates = within(dashboard).getByRole('region', { name: '生成候选草稿' });
     const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+    const operatorPanel = within(dashboard).getByRole('complementary', { name: 'Workflow 运营详情' });
 
     expect(within(candidates).getByText('每日销售风险摘要')).toBeTruthy();
-    expect(within(candidates).getByText('model-run-dashboard-001')).toBeTruthy();
-    expect(within(candidates).getByText('校验问题 0')).toBeTruthy();
     expect(within(candidates).getByText('风险 L1')).toBeTruthy();
     expect(within(candidates).getByText('每天 9 点总结销售频道高优先级消息并发到频道。')).toBeTruthy();
     expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
     expect(within(savedWorkflows).queryByText('每日销售风险摘要')).toBeNull();
+
+    await userEvent.click(within(candidates).getByRole('button', { name: '查看详情 每日销售风险摘要' }));
+    expect(within(operatorPanel).getAllByText(/model-run-dashboard-001/).length).toBeGreaterThan(0);
+    expect(within(operatorPanel).getByText('校验问题 0')).toBeTruthy();
+
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '打开候选' }));
+    expect(within(builderWorkspace).getByDisplayValue('每日销售风险摘要')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('已选择触发器：按时间表')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('向频道发送消息')).toBeTruthy();
+  }, 10000);
+
+  it('duplicates a saved workflow from the workflow dashboard into the builder', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-duplicate');
+    const { fetchMock } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-duplicate');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+    const operatorPanel = within(dashboard).getByRole('complementary', { name: 'Workflow 运营详情' });
+
+    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '查看详情 每日销售摘要' }));
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '复制到构建器' }));
+
+    expect(within(builderWorkspace).getByDisplayValue('每日销售摘要 副本')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('已选择触发器：按时间表')).toBeTruthy();
+    expect(within(builderWorkspace).getByText(/计划：每天/)).toBeTruthy();
+    expect(within(builderWorkspace).getByText('每日销售摘要 已复制到构建器，可继续编辑后保存。')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('复制自 每日销售摘要')).toBeTruthy();
   }, 10000);
 
   it('allows workflow managers to disable a published workflow without deleting run history', async () => {
@@ -1672,8 +1719,10 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
     const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
     const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+    const operatorPanel = within(dashboard).getByRole('complementary', { name: 'Workflow 运营详情' });
 
-    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '禁用 每日销售摘要' }));
+    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '查看详情 每日销售摘要' }));
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '禁用工作流' }));
 
     await waitFor(() => {
       expect(
@@ -1705,8 +1754,10 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '仪表盘' }));
     const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
     const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+    const operatorPanel = within(dashboard).getByRole('complementary', { name: 'Workflow 运营详情' });
 
-    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '查看修复 每日销售摘要' }));
+    await userEvent.click(within(savedWorkflows).getByRole('button', { name: '查看详情 每日销售摘要' }));
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '查看修复建议' }));
     const remediationDialog = await screen.findByRole('dialog', { name: '工作流修复建议' });
 
     expect(within(remediationDialog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
@@ -1714,7 +1765,7 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(within(remediationDialog).getByRole('button', { name: '打开活动日志' }));
     const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
-    expect(within(activityLog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(activityLog).getAllByText('Webhook 返回 500，未能写入审批队列。').length).toBeGreaterThan(0);
   }, 10000);
 
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {
@@ -3105,10 +3156,10 @@ describe('App Slack workflow builder and huddle integration', () => {
     const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
 
     expect(within(activityLog).getByRole('button', { name: '工作流错误' })).toBeTruthy();
-    expect(within(activityLog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
-    expect(within(activityLog).getByText('工作流错误')).toBeTruthy();
+    expect(within(activityLog).getAllByText('Webhook 返回 500，未能写入审批队列。').length).toBeGreaterThan(0);
+    expect(within(activityLog).getAllByText('工作流错误').length).toBeGreaterThan(0);
     await userEvent.click(within(activityLog).getByRole('button', { name: '工作流错误' }));
-    expect(within(activityLog).getByText('B2C业务 工作流程草稿')).toBeTruthy();
+    expect(within(activityLog).getAllByText('B2C业务 工作流程草稿').length).toBeGreaterThan(0);
 
     await userEvent.click(within(activityLog).getByRole('button', { name: '重试失败运行' }));
 
@@ -3567,7 +3618,7 @@ describe('App Slack workflow builder and huddle integration', () => {
       });
     });
     expect(await within(activityLog).findByText('已路由到 写入频道消息、创建机会草稿、提交 OntoCore 动作意图')).toBeTruthy();
-    expect(within(activityLog).getByText('等待回执')).toBeTruthy();
+    expect(within(activityLog).getAllByText('等待回执').length).toBeGreaterThan(0);
     expect(within(activityLog).getByText('等待 ontocore 回执')).toBeTruthy();
   }, 10000);
 

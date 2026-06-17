@@ -10,7 +10,13 @@ import {
 
 type WorkspacePersistenceOptions = {
   offlineStorage?: SnapshotStorage;
+  preferOfflineOnly?: boolean;
 };
+
+export interface WorkspaceSnapshotLoadResult {
+  snapshot: CognitiveOsSnapshot;
+  usedOfflineFallback: boolean;
+}
 
 const resolveOfflineStorage = (storage?: SnapshotStorage) => storage ?? createBrowserSnapshotStorage();
 
@@ -48,11 +54,11 @@ function mirrorWorkspaceSnapshotOffline(snapshot: CognitiveOsSnapshot, storage?:
   }
 }
 
-export async function loadWorkspaceSnapshotWithOfflineFallback(
+export async function loadWorkspaceSnapshotWithOfflineFallbackResult(
   api: Pick<CognitiveOsMockApi, 'loadSnapshot'>,
   apiMode: CognitiveOsApiMode,
   options: WorkspacePersistenceOptions = {},
-) {
+): Promise<WorkspaceSnapshotLoadResult> {
   const offlineStorage = resolveOfflineStorage(options.offlineStorage);
 
   try {
@@ -60,19 +66,36 @@ export async function loadWorkspaceSnapshotWithOfflineFallback(
     if (apiMode.mode === 'backend') {
       const offlineSnapshot = loadOfflineSnapshot(offlineStorage);
       if (offlineSnapshot && isNewerSnapshot(offlineSnapshot, snapshot)) {
-        return offlineSnapshot;
+        return {
+          snapshot: offlineSnapshot,
+          usedOfflineFallback: true,
+        };
       }
 
       mirrorWorkspaceSnapshotOffline(snapshot, offlineStorage);
     }
-    return snapshot;
+    return {
+      snapshot,
+      usedOfflineFallback: false,
+    };
   } catch (error) {
     if (apiMode.mode !== 'backend') {
       throw error;
     }
 
-    return createCognitiveOsMockApi(offlineStorage).loadSnapshot();
+    return {
+      snapshot: await createCognitiveOsMockApi(offlineStorage).loadSnapshot(),
+      usedOfflineFallback: true,
+    };
   }
+}
+
+export async function loadWorkspaceSnapshotWithOfflineFallback(
+  api: Pick<CognitiveOsMockApi, 'loadSnapshot'>,
+  apiMode: CognitiveOsApiMode,
+  options: WorkspacePersistenceOptions = {},
+) {
+  return (await loadWorkspaceSnapshotWithOfflineFallbackResult(api, apiMode, options)).snapshot;
 }
 
 export async function persistWorkspaceSnapshot(
@@ -83,6 +106,9 @@ export async function persistWorkspaceSnapshot(
 ) {
   if (apiMode.mode === 'backend') {
     mirrorWorkspaceSnapshotOffline(snapshot, options.offlineStorage);
+    if (options.preferOfflineOnly) {
+      return snapshot;
+    }
     try {
       return await api.patchSnapshot({
         savedSearchSubscriptions: snapshot.savedSearchSubscriptions,

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot, createMemorySnapshotStorage, type CognitiveOsMockApi } from './mockApi';
-import { loadWorkspaceSnapshotWithOfflineFallback, persistWorkspaceSnapshot } from './workspacePersistence';
+import {
+  loadWorkspaceSnapshotWithOfflineFallback,
+  loadWorkspaceSnapshotWithOfflineFallbackResult,
+  persistWorkspaceSnapshot,
+} from './workspacePersistence';
 
 const createRecordingApi = () => {
   const calls: Array<{ method: string; body?: unknown }> = [];
@@ -175,6 +179,31 @@ describe('workspace persistence strategy', () => {
     expect(offlineSnapshot.channelCanvasBlocks.some((block) => block.body === '后端失败也不能丢')).toBe(true);
   });
 
+  it('skips backend autosave entirely when offline fallback is active', async () => {
+    const { api, calls, snapshot } = createRecordingApi();
+    const offlineStorage = createMemorySnapshotStorage();
+
+    await persistWorkspaceSnapshot(
+      api,
+      {
+        backendBaseUrl: 'http://127.0.0.1:4180',
+        mode: 'backend',
+        workspaceId: 'ws-backend',
+      },
+      {
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) =>
+          block.title === '验证假设' ? { ...block, body: '离线回退期间仅写本地' } : block,
+        ),
+      },
+      { offlineStorage, preferOfflineOnly: true },
+    );
+
+    expect(calls).toEqual([]);
+    const offlineSnapshot = JSON.parse(offlineStorage.read() ?? '{}') as typeof snapshot;
+    expect(offlineSnapshot.channelCanvasBlocks.some((block) => block.body === '离线回退期间仅写本地')).toBe(true);
+  });
+
   it('loads the offline mirror when the backend snapshot cannot be reached', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const offlineSnapshot = {
@@ -203,6 +232,29 @@ describe('workspace persistence strategy', () => {
     expect(loaded.channelCanvasBlocks.some((block) => block.body === '刷新时从本地草稿恢复')).toBe(true);
   });
 
+  it('reports when backend mode had to fall back to offline state', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const offlineStorage = createMemorySnapshotStorage(JSON.stringify(snapshot));
+    const api: Pick<CognitiveOsMockApi, 'loadSnapshot'> = {
+      loadSnapshot: async () => {
+        throw new Error('backend offline');
+      },
+    };
+
+    const loaded = await loadWorkspaceSnapshotWithOfflineFallbackResult(
+      api,
+      {
+        backendBaseUrl: 'http://127.0.0.1:4180',
+        mode: 'backend',
+        workspaceId: 'ws-backend',
+      },
+      { offlineStorage },
+    );
+
+    expect(loaded.usedOfflineFallback).toBe(true);
+    expect(loaded.snapshot.channels).toHaveLength(snapshot.channels.length);
+  });
+
   it('keeps the newer local draft when the backend snapshot is reachable but stale', async () => {
     const backendSnapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const localDraftSnapshot = {
@@ -228,5 +280,25 @@ describe('workspace persistence strategy', () => {
     );
 
     expect(loaded.channelCanvasBlocks.some((block) => block.body === '后端在线时也保留本地新草稿')).toBe(true);
+  });
+
+  it('reports backend availability when the snapshot comes from the primary source', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const api: Pick<CognitiveOsMockApi, 'loadSnapshot'> = {
+      loadSnapshot: async () => snapshot,
+    };
+
+    const loaded = await loadWorkspaceSnapshotWithOfflineFallbackResult(
+      api,
+      {
+        backendBaseUrl: 'http://127.0.0.1:4180',
+        mode: 'backend',
+        workspaceId: 'ws-backend',
+      },
+      { offlineStorage: createMemorySnapshotStorage() },
+    );
+
+    expect(loaded.usedOfflineFallback).toBe(false);
+    expect(loaded.snapshot.channels[0]?.id).toBe(snapshot.channels[0]?.id);
   });
 });

@@ -305,6 +305,7 @@ export function useAppSnapshotState() {
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
   const [backendReadiness, setBackendReadiness] = useState<CognitiveOsBackendReadiness | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
+  const [isBackendOfflineFallback, setIsBackendOfflineFallback] = useState(false);
   const [backendInnovationOperations, setBackendInnovationOperations] = useState<
     InnovationOperationsReadModel | undefined
   >();
@@ -595,6 +596,7 @@ export function useAppSnapshotState() {
       setBackendHealth(hydration.backendHealth);
       setBackendReadiness(hydration.backendReadiness);
       setBackendApiContract(hydration.backendApiContract);
+      setIsBackendOfflineFallback(hydration.isBackendOfflineFallback);
       applySnapshotToState(hydration.snapshot, { initialLoad: true });
       setIsSnapshotLoaded(true);
     });
@@ -609,8 +611,10 @@ export function useAppSnapshotState() {
       return;
     }
 
-    void persistAppSnapshot(buildCurrentSnapshot());
-  }, [buildCurrentSnapshot, isSnapshotLoaded]);
+    void persistAppSnapshot(buildCurrentSnapshot(), {
+      preferOfflineOnly: isBackendOfflineFallback,
+    });
+  }, [buildCurrentSnapshot, isBackendOfflineFallback, isSnapshotLoaded]);
 
   return {
     actions,
@@ -637,6 +641,7 @@ export function useAppSnapshotState() {
     backendResourceMutationReceipts,
     backendWorkerCycles,
     backendWorkerOperationsOverview,
+    isBackendOfflineFallback,
     buildCurrentSnapshot,
     channelCanvasBlocks,
     channelCanvases,
@@ -726,6 +731,7 @@ export function useAppSnapshotState() {
     setChannelCanvases,
     setChannelDiscussions,
     setChannelHuddleNotes,
+    setChannelWorkflowDrafts,
     setChannelWorkflowRuns,
     setChannelIdeaCandidateFeedbackCounts,
     setChannelIdeaCandidateStatuses,

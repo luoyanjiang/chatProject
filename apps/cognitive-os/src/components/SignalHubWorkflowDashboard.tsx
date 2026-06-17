@@ -30,6 +30,11 @@ type WorkflowDashboardCandidate = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
   validationIssues?: WorkflowGenerationValidationIssue[];
 };
+type WorkflowDashboardOpenMode = 'duplicate' | 'edit';
+type WorkflowDashboardSelection =
+  | { id: string; kind: 'candidate' }
+  | { id: string; kind: 'draft' }
+  | { id: string; kind: 'run' };
 
 interface SignalHubWorkflowDashboardProps {
   auditEvents?: AuditEvent[];
@@ -39,7 +44,7 @@ interface SignalHubWorkflowDashboardProps {
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
   onDisableWorkflow?: (draft: ChannelWorkflowDraft) => Promise<void> | void;
-  onOpenBuilder?: (draft?: ChannelWorkflowDraft | WorkflowDashboardCandidate) => void;
+  onOpenBuilder?: (draft?: ChannelWorkflowDraft | WorkflowDashboardCandidate, mode?: WorkflowDashboardOpenMode) => void;
   onOpenRunActivity?: (runId?: string) => void;
 }
 
@@ -153,6 +158,7 @@ export function SignalHubWorkflowDashboard({
   const [actionStatus, setActionStatus] = useState('');
   const [disabledDraftIds, setDisabledDraftIds] = useState<Set<string>>(() => new Set());
   const [disablingDraftId, setDisablingDraftId] = useState<string | null>(null);
+  const [selectedDashboardItem, setSelectedDashboardItem] = useState<WorkflowDashboardSelection | null>(null);
   const [selectedFailedRun, setSelectedFailedRun] = useState<ChannelWorkflowRun | null>(null);
 
   const memberNamesById = useMemo(
@@ -210,6 +216,28 @@ export function SignalHubWorkflowDashboard({
     () => [...workflowRuns].sort((left, right) => right.startedAt.localeCompare(left.startedAt)).slice(0, 5),
     [workflowRuns],
   );
+  const activeDashboardSelection =
+    selectedDashboardItem?.kind === 'draft'
+      ? filteredDrafts.find((draft) => draft.id === selectedDashboardItem.id)
+        ? selectedDashboardItem
+        : null
+      : selectedDashboardItem?.kind === 'candidate'
+        ? generatedCandidates.find((candidate) => candidate.id === selectedDashboardItem.id)
+          ? selectedDashboardItem
+          : null
+        : selectedDashboardItem?.kind === 'run'
+          ? recentRuns.find((run) => run.id === selectedDashboardItem.id)
+            ? selectedDashboardItem
+            : null
+          : null;
+  const fallbackDashboardSelection: WorkflowDashboardSelection | null = filteredDrafts[0]
+    ? { id: filteredDrafts[0].id, kind: 'draft' }
+    : generatedCandidates[0]
+      ? { id: generatedCandidates[0].id, kind: 'candidate' }
+      : recentRuns[0]
+        ? { id: recentRuns[0].id, kind: 'run' }
+        : null;
+  const resolvedDashboardSelection = activeDashboardSelection ?? fallbackDashboardSelection;
 
   const handleDisableDraft = (draft: ChannelWorkflowDraft) => {
     const managerDecision = buildChannelWorkflowManagerDecision({
@@ -236,7 +264,301 @@ export function SignalHubWorkflowDashboard({
 
   const handleDuplicateDraft = (draft: ChannelWorkflowDraft) => {
     setActionStatus(`${draft.title} 已加入复制队列`);
-    onOpenBuilder?.(draft);
+    onOpenBuilder?.(draft, 'duplicate');
+  };
+
+  const renderDashboardOperatorPanel = () => {
+    if (!resolvedDashboardSelection) {
+      return (
+        <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
+          <div className="slack-workflow-operator-empty">
+            <LayoutDashboard size={18} aria-hidden="true" />
+            <strong>选择一个工作流场景</strong>
+            <span>从左侧列表进入治理、运行和 AI 候选详情。</span>
+          </div>
+        </aside>
+      );
+    }
+
+    if (resolvedDashboardSelection.kind === 'draft') {
+      const draft = filteredDrafts.find((item) => item.id === resolvedDashboardSelection.id);
+
+      if (!draft) {
+        return null;
+      }
+
+      const failedRun = getFailedRunForDraft(draft, workflowRuns);
+      const waitingRun = getWaitingRunForDraft(draft, workflowRuns, workflowOutboxItems);
+      const recentRun = getRecentRunForDraft(draft, workflowRuns);
+      const isLocallyDisabled = disabledDraftIds.has(draft.id);
+      const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
+      const executionGovernanceSummary = buildChannelWorkflowExecutionGovernanceSummary({
+        channelMembers,
+        draft,
+      });
+      const managerDecision = buildChannelWorkflowManagerDecision({
+        actor: currentActor,
+        channelMembers,
+        draft,
+      });
+
+      return (
+        <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
+          <div className="slack-workflow-operator-header">
+            <span className={`slack-workflow-run-status ${failedRun ? 'workflow_error' : 'complete'}`}>
+              {getDraftStatusLabel(draft, isLocallyDisabled)}
+            </span>
+            <h3>{draft.title}</h3>
+            <p>
+              {draft.trigger} · {memberNamesById.get(draft.actorId) ?? draft.actorId} · {draft.updatedAt}
+            </p>
+          </div>
+          <div className="slack-workflow-operator-actions">
+            <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(draft, 'edit')} type="button">
+              <Workflow size={14} aria-hidden="true" />
+              打开构建器
+            </button>
+            <button className="ghost-action compact-action" onClick={() => handleDuplicateDraft(draft)} type="button">
+              <Copy size={14} aria-hidden="true" />
+              复制到构建器
+            </button>
+            {recentRun ? (
+              <button
+                className="ghost-action compact-action"
+                onClick={() => onOpenRunActivity?.(recentRun.id)}
+                type="button"
+              >
+                <Search size={14} aria-hidden="true" />
+                查看最近运行
+              </button>
+            ) : null}
+            {failedRun ? (
+              <button className="primary-action compact" onClick={() => setSelectedFailedRun(failedRun)} type="button">
+                <AlertTriangle size={14} aria-hidden="true" />
+                查看修复建议
+              </button>
+            ) : null}
+            {isWorkflowDraftActive(draft) && !isLocallyDisabled && managerDecision.allowed ? (
+              <button
+                className="ghost-action compact-action"
+                disabled={disablingDraftId === draft.id}
+                onClick={() => handleDisableDraft(draft)}
+                type="button"
+              >
+                <PauseCircle size={14} aria-hidden="true" />
+                禁用工作流
+              </button>
+            ) : null}
+          </div>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>治理范围</h4>
+              <span>{managerDecision.reason}</span>
+            </div>
+            <div className="slack-workflow-operator-grid">
+              <div className="slack-workflow-agent-card">
+                <span>执行</span>
+                <strong>执行：{scopeGovernanceSummary.effectScopeLabel}</strong>
+                <small>{scopeGovernanceSummary.runStateLabel}</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>执行人</span>
+                <strong>执行人：{executionGovernanceSummary.workflowExecutionLabel}</strong>
+                <small>未指定时按分享范围执行</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>步骤执行</span>
+                <strong>步骤执行：{executionGovernanceSummary.stepExecutionLabel}</strong>
+                <small>步骤级设置优先于工作流默认执行人</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>读取</span>
+                <strong>读取：{scopeGovernanceSummary.readScopeLabel}</strong>
+                <small>按成员访问权限过滤</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>审批</span>
+                <strong>审批：{scopeGovernanceSummary.approvalLabel}</strong>
+                <small>{draft.scope?.label ?? '当前频道工作流'}</small>
+              </div>
+            </div>
+          </section>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>步骤</h4>
+              <span>{draft.steps.length} 个步骤</span>
+            </div>
+            <div className="slack-workflow-run-steps" aria-label={`${draft.title} 详情步骤`}>
+              {draft.steps.map((step, index) => (
+                <span className="slack-workflow-run-step complete" key={`${draft.id}-detail-${step}-${index}`}>
+                  <span>
+                    {index + 1}. {step}
+                  </span>
+                  <small>{recentRun ? dashboardRunStatusLabels[recentRun.status] : '未运行'}</small>
+                </span>
+              ))}
+            </div>
+          </section>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>运行线索</h4>
+              <span>{recentRun ? '已建立运行记录' : '暂无运行'}</span>
+            </div>
+            <div className="slack-workflow-operator-grid">
+              <div className="slack-workflow-agent-card">
+                <span>最近运行</span>
+                <strong>{recentRun ? recentRun.startedAt : '暂无运行'}</strong>
+                <small>{recentRun ? dashboardRunStatusLabels[recentRun.status] : '等待第一次执行'}</small>
+              </div>
+              {waitingRun ? (
+                <div className="slack-workflow-agent-card">
+                  <span>等待外部回执</span>
+                  <strong>{waitingRun.id}</strong>
+                  <small>外部系统尚未回写结果</small>
+                </div>
+              ) : null}
+              {failedRun?.failureReason ? (
+                <div className="slack-workflow-agent-card">
+                  <span>最近失败</span>
+                  <strong>{failedRun.failureReason}</strong>
+                  <small>{failedRun.id}</small>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </aside>
+      );
+    }
+
+    if (resolvedDashboardSelection.kind === 'candidate') {
+      const candidate = generatedCandidates.find((item) => item.id === resolvedDashboardSelection.id);
+
+      if (!candidate) {
+        return null;
+      }
+
+      return (
+        <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
+          <div className="slack-workflow-operator-header">
+            <span className="slack-workflow-run-status in_progress">风险 {getCandidateRiskLevel(candidate)}</span>
+            <h3>{candidate.title}</h3>
+            <p>{candidate.trigger} · model run {candidate.modelRunId}</p>
+          </div>
+          <div className="slack-workflow-operator-actions">
+            <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(candidate, 'edit')} type="button">
+              <ExternalLink size={14} aria-hidden="true" />
+              打开候选
+            </button>
+          </div>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>生成提示</h4>
+              <span>{candidate.steps.length} 个步骤</span>
+            </div>
+            <p className="slack-workflow-operator-copy">{candidate.prompt}</p>
+          </section>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>校验与来源</h4>
+              <span>问题 {candidate.validationIssues?.length ?? 0}</span>
+            </div>
+            <div className="slack-workflow-operator-grid">
+              <div className="slack-workflow-agent-card">
+                <span>Validation</span>
+                <strong>校验问题 {candidate.validationIssues?.length ?? 0}</strong>
+                <small>{candidate.validationIssues?.map((issue) => issue.message).join('；') || '暂无阻塞问题'}</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>来源</span>
+                <strong>{candidate.sourceRefs.join('、')}</strong>
+                <small>保留模型生成的上下文引用</small>
+              </div>
+            </div>
+          </section>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>候选步骤</h4>
+              <span>待人工确认</span>
+            </div>
+            <div className="slack-workflow-run-steps" aria-label={`${candidate.title} 候选步骤`}>
+              {candidate.steps.map((step, index) => (
+                <span className="slack-workflow-run-step in_progress" key={`${candidate.id}-${step}-${index}`}>
+                  <span>
+                    {index + 1}. {step}
+                  </span>
+                  <small>候选</small>
+                </span>
+              ))}
+            </div>
+          </section>
+        </aside>
+      );
+    }
+
+    const run = recentRuns.find((item) => item.id === resolvedDashboardSelection.id);
+
+    if (!run) {
+      return null;
+    }
+
+    const relatedDraft = workflowDrafts.find((draft) => draft.id === run.draftId);
+    const waitingExternalReceipt = isRunWaitingForExternalReceipt(run, workflowOutboxItems);
+
+    return (
+      <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
+        <div className="slack-workflow-operator-header">
+          <span className={`slack-workflow-run-status ${run.status}`}>状态：{dashboardRunStatusLabels[run.status]}</span>
+          <h3>{run.title}</h3>
+          <p>
+            {run.trigger} · {run.startedAt}
+          </p>
+        </div>
+        <div className="slack-workflow-operator-actions">
+          <button className="ghost-action compact-action" onClick={() => onOpenRunActivity?.(run.id)} type="button">
+            <Search size={14} aria-hidden="true" />
+            打开活动日志
+          </button>
+          {run.retryAvailable ? (
+            <span className="channel-tool-draft-status">此运行可从活动日志发起重试</span>
+          ) : null}
+        </div>
+        <section className="slack-workflow-operator-section">
+          <div className="slack-workflow-operator-section-heading">
+            <h4>运行摘要</h4>
+            <span>{relatedDraft?.title ?? '未关联草稿'}</span>
+          </div>
+          <div className="slack-workflow-operator-grid">
+            <div className="slack-workflow-agent-card">
+              <span>执行状态</span>
+              <strong>{dashboardRunStatusLabels[run.status]}</strong>
+              <small>{waitingExternalReceipt ? '仍在等待外部回执' : '无需等待外部回执'}</small>
+            </div>
+            <div className="slack-workflow-agent-card">
+              <span>重试</span>
+              <strong>{run.retryCount > 0 ? `已重试 ${run.retryCount} 次` : '未重试'}</strong>
+              <small>{run.retryAvailable ? '允许继续重试' : '当前不可重试'}</small>
+            </div>
+          </div>
+          {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
+        </section>
+        <section className="slack-workflow-operator-section">
+          <div className="slack-workflow-operator-section-heading">
+            <h4>步骤状态</h4>
+            <span>{run.stepResults.length} 条记录</span>
+          </div>
+          <div className="slack-workflow-run-steps" aria-label={`${run.title} 运行步骤`}>
+            {run.stepResults.map((step, index) => (
+              <span className={`slack-workflow-run-step ${step.status}`} key={`${run.id}-detail-${step.step}-${index}`}>
+                <span>
+                  {index + 1}. {step.step}
+                </span>
+                <small>{step.status}</small>
+              </span>
+            ))}
+          </div>
+        </section>
+      </aside>
+    );
   };
 
   return (
@@ -299,209 +621,174 @@ export function SignalHubWorkflowDashboard({
           </label>
         </div>
 
-        <section className="slack-workflow-dashboard-section" aria-label="已保存工作流">
-          <div className="slack-workflow-dashboard-section-heading">
-            <h3>已保存工作流</h3>
-            <span>{filteredDrafts.length} 个匹配</span>
-          </div>
-          <div className="slack-workflow-activity-list">
-            {filteredDrafts.length > 0 ? (
-              filteredDrafts.map((draft) => {
-                const failedRun = getFailedRunForDraft(draft, workflowRuns);
-                const waitingRun = getWaitingRunForDraft(draft, workflowRuns, workflowOutboxItems);
-                const recentRun = getRecentRunForDraft(draft, workflowRuns);
-                const isLocallyDisabled = disabledDraftIds.has(draft.id);
-                const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
-                const executionGovernanceSummary = buildChannelWorkflowExecutionGovernanceSummary({
-                  channelMembers,
-                  draft,
-                });
-                const managerDecision = buildChannelWorkflowManagerDecision({
-                  actor: currentActor,
-                  channelMembers,
-                  draft,
-                });
+        <div className="slack-workflow-dashboard-layout">
+          <div className="slack-workflow-dashboard-content">
+            <section className="slack-workflow-dashboard-section" aria-label="已保存工作流">
+              <div className="slack-workflow-dashboard-section-heading">
+                <h3>已保存工作流</h3>
+                <span>{filteredDrafts.length} 个匹配</span>
+              </div>
+              <div className="slack-workflow-activity-list">
+                {filteredDrafts.length > 0 ? (
+                  filteredDrafts.map((draft) => {
+                    const failedRun = getFailedRunForDraft(draft, workflowRuns);
+                    const waitingRun = getWaitingRunForDraft(draft, workflowRuns, workflowOutboxItems);
+                    const recentRun = getRecentRunForDraft(draft, workflowRuns);
+                    const isLocallyDisabled = disabledDraftIds.has(draft.id);
+                    const scopeGovernanceSummary = buildChannelWorkflowScopeGovernanceSummary(draft);
+                    const executionGovernanceSummary = buildChannelWorkflowExecutionGovernanceSummary({
+                      channelMembers,
+                      draft,
+                    });
+                    const managerDecision = buildChannelWorkflowManagerDecision({
+                      actor: currentActor,
+                      channelMembers,
+                      draft,
+                    });
+                    const isSelected =
+                      resolvedDashboardSelection?.kind === 'draft' && resolvedDashboardSelection.id === draft.id;
 
-                return (
-                  <article className="slack-workflow-activity-row" key={draft.id}>
-                    <div className="slack-workflow-activity-row-main">
-                      <span className={`slack-workflow-run-status ${failedRun ? 'workflow_error' : 'complete'}`}>
-                        {getDraftStatusLabel(draft, isLocallyDisabled)}
-                      </span>
-                      <h3>{draft.title}</h3>
-                      <p>
-                        {draft.trigger} · {memberNamesById.get(draft.actorId) ?? draft.actorId} · {draft.updatedAt}
-                      </p>
-                      <div className="slack-workflow-agent-activity" aria-label={`${draft.title} 治理范围摘要`}>
-                        <div className="slack-workflow-agent-card">
-                          <span>执行</span>
-                          <strong>执行：{scopeGovernanceSummary.effectScopeLabel}</strong>
-                          <small>{scopeGovernanceSummary.runStateLabel}</small>
-                        </div>
-                        <div className="slack-workflow-agent-card">
-                          <span>执行人</span>
-                          <strong>执行人：{executionGovernanceSummary.workflowExecutionLabel}</strong>
-                          <small>未指定时按分享范围执行</small>
-                        </div>
-                        <div className="slack-workflow-agent-card">
-                          <span>步骤执行</span>
-                          <strong>步骤执行：{executionGovernanceSummary.stepExecutionLabel}</strong>
-                          <small>步骤级设置优先于工作流默认执行人</small>
-                        </div>
-                        <div className="slack-workflow-agent-card">
-                          <span>读取</span>
-                          <strong>读取：{scopeGovernanceSummary.readScopeLabel}</strong>
-                          <small>按成员访问权限过滤</small>
-                        </div>
-                        <div className="slack-workflow-agent-card">
-                          <span>审批</span>
-                          <strong>审批：{scopeGovernanceSummary.approvalLabel}</strong>
-                          <small>{draft.scope?.label ?? '当前频道工作流'}</small>
-                        </div>
-                      </div>
-                      {failedRun?.failureReason ? (
-                        <p className="slack-workflow-run-error">{failedRun.failureReason}</p>
-                      ) : null}
-                      {waitingRun ? <p>等待外部回执：{waitingRun.id}</p> : null}
-                      <div className="slack-workflow-run-steps" aria-label={`${draft.title} 步骤`}>
-                        {draft.steps.map((step, index) => (
-                          <span className="slack-workflow-run-step complete" key={`${draft.id}-${step}-${index}`}>
-                            <span>
-                              {index + 1}. {step}
-                            </span>
-                            <small>{recentRun ? dashboardRunStatusLabels[recentRun.status] : '未运行'}</small>
+                    return (
+                      <article className={`slack-workflow-activity-row${isSelected ? ' selected' : ''}`} key={draft.id}>
+                        <div className="slack-workflow-activity-row-main">
+                          <span className={`slack-workflow-run-status ${failedRun ? 'workflow_error' : 'complete'}`}>
+                            {getDraftStatusLabel(draft, isLocallyDisabled)}
                           </span>
-                        ))}
+                          <h3>{draft.title}</h3>
+                          <p>
+                            {draft.trigger} · {memberNamesById.get(draft.actorId) ?? draft.actorId} · {draft.updatedAt}
+                          </p>
+                          <div className="slack-workflow-governance-summary" aria-label={`${draft.title} 治理范围摘要`}>
+                            <p>执行：{scopeGovernanceSummary.effectScopeLabel}</p>
+                            <p>执行人：{executionGovernanceSummary.workflowExecutionLabel}</p>
+                            <p>步骤执行：{executionGovernanceSummary.stepExecutionLabel}</p>
+                            <p>读取：{scopeGovernanceSummary.readScopeLabel}</p>
+                            <p>审批：{scopeGovernanceSummary.approvalLabel}</p>
+                          </div>
+                          {failedRun?.failureReason ? <p className="slack-workflow-run-error">{failedRun.failureReason}</p> : null}
+                          {waitingRun ? <p>等待外部回执：{waitingRun.id}</p> : null}
+                        </div>
+                        <div className="slack-workflow-activity-row-side">
+                          <span>{recentRun ? `最近运行 ${recentRun.startedAt}` : '暂无运行'}</span>
+                          <span>{managerDecision.reason}</span>
+                          <button
+                            className="ghost-action compact-action"
+                            onClick={() => setSelectedDashboardItem({ id: draft.id, kind: 'draft' })}
+                            type="button"
+                          >
+                            <Search size={14} aria-hidden="true" />
+                            查看详情 {draft.title}
+                          </button>
+                          <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(draft, 'edit')} type="button">
+                            <Workflow size={14} aria-hidden="true" />
+                            打开构建器 {draft.title}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })
+                ) : (
+                  <div className="slack-workflow-activity-empty">
+                    <LayoutDashboard size={18} aria-hidden="true" />
+                    <strong>暂无匹配的工作流</strong>
+                    <span>调整负责人、触发器或状态筛选。</span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="slack-workflow-dashboard-section" aria-label="生成候选草稿">
+              <div className="slack-workflow-dashboard-section-heading">
+                <h3>生成候选草稿</h3>
+                <span>{generatedCandidates.length} 个候选</span>
+              </div>
+              <div className="slack-workflow-activity-list">
+                {generatedCandidates.length > 0 ? (
+                  generatedCandidates.map((candidate) => {
+                    const isSelected =
+                      resolvedDashboardSelection?.kind === 'candidate' && resolvedDashboardSelection.id === candidate.id;
+
+                    return (
+                      <article className={`slack-workflow-activity-row${isSelected ? ' selected' : ''}`} key={candidate.id}>
+                        <div className="slack-workflow-activity-row-main">
+                          <span className="slack-workflow-run-status in_progress">风险 {getCandidateRiskLevel(candidate)}</span>
+                          <h3>{candidate.title}</h3>
+                          <p>{getPromptExcerpt(candidate.prompt)}</p>
+                          <div className="slack-workflow-governance-summary">
+                            <p>Model run：{candidate.modelRunId}</p>
+                            <p>校验问题 {candidate.validationIssues?.length ?? 0}</p>
+                            <p>来源：{candidate.sourceRefs.join('、')}</p>
+                          </div>
+                        </div>
+                        <div className="slack-workflow-activity-row-side">
+                          <span>{candidate.steps.length} 个步骤</span>
+                          <button
+                            className="ghost-action compact-action"
+                            onClick={() => setSelectedDashboardItem({ id: candidate.id, kind: 'candidate' })}
+                            type="button"
+                          >
+                            <Search size={14} aria-hidden="true" />
+                            查看详情 {candidate.title}
+                          </button>
+                          <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(candidate, 'edit')} type="button">
+                            <ExternalLink size={14} aria-hidden="true" />
+                            打开候选 {candidate.title}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })
+                ) : (
+                  <div className="slack-workflow-activity-empty">
+                    <LayoutDashboard size={18} aria-hidden="true" />
+                    <strong>暂无生成候选</strong>
+                    <span>AI 生成工作流后，会先作为候选草稿出现在这里。</span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="slack-workflow-dashboard-section" aria-label="最近运行">
+              <div className="slack-workflow-dashboard-section-heading">
+                <h3>最近运行</h3>
+                <span>{recentRuns.length} 条记录</span>
+              </div>
+              <div className="slack-workflow-activity-list">
+                {recentRuns.map((run) => {
+                  const isSelected = resolvedDashboardSelection?.kind === 'run' && resolvedDashboardSelection.id === run.id;
+
+                  return (
+                    <article className={`slack-workflow-activity-row${isSelected ? ' selected' : ''}`} key={run.id}>
+                      <div className="slack-workflow-activity-row-main">
+                        <span className={`slack-workflow-run-status ${run.status}`}>
+                          状态：{dashboardRunStatusLabels[run.status]}
+                        </span>
+                        <h3>{run.title}</h3>
+                        <p>
+                          {run.trigger} · {run.startedAt}
+                        </p>
+                        {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
                       </div>
-                    </div>
-                    <div className="slack-workflow-activity-row-side">
-                      <span>{recentRun ? `最近运行 ${recentRun.startedAt}` : '暂无运行'}</span>
-                      <span>{managerDecision.reason}</span>
-                      {isWorkflowDraftActive(draft) && !isLocallyDisabled && managerDecision.allowed ? (
+                      <div className="slack-workflow-activity-row-side">
+                        <span>{run.retryAvailable ? '可重试' : '无需重试'}</span>
                         <button
                           className="ghost-action compact-action"
-                          disabled={disablingDraftId === draft.id}
-                          onClick={() => handleDisableDraft(draft)}
+                          onClick={() => setSelectedDashboardItem({ id: run.id, kind: 'run' })}
                           type="button"
                         >
-                          <PauseCircle size={14} aria-hidden="true" />
-                          禁用 {draft.title}
+                          <Search size={14} aria-hidden="true" />
+                          查看详情 {run.title}
                         </button>
-                      ) : null}
-                      <button className="ghost-action compact-action" onClick={() => handleDuplicateDraft(draft)} type="button">
-                        <Copy size={14} aria-hidden="true" />
-                        复制 {draft.title}
-                      </button>
-                      <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(draft)} type="button">
-                        <Workflow size={14} aria-hidden="true" />
-                        打开构建器 {draft.title}
-                      </button>
-                      <button
-                        className="ghost-action compact-action"
-                        onClick={() => onOpenRunActivity?.(recentRun?.id)}
-                        type="button"
-                      >
-                        <Search size={14} aria-hidden="true" />
-                        查看运行 {draft.title}
-                      </button>
-                      {failedRun ? (
-                        <button
-                          className="primary-action compact"
-                          onClick={() => setSelectedFailedRun(failedRun)}
-                          type="button"
-                        >
-                          <AlertTriangle size={14} aria-hidden="true" />
-                          查看修复 {draft.title}
-                        </button>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })
-            ) : (
-              <div className="slack-workflow-activity-empty">
-                <LayoutDashboard size={18} aria-hidden="true" />
-                <strong>暂无匹配的工作流</strong>
-                <span>调整负责人、触发器或状态筛选。</span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="slack-workflow-dashboard-section" aria-label="生成候选草稿">
-          <div className="slack-workflow-dashboard-section-heading">
-            <h3>生成候选草稿</h3>
-            <span>{generatedCandidates.length} 个候选</span>
-          </div>
-          <div className="slack-workflow-activity-list">
-            {generatedCandidates.length > 0 ? (
-              generatedCandidates.map((candidate) => (
-                <article className="slack-workflow-activity-row" key={candidate.id}>
-                  <div className="slack-workflow-activity-row-main">
-                    <span className="slack-workflow-run-status in_progress">风险 {getCandidateRiskLevel(candidate)}</span>
-                    <h3>{candidate.title}</h3>
-                    <p>{getPromptExcerpt(candidate.prompt)}</p>
-                    <div className="slack-workflow-agent-activity">
-                      <div className="slack-workflow-agent-card">
-                        <span>Model run</span>
-                        <strong>{candidate.modelRunId}</strong>
-                        <small>{candidate.trigger}</small>
                       </div>
-                      <div className="slack-workflow-agent-card">
-                        <span>Validation</span>
-                        <strong>校验问题 {candidate.validationIssues?.length ?? 0}</strong>
-                        <small>来源 {candidate.sourceRefs.join('、')}</small>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="slack-workflow-activity-row-side">
-                    <span>{candidate.steps.length} 个步骤</span>
-                    <button className="ghost-action compact-action" onClick={() => onOpenBuilder?.(candidate)} type="button">
-                      <ExternalLink size={14} aria-hidden="true" />
-                      打开候选 {candidate.title}
-                    </button>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <div className="slack-workflow-activity-empty">
-                <LayoutDashboard size={18} aria-hidden="true" />
-                <strong>暂无生成候选</strong>
-                <span>AI 生成工作流后，会先作为候选草稿出现在这里。</span>
+                    </article>
+                  );
+                })}
               </div>
-            )}
+            </section>
           </div>
-        </section>
 
-        <section className="slack-workflow-dashboard-section" aria-label="最近运行">
-          <div className="slack-workflow-dashboard-section-heading">
-            <h3>最近运行</h3>
-            <span>{recentRuns.length} 条记录</span>
-          </div>
-          <div className="slack-workflow-activity-list">
-            {recentRuns.map((run) => (
-              <article className="slack-workflow-activity-row" key={run.id}>
-                <div className="slack-workflow-activity-row-main">
-                  <span className={`slack-workflow-run-status ${run.status}`}>
-                    状态：{dashboardRunStatusLabels[run.status]}
-                  </span>
-                  <h3>{run.title}</h3>
-                  <p>
-                    {run.trigger} · {run.startedAt}
-                  </p>
-                  {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
-                </div>
-                <div className="slack-workflow-activity-row-side">
-                  <span>{run.retryAvailable ? '可重试' : '无需重试'}</span>
-                  <button className="ghost-action compact-action" onClick={() => onOpenRunActivity?.(run.id)} type="button">
-                    <Search size={14} aria-hidden="true" />
-                    查看运行 {run.title}
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+          {renderDashboardOperatorPanel()}
+        </div>
 
         {actionStatus ? <p className="channel-tool-draft-status">{actionStatus}</p> : null}
       </section>

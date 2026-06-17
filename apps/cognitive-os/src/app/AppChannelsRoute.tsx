@@ -1,6 +1,7 @@
 import { ChannelsView } from '../components/ChannelsView';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
+import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
@@ -10,7 +11,7 @@ import type {
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
-import { cognitiveOsCommandApi } from './appRuntime';
+import { cognitiveOsApiMode, cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
@@ -126,6 +127,7 @@ export function AppChannelsRoute({
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
   const commandApi = cognitiveOsCommandApi;
+  const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
   const workflowDraftActor = channelActor;
   const workflowDrafts = snapshotState.channelWorkflowDrafts.filter(
     (draft) => draft.channelId === channelWorkspace.channel.id,
@@ -172,7 +174,7 @@ export function AppChannelsRoute({
     return undefined;
   };
   const handleSaveWorkflowDraft =
-    commandApi && workflowDraftActor
+    workflowDraftActor
       ? async (draft: {
           executionPermissions?: ChannelWorkflowDraft['executionPermissions'];
           schedule?: ChannelWorkflowScheduleConfig;
@@ -184,19 +186,46 @@ export function AppChannelsRoute({
           title?: string;
           trigger: string;
         }) => {
-          const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
-            actorId: workflowDraftActor.id,
-            ...(draft.executionPermissions ? { executionPermissions: draft.executionPermissions } : {}),
-            ...(draft.schedule ? { schedule: draft.schedule } : {}),
-            ...(draft.scope ? { scope: draft.scope } : {}),
-            ...(draft.sourceRefs ? { sourceRefs: draft.sourceRefs } : {}),
+          if (commandApi && canUseBackendWrites) {
+            const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
+              actorId: workflowDraftActor.id,
+              ...(draft.executionPermissions ? { executionPermissions: draft.executionPermissions } : {}),
+              ...(draft.schedule ? { schedule: draft.schedule } : {}),
+              ...(draft.scope ? { scope: draft.scope } : {}),
+              ...(draft.sourceRefs ? { sourceRefs: draft.sourceRefs } : {}),
+              status: draft.status,
+              stepDetails: draft.stepDetails,
+              steps: draft.steps,
+              title: draft.title,
+              trigger: draft.trigger,
+            });
+            snapshotState.applySnapshotToState(response.snapshot);
+            return;
+          }
+
+          const result = buildChannelWorkflowDraftSave({
+            actor: workflowDraftActor,
+            channel: channelWorkspace.channel,
+            existingDrafts: snapshotState.channelWorkflowDrafts.filter(
+              (candidate) => candidate.channelId === channelWorkspace.channel.id,
+            ),
+            executionPermissions: draft.executionPermissions,
+            schedule: draft.schedule,
+            scope: draft.scope,
+            sourceRefs: draft.sourceRefs,
             status: draft.status,
             stepDetails: draft.stepDetails,
             steps: draft.steps,
             title: draft.title,
             trigger: draft.trigger,
           });
-          snapshotState.applySnapshotToState(response.snapshot);
+          snapshotState.setChannelWorkflowDrafts((current) => [
+            result.draft,
+            ...current.filter((candidate) => candidate.id !== result.draft.id),
+          ]);
+          snapshotState.setAuditEvents((current) =>
+            [result.auditEvent, ...current.filter((event) => event.id !== result.auditEvent.id)].slice(0, 8),
+          );
         }
       : undefined;
   const handleGenerateWorkflowCandidate =

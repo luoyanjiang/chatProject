@@ -85,6 +85,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     workflowOutboxItems,
     workOrderOverrides,
     workOrderStatusFilter,
+    isBackendOfflineFallback,
   } = snapshotState;
 
   const workspaceSelection = useAppWorkspaceSelectionModel({
@@ -266,7 +267,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
 
   useSignalHubNotificationDeliveryPersistence({
     existingReceipts: notificationDeliveryReceipts,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    isBackendMode: cognitiveOsApiMode.mode === 'backend' && !isBackendOfflineFallback,
     notificationDeliverySummary: aiEventInbox.signalHubNotificationDeliverySummary,
     resourceApi: cognitiveOsResourceApi,
     setBackendResourceMutationReceipts,

@@ -82,6 +82,28 @@ type WorkflowGenerationCandidatePreview = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
   validationIssues?: WorkflowGenerationValidationIssue[];
 };
+type WorkflowBuilderSourceContext =
+  | {
+      candidate: WorkflowGenerationCandidatePreview;
+      kind: 'candidate';
+      mode: 'edit';
+    }
+  | {
+      draft: Pick<ChannelWorkflowDraft, 'id' | 'scope' | 'sourceRefs' | 'status' | 'title' | 'trigger'>;
+      kind: 'draft';
+      mode: 'duplicate' | 'edit';
+    };
+interface WorkflowPublishChecklistItem {
+  actionLabel?: string;
+  detail: string;
+  id: string;
+  onAction?: () => void;
+  reviewer: string;
+  severity: 'attention' | 'blocking' | 'ready';
+  status: string;
+  title: string;
+}
+const createWorkflowPublishChecklistItem = (item: WorkflowPublishChecklistItem) => item;
 const hasBlockingWorkflowGenerationIssues = (candidate?: WorkflowGenerationCandidatePreview | null) =>
   Boolean(candidate?.validationIssues?.some((issue) => issue.severity === 'error'));
 type WorkflowBuilderAgentStepType = Extract<
@@ -517,6 +539,10 @@ const workflowStepExecutionActorIdsFromDetails = (stepDetails: ChannelWorkflowSt
     ),
   );
 
+const isWorkflowGenerationCandidatePreview = (
+  value: ChannelWorkflowDraft | WorkflowGenerationCandidatePreview,
+): value is WorkflowGenerationCandidatePreview => 'modelRunId' in value && 'prompt' in value;
+
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
@@ -616,8 +642,12 @@ export function SlackWorkflowBuilderWorkspace({
     Record<string, string[]>
   >({});
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
+  const [workflowBuilderSourceContext, setWorkflowBuilderSourceContext] = useState<WorkflowBuilderSourceContext | null>(
+    null,
+  );
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
   const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
+  const [selectedWorkflowActivityRunId, setSelectedWorkflowActivityRunId] = useState<string | null>(null);
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
@@ -674,6 +704,8 @@ export function SlackWorkflowBuilderWorkspace({
     workflowActivityFilter === 'all'
       ? workflowRuns
       : workflowRuns.filter((run) => run.status === workflowActivityFilter);
+  const selectedWorkflowActivityRun =
+    filteredWorkflowRuns.find((run) => run.id === selectedWorkflowActivityRunId) ?? filteredWorkflowRuns[0];
   const selectedWorkflowFormRun = workflowRuns.find((run) => run.id === selectedWorkflowFormRunId);
   const selectedWorkflowCheckpointRun = workflowRuns.find((run) => run.id === selectedWorkflowCheckpointRunId);
   const selectedWorkflowEvaluationRun = workflowRuns.find((run) => run.id === selectedWorkflowEvaluationRunId);
@@ -1158,6 +1190,108 @@ export function SlackWorkflowBuilderWorkspace({
     ];
 
     return scheduleParts.join(' · ');
+  };
+
+  const applyWorkflowScheduleState = (schedule?: ChannelWorkflowScheduleConfig) => {
+    if (!schedule) {
+      const defaultDate = getDefaultWorkflowScheduleDate();
+
+      setWorkflowScheduleConfig(undefined);
+      setWorkflowScheduleDate(defaultDate);
+      setWorkflowScheduleCalendarMonth(defaultDate);
+      setWorkflowScheduleTime('09:00');
+      setWorkflowScheduleEndDate('');
+      setWorkflowScheduleFrequency('daily');
+      setWorkflowScheduleCronExpression('0 9 * * 1-5');
+      setWorkflowScheduleOccurrenceCount('');
+      setWorkflowScheduleDaysOfWeek([]);
+      setWorkflowScheduleHolidayCalendar('none');
+      setWorkflowScheduleHolidayCalendarSourceRef('');
+      setWorkflowScheduleSkipDate('');
+      setWorkflowScheduleSkipDates([]);
+      setWorkflowScheduleWeekOfMonth('1');
+      setWorkflowScheduleTimezone('Asia/Shanghai');
+      return;
+    }
+
+    const startAt = new Date(schedule.startAt);
+    const parsedStartAt = Number.isNaN(startAt.getTime()) ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`) : startAt;
+    const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
+    const parsedEndAt =
+      endAt && !Number.isNaN(endAt.getTime()) ? endAt : undefined;
+    const scheduleDate = parsedStartAt.toISOString().slice(0, 10);
+
+    setWorkflowScheduleConfig(schedule);
+    setWorkflowScheduleDate(scheduleDate);
+    setWorkflowScheduleCalendarMonth(scheduleDate);
+    setWorkflowScheduleTime(parsedStartAt.toISOString().slice(11, 16));
+    setWorkflowScheduleEndDate(parsedEndAt ? parsedEndAt.toISOString().slice(0, 10) : '');
+    setWorkflowScheduleFrequency(schedule.frequency);
+    setWorkflowScheduleCronExpression(schedule.cronExpression ?? '0 9 * * 1-5');
+    setWorkflowScheduleOccurrenceCount(schedule.occurrenceCount ? String(schedule.occurrenceCount) : '');
+    setWorkflowScheduleDaysOfWeek(schedule.daysOfWeek?.map((day) => String(day)) ?? []);
+    setWorkflowScheduleHolidayCalendar(schedule.holidayCalendar ?? 'none');
+    setWorkflowScheduleHolidayCalendarSourceRef(schedule.holidayCalendarSourceRef ?? '');
+    setWorkflowScheduleSkipDate('');
+    setWorkflowScheduleSkipDates(schedule.skipDates ?? []);
+    setWorkflowScheduleWeekOfMonth(schedule.weekOfMonth ? String(schedule.weekOfMonth) : '1');
+    setWorkflowScheduleTimezone(schedule.timezone || 'Asia/Shanghai');
+  };
+
+  const applyWorkflowBuilderSource = (
+    source: ChannelWorkflowDraft | WorkflowGenerationCandidatePreview,
+    mode: 'duplicate' | 'edit' = 'edit',
+  ) => {
+    const stepDetails = source.stepDetails ?? [];
+    const isCandidate = isWorkflowGenerationCandidatePreview(source);
+    const sourceTitle = source.title.trim();
+    const builderTitle = mode === 'duplicate' ? `${sourceTitle} 副本` : sourceTitle;
+    const sourceRefs = source.sourceRefs ?? [];
+    const scope = !isCandidate ? source.scope : undefined;
+    const executionPermissions = !isCandidate ? source.executionPermissions : undefined;
+
+    setWorkflowBuilderTitle(builderTitle);
+    setSelectedWorkflowBuilderTrigger(source.trigger);
+    setWorkflowBuilderSteps(source.steps);
+    setWorkflowBuilderStepDetails(stepDetails);
+    setWorkflowBuilderExecutionActorIds(executionPermissions?.allowedActorIds ?? []);
+    setWorkflowBuilderStepExecutionActorIds(workflowStepExecutionActorIdsFromDetails(stepDetails));
+    setWorkflowBuilderSourceRefs(sourceRefs);
+    setWorkflowBuilderScopeKind(scope?.kind ?? 'channel');
+    setWorkflowBuilderReadChannelIdsDraft(scope?.readChannelIds.join(' ') ?? '');
+    applyWorkflowScheduleState(source.schedule);
+    setWorkflowGenerationPrompt(isCandidate ? source.prompt : '');
+    setWorkflowGenerationCandidate(isCandidate ? source : null);
+    setWorkflowBuilderSourceContext(
+      isCandidate
+        ? {
+            candidate: source,
+            kind: 'candidate',
+            mode: 'edit',
+          }
+        : {
+            draft: {
+              id: source.id,
+              scope: source.scope,
+              sourceRefs,
+              status: source.status,
+              title: source.title,
+              trigger: source.trigger,
+            },
+            kind: 'draft',
+            mode,
+          },
+    );
+    setWorkflowGenerationStatus('');
+    setWorkflowBuilderSaveStatus(
+      isCandidate
+        ? `${sourceTitle} 已带入构建器，可继续补充权限、审批与步骤细节。`
+        : mode === 'duplicate'
+          ? `${sourceTitle} 已复制到构建器，可继续编辑后保存。`
+          : `${sourceTitle} 已载入构建器，可继续编辑后保存。`,
+    );
+    setActiveWorkflowBuilderModal(null);
+    setActiveWorkflowBuilderView('workflow');
   };
 
   const workflowSchedulePreviewConfig = buildWorkflowScheduleConfig();
@@ -1890,18 +2024,8 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
-    setWorkflowBuilderTitle(workflowGenerationCandidate.title);
-    setSelectedWorkflowBuilderTrigger(workflowGenerationCandidate.trigger);
-    setWorkflowBuilderSteps(workflowGenerationCandidate.steps);
-    setWorkflowBuilderStepDetails(workflowGenerationCandidate.stepDetails ?? []);
-    setWorkflowBuilderStepExecutionActorIds(
-      workflowStepExecutionActorIdsFromDetails(workflowGenerationCandidate.stepDetails ?? []),
-    );
-    setWorkflowBuilderSourceRefs(workflowGenerationCandidate.sourceRefs);
-    setWorkflowScheduleConfig(workflowGenerationCandidate.schedule);
-    setWorkflowBuilderSaveStatus('候选草稿已应用，可继续编辑后保存。');
     setWorkflowGenerationStatus('候选草稿已应用');
-    setActiveWorkflowBuilderModal(null);
+    applyWorkflowBuilderSource(workflowGenerationCandidate, 'edit');
   };
 
   const handleRecordWorkflowRun = () => {
@@ -2111,82 +2235,322 @@ export function SlackWorkflowBuilderWorkspace({
       .catch(() => setWorkflowActivityStatus('Agent 评价提交失败，请稍后重试'));
   };
 
-  const renderWorkflowActivityLog = () => (
-    <div className="slack-workflow-builder-canvas">
-      <section className="slack-workflow-builder-card slack-workflow-activity-card" aria-label="工作流程活动日志">
-        <div className="slack-workflow-builder-card-heading">
-          <span>Activity log</span>
-          <h2>工作流程活动日志</h2>
-        </div>
-        <div className="slack-workflow-activity-summary">
-          <div>
-            <strong>{workflowRuns.length}</strong>
-            <span>最近运行</span>
-          </div>
-          <div>
-            <strong>{workflowRuns.filter((run) => run.status === 'workflow_error').length}</strong>
-            <span>错误</span>
-          </div>
-          <div>
-            <strong>{workflowRuns.filter((run) => run.retryAvailable).length}</strong>
-            <span>可重试</span>
-          </div>
-        </div>
-        <div className="slack-workflow-activity-toolbar" aria-label="工作流程活动状态筛选">
-          {workflowActivityFilters.map((filter) => (
-            <button
-              className={workflowActivityFilter === filter ? 'active' : undefined}
-              key={filter}
-              onClick={() => setWorkflowActivityFilter(filter)}
-              type="button"
-            >
-              {workflowRunStatusLabels[filter]}
-            </button>
-          ))}
-        </div>
-        <div className="slack-workflow-activity-list">
-          {filteredWorkflowRuns.length > 0 ? (
-            filteredWorkflowRuns.map((run) => {
-              const formStep = getWorkflowFormStepForRun(run);
-              const draft = getWorkflowDraftForRun(run);
-              const agentStep = getWorkflowAgentStepForRun(run);
-              const agentRun = getWorkflowAgentRunForRun(run);
-              const checkpointStep = getWorkflowCheckpointStepForRun(run);
-              const evaluationStep = getWorkflowEvaluationStepForRun(run);
-              const evaluationAuditEvent = getWorkflowEvaluationAuditEventForRun(run);
-              const outputRoutes = getWorkflowOutputRoutesForRun(run);
-              const routeAuditEvents = getWorkflowRouteAuditEventsForRun(run);
-              const outboxReceipts = getWorkflowOutboxReceiptsForRun(run);
-              const routedTargets = routeAuditEvents.flatMap((event) =>
-                Array.isArray(event.metadata?.routedTargets)
-                  ? event.metadata.routedTargets.filter((target): target is string => typeof target === 'string')
-                  : [],
-              );
-              const outputRouteTargets = outputRoutes.map((route) => route.target);
-              const outputRouteTargetSet = new Set<string>(outputRouteTargets);
-              const routedTargetSet = new Set(routedTargets);
-              const orderedRoutedTargets = [
-                ...outputRouteTargets.filter((target) => routedTargetSet.has(target)),
-                ...Array.from(routedTargetSet).filter((target) => !outputRouteTargetSet.has(target)),
-              ];
-              const agentSourceRefs = agentRun ? getWorkflowAgentVisibleSourceRefs(run, agentRun) : [];
-              const agentPermissionScope = agentStep?.config.permissionScope ?? [];
-              const agentSuggestedActions = outputRoutes.map((route) => getWorkflowRouteLabel(route.target));
+  const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
+  const workflowPublishReadChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
+  const workflowPublishAgentStepCount = workflowBuilderStepDetails.filter((step) =>
+    workflowRuntimeStepTypes.has(step.type),
+  ).length;
+  const workflowPublishHighRiskStepCount = workflowBuilderStepDetails.filter(
+    (step) => step.config.riskLevel === 'L2' || step.config.riskLevel === 'L3' || step.config.riskLevel === 'L4',
+  ).length;
+  const workflowPublishHasHumanCheckpoint = workflowBuilderStepDetails.some(
+    (step) => step.type === 'human_checkpoint',
+  );
+  const workflowPublishUnresolvedJumpTargets = getWorkflowBuilderUnresolvedJumpTargets();
+  const workflowPublishJumpRouteRisks = workflowBuilderJumpRouteHints.filter((routeHint) => routeHint.risk);
+  const workflowPublishJumpRouteRiskApprovalLabel =
+    workflowBuilderScopeKind === 'public'
+      ? '超级管理员审批'
+      : workflowBuilderScopeKind === 'personal'
+        ? '作者本人确认'
+        : '频道管理员审批';
+  const workflowPublishCandidateSourceContext =
+    workflowBuilderSourceContext?.kind === 'candidate' ? workflowBuilderSourceContext.candidate : undefined;
+  const workflowPublishCandidateValidationIssues = workflowPublishCandidateSourceContext?.validationIssues ?? [];
+  const workflowPublishBlockingCandidateValidationIssues = workflowPublishCandidateValidationIssues.filter(
+    (issue) => issue.severity === 'error',
+  );
+  const workflowPublishWarningCandidateValidationIssues = workflowPublishCandidateValidationIssues.filter(
+    (issue) => issue.severity !== 'error',
+  );
+  const workflowPublishFirstUnresolvedJumpTarget = workflowPublishUnresolvedJumpTargets[0];
+  const workflowPublishChecklistItems: WorkflowPublishChecklistItem[] = [
+    ...(workflowPublishBlockingCandidateValidationIssues.length > 0 ||
+    workflowPublishWarningCandidateValidationIssues.length > 0
+      ? [
+          createWorkflowPublishChecklistItem({
+            actionLabel: '查看候选详情',
+            detail: workflowPublishCandidateValidationIssues.map((issue) => issue.message).join('；'),
+            id: 'candidate-validation',
+            onAction: workflowPublishCandidateSourceContext
+              ? () => setActiveWorkflowBuilderModal('workflow-generation')
+              : undefined,
+            reviewer:
+              workflowPublishBlockingCandidateValidationIssues.length > 0
+                ? '整改：回到候选详情修正目标或手动调整草稿'
+                : '提醒：保留这些提醒进入发布审核',
+            severity: workflowPublishBlockingCandidateValidationIssues.length > 0 ? 'blocking' : 'attention',
+            status: workflowPublishBlockingCandidateValidationIssues.length > 0 ? '阻塞发布' : '建议继续确认',
+            title: 'AI 候选校验',
+          }),
+        ]
+      : []),
+    ...(workflowPublishUnresolvedJumpTargets.length > 0
+      ? [
+          createWorkflowPublishChecklistItem({
+            actionLabel: '修复跳转目标',
+            detail: `${workflowPublishUnresolvedJumpTargets.length} 个目标步骤需要补齐`,
+            id: 'unresolved-jump-targets',
+            onAction: workflowPublishFirstUnresolvedJumpTarget
+              ? () =>
+                  handleOpenWorkflowJumpTargetRepair(
+                    `${workflowPublishFirstUnresolvedJumpTarget.sourceStepLabel}：${workflowPublishFirstUnresolvedJumpTarget.targetStepLabel}`,
+                  )
+              : undefined,
+            reviewer: '整改：新增目标步骤或改为选择已有步骤',
+            severity: 'blocking',
+            status: '阻塞发布',
+            title: '待解析跳转目标',
+          }),
+        ]
+      : []),
+    ...(workflowPublishJumpRouteRisks.length > 0
+      ? [
+          createWorkflowPublishChecklistItem({
+            detail: '整改：确认回跳或自跳不会重复执行',
+            id: 'jump-route-risks',
+            reviewer: `审批：${workflowPublishJumpRouteRiskApprovalLabel}`,
+            severity: 'attention',
+            status: `需要确认：${workflowPublishJumpRouteRisks.length} 条路径`,
+            title: '跳转路径风险',
+          }),
+        ]
+      : []),
+    ...(workflowPublishHighRiskStepCount > 0
+      ? [
+          createWorkflowPublishChecklistItem({
+            actionLabel: workflowPublishHasHumanCheckpoint ? undefined : '添加人工确认步骤',
+            detail: `${workflowPublishHighRiskStepCount} 个 L2+ 节点`,
+            id: 'high-risk-steps',
+            onAction: workflowPublishHasHumanCheckpoint ? undefined : handleOpenWorkflowHumanCheckpointRemediation,
+            reviewer: workflowPublishHasHumanCheckpoint
+              ? '审批：人工确认节点已配置'
+              : '整改：缺少人工确认会保留为发布审核风险',
+            severity: workflowPublishHasHumanCheckpoint ? 'ready' : 'attention',
+            status: workflowPublishHasHumanCheckpoint ? '已配置人工确认' : '需要补充人工确认',
+            title: '高风险节点',
+          }),
+        ]
+      : []),
+  ];
+  const workflowPublishBlockingCount = workflowPublishChecklistItems.filter(
+    (item) => item.severity === 'blocking',
+  ).length;
+  const workflowPublishAttentionCount = workflowPublishChecklistItems.filter(
+    (item) => item.severity === 'attention',
+  ).length;
+  const workflowPublishReadinessStatusClass =
+    workflowPublishBlockingCount > 0
+      ? 'workflow_error'
+      : workflowPublishAttentionCount > 0
+        ? 'awaiting_user_action'
+        : 'complete';
+  const workflowPublishReadinessSummary =
+    workflowPublishBlockingCount > 0
+      ? `先处理 ${workflowPublishBlockingCount} 个阻塞项`
+      : workflowPublishAttentionCount > 0
+        ? `还需确认 ${workflowPublishAttentionCount} 个发布点`
+        : '可以提交发布审核';
+  const workflowPublishReadinessDetail =
+    workflowPublishBlockingCount > 0
+      ? '先完成阻塞修复，再进入管理员或作者审批。'
+      : workflowPublishAttentionCount > 0
+        ? '当前没有阻塞项，但还有需要确认的风险或治理动作。'
+        : '当前草稿已经满足发布审核前的基础条件。';
 
-              return (
-                <article className="slack-workflow-activity-row" key={run.id}>
-                  <div className="slack-workflow-activity-row-main">
-                    <span className={`slack-workflow-run-status ${run.status}`}>
-                      状态：{workflowRunStatusLabels[run.status]}
+  const renderWorkflowActivityLog = () => {
+    const activityRun = selectedWorkflowActivityRun;
+    const activityDraft = activityRun ? getWorkflowDraftForRun(activityRun) : undefined;
+    const activityAgentStep = activityRun ? getWorkflowAgentStepForRun(activityRun) : undefined;
+    const activityAgentRun = activityRun ? getWorkflowAgentRunForRun(activityRun) : undefined;
+    const activityCheckpointStep = activityRun ? getWorkflowCheckpointStepForRun(activityRun) : undefined;
+    const activityEvaluationStep = activityRun ? getWorkflowEvaluationStepForRun(activityRun) : undefined;
+    const activityEvaluationAuditEvent = activityRun ? getWorkflowEvaluationAuditEventForRun(activityRun) : undefined;
+    const activityOutputRoutes = activityRun ? getWorkflowOutputRoutesForRun(activityRun) : [];
+    const activityRouteAuditEvents = activityRun ? getWorkflowRouteAuditEventsForRun(activityRun) : [];
+    const activityOutboxReceipts = activityRun ? getWorkflowOutboxReceiptsForRun(activityRun) : [];
+    const activityRoutedTargets = activityRouteAuditEvents.flatMap((event) =>
+      Array.isArray(event.metadata?.routedTargets)
+        ? event.metadata.routedTargets.filter((target): target is string => typeof target === 'string')
+        : [],
+    );
+    const activityOutputRouteTargets = activityOutputRoutes.map((route) => route.target);
+    const activityOutputRouteTargetSet = new Set<string>(activityOutputRouteTargets);
+    const activityRoutedTargetSet = new Set(activityRoutedTargets);
+    const orderedRoutedTargets = [
+      ...activityOutputRouteTargets.filter((target) => activityRoutedTargetSet.has(target)),
+      ...Array.from(activityRoutedTargetSet).filter((target) => !activityOutputRouteTargetSet.has(target)),
+    ];
+    const activityAgentSourceRefs =
+      activityRun && activityAgentRun ? getWorkflowAgentVisibleSourceRefs(activityRun, activityAgentRun) : [];
+    const activityAgentPermissionScope = activityAgentStep?.config.permissionScope ?? [];
+    const activityAgentSuggestedActions = activityOutputRoutes.map((route) => getWorkflowRouteLabel(route.target));
+    const activityFormStep = activityRun ? getWorkflowFormStepForRun(activityRun) : undefined;
+
+    return (
+      <div className="slack-workflow-builder-canvas">
+        <section className="slack-workflow-builder-card slack-workflow-activity-card" aria-label="工作流程活动日志">
+          <div className="slack-workflow-builder-card-heading">
+            <span>Activity log</span>
+            <h2>工作流程活动日志</h2>
+          </div>
+          <div className="slack-workflow-activity-summary">
+            <div>
+              <strong>{workflowRuns.length}</strong>
+              <span>最近运行</span>
+            </div>
+            <div>
+              <strong>{workflowRuns.filter((run) => run.status === 'workflow_error').length}</strong>
+              <span>错误</span>
+            </div>
+            <div>
+              <strong>{workflowRuns.filter((run) => run.retryAvailable).length}</strong>
+              <span>可重试</span>
+            </div>
+          </div>
+          <div className="slack-workflow-activity-toolbar" aria-label="工作流程活动状态筛选">
+            {workflowActivityFilters.map((filter) => (
+              <button
+                className={workflowActivityFilter === filter ? 'active' : undefined}
+                key={filter}
+                onClick={() => setWorkflowActivityFilter(filter)}
+                type="button"
+              >
+                {workflowRunStatusLabels[filter]}
+              </button>
+            ))}
+          </div>
+          <div className="slack-workflow-operator-split">
+            <div className="slack-workflow-activity-list">
+              {filteredWorkflowRuns.length > 0 ? (
+                filteredWorkflowRuns.map((run) => {
+                  const formStep = getWorkflowFormStepForRun(run);
+                  const draft = getWorkflowDraftForRun(run);
+                  const checkpointStep = getWorkflowCheckpointStepForRun(run);
+                  const isSelected = activityRun?.id === run.id;
+
+                  return (
+                    <article className={`slack-workflow-activity-row${isSelected ? ' selected' : ''}`} key={run.id}>
+                      <div className="slack-workflow-activity-row-main">
+                        <span className={`slack-workflow-run-status ${run.status}`}>
+                          状态：{workflowRunStatusLabels[run.status]}
+                        </span>
+                        <h3>{run.title}</h3>
+                        <p>
+                          {run.trigger} · {run.startedAt}
+                        </p>
+                        {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
+                        <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
+                          {run.stepResults.map((step, index) => (
+                            <span className={`slack-workflow-run-step ${step.status}`} key={`${run.id}-${step.step}-${index}`}>
+                              <span>
+                                {index + 1}. {step.step}
+                              </span>
+                              <small>{workflowRunStepStatusLabels[step.status]}</small>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="slack-workflow-governance-summary">
+                          <p>{draft ? `关联草稿：${draft.title}` : '未找到关联草稿'}</p>
+                          <p>{checkpointStep ? '当前等待人工审批' : '无人工审批阻塞'}</p>
+                          <p>{formStep && run.status === 'awaiting_user_action' ? '当前等待表单响应' : '无表单阻塞'}</p>
+                        </div>
+                      </div>
+                      <div className="slack-workflow-activity-row-side">
+                        <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
+                        <button
+                          className="ghost-action compact-action"
+                          onClick={() => setSelectedWorkflowActivityRunId(run.id)}
+                          type="button"
+                        >
+                          <Search size={14} aria-hidden="true" />
+                          查看详情 {run.title}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              ) : (
+                <div className="slack-workflow-activity-empty">
+                  <History size={18} aria-hidden="true" />
+                  <strong>暂无匹配的活动记录</strong>
+                  <span>运行或重试工作流程后，会在这里看到状态、错误和审计线索。</span>
+                </div>
+              )}
+            </div>
+
+            <aside className="slack-workflow-operator-panel" aria-label="运行详情">
+              {activityRun ? (
+                <>
+                  <div className="slack-workflow-operator-header">
+                    <span className={`slack-workflow-run-status ${activityRun.status}`}>
+                      状态：{workflowRunStatusLabels[activityRun.status]}
                     </span>
-                    <h3>{run.title}</h3>
+                    <h3>{activityRun.title}</h3>
                     <p>
-                      {run.trigger} · {run.startedAt}
+                      {activityRun.trigger} · {activityRun.startedAt}
                     </p>
-                    {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
-                    <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
-                      {run.stepResults.map((step, index) => (
-                        <span className={`slack-workflow-run-step ${step.status}`} key={`${run.id}-${step.step}-${index}`}>
+                  </div>
+                  <div className="slack-workflow-operator-actions">
+                    {activityDraft?.stepDetails?.some((step) => step.type === 'agent_caller') && !activityAgentRun ? (
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => handleRunWorkflowAgentStep(activityRun)}
+                        type="button"
+                      >
+                        <Zap size={14} aria-hidden="true" />
+                        运行 Agent 步骤
+                      </button>
+                    ) : null}
+                    {activityCheckpointStep ? (
+                      <button
+                        className="primary-action compact"
+                        onClick={() => handleOpenWorkflowCheckpoint(activityRun)}
+                        type="button"
+                      >
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        审阅 Agent 输出
+                      </button>
+                    ) : null}
+                    {activityEvaluationStep && activityAgentRun && !activityEvaluationAuditEvent ? (
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => handleOpenWorkflowAgentEvaluation(activityRun)}
+                        type="button"
+                      >
+                        <Smile size={14} aria-hidden="true" />
+                        评价 Agent 输出
+                      </button>
+                    ) : null}
+                    {activityRun.status === 'awaiting_user_action' && activityFormStep ? (
+                      <button
+                        className="primary-action compact"
+                        onClick={() => handleOpenWorkflowFormResponse(activityRun)}
+                        type="button"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        填写表单响应
+                      </button>
+                    ) : null}
+                    {activityRun.retryAvailable ? (
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => handleRetryWorkflowRun(activityRun.id)}
+                        type="button"
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                        重试失败运行
+                      </button>
+                    ) : null}
+                  </div>
+                  <section className="slack-workflow-operator-section">
+                    <div className="slack-workflow-operator-section-heading">
+                      <h4>步骤状态</h4>
+                      <span>{activityRun.stepResults.length} 条记录</span>
+                    </div>
+                    <div className="slack-workflow-run-steps" aria-label={`${activityRun.title} 详情步骤状态`}>
+                      {activityRun.stepResults.map((step, index) => (
+                        <span className={`slack-workflow-run-step ${step.status}`} key={`${activityRun.id}-detail-${step.step}-${index}`}>
                           <span>
                             {index + 1}. {step.step}
                           </span>
@@ -2194,25 +2558,30 @@ export function SlackWorkflowBuilderWorkspace({
                         </span>
                       ))}
                     </div>
-                    {draft?.stepDetails?.some((step) => step.type === 'agent_caller') ? (
-                      <div className="slack-workflow-agent-activity" aria-label={`${run.title} Agent 活动`}>
-                        {agentRun ? (
+                    {activityRun.failureReason ? <p className="slack-workflow-run-error">{activityRun.failureReason}</p> : null}
+                  </section>
+                  {activityDraft?.stepDetails?.some((step) => step.type === 'agent_caller') ? (
+                    <section className="slack-workflow-operator-section" aria-label={`${activityRun.title} Agent 活动`}>
+                      <div className="slack-workflow-operator-section-heading">
+                        <h4>Agent 活动</h4>
+                        <span>{activityAgentRun ? '已有运行记录' : '尚未运行'}</span>
+                      </div>
+                      <div className="slack-workflow-operator-grid">
+                        {activityAgentRun ? (
                           <div className="slack-workflow-agent-card">
                             <span>Agent run</span>
-                            <strong>{agentRun.id}</strong>
+                            <strong>{activityAgentRun.id}</strong>
                             <small>
-                              {agentRun.status} · {agentRun.riskLevel} · {agentRun.approvalStatus}
+                              {activityAgentRun.status} · {activityAgentRun.riskLevel} · {activityAgentRun.approvalStatus}
                             </small>
-                            {agentSourceRefs.length > 0 ? (
-                              <small>来源 {agentSourceRefs.join('、')}</small>
+                            {activityAgentSourceRefs.length > 0 ? <small>来源 {activityAgentSourceRefs.join('、')}</small> : null}
+                            {activityAgentPermissionScope.length > 0 ? (
+                              <small>权限 {activityAgentPermissionScope.join('、')}</small>
                             ) : null}
-                            {agentPermissionScope.length > 0 ? (
-                              <small>权限 {agentPermissionScope.join('、')}</small>
+                            {activityAgentSuggestedActions.length > 0 ? (
+                              <small>建议动作 {activityAgentSuggestedActions.join('、')}</small>
                             ) : null}
-                            {agentSuggestedActions.length > 0 ? (
-                              <small>建议动作 {agentSuggestedActions.join('、')}</small>
-                            ) : null}
-                            {agentRun.outputSummary ? <p>{agentRun.outputSummary}</p> : null}
+                            {activityAgentRun.outputSummary ? <p>{activityAgentRun.outputSummary}</p> : null}
                           </div>
                         ) : (
                           <div className="slack-workflow-agent-card">
@@ -2220,13 +2589,15 @@ export function SlackWorkflowBuilderWorkspace({
                             <strong>尚未运行 Agent 步骤</strong>
                           </div>
                         )}
-                        {checkpointStep ? (
+                        {activityCheckpointStep ? (
                           <div className="slack-workflow-agent-card">
                             <span>Checkpoint</span>
                             <strong>等待人工确认</strong>
-                            <small>{checkpointStep.config.checkpoint?.checkpointReason ?? '审阅 Agent 输出后继续。'}</small>
-                            {outputRoutes.length > 0 ? (
-                              <p>{outputRoutes.map((route) => getWorkflowRouteLabel(route.target)).join('、')}</p>
+                            <small>
+                              {activityCheckpointStep.config.checkpoint?.checkpointReason ?? '审阅 Agent 输出后继续。'}
+                            </small>
+                            {activityOutputRoutes.length > 0 ? (
+                              <p>{activityOutputRoutes.map((route) => getWorkflowRouteLabel(route.target)).join('、')}</p>
                             ) : null}
                           </div>
                         ) : null}
@@ -2236,25 +2607,31 @@ export function SlackWorkflowBuilderWorkspace({
                             <strong>已路由到 {orderedRoutedTargets.map(getWorkflowRouteLabel).join('、')}</strong>
                           </div>
                         ) : null}
-                        {evaluationAuditEvent ? (
+                        {activityEvaluationAuditEvent ? (
                           <div className="slack-workflow-agent-card">
                             <span>Agent evaluation</span>
                             <strong>评价已记录</strong>
                             <small>
-                              {typeof evaluationAuditEvent.metadata?.rating === 'string'
-                                ? evaluationAuditEvent.metadata.rating
+                              {typeof activityEvaluationAuditEvent.metadata?.rating === 'string'
+                                ? activityEvaluationAuditEvent.metadata.rating
                                 : 'rating recorded'}
-                              {typeof evaluationAuditEvent.metadata?.recommendation === 'string'
-                                ? ` · ${evaluationAuditEvent.metadata.recommendation}`
+                              {typeof activityEvaluationAuditEvent.metadata?.recommendation === 'string'
+                                ? ` · ${activityEvaluationAuditEvent.metadata.recommendation}`
                                 : ''}
                             </small>
                           </div>
                         ) : null}
                       </div>
-                    ) : null}
-                    {outboxReceipts.length > 0 ? (
-                      <div className="slack-workflow-agent-activity" aria-label={`${run.title} 外部回执`}>
-                        {outboxReceipts.map((receipt) => (
+                    </section>
+                  ) : null}
+                  {activityOutboxReceipts.length > 0 ? (
+                    <section className="slack-workflow-operator-section" aria-label={`${activityRun.title} 外部回执`}>
+                      <div className="slack-workflow-operator-section-heading">
+                        <h4>外部回执</h4>
+                        <span>{activityOutboxReceipts.length} 条</span>
+                      </div>
+                      <div className="slack-workflow-operator-grid">
+                        {activityOutboxReceipts.map((receipt) => (
                           <div className="slack-workflow-agent-card" key={receipt.id}>
                             <span>External receipt</span>
                             <strong>{getWorkflowExternalReceiptTitle(receipt)}</strong>
@@ -2265,76 +2642,23 @@ export function SlackWorkflowBuilderWorkspace({
                           </div>
                         ))}
                       </div>
-                    ) : null}
-                  </div>
-                  <div className="slack-workflow-activity-row-side">
-                    <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
-                    {draft?.stepDetails?.some((step) => step.type === 'agent_caller') && !agentRun ? (
-                      <button
-                        className="ghost-action compact-action"
-                        onClick={() => handleRunWorkflowAgentStep(run)}
-                        type="button"
-                      >
-                        <Zap size={14} aria-hidden="true" />
-                        运行 Agent 步骤
-                      </button>
-                    ) : null}
-                    {checkpointStep ? (
-                      <button
-                        className="primary-action compact"
-                        onClick={() => handleOpenWorkflowCheckpoint(run)}
-                        type="button"
-                      >
-                        <CheckCircle2 size={14} aria-hidden="true" />
-                        审阅 Agent 输出
-                      </button>
-                    ) : null}
-                    {evaluationStep && agentRun && !evaluationAuditEvent ? (
-                      <button
-                        className="ghost-action compact-action"
-                        onClick={() => handleOpenWorkflowAgentEvaluation(run)}
-                        type="button"
-                      >
-                        <Smile size={14} aria-hidden="true" />
-                        评价 Agent 输出
-                      </button>
-                    ) : null}
-                    {run.status === 'awaiting_user_action' && formStep ? (
-                      <button
-                        className="primary-action compact"
-                        onClick={() => handleOpenWorkflowFormResponse(run)}
-                        type="button"
-                      >
-                        <FileText size={14} aria-hidden="true" />
-                        填写表单响应
-                      </button>
-                    ) : null}
-                    {run.retryAvailable ? (
-                      <button
-                        className="ghost-action compact-action"
-                        onClick={() => handleRetryWorkflowRun(run.id)}
-                        type="button"
-                      >
-                        <RotateCcw size={14} aria-hidden="true" />
-                        重试失败运行
-                      </button>
-                    ) : null}
-                  </div>
-                </article>
-              );
-            })
-          ) : (
-            <div className="slack-workflow-activity-empty">
-              <History size={18} aria-hidden="true" />
-              <strong>暂无匹配的活动记录</strong>
-              <span>运行或重试工作流程后，会在这里看到状态、错误和审计线索。</span>
-            </div>
-          )}
-        </div>
-        {workflowActivityStatus ? <p className="channel-tool-draft-status">{workflowActivityStatus}</p> : null}
-      </section>
-    </div>
-  );
+                    </section>
+                  ) : null}
+                </>
+              ) : (
+                <div className="slack-workflow-operator-empty">
+                  <History size={18} aria-hidden="true" />
+                  <strong>选择一条运行记录</strong>
+                  <span>右侧会显示步骤状态、Agent 活动、外部回执和可执行动作。</span>
+                </div>
+              )}
+            </aside>
+          </div>
+          {workflowActivityStatus ? <p className="channel-tool-draft-status">{workflowActivityStatus}</p> : null}
+        </section>
+      </div>
+    );
+  };
 
   const renderWorkflowBuilderModal = () => {
     if (activeWorkflowBuilderModal === 'trigger-picker') {
@@ -3025,59 +3349,6 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     if (activeWorkflowBuilderModal === 'publish-review') {
-      const agentStepCount = workflowBuilderStepDetails.filter((step) => workflowRuntimeStepTypes.has(step.type)).length;
-      const highRiskStepCount = workflowBuilderStepDetails.filter(
-        (step) => step.config.riskLevel === 'L2' || step.config.riskLevel === 'L3' || step.config.riskLevel === 'L4',
-      ).length;
-      const hasHumanCheckpoint = workflowBuilderStepDetails.some((step) => step.type === 'human_checkpoint');
-      const selectedScopeOption = workflowScopeOptions.find((option) => option.kind === workflowBuilderScopeKind);
-      const readChannelIds = parseWorkflowReadChannelIds(workflowBuilderReadChannelIdsDraft);
-      const unresolvedJumpTargets = getWorkflowBuilderUnresolvedJumpTargets();
-      const jumpRouteRisks = workflowBuilderJumpRouteHints.filter((routeHint) => routeHint.risk);
-      const jumpRouteRiskApprovalLabel =
-        workflowBuilderScopeKind === 'public'
-          ? '超级管理员审批'
-          : workflowBuilderScopeKind === 'personal'
-            ? '作者本人确认'
-            : '频道管理员审批';
-      const publishReviewChecklistItems = [
-        ...(unresolvedJumpTargets.length > 0
-          ? [
-              {
-                detail: `${unresolvedJumpTargets.length} 个目标步骤需要补齐`,
-                id: 'unresolved-jump-targets',
-                reviewer: '整改：新增目标步骤或改为选择已有步骤',
-                status: '阻塞发布',
-                title: '待解析跳转目标',
-              },
-            ]
-          : []),
-        ...(jumpRouteRisks.length > 0
-          ? [
-              {
-                detail: '整改：确认回跳或自跳不会重复执行',
-                id: 'jump-route-risks',
-                reviewer: `审批：${jumpRouteRiskApprovalLabel}`,
-                status: `需要确认：${jumpRouteRisks.length} 条路径`,
-                title: '跳转路径风险',
-              },
-            ]
-          : []),
-        ...(highRiskStepCount > 0
-          ? [
-              {
-                actionLabel: hasHumanCheckpoint ? undefined : '添加人工确认步骤',
-                detail: `${highRiskStepCount} 个 L2+ 节点`,
-                id: 'high-risk-steps',
-                onAction: hasHumanCheckpoint ? undefined : handleOpenWorkflowHumanCheckpointRemediation,
-                reviewer: hasHumanCheckpoint ? '审批：人工确认节点已配置' : '整改：缺少人工确认会保留为发布审核风险',
-                status: hasHumanCheckpoint ? '已配置人工确认' : '需要补充人工确认',
-                title: '高风险节点',
-              },
-            ]
-          : []),
-      ];
-
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
           <section
@@ -3114,18 +3385,18 @@ export function SlackWorkflowBuilderWorkspace({
                       ? '超级管理员审批'
                       : '频道管理员审批'}
                 </p>
-                {workflowBuilderScopeKind === 'personal' && readChannelIds.length > 0 ? (
-                  <p>只读频道：{readChannelIds.join('、')}</p>
+                {workflowBuilderScopeKind === 'personal' && workflowPublishReadChannelIds.length > 0 ? (
+                  <p>只读频道：{workflowPublishReadChannelIds.join('、')}</p>
                 ) : null}
               </section>
-              {publishReviewChecklistItems.length > 0 ? (
+              {workflowPublishChecklistItems.length > 0 ? (
                 <section
                   aria-label="发布审核清单"
                   className="slack-workflow-detail-card"
                   role="region"
                 >
                   <span>发布审核清单</span>
-                  {publishReviewChecklistItems.map((item) => (
+                  {workflowPublishChecklistItems.map((item) => (
                     <div className="slack-workflow-variable-row" key={item.id}>
                       <strong>{item.title}</strong>
                       <small>{item.status}</small>
@@ -3138,13 +3409,43 @@ export function SlackWorkflowBuilderWorkspace({
                       ) : null}
                     </div>
                   ))}
+                  </section>
+                ) : null}
+              {workflowPublishCandidateSourceContext ? (
+                <section className="slack-workflow-detail-card">
+                  <span>候选上下文</span>
+                  <strong>{workflowPublishCandidateSourceContext.title}</strong>
+                  <p>{workflowPublishCandidateSourceContext.prompt}</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>model run</code>
+                    <small>{workflowPublishCandidateSourceContext.modelRunId}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>风险</code>
+                    <small>
+                      {workflowPublishCandidateSourceContext.riskSummary?.highestRiskLevel ?? 'L0'} ·{' '}
+                      {workflowPublishCandidateSourceContext.riskSummary?.requiresHumanReview
+                        ? '需要人工审阅'
+                        : '可直接进入审批'}
+                    </small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>validation</code>
+                    <small>
+                      {workflowPublishCandidateSourceContext.validationIssues?.length
+                        ? workflowPublishCandidateSourceContext.validationIssues
+                            .map((issue) => `${issue.severity}: ${issue.message}`)
+                            .join('；')
+                        : '暂无阻断校验问题'}
+                    </small>
+                  </div>
                 </section>
               ) : null}
-              {unresolvedJumpTargets.length > 0 ? (
+              {workflowPublishUnresolvedJumpTargets.length > 0 ? (
                 <section className="slack-workflow-detail-card">
                   <span>待解析目标详情</span>
                   <p>发布审核前，请新增这些目标步骤，或把跳转规则改为选择已有步骤。</p>
-                  {unresolvedJumpTargets.map((target) => (
+                  {workflowPublishUnresolvedJumpTargets.map((target) => (
                     <div
                       className="slack-workflow-variable-row"
                       key={`${target.sourceStepLabel}-${target.targetStepLabel}`}
@@ -3155,12 +3456,12 @@ export function SlackWorkflowBuilderWorkspace({
                   ))}
                 </section>
               ) : null}
-              {jumpRouteRisks.length > 0 ? (
+              {workflowPublishJumpRouteRisks.length > 0 ? (
                 <section className="slack-workflow-detail-card">
                   <span>跳转路径详情</span>
                   <p>已解析的回跳或自跳路径不会阻止提交，但需要在发布审核中确认不会重复执行。</p>
-                  <p>审批责任：{jumpRouteRiskApprovalLabel}</p>
-                  {jumpRouteRisks.map((routeHint) => (
+                  <p>审批责任：{workflowPublishJumpRouteRiskApprovalLabel}</p>
+                  {workflowPublishJumpRouteRisks.map((routeHint) => (
                     <div className="slack-workflow-variable-row" key={routeHint.id}>
                       <strong>{routeHint.route}</strong>
                       <small>{routeHint.detail}</small>
@@ -3173,15 +3474,19 @@ export function SlackWorkflowBuilderWorkspace({
                 <span>治理边界</span>
                 <div className="slack-workflow-variable-row">
                   <strong>Agent 编排节点</strong>
-                  <small>{agentStepCount}</small>
+                  <small>{workflowPublishAgentStepCount}</small>
                 </div>
                 <div className="slack-workflow-variable-row">
                   <strong>高风险节点</strong>
-                  <small>{highRiskStepCount}</small>
+                  <small>{workflowPublishHighRiskStepCount}</small>
                 </div>
                 <div className="slack-workflow-variable-row">
                   <strong>人工确认</strong>
-                  <small>{hasHumanCheckpoint || highRiskStepCount === 0 ? '已满足' : '需要后续补充'}</small>
+                  <small>
+                    {workflowPublishHasHumanCheckpoint || workflowPublishHighRiskStepCount === 0
+                      ? '已满足'
+                      : '需要后续补充'}
+                  </small>
                 </div>
               </section>
             </div>
@@ -3195,7 +3500,7 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button
                 className="primary-action compact"
-                disabled={unresolvedJumpTargets.length > 0}
+                disabled={workflowPublishBlockingCount > 0}
                 onClick={handleSubmitWorkflowPublishReview}
                 type="button"
               >
@@ -4110,11 +4415,196 @@ export function SlackWorkflowBuilderWorkspace({
             workflowOutboxItems={workflowOutboxItems}
             workflowRuns={workflowRuns}
             onDisableWorkflow={handleDisableWorkflowDraft}
-            onOpenBuilder={() => setActiveWorkflowBuilderView('workflow')}
-            onOpenRunActivity={() => setActiveWorkflowBuilderView('activity')}
+            onOpenBuilder={(item, mode = 'edit') => {
+              if (!item) {
+                setActiveWorkflowBuilderView('workflow');
+                return;
+              }
+
+              applyWorkflowBuilderSource(item, mode);
+            }}
+            onOpenRunActivity={(runId) => {
+              setSelectedWorkflowActivityRunId(runId ?? null);
+              setActiveWorkflowBuilderView('activity');
+            }}
           />
         ) : (
           <div className="slack-workflow-builder-canvas">
+            {workflowBuilderSourceContext ? (
+              <section className="slack-workflow-builder-card" aria-label="工作流来源上下文">
+                <div className="slack-workflow-builder-card-heading">
+                  <span>来源</span>
+                  <h2>工作流来源上下文</h2>
+                </div>
+                {workflowBuilderSourceContext.kind === 'candidate' ? (
+                  <>
+                    <div className="slack-workflow-builder-context-summary">
+                      <strong>{workflowBuilderSourceContext.candidate.title}</strong>
+                      <span className="slack-workflow-run-status in_progress">
+                        风险 {workflowBuilderSourceContext.candidate.riskSummary?.highestRiskLevel ?? 'L0'}
+                      </span>
+                    </div>
+                    <p className="channel-tool-draft-status">
+                      当前草稿来自 AI 候选，编辑后可以直接进入发布审核，不需要回到候选列表重新确认。
+                    </p>
+                    <p className="slack-workflow-operator-copy">{workflowBuilderSourceContext.candidate.prompt}</p>
+                    <div className="slack-workflow-variable-row">
+                      <code>model run</code>
+                      <small>{workflowBuilderSourceContext.candidate.modelRunId}</small>
+                    </div>
+                    <div className="slack-workflow-variable-row">
+                      <code>source refs</code>
+                      <small>{workflowBuilderSourceContext.candidate.sourceRefs.join('、')}</small>
+                    </div>
+                    <div className="slack-workflow-variable-row">
+                      <code>validation</code>
+                      <small>
+                        {workflowBuilderSourceContext.candidate.validationIssues?.length
+                          ? workflowBuilderSourceContext.candidate.validationIssues
+                              .map((issue) => `${issue.severity}: ${issue.message}`)
+                              .join('；')
+                          : '暂无阻断校验问题'}
+                      </small>
+                    </div>
+                    <div className="slack-workflow-builder-context-actions">
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => setActiveWorkflowBuilderModal('workflow-generation')}
+                        type="button"
+                      >
+                        查看候选详情
+                      </button>
+                      <button
+                        className="primary-action compact"
+                        onClick={() => setActiveWorkflowBuilderModal('publish-review')}
+                        type="button"
+                      >
+                        进入发布审核
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="slack-workflow-builder-context-summary">
+                      <strong>
+                        {workflowBuilderSourceContext.mode === 'duplicate'
+                          ? `复制自 ${workflowBuilderSourceContext.draft.title}`
+                          : `正在编辑 ${workflowBuilderSourceContext.draft.title}`}
+                      </strong>
+                      <span className="slack-workflow-run-status complete">
+                        {workflowBuilderSourceContext.draft.status}
+                      </span>
+                    </div>
+                    <p className="channel-tool-draft-status">
+                      {workflowBuilderSourceContext.mode === 'duplicate'
+                        ? '这是一个独立副本，保存后会作为新草稿进入当前频道。'
+                        : '当前正在编辑已有工作流，保存或发布审核会更新这份草稿。'}
+                    </p>
+                    <div className="slack-workflow-variable-row">
+                      <code>trigger</code>
+                      <small>{workflowBuilderSourceContext.draft.trigger}</small>
+                    </div>
+                    <div className="slack-workflow-variable-row">
+                      <code>scope</code>
+                      <small>{workflowBuilderSourceContext.draft.scope?.label ?? '当前频道工作流'}</small>
+                    </div>
+                    <div className="slack-workflow-variable-row">
+                      <code>source refs</code>
+                      <small>{workflowBuilderSourceContext.draft.sourceRefs.join('、')}</small>
+                    </div>
+                  </>
+                )}
+              </section>
+            ) : null}
+            <section className="slack-workflow-builder-card" aria-label="工作流发布准备">
+              <div className="slack-workflow-builder-card-heading">
+                <span>发布</span>
+                <h2>工作流发布准备</h2>
+              </div>
+              <div className="slack-workflow-builder-context-summary">
+                <strong>{workflowPublishReadinessSummary}</strong>
+                <span className={`slack-workflow-run-status ${workflowPublishReadinessStatusClass}`}>
+                  {workflowPublishBlockingCount > 0
+                    ? '需要先修复'
+                    : workflowPublishAttentionCount > 0
+                      ? '待确认'
+                      : '已准备好'}
+                </span>
+              </div>
+              <p className="channel-tool-draft-status">{workflowPublishReadinessDetail}</p>
+              <div className="slack-workflow-variable-row">
+                <code>scope</code>
+                <small>
+                  {selectedScopeOption?.label ?? '当前频道'} ·{' '}
+                  {workflowBuilderScopeKind === 'personal'
+                    ? '无需管理员审批'
+                    : workflowBuilderScopeKind === 'public'
+                      ? '超级管理员审批'
+                      : '频道管理员审批'}
+                  {workflowBuilderScopeKind === 'personal' && workflowPublishReadChannelIds.length > 0
+                    ? ` · 只读 ${workflowPublishReadChannelIds.join('、')}`
+                    : ''}
+                </small>
+              </div>
+              <div className="slack-workflow-variable-row">
+                <code>governance</code>
+                <small>
+                  Agent 节点 {workflowPublishAgentStepCount} · 高风险 {workflowPublishHighRiskStepCount} · 人工确认
+                  {workflowPublishHasHumanCheckpoint || workflowPublishHighRiskStepCount === 0
+                    ? ' 已满足'
+                    : ' 待补充'}
+                </small>
+              </div>
+              {workflowPublishChecklistItems.length > 0 ? (
+                <div className="slack-workflow-builder-readiness-list">
+                  {workflowPublishChecklistItems.map((item) => (
+                    <div className="slack-workflow-builder-readiness-row" key={item.id}>
+                      <div className="slack-workflow-builder-readiness-copy">
+                        <div className="slack-workflow-builder-context-summary">
+                          <strong>{item.title}</strong>
+                          <span
+                            className={`slack-workflow-run-status ${
+                              item.severity === 'blocking'
+                                ? 'workflow_error'
+                                : item.severity === 'attention'
+                                  ? 'awaiting_user_action'
+                                  : 'complete'
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                        </div>
+                        <p>{item.reviewer}</p>
+                        <small>{item.detail}</small>
+                      </div>
+                      {item.actionLabel && item.onAction ? (
+                        <button className="ghost-action compact-action" onClick={item.onAction} type="button">
+                          {item.actionLabel}
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div className="slack-workflow-builder-context-actions">
+                {workflowBuilderSourceContext?.kind === 'candidate' ? (
+                  <button
+                    className="ghost-action compact-action"
+                    onClick={() => setActiveWorkflowBuilderModal('workflow-generation')}
+                    type="button"
+                  >
+                    查看候选详情
+                  </button>
+                ) : null}
+                <button
+                  className="primary-action compact"
+                  onClick={() => setActiveWorkflowBuilderModal('publish-review')}
+                  type="button"
+                >
+                  进入发布审核
+                </button>
+              </div>
+            </section>
             <section className="slack-workflow-builder-card" aria-label="工作流程名称">
               <div className="slack-workflow-builder-card-heading">
                 <span>名称</span>

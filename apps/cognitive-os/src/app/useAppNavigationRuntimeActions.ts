@@ -42,6 +42,7 @@ export function useAppNavigationRuntimeActions({
     setWorkflowOutboxItems,
     userChannelPreferences,
   } = snapshotState;
+  const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
 
   const navigationActions = createAppNavigationActions({
     activeChannelTab,
@@ -68,7 +69,7 @@ export function useAppNavigationRuntimeActions({
     api: cognitiveOsApi,
     applySnapshotToState,
     commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    isBackendMode: canUseBackendWrites,
     openWorkspaceView: navigationActions.openWorkspaceView,
     resourceApi: cognitiveOsResourceApi,
     setAuditEvents,

@@ -4882,8 +4882,8 @@
 .slack-workflow-builder-sidebar button:hover,
 .slack-workflow-builder-sidebar button:focus-visible,
 .slack-workflow-builder-sidebar button.active {
-  border-color: #b7ddd6;
-  background: #eef8f6;
+  border-color: #d3c0da;
+  background: #f4edf7;
   color: #611f69;
   outline: none;
 }
@@ -4975,12 +4975,86 @@
   font-size: 16px;
 }
 
+.slack-workflow-builder-context-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.slack-workflow-builder-context-summary strong {
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.slack-workflow-builder-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-builder-readiness-list {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-workflow-builder-readiness-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid #dbe4ec;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.slack-workflow-builder-readiness-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.slack-workflow-builder-readiness-copy p,
+.slack-workflow-builder-readiness-copy small {
+  margin: 0;
+}
+
+.slack-workflow-builder-readiness-copy p {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.slack-workflow-builder-readiness-copy small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .slack-workflow-activity-card {
   max-width: 980px;
 }
 
 .slack-workflow-dashboard-card {
   max-width: 1080px;
+}
+
+.slack-workflow-dashboard-layout,
+.slack-workflow-operator-split {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 14px;
+  align-items: start;
+}
+
+.slack-workflow-dashboard-content {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
 }
 
 .slack-workflow-dashboard-filters {
@@ -5065,8 +5139,8 @@
 .slack-workflow-activity-toolbar button:hover,
 .slack-workflow-activity-toolbar button:focus-visible,
 .slack-workflow-activity-toolbar button.active {
-  border-color: #12a594;
-  background: #edfdf8;
+  border-color: #c9b6d0;
+  background: #f5eff8;
   color: #611f69;
   outline: none;
 }
@@ -5084,6 +5158,11 @@
   border: 1px solid #d8dee4;
   border-radius: 7px;
   background: #ffffff;
+}
+
+.slack-workflow-activity-row.selected {
+  border-color: #c9b6d0;
+  background: #fbf8fd;
 }
 
 .slack-workflow-activity-row-main {
@@ -5203,9 +5282,9 @@
   display: grid;
   gap: 4px;
   padding: 9px 10px;
-  border: 1px solid #cfe8e3;
+  border: 1px solid #e2d8e9;
   border-radius: 7px;
-  background: #f7fffd;
+  background: #fbf8fd;
 }
 
 .slack-workflow-agent-card span {
@@ -5244,6 +5323,114 @@
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 760;
+}
+
+.slack-workflow-governance-summary {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.slack-workflow-governance-summary p {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.slack-workflow-operator-panel {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #fcfbfd;
+  box-shadow: 0 1px 1px rgb(15 23 42 / 0.04);
+}
+
+.slack-workflow-operator-header {
+  display: grid;
+  gap: 6px;
+}
+
+.slack-workflow-operator-header h3,
+.slack-workflow-operator-header p {
+  margin: 0;
+}
+
+.slack-workflow-operator-header h3 {
+  color: var(--text-strong);
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.slack-workflow-operator-header p {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.slack-workflow-operator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-operator-section {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-workflow-operator-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.slack-workflow-operator-section-heading h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.slack-workflow-operator-section-heading span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.slack-workflow-operator-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.slack-workflow-operator-copy {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.slack-workflow-operator-empty {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.slack-workflow-operator-empty strong {
+  color: var(--text-strong);
 }
 
 .slack-workflow-activity-empty {
@@ -5358,8 +5545,8 @@
 .slack-workflow-picker-sidebar button:hover,
 .slack-workflow-picker-sidebar button:focus-visible,
 .slack-workflow-picker-sidebar button.active {
-  border-color: #b7ddd6;
-  background: #eef8f6;
+  border-color: #d3c0da;
+  background: #f4edf7;
   color: #611f69;
   outline: none;
 }
@@ -5423,7 +5610,7 @@
 
 .slack-workflow-picker-row:hover,
 .slack-workflow-picker-row:focus-visible {
-  border-color: #5bbdb4;
+  border-color: #bfa7ca;
   background: #fbf8fc;
   outline: none;
 }
@@ -5434,7 +5621,7 @@
   display: inline-grid;
   place-items: center;
   border-radius: 8px;
-  background: #ecfeff;
+  background: #f4edf7;
   color: #611f69;
 }
 
@@ -19051,6 +19238,15 @@ button:focus-visible {
   .slack-workflow-builder-topbar {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .slack-workflow-dashboard-layout,
+  .slack-workflow-operator-split {
+    grid-template-columns: 1fr;
+  }
+
+  .slack-workflow-operator-panel {
+    position: static;
   }
 
   .composer {
