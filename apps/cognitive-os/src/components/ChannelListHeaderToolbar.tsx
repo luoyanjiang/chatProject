@@ -25,13 +25,19 @@ export interface ChannelListSortableField {
 
 export function ChannelListHeaderToolbar({
   activeList,
+  activeListCreatorLabel,
   activeListFilterCount,
   activeListItemCount,
+  activeListLastEditorLabel,
+  activeListPathSegments,
   activeListSortLabel,
   activeListSourceCount,
   activeListTitle,
+  activeListUpdatedAtLabel,
   activeListViewLabel,
+  availableLists,
   filterableFields,
+  isListLibraryOpen,
   isListFilterOpen,
   isListSearchOpen,
   isListSortOpen,
@@ -41,7 +47,7 @@ export function ChannelListHeaderToolbar({
   listSearchQuery,
   listSort,
   listViewFilter,
-  lists,
+  openLists,
   normalizedListSearchQuery,
   sortableFields,
   visibleListRowCount,
@@ -50,11 +56,14 @@ export function ChannelListHeaderToolbar({
   onClearFilters,
   onClearSearch,
   onClearSort,
+  onCloseList,
   onCreateList,
+  onOpenList,
   onSelectList,
   onSelectListViewFilter,
   onSearchQueryChange,
   onSetFieldFilter,
+  onToggleListLibrary,
   onToggleListFilter,
   onToggleListSearch,
   onToggleListSort,
@@ -62,13 +71,19 @@ export function ChannelListHeaderToolbar({
   onUpdateTitle,
 }: {
   activeList: ChannelList;
+  activeListCreatorLabel: string;
   activeListFilterCount: number;
   activeListItemCount: number;
+  activeListLastEditorLabel: string;
+  activeListPathSegments: string[];
   activeListSortLabel: string | undefined;
   activeListSourceCount: number;
   activeListTitle: string;
+  activeListUpdatedAtLabel: string;
   activeListViewLabel: string;
+  availableLists: ChannelList[];
   filterableFields: ChannelList['fields'];
+  isListLibraryOpen: boolean;
   isListFilterOpen: boolean;
   isListSearchOpen: boolean;
   isListSortOpen: boolean;
@@ -78,7 +93,7 @@ export function ChannelListHeaderToolbar({
   listSearchQuery: string;
   listSort: ChannelListSortState | undefined;
   listViewFilter: ChannelListViewFilter;
-  lists: ChannelList[];
+  openLists: ChannelList[];
   normalizedListSearchQuery: string;
   sortableFields: ChannelListSortableField[];
   visibleListRowCount: number;
@@ -87,11 +102,14 @@ export function ChannelListHeaderToolbar({
   onClearFilters: () => void;
   onClearSearch: () => void;
   onClearSort: () => void;
+  onCloseList: (listId: string) => void;
   onCreateList: () => void;
+  onOpenList: (listId: string) => void;
   onSelectList: (listId: string) => void;
   onSelectListViewFilter: (filter: ChannelListViewFilter) => void;
   onSearchQueryChange: (query: string) => void;
   onSetFieldFilter: (fieldId: string, value: string) => void;
+  onToggleListLibrary: () => void;
   onToggleListFilter: () => void;
   onToggleListSearch: () => void;
   onToggleListSort: () => void;
@@ -103,6 +121,11 @@ export function ChannelListHeaderToolbar({
       <div className="slack-list-title-header">
         <div>
           <span>{channelListKindLabel[activeList.kind]}</span>
+          <div className="slack-canvas-document-breadcrumb slack-list-directory-breadcrumb" aria-label="List 路径">
+            {(activeListPathSegments.length > 0 ? activeListPathSegments : ['频道清单']).map((segment, index) => (
+              <span key={`${segment}-${index}`}>{segment}</span>
+            ))}
+          </div>
           <h3 aria-label={activeListTitle}>
             <input
               aria-label="List 名称"
@@ -111,7 +134,7 @@ export function ChannelListHeaderToolbar({
               value={activeList.title}
             />
           </h3>
-          <p>描述你的团队会如何使用这个列表</p>
+          <p>创建人 {activeListCreatorLabel} · 最后修改 {activeListLastEditorLabel} · 更新于 {activeListUpdatedAtLabel}</p>
         </div>
         <Badge tone="accent">
           {activeListItemCount} 项 · {activeListSourceCount} 来源
@@ -120,29 +143,66 @@ export function ChannelListHeaderToolbar({
 
       <div className="slack-list-tabs-row">
         <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
-          {lists.map((list) => {
+          {openLists.map((list) => {
             const listTitle = list.title.trim() || '未命名表格';
 
             return (
-              <button
+              <div
                 aria-label={listTitle}
                 aria-selected={list.id === activeList.id}
                 className={list.id === activeList.id ? 'active' : undefined}
                 key={list.id}
                 onClick={() => onSelectList(list.id)}
                 role="tab"
-                type="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onSelectList(list.id);
+                  }
+                }}
               >
                 {listTitle}
                 <span>{listItemCountsById.get(list.id) ?? 0}</span>
-              </button>
+                <button
+                  aria-label={`关闭 List：${listTitle}`}
+                  className="slack-artifact-tab-close"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onCloseList(list.id);
+                  }}
+                  type="button"
+                >
+                  <X aria-hidden="true" size={12} />
+                </button>
+              </div>
             );
           })}
         </div>
-        <button className="slack-list-create-button" onClick={onCreateList} type="button">
-          <Plus aria-hidden="true" size={14} />
-          新建 List
-        </button>
+        <div className="slack-list-tab-actions">
+          <div className="slack-list-library-shell">
+            <button className="ghost-action compact-action" onClick={onToggleListLibrary} type="button">
+              打开 List
+            </button>
+            {isListLibraryOpen && (
+              <div className="slack-list-view-menu slack-list-library-menu" role="menu" aria-label="打开其他 List">
+                {availableLists.length === 0 ? (
+                  <span className="slack-list-library-empty">当前没有其他未打开的 List。</span>
+                ) : (
+                  availableLists.map((list) => (
+                    <button key={list.id} onClick={() => onOpenList(list.id)} role="menuitem" type="button">
+                      {list.title.trim() || '未命名表格'}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+          <button className="slack-list-create-button" onClick={onCreateList} type="button">
+            <Plus aria-hidden="true" size={14} />
+            新建 List
+          </button>
+        </div>
       </div>
 
       <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">

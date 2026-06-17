@@ -19,7 +19,7 @@ describe('App Slack files directory integration', () => {
     window.localStorage.clear();
   });
 
-  it('aggregates attachments shared posts canvases lists and folders in a Slack-style files directory', async () => {
+  it('aggregates attachments shared posts canvases lists and folder-organized files in a Slack-style files directory', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T12:00:00.000Z');
     const targetMessage = snapshot.channelMessages.find(
       (message): message is ChannelMessage =>
@@ -76,10 +76,13 @@ describe('App Slack files directory integration', () => {
     await userEvent.click(within(slackActions).getByRole('button', { name: /文件目录/ }));
 
     const filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
-    expect(within(filesDirectory).getByRole('heading', { name: '文件目录' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /文件与链接/ })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '频道上下文' })).toBeNull();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：roi-proof.png' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：Slack shared source map' })).toBeTruthy();
-    expect(within(filesDirectory).getByRole('button', { name: '查看文件：频道文档' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('button', { name: /查看文件：.*文档/ })).toBeTruthy();
 
     await userEvent.type(within(filesDirectory).getByRole('textbox', { name: '搜索频道文件' }), 'roi-proof');
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '查看文件：roi-proof.png' }));
@@ -96,5 +99,18 @@ describe('App Slack files directory integration', () => {
     await userEvent.click(within(typeFilters).getByRole('button', { name: /链接/ }));
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：Slack shared source map' })).toBeTruthy();
     expect(within(filesDirectory).queryByRole('button', { name: '查看文件：roi-proof.png' })).toBeNull();
+
+    await userEvent.click(within(filesDirectory).getByRole('tab', { name: /文件与链接/ }));
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '添加链接' }));
+    const addLinkDialog = await screen.findByRole('dialog', { name: '添加链接到文件夹' });
+    await userEvent.type(within(addLinkDialog).getByRole('textbox', { name: '链接显示名称' }), '预算会说明');
+    await userEvent.type(within(addLinkDialog).getByRole('textbox', { name: '链接地址' }), 'https://example.com/budget-proof');
+    await userEvent.click(within(addLinkDialog).getByRole('button', { name: '添加链接' }));
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：预算会说明' })).toBeTruthy();
+
+    const uploadInput = within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement;
+    const uploadFile = new File(['roi proof'], 'roi-proof-notes.txt', { type: 'text/plain' });
+    await userEvent.upload(uploadInput, uploadFile);
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：roi-proof-notes.txt' })).toBeTruthy();
   }, 10000);
 });

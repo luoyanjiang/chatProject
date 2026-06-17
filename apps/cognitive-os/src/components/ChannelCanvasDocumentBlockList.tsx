@@ -35,6 +35,7 @@ export function ChannelCanvasDocumentBlockList({
   lists,
   selectedBlockId,
   selectedBlockIds,
+  showRefs = false,
   slashCommandOptions,
   variant,
   onAddBlock,
@@ -75,6 +76,7 @@ export function ChannelCanvasDocumentBlockList({
   lists: ChannelList[];
   selectedBlockId?: string;
   selectedBlockIds: string[];
+  showRefs?: boolean;
   slashCommandOptions: ChannelCanvasSlashCommandOption[];
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
@@ -128,6 +130,7 @@ export function ChannelCanvasDocumentBlockList({
             operationToolbar={onRenderOperationToolbar(block, blockTitle)}
             selectedBlockId={selectedBlockId}
             selectedBlockIds={selectedBlockIds}
+            showRefs={showRefs}
             slashCommandOptions={slashCommandOptions}
             variant={variant}
             onAddBlock={onAddBlock}

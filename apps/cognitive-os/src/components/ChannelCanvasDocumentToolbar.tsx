@@ -1,4 +1,4 @@
-import { Copy, FileText, History, MoreVertical, PanelTop, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, FileText, FolderInput, History, MoreVertical, PanelTop, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import type { ChannelCanvasExportFormat } from './channelCanvasExportModel';
 
 export function ChannelCanvasDocumentToolbar({
@@ -7,6 +7,9 @@ export function ChannelCanvasDocumentToolbar({
   onCreateDocument,
   onExportDocument,
   onMaximizeDocument,
+  onOpenDirectory,
+  onOpenDirectoryManager,
+  onOpenPermissions,
   onOpenVersionHistory,
   onRequestDeleteDocument,
   onSaveCurrentVersion,
@@ -17,6 +20,9 @@ export function ChannelCanvasDocumentToolbar({
   onCreateDocument: () => void;
   onExportDocument: (format: ChannelCanvasExportFormat) => void;
   onMaximizeDocument: () => void;
+  onOpenDirectory: () => void;
+  onOpenDirectoryManager: () => void;
+  onOpenPermissions: () => void;
   onOpenVersionHistory: () => void;
   onRequestDeleteDocument: () => void;
   onSaveCurrentVersion: () => void;
@@ -28,7 +34,7 @@ export function ChannelCanvasDocumentToolbar({
         <Plus size={14} aria-hidden="true" />
         新建文档
       </button>
-      <button className="ghost-action compact-action" type="button">
+      <button className="ghost-action compact-action" onClick={onOpenDirectory} type="button">
         打开目录
       </button>
       <button className="secondary-action compact-action" onClick={onMaximizeDocument} type="button">
@@ -46,9 +52,13 @@ export function ChannelCanvasDocumentToolbar({
         </button>
         {isDocumentMenuOpen && (
           <div aria-label="文档更多操作菜单" className="slack-list-column-menu slack-canvas-document-menu" role="menu">
-            <button onClick={() => onExportDocument('word')} role="menuitem" type="button">
+            <button onClick={() => onExportDocument('docx')} role="menuitem" type="button">
               <FileText size={14} aria-hidden="true" />
-              导出为 Word
+              导出为 DOCX
+            </button>
+            <button onClick={() => onExportDocument('markdown')} role="menuitem" type="button">
+              <FileText size={14} aria-hidden="true" />
+              导出为 Markdown
             </button>
             <button onClick={() => onExportDocument('pdf')} role="menuitem" type="button">
               <FileText size={14} aria-hidden="true" />
@@ -66,6 +76,14 @@ export function ChannelCanvasDocumentToolbar({
             <button onClick={onOpenVersionHistory} role="menuitem" type="button">
               <RotateCcw size={14} aria-hidden="true" />
               版本历史
+            </button>
+            <button onClick={onOpenPermissions} role="menuitem" type="button">
+              <ShieldCheck size={14} aria-hidden="true" />
+              权限设置
+            </button>
+            <button onClick={onOpenDirectoryManager} role="menuitem" type="button">
+              <FolderInput size={14} aria-hidden="true" />
+              整理目录
             </button>
             <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
             <button onClick={onCopyDocument} role="menuitem" type="button">

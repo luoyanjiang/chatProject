@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  channelCanvasDocxExportMimeType,
   createChannelCanvasExportBlob,
   getChannelCanvasExportLines,
   sanitizeChannelCanvasExportFileName,
@@ -68,17 +69,36 @@ describe('channel canvas export model', () => {
     ]);
   });
 
-  it('creates image, word, and pdf blobs', async () => {
+  it('creates image, markdown, docx, and unicode-safe pdf blobs', async () => {
     const blocks = [createBlock({ body: '<p>验证内容</p>', title: '正文' })];
-    const imageBlob = createChannelCanvasExportBlob(canvas, blocks, 'image');
-    const wordBlob = createChannelCanvasExportBlob(canvas, blocks, 'word');
-    const pdfBlob = createChannelCanvasExportBlob(canvas, blocks, 'pdf');
+    const imageBlob = await createChannelCanvasExportBlob(canvas, blocks, 'image');
+    const markdownBlob = await createChannelCanvasExportBlob(canvas, blocks, 'markdown');
+    const docxBlob = await createChannelCanvasExportBlob(canvas, blocks, 'docx', {
+      creatorLabel: '销售负责人',
+      lastEditorLabel: 'AI 专家同事',
+      pathSegments: ['频道文档', '验证档案', 'Idea 验证文档'],
+    });
+    const pdfBlob = await createChannelCanvasExportBlob(canvas, blocks, 'pdf', {
+      creatorLabel: '销售负责人',
+      lastEditorLabel: 'AI 专家同事',
+      pathSegments: ['频道文档', '验证档案', 'Idea 验证文档'],
+    });
 
     expect(imageBlob.type).toBe('image/svg+xml');
     expect(await imageBlob.text()).toContain('<svg');
-    expect(wordBlob.type).toBe('application/msword');
-    expect(await wordBlob.text()).toContain('<h1>Idea 验证文档</h1>');
+    expect(markdownBlob.type).toBe('text/markdown;charset=utf-8');
+    expect(await markdownBlob.text()).toContain('# Idea 验证文档');
+    expect(docxBlob.type).toBe(channelCanvasDocxExportMimeType);
+    const docxHeader = new Uint8Array(await docxBlob.arrayBuffer()).slice(0, 4);
+    expect(Array.from(docxHeader)).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const docxText = new TextDecoder().decode(await docxBlob.arrayBuffer());
+    expect(docxText).toContain('word/document.xml');
+    expect(docxText).not.toContain('word/media/');
     expect(pdfBlob.type).toBe('application/pdf');
-    expect(await pdfBlob.text()).toMatch(/^%PDF-1\.4/);
+    const pdfText = await pdfBlob.text();
+    expect(pdfText).toMatch(/^%PDF-1\.4/);
+    expect(pdfText).toContain('/UniGB-UCS2-H');
+    expect(pdfText).toContain('<FEFF');
+    expect(pdfText).not.toContain('/Subtype /Image');
   });
 });

@@ -79,6 +79,7 @@ const channelAddToolOptions: Array<{
 export function ChannelWorkspaceTabs({
   activeLifecycleStage,
   activeTab,
+  embedded = false,
   smartLinks,
   workspace,
   onCreateCanvas,
@@ -88,6 +89,7 @@ export function ChannelWorkspaceTabs({
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
+  embedded?: boolean;
   smartLinks: ChannelWorkspace['smartLinks'];
   workspace: ChannelWorkspace;
   onCreateCanvas?: () => string | undefined;
@@ -224,7 +226,10 @@ export function ChannelWorkspaceTabs({
   }, [isAddToolMenuOpen]);
 
   return (
-    <div className="channel-workspace-navigation compact" aria-label="频道工作区导航">
+    <div
+      className={embedded ? 'channel-workspace-navigation compact embedded' : 'channel-workspace-navigation compact'}
+      aria-label="频道工作区导航"
+    >
       <button
         aria-label="讨论"
         className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
@@ -258,6 +263,32 @@ export function ChannelWorkspaceTabs({
               </button>
             );
           })}
+          <button
+            aria-label="文件夹"
+            className="channel-tab tool"
+            onClick={() => {
+              onSelectTab('discussion');
+              onOpenToolDraft?.('folder');
+            }}
+            title="整理频道文档、附件和来源引用。"
+            type="button"
+          >
+            <Folder size={16} aria-hidden="true" />
+            <span>文件夹</span>
+          </button>
+          <button
+            aria-label="工作流"
+            className="channel-tab tool"
+            onClick={() => {
+              onSelectTab('discussion');
+              onOpenToolDraft?.('workflow');
+            }}
+            title="打开频道工作流程构建器。"
+            type="button"
+          >
+            <Workflow size={16} aria-hidden="true" />
+            <span>工作流</span>
+          </button>
           <div className="channel-add-tool-wrapper">
             <button
               aria-expanded={isAddToolMenuOpen}

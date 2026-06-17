@@ -41,6 +41,7 @@ export function ChannelCanvasDocumentBlock({
   operationToolbar,
   selectedBlockId,
   selectedBlockIds,
+  showRefs = false,
   slashCommandOptions,
   variant,
   onAddBlock,
@@ -80,6 +81,7 @@ export function ChannelCanvasDocumentBlock({
   operationToolbar: ReactNode;
   selectedBlockId?: string;
   selectedBlockIds: string[];
+  showRefs?: boolean;
   slashCommandOptions: ChannelCanvasSlashCommandOption[];
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
@@ -152,7 +154,7 @@ export function ChannelCanvasDocumentBlock({
           listItems={listItems}
           lists={lists}
           selectOnTitleFocus={isDocumentVariant}
-          showRefs={isDocumentVariant}
+          showRefs={showRefs}
           onAddComment={onAddComment}
           onCreateList={onCreateList}
           onCreateListItem={onCreateListItem}

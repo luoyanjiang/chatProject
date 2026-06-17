@@ -204,6 +204,15 @@ export type ChannelCanvasPurpose =
   | 'post_launch_review'
   | 'custom';
 
+export type ChannelArtifactPermissionVisibility = 'channel_members' | 'specific_members' | 'workspace_members';
+
+export interface ChannelArtifactPermissions {
+  visibility: ChannelArtifactPermissionVisibility;
+  editorMemberIds: string[];
+  viewerMemberIds: string[];
+  allowExport: boolean;
+}
+
 export interface ChannelCanvas {
   id: string;
   channelId: string;
@@ -211,8 +220,11 @@ export interface ChannelCanvas {
   purpose: ChannelCanvasPurpose;
   status: 'active' | 'archived';
   sourceRefs: string[];
+  directoryPath?: string[];
+  permissions?: ChannelArtifactPermissions;
   createdBy: string;
   createdAt: string;
+  updatedBy?: string;
   updatedAt: string;
 }
 
@@ -266,8 +278,11 @@ export interface ChannelList {
   fields: ChannelListField[];
   status: 'active' | 'archived';
   sourceRefs: string[];
+  directoryPath?: string[];
+  permissions?: ChannelArtifactPermissions;
   createdBy: string;
   createdAt: string;
+  updatedBy?: string;
   updatedAt: string;
 }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Download,
   History,
@@ -18,6 +18,7 @@ import type {
   ManagedAgentDefinition,
 } from '../domain/types';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
+import { ChannelCanvasDirectoryManagerDialog } from './ChannelCanvasDirectoryManagerDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
@@ -34,8 +35,12 @@ import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmat
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
+import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
-import { ChannelSharingGovernancePanel } from './ChannelSharingGovernancePanel';
+import {
+  getChannelCanvasDirectoryEntries,
+  getChannelCanvasDirectoryPath,
+} from './channelCanvasDirectoryModel';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
@@ -90,10 +95,24 @@ export function ChannelCanvasSurface({
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
+  const workspaceMembers = useMemo(() => {
+    const members = [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants];
+    return Array.from(new Map(members.map((member) => [member.id, member])).values());
+  }, [workspace.admins, workspace.aiParticipants, workspace.participants]);
+  const workspaceMemberNameById = useMemo(
+    () => new Map(workspaceMembers.map((member) => [member.id, member.name])),
+    [workspaceMembers],
+  );
+  const workspaceActorId = workspace.admins[0]?.id ?? workspace.participants[0]?.id ?? workspace.aiParticipants[0]?.id;
   const [isSlackShareOpen, setIsSlackShareOpen] = useState(false);
   const [isSlackMoreOpen, setIsSlackMoreOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode>('discussion');
   const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
+  const [isDirectoryOpen, setIsDirectoryOpen] = useState(true);
+  const [isDirectoryManagerOpen, setIsDirectoryManagerOpen] = useState(false);
+  const [openCanvasIds, setOpenCanvasIds] = useState<string[]>(
+    focusCanvasId ? [focusCanvasId] : workspace.canvases[0] ? [workspace.canvases[0].id] : [],
+  );
   const {
     blockDragSelection,
     blockLineSelectionSegments,
@@ -111,7 +130,6 @@ export function ChannelCanvasSurface({
     activeCanvas,
     activeCanvasBlocks,
     activeCanvasTitle,
-    activeCanvasVisibleSourceRefs,
     blocksByCanvasId,
     setActiveCanvasId,
   } = useChannelCanvasDocumentContext({
@@ -119,6 +137,17 @@ export function ChannelCanvasSurface({
     onFocusCanvasSettled,
     workspace,
   });
+  const activeCanvasCreatorLabel = activeCanvas
+    ? workspaceMemberNameById.get(activeCanvas.createdBy) ?? activeCanvas.createdBy
+    : '';
+  const activeCanvasLastEditorLabel = activeCanvas
+    ? workspaceMemberNameById.get(activeCanvas.updatedBy ?? activeCanvas.createdBy) ??
+      activeCanvas.updatedBy ??
+      activeCanvas.createdBy
+    : '';
+  const activeCanvasPathSegments = activeCanvas
+    ? [...getChannelCanvasDirectoryPath(activeCanvas), activeCanvasTitle]
+    : [];
   const {
     activeCanvasComments,
     documentCommentDraft,
@@ -177,16 +206,93 @@ export function ChannelCanvasSurface({
     activeCanvas,
     activeCanvasBlocks,
     canvases: workspace.canvases,
+    exportOptions: {
+      creatorLabel: activeCanvasCreatorLabel,
+      lastEditorLabel: activeCanvasLastEditorLabel,
+      listItems: workspace.listItems,
+      lists: workspace.lists,
+      pathSegments: activeCanvasPathSegments,
+    },
     onCreateBlock,
     onCreateCanvas,
     onCopyCanvas,
     onDeleteBlock,
     onDeleteCanvas,
-    onSelectCanvas: setActiveCanvasId,
+    onSelectCanvas: (canvasId) => {
+      setActiveCanvasId(canvasId);
+      if (canvasId) {
+        setOpenCanvasIds((current) => (current.includes(canvasId) ? current : [...current, canvasId]));
+      }
+    },
     onUpdateBlock,
     onUpdateCanvas,
     selectSingleBlock,
   });
+  const visibleOpenCanvasIds = (() => {
+    const validCanvasIds = new Set(workspace.canvases.map((canvas) => canvas.id));
+    const filtered = openCanvasIds.filter((canvasId) => validCanvasIds.has(canvasId));
+    if (activeCanvas?.id && !filtered.includes(activeCanvas.id)) {
+      filtered.push(activeCanvas.id);
+    }
+    return filtered.length > 0 ? filtered : (workspace.canvases[0] ? [workspace.canvases[0].id] : []);
+  })();
+
+  const handleSelectCanvas = (canvasId?: string) => {
+    setActiveCanvasId(canvasId);
+    if (canvasId) {
+      setOpenCanvasIds((current) => (current.includes(canvasId) ? current : [...current, canvasId]));
+    }
+  };
+
+  const handleCloseCanvasTab = (canvasId: string) => {
+    setOpenCanvasIds((current) => {
+      if (current.length <= 1) {
+        return current;
+      }
+
+      const nextOpenCanvasIds = current.filter((id) => id !== canvasId);
+      if (activeCanvas?.id === canvasId) {
+        setActiveCanvasId(nextOpenCanvasIds[nextOpenCanvasIds.length - 1]);
+      }
+
+      return nextOpenCanvasIds;
+    });
+  };
+
+  const handleRenameCanvas = (canvasId: string, title: string) => {
+    onUpdateCanvas(canvasId, { title, updatedBy: workspaceActorId });
+  };
+
+  const handleRenameDirectorySegment = (path: string[], title: string) => {
+    const nextTitle = title.trim();
+    if (!nextTitle) {
+      return;
+    }
+
+    const prefix = path.join('/');
+    for (const canvas of workspace.canvases) {
+      const currentPath = getChannelCanvasDirectoryPath(canvas);
+      if (currentPath.slice(0, path.length).join('/') !== prefix) {
+        continue;
+      }
+
+      const nextPath = [...currentPath];
+      nextPath[path.length - 1] = nextTitle;
+      onUpdateCanvas(canvas.id, { directoryPath: nextPath, updatedBy: workspaceActorId });
+    }
+  };
+
+  const handleMoveCanvasToDirectory = (directoryPath: string[]) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    onUpdateCanvas(activeCanvas.id, { directoryPath, updatedBy: workspaceActorId });
+    setIsDirectoryManagerOpen(false);
+    setIsDirectoryOpen(true);
+  };
+
+  const directoryEntries = useMemo(() => getChannelCanvasDirectoryEntries(workspace.canvases), [workspace.canvases]);
   const {
     activeAgentProfile,
     agentChat,
@@ -295,19 +401,25 @@ export function ChannelCanvasSurface({
         <ChannelCanvasEmptyState onCreateDocument={handleCreateDocument} />
       ) : (
         <div className="slack-canvas-page">
-          <div className="slack-canvas-library-layout document-focused">
-            <ChannelCanvasDocumentDirectory
-              activeCanvasId={activeCanvas?.id}
-              canvases={workspace.canvases}
-              onSelectCanvas={setActiveCanvasId}
-            />
+          <div className={`slack-canvas-library-layout document-focused${isDirectoryOpen ? '' : ' directory-collapsed'}`}>
+            {isDirectoryOpen ? (
+              <ChannelCanvasDocumentDirectory
+                activeCanvasId={activeCanvas?.id}
+                canvases={workspace.canvases}
+                onRenameCanvas={handleRenameCanvas}
+                onRenameDirectorySegment={handleRenameDirectorySegment}
+                onSelectCanvas={handleSelectCanvas}
+              />
+            ) : null}
             <div className="slack-canvas-editor-panel document-focused">
               <div className="slack-canvas-topbar">
                 <ChannelCanvasDocumentTabs
                   activeCanvasId={activeCanvas?.id}
                   blocksByCanvasId={blocksByCanvasId}
                   canvases={workspace.canvases}
-                  onSelectCanvas={setActiveCanvasId}
+                  openCanvasIds={visibleOpenCanvasIds}
+                  onCloseCanvas={handleCloseCanvasTab}
+                  onSelectCanvas={handleSelectCanvas}
                 />
                 <ChannelCanvasDocumentToolbar
                   isDocumentMenuOpen={isDocumentMenuOpen}
@@ -315,6 +427,21 @@ export function ChannelCanvasSurface({
                   onCreateDocument={handleCreateDocument}
                   onExportDocument={handleExportDocument}
                   onMaximizeDocument={handleMaximizeDocument}
+                  onOpenDirectory={() => setIsDirectoryOpen((current) => !current)}
+                  onOpenDirectoryManager={() => {
+                    if (isDocumentMenuOpen) {
+                      handleToggleDocumentMenu();
+                    }
+                    setIsDirectoryManagerOpen(true);
+                    setIsSlackMoreOpen(false);
+                  }}
+                  onOpenPermissions={() => {
+                    if (isDocumentMenuOpen) {
+                      handleToggleDocumentMenu();
+                    }
+                    setCanvasSidePanelMode('sharing');
+                    setIsSlackMoreOpen(false);
+                  }}
                   onOpenVersionHistory={handleOpenVersionHistory}
                   onRequestDeleteDocument={handleRequestDeleteDocument}
                   onSaveCurrentVersion={handleSaveCurrentVersion}
@@ -447,9 +574,11 @@ export function ChannelCanvasSurface({
                   <ChannelCanvasDocumentArticle
                     blockCount={activeCanvasBlocks.length}
                     canvas={activeCanvas}
-                    sourceRefs={activeCanvasVisibleSourceRefs}
+                    creatorLabel={activeCanvasCreatorLabel}
+                    lastEditorLabel={activeCanvasLastEditorLabel}
+                    pathSegments={activeCanvasPathSegments}
                     title={activeCanvasTitle}
-                    onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+                    onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
                     onPaste={handleDocumentPaste}
                   >
 
@@ -468,6 +597,7 @@ export function ChannelCanvasSurface({
                 lists={workspace.lists}
                 selectedBlockId={selectedBlockId}
                 selectedBlockIds={selectedBlockIds}
+                showRefs={false}
                 slashCommandOptions={visibleInlineSlashCommandOptions}
                 variant="document"
                 onAddBlock={onCreateBlock}
@@ -554,7 +684,7 @@ export function ChannelCanvasSurface({
                     role="tab"
                     type="button"
                   >
-                    共享
+                    权限
                   </button>
                 </div>
                 <div className="slack-canvas-side-panel-body">
@@ -594,10 +724,20 @@ export function ChannelCanvasSurface({
                     </aside>
                   ) : null}
                   {canvasSidePanelMode === 'sharing' ? (
-                    <ChannelSharingGovernancePanel
+                    <ChannelArtifactPermissionsPanel
                       artifactTitle={activeCanvasTitle}
                       channel={workspace.channel}
                       kind="document"
+                      members={workspaceMembers}
+                      onChangePermissions={(permissions) => onUpdateCanvas(activeCanvas.id, { permissions })}
+                      permissions={
+                        activeCanvas.permissions ?? {
+                          allowExport: true,
+                          editorMemberIds: [activeCanvas.createdBy],
+                          viewerMemberIds: [],
+                          visibility: 'channel_members',
+                        }
+                      }
                       sourceCount={activeCanvas.sourceRefs.length}
                     />
                   ) : null}
@@ -621,11 +761,14 @@ export function ChannelCanvasSurface({
             <ChannelCanvasDocumentHeader
               blockCount={activeCanvasBlocks.length}
               canvas={activeCanvas}
+              creatorLabel={activeCanvasCreatorLabel}
+              lastEditorLabel={activeCanvasLastEditorLabel}
+              pathSegments={activeCanvasPathSegments}
               showPurpose={false}
               showUpdatedAt={false}
               title={activeCanvasTitle}
               useCanvasStatusTone={false}
-              onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+              onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
             />
             <ChannelCanvasDocumentBlockList
               blocks={activeCanvasBlocks}
@@ -642,6 +785,7 @@ export function ChannelCanvasSurface({
               lists={workspace.lists}
               selectedBlockId={selectedBlockId}
               selectedBlockIds={selectedBlockIds}
+              showRefs={false}
               slashCommandOptions={visibleInlineSlashCommandOptions}
               variant="maximized"
               onAddBlock={onCreateBlock}
@@ -686,6 +830,15 @@ export function ChannelCanvasSurface({
           onToggleVersionComparison={handleToggleVersionComparison}
         />
       )}
+      {isDirectoryManagerOpen && activeCanvas ? (
+        <ChannelCanvasDirectoryManagerDialog
+          activeCanvasTitle={activeCanvasTitle}
+          currentPath={getChannelCanvasDirectoryPath(activeCanvas)}
+          directoryEntries={directoryEntries}
+          onClose={() => setIsDirectoryManagerOpen(false)}
+          onMoveCanvas={handleMoveCanvasToDirectory}
+        />
+      ) : null}
       <ChannelCanvasDeleteConfirmations
         deleteBlockCandidate={deleteBlockCandidate}
         deleteCanvasCandidate={deleteCanvasCandidate}

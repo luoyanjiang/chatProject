@@ -178,11 +178,16 @@ export function createChannelArtifactActions({
 
   const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
     const now = new Date().toISOString();
+    const actor = resolveHumanActor();
     const currentList = channelLists.find((list) => list.id === listId);
     const nextFields = patch.fields ?? currentList?.fields ?? [];
     const persistedPatch: Partial<ChannelList> = {
-      ...patch,
+      ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
       fields: nextFields,
+      ...('permissions' in patch ? { permissions: patch.permissions } : {}),
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedBy: patch.updatedBy ?? actor?.id ?? currentList?.updatedBy ?? currentList?.createdBy,
       updatedAt: now,
     };
     const fieldChangeSet = resolveChannelListFieldChangeSet({
@@ -199,8 +204,12 @@ export function createChannelArtifactActions({
 
         return {
           ...list,
-          ...patch,
+          ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
           fields: nextFields,
+          ...('permissions' in patch ? { permissions: patch.permissions } : {}),
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          updatedBy: patch.updatedBy ?? actor?.id ?? list.updatedBy ?? list.createdBy,
           updatedAt: now,
         };
       }),
@@ -376,9 +385,14 @@ export function createChannelArtifactActions({
 
   const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
     const now = new Date().toISOString();
+    const actor = resolveHumanActor();
+    const currentCanvas = channelWorkspace.canvases.find((canvas) => canvas.id === canvasId);
     const persistedPatch: Partial<ChannelCanvas> = {
+      ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+      ...('permissions' in patch ? { permissions: patch.permissions } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedBy: patch.updatedBy ?? actor?.id ?? currentCanvas?.updatedBy ?? currentCanvas?.createdBy,
       updatedAt: now,
     };
 
@@ -390,8 +404,11 @@ export function createChannelArtifactActions({
 
         return {
           ...canvas,
+          ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+          ...('permissions' in patch ? { permissions: patch.permissions } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          updatedBy: patch.updatedBy ?? actor?.id ?? canvas.updatedBy ?? canvas.createdBy,
           updatedAt: now,
         };
       }),

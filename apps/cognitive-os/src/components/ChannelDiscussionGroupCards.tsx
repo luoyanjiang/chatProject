@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Bot, MessageSquareText, Plus, Search, UserPlus, X } from 'lucide-react';
+import { Bot, MessageSquareText, Plus, Search, Send, UserPlus, X } from 'lucide-react';
 
 import {
   channelCanvasRoleAgentKeys,
@@ -11,24 +11,43 @@ export interface ChannelDiscussionGroup {
   id: string;
   label: string;
   count: number;
+  focus?: string;
+}
+
+export interface ChannelDiscussionGroupMessage {
+  authorLabel: string;
+  authorType: 'ai' | 'human';
+  createdAt: string;
+  id: string;
+  text: string;
 }
 
 export function ChannelDiscussionGroupCards({
   activeGroup,
+  activeGroupFocus,
   activeGroupId,
   aiRoleKeys,
+  draft,
   groups,
+  messages,
   onAddAiRole,
+  onChangeDraft,
   onCreateGroup,
   onGroupChange,
+  onSubmitMessage,
 }: {
   activeGroup: ChannelDiscussionGroup | undefined;
+  activeGroupFocus?: string;
   activeGroupId: string;
   aiRoleKeys: ChannelCanvasRoleAgentKey[];
+  draft: string;
   groups: ChannelDiscussionGroup[];
+  messages: ChannelDiscussionGroupMessage[];
   onAddAiRole: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onChangeDraft: (value: string) => void;
   onCreateGroup: (payload: { focus: string; label: string }) => void;
   onGroupChange: (groupId: string) => void;
+  onSubmitMessage: () => void;
 }) {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -150,6 +169,57 @@ export function ChannelDiscussionGroupCards({
               </span>
             );
           })}
+        </div>
+      </section>
+      <section className="channel-card discussion-group-conversation-card" aria-label="讨论群消息">
+        <div className="channel-card-header compact">
+          <MessageSquareText size={17} aria-hidden="true" />
+          <h3>{activeGroup?.label ?? '默认讨论群'}</h3>
+        </div>
+        {activeGroupFocus ? (
+          <p className="discussion-group-focus-note">{activeGroupFocus}</p>
+        ) : null}
+        <div className="discussion-group-message-list">
+          {messages.length > 0 ? (
+            messages.map((message) => (
+              <article
+                className={`discussion-group-message ${message.authorType === 'ai' ? 'ai' : 'human'}`}
+                key={message.id}
+              >
+                <div className="discussion-group-message-meta">
+                  <strong>{message.authorLabel}</strong>
+                  <span>{new Date(message.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                </div>
+                <p>{message.text}</p>
+              </article>
+            ))
+          ) : (
+            <p className="empty-note">当前讨论群还没有消息，先发一条把主题拉起来。</p>
+          )}
+        </div>
+        <div className="discussion-group-composer">
+          <textarea
+            aria-label="在讨论群中发消息"
+            onChange={(event) => onChangeDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                event.preventDefault();
+                onSubmitMessage();
+              }
+            }}
+            placeholder="围绕当前讨论群发送消息，或 @AI 请求补充证据"
+            rows={3}
+            value={draft}
+          />
+          <button
+            className="primary-action compact-action"
+            disabled={draft.trim().length === 0}
+            onClick={onSubmitMessage}
+            type="button"
+          >
+            发送消息
+            <Send size={14} aria-hidden="true" />
+          </button>
         </div>
       </section>
       {isCreateModalOpen ? (

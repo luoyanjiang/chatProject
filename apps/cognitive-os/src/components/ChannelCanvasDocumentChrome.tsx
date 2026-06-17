@@ -15,6 +15,9 @@ const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
 export function ChannelCanvasDocumentHeader({
   blockCount,
   canvas,
+  creatorLabel,
+  lastEditorLabel,
+  pathSegments,
   showPurpose = true,
   showUpdatedAt = true,
   title,
@@ -23,6 +26,9 @@ export function ChannelCanvasDocumentHeader({
 }: {
   blockCount: number;
   canvas: ChannelCanvas;
+  creatorLabel: string;
+  lastEditorLabel: string;
+  pathSegments: string[];
   showPurpose?: boolean;
   showUpdatedAt?: boolean;
   title: string;
@@ -34,7 +40,13 @@ export function ChannelCanvasDocumentHeader({
   return (
     <header className="slack-canvas-document-header">
       <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
-      {showPurpose ? <span>{channelCanvasPurposeLabel[canvas.purpose]}</span> : null}
+      {showPurpose ? (
+        <div className="slack-canvas-document-breadcrumb" aria-label="文档路径">
+          {(pathSegments.length > 0 ? pathSegments : [channelCanvasPurposeLabel[canvas.purpose]]).map((segment, index) => (
+            <span key={`${segment}-${index}`}>{segment}</span>
+          ))}
+        </div>
+      ) : null}
       <h3 aria-label={title}>
         <input
           aria-label="文档标题"
@@ -46,6 +58,8 @@ export function ChannelCanvasDocumentHeader({
       <div className="slack-canvas-meta">
         <Badge tone={saveTone}>自动保存</Badge>
         <span>{blockCount} 个内容块</span>
+        <span>创建人 {creatorLabel}</span>
+        <span>最后修改 {lastEditorLabel}</span>
         {showUpdatedAt ? <span>更新于 {canvas.updatedAt.slice(0, 10)}</span> : null}
       </div>
     </header>
@@ -55,16 +69,20 @@ export function ChannelCanvasDocumentHeader({
 export function ChannelCanvasDocumentArticle({
   blockCount,
   canvas,
+  creatorLabel,
   children,
-  sourceRefs,
+  lastEditorLabel,
+  pathSegments,
   title,
   onChangeTitle,
   onPaste,
 }: {
   blockCount: number;
   canvas: ChannelCanvas;
+  creatorLabel: string;
   children: ReactNode;
-  sourceRefs: string[];
+  lastEditorLabel: string;
+  pathSegments: string[];
   title: string;
   onChangeTitle: (title: string) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
@@ -74,15 +92,12 @@ export function ChannelCanvasDocumentArticle({
       <ChannelCanvasDocumentHeader
         blockCount={blockCount}
         canvas={canvas}
+        creatorLabel={creatorLabel}
+        lastEditorLabel={lastEditorLabel}
+        pathSegments={pathSegments}
         title={title}
         onChangeTitle={onChangeTitle}
       />
-
-      <div className="artifact-ref-row" aria-label={`${title} 来源`}>
-        {sourceRefs.slice(0, 5).map((ref) => (
-          <span key={ref}>{ref}</span>
-        ))}
-      </div>
 
       {children}
     </article>

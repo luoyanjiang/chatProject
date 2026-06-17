@@ -161,8 +161,15 @@ export function AgentOutputCard({
         <p>{output.content}</p>
       </section>
 
-      <section className="agent-output-card-section" aria-label="Agent 建议动作">
-        <div className="agent-output-section-title">
+      <section
+        className={
+          isCompactPresentation
+            ? 'agent-output-card-section agent-output-actions-section compact'
+            : 'agent-output-card-section agent-output-actions-section'
+        }
+        aria-label="Agent 建议动作"
+      >
+        <div className={isCompactPresentation ? 'agent-output-compact-actions-row' : 'agent-output-section-title'}>
           <CheckCircle2 size={15} aria-hidden="true" />
           <strong>建议动作</strong>
         </div>
@@ -172,16 +179,21 @@ export function AgentOutputCard({
               {compactVisibleActions.map((action) => (
                 <button
                   aria-label={action.status === 'pending_confirmation' ? `确认动作：${action.label}` : `${actionStatusLabels[action.status]}：${action.label}`}
-                  className={action.status === 'pending_confirmation' ? 'secondary-action compact-action' : 'ghost-action compact-action'}
+                  className={
+                    action.status === 'pending_confirmation'
+                      ? 'agent-output-inline-action pending'
+                      : 'agent-output-inline-action resolved'
+                  }
                   disabled={action.status !== 'pending_confirmation'}
                   key={action.id}
                   onClick={() => {
                     onConfirmAction(action.id);
                     setIsActionMenuOpen(false);
                   }}
+                  title={action.description}
                   type="button"
                 >
-                  {action.status === 'pending_confirmation' ? action.label : `${actionStatusLabels[action.status]}：${action.label}`}
+                  <span>{action.status === 'pending_confirmation' ? action.label : actionStatusLabels[action.status]}</span>
                 </button>
               ))}
               {compactOverflowActions.length > 0 && (
@@ -189,8 +201,9 @@ export function AgentOutputCard({
                   <button
                     aria-expanded={isActionMenuOpen}
                     aria-label="查看其他建议动作"
-                    className="ghost-action compact-action"
+                    className="agent-output-inline-action more"
                     onClick={() => setIsActionMenuOpen((current) => !current)}
+                    title="查看其他建议动作"
                     type="button"
                   >
                     <MoreHorizontal size={14} aria-hidden="true" />

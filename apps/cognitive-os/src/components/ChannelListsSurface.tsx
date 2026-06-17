@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -10,6 +11,10 @@ import {
 } from 'react';
 import {
   Columns3,
+  FileSpreadsheet,
+  FolderInput,
+  History,
+  MoreVertical,
   PanelRightOpen,
   Plus,
   Search,
@@ -20,10 +25,23 @@ import {
   X,
 } from 'lucide-react';
 import type { ChannelList, ChannelListItem, ChannelWorkspace } from '../domain/types';
+import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
+import { ChannelListDirectory } from './ChannelListDirectory';
+import { ChannelListDirectoryManagerDialog } from './ChannelListDirectoryManagerDialog';
 import { ChannelListDialogs } from './ChannelListDialogs';
 import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
 import { ChannelListTable } from './ChannelListTable';
-import { ChannelSharingGovernancePanel } from './ChannelSharingGovernancePanel';
+import { ChannelListVersionHistoryDialog } from './ChannelListVersionHistoryDialog';
+import { downloadChannelListExport } from './channelListExportModel';
+import {
+  getChannelListDirectoryEntries,
+  getChannelListDirectoryPath,
+} from './channelListDirectoryModel';
+import {
+  getChannelListVersions,
+  serializeChannelListVersionRef,
+  type ChannelListVersionSnapshot,
+} from './channelListVersionModel';
 import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
@@ -63,13 +81,23 @@ export function ChannelListsSurface({
   onDeleteItem: (itemId: string) => void;
   onFocusListSettled?: (listId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
-  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'fields' | 'title'>>) => void;
+  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => void;
   onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
 }) {
+  const workspaceMembers = useMemo(() => {
+    const members = [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants];
+    return Array.from(new Map(members.map((member) => [member.id, member])).values());
+  }, [workspace.admins, workspace.aiParticipants, workspace.participants]);
+  const workspaceMemberNameById = useMemo(
+    () => new Map(workspaceMembers.map((member) => [member.id, member.name])),
+    [workspaceMembers],
+  );
+  const workspaceActorId = workspace.admins[0]?.id ?? workspace.participants[0]?.id ?? workspace.aiParticipants[0]?.id;
   const initialFocusedListId = focusItemId
     ? workspace.listItems.find((item) => item.id === focusItemId)?.listId
     : focusListId;
   const [activeListId, setActiveListId] = useState<string | null>(initialFocusedListId ?? workspace.lists[0]?.id ?? null);
+  const [openListIds, setOpenListIds] = useState<string[]>(initialFocusedListId ? [initialFocusedListId] : workspace.lists[0] ? [workspace.lists[0].id] : []);
   const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
   const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
   const [deleteColumnCandidate, setDeleteColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
@@ -87,15 +115,29 @@ export function ChannelListsSurface({
   const [listViewFilter, setListViewFilter] = useState<ChannelListViewFilter>('all');
   const [isListSearchOpen, setIsListSearchOpen] = useState(false);
   const [listSearchQuery, setListSearchQuery] = useState('');
+  const [isListLibraryOpen, setIsListLibraryOpen] = useState(false);
   const [isListFilterOpen, setIsListFilterOpen] = useState(false);
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
   const [isListSortOpen, setIsListSortOpen] = useState(false);
   const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
+  const [isListDirectoryOpen, setIsListDirectoryOpen] = useState(true);
+  const [isListDirectoryManagerOpen, setIsListDirectoryManagerOpen] = useState(false);
+  const [isListMoreOpen, setIsListMoreOpen] = useState(false);
   const [listSidePanelMode, setListSidePanelMode] = useState<ListSidePanelMode | null>(null);
+  const [isListVersionHistoryOpen, setIsListVersionHistoryOpen] = useState(false);
+  const [selectedListVersionId, setSelectedListVersionId] = useState<string | undefined>();
   const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
   const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
   const lastFocusedItemIdRef = useRef<string | undefined>(undefined);
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
+  const visibleOpenListIds = (() => {
+    const validListIds = new Set(workspace.lists.map((list) => list.id));
+    const filtered = openListIds.filter((listId) => validListIds.has(listId));
+    if (activeList?.id && !filtered.includes(activeList.id)) {
+      filtered.push(activeList.id);
+    }
+    return filtered.length > 0 ? filtered : (workspace.lists[0] ? [workspace.lists[0].id] : []);
+  })();
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
     const items = itemsByListId.get(item.listId) ?? [];
@@ -179,8 +221,21 @@ export function ChannelListsSurface({
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
   const activeListTitle = activeList?.title.trim() || '未命名表格';
+  const activeListVersions = activeList ? getChannelListVersions(activeList.sourceRefs) : [];
+  const selectedListVersion =
+    activeListVersions.find((version) => version.id === selectedListVersionId) ?? activeListVersions.at(-1);
+  const activeListCreatorLabel = activeList
+    ? workspaceMemberNameById.get(activeList.createdBy) ?? activeList.createdBy
+    : '';
+  const activeListLastEditorLabel = activeList
+    ? workspaceMemberNameById.get(activeList.updatedBy ?? activeList.createdBy) ??
+      activeList.updatedBy ??
+      activeList.createdBy
+    : '';
+  const activeListUpdatedAtLabel = activeList?.updatedAt.slice(0, 10) ?? '';
+  const activeListPathSegments = activeList ? [...getChannelListDirectoryPath(activeList), activeListTitle] : [];
+  const listDirectoryEntries = useMemo(() => getChannelListDirectoryEntries(workspace.lists), [workspace.lists]);
   const isSlackListConfigOpen = listSidePanelMode === 'config';
-  const isSlackListSharingOpen = listSidePanelMode === 'sharing';
   const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
     ? focusItemId
     : (pendingFocusItemId ?? focusItemId);
@@ -205,6 +260,20 @@ export function ChannelListsSurface({
     setActiveColumnMenuFieldId(null);
     setActiveRowMenuItemId(null);
   }, []);
+  const updateListWithActor = useCallback(
+    (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => {
+      if (!workspaceActorId) {
+        onUpdateList(listId, patch);
+        return;
+      }
+
+      onUpdateList(listId, {
+        ...patch,
+        updatedBy: patch.updatedBy ?? workspaceActorId,
+      });
+    },
+    [onUpdateList, workspaceActorId],
+  );
 
   useEffect(() => {
     if (!validTargetFocusListId) {
@@ -254,6 +323,24 @@ export function ChannelListsSurface({
       document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
     };
   }, [activeColumnMenuFieldId, activeRowMenuItemId, closeOpenListMenus]);
+
+  useEffect(() => {
+    if (!isListMoreOpen || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.slack-list-more-shell')) {
+        return;
+      }
+
+      setIsListMoreOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [isListMoreOpen]);
 
   const resetEditColumnState = () => {
     setEditColumnCandidate(undefined);
@@ -315,6 +402,7 @@ export function ChannelListsSurface({
     }
 
     setActiveListId(createdListId);
+    setOpenListIds((current) => (current.includes(createdListId) ? current : [...current, createdListId]));
     setListSearchQuery('');
     setListFieldFilters({});
     setListSort(undefined);
@@ -326,6 +414,9 @@ export function ChannelListsSurface({
   };
   const handleSelectList = (listId: string) => {
     setActiveListId(listId);
+    setOpenListIds((current) => (current.includes(listId) ? current : [...current, listId]));
+    setIsListLibraryOpen(false);
+    setIsListMoreOpen(false);
     setActiveColumnMenuFieldId(null);
     setDeleteColumnCandidate(undefined);
     setActiveRowMenuItemId(null);
@@ -342,8 +433,25 @@ export function ChannelListsSurface({
     setListViewFilter('all');
     setListSidePanelMode(null);
   };
+  const handleCloseList = (listId: string) => {
+    setOpenListIds((current) => {
+      if (current.length <= 1) {
+        return current;
+      }
+
+      const nextOpenListIds = current.filter((id) => id !== listId);
+      if (activeListId === listId) {
+        setActiveListId(nextOpenListIds[nextOpenListIds.length - 1] ?? null);
+      }
+      return nextOpenListIds;
+    });
+  };
+  const handleToggleListLibrary = () => {
+    setIsListLibraryOpen((current) => !current);
+  };
   const handleToggleListViewMenu = () => {
     closeOpenListMenus();
+    setIsListMoreOpen(false);
     setIsListViewMenuOpen((isOpen) => !isOpen);
   };
   const handleSelectListViewFilter = (filter: ChannelListViewFilter) => {
@@ -352,29 +460,135 @@ export function ChannelListsSurface({
   };
   const handleToggleListSearch = () => {
     closeOpenListMenus();
+    setIsListMoreOpen(false);
     setIsListSearchOpen((isOpen) => !isOpen);
   };
   const handleToggleListFilter = () => {
     closeOpenListMenus();
+    setIsListMoreOpen(false);
     setIsListFilterOpen((isOpen) => !isOpen);
   };
   const handleToggleListSort = () => {
     closeOpenListMenus();
+    setIsListMoreOpen(false);
     setIsListSortOpen((isOpen) => !isOpen);
   };
   const handleToggleSlackListConfig = () => {
     closeOpenListMenus();
     setIsColumnFormOpen(false);
+    setIsListMoreOpen(false);
     setListSidePanelMode((current) => (current === 'config' ? null : 'config'));
   };
   const handleToggleSlackListSharing = () => {
     closeOpenListMenus();
     setIsColumnFormOpen(false);
+    setIsListMoreOpen(false);
     setListSidePanelMode((current) => (current === 'sharing' ? null : 'sharing'));
+  };
+  const handleOpenListVersionHistory = () => {
+    setSelectedListVersionId((current) => current ?? activeListVersions.at(-1)?.id);
+    setIsListVersionHistoryOpen(true);
+    setIsListMoreOpen(false);
+  };
+  const handleSaveCurrentListVersion = () => {
+    if (!activeList) {
+      return;
+    }
+
+    const version: ChannelListVersionSnapshot = {
+      createdAt: new Date().toISOString(),
+      fields: activeList.fields,
+      id: `list-version-${activeList.id}-${Date.now()}`,
+      label: `版本 ${activeListVersions.length + 1}`,
+      rows: activeListItems.map((item) => ({
+        fieldValues: item.fieldValues,
+        order: item.order,
+        status: item.status,
+        title: item.title,
+      })),
+      title: activeList.title,
+    };
+    updateListWithActor(activeList.id, {
+      sourceRefs: [...activeList.sourceRefs, serializeChannelListVersionRef(version)],
+    });
+    setSelectedListVersionId(version.id);
+    setIsListVersionHistoryOpen(true);
+    setIsListMoreOpen(false);
+  };
+  const handleRestoreListVersion = (version: ChannelListVersionSnapshot) => {
+    if (!activeList) {
+      return;
+    }
+
+    updateListWithActor(activeList.id, {
+      fields: version.fields,
+      title: version.title,
+    });
+    const existingItems = activeListItems.slice().sort((left, right) => left.order - right.order);
+    version.rows.forEach((row, index) => {
+      const existingItem = existingItems[index];
+      if (!existingItem) {
+        const createdItemId = onCreateItem(activeList.id);
+        if (createdItemId) {
+          onUpdateItem(createdItemId, {
+            fieldValues: row.fieldValues,
+            status: row.status,
+            title: row.title,
+          });
+        }
+        return;
+      }
+
+      onUpdateItem(existingItem.id, {
+        fieldValues: row.fieldValues,
+        status: row.status,
+        title: row.title,
+      });
+    });
+    existingItems.slice(version.rows.length).forEach((item) => onDeleteItem(item.id));
+    setIsListVersionHistoryOpen(false);
+  };
+  const handleExportList = (format: 'xls' | 'xlsx') => {
+    if (!activeList) {
+      return;
+    }
+    downloadChannelListExport(activeList, workspace.listItems, format);
+    setIsListMoreOpen(false);
   };
   const handleOpenSlackListSearch = () => {
     closeOpenListMenus();
+    setIsListMoreOpen(false);
     setIsListSearchOpen(true);
+  };
+  const handleRenameList = (listId: string, title: string) => {
+    updateListWithActor(listId, { title });
+  };
+  const handleRenameDirectorySegment = (path: string[], title: string) => {
+    const nextTitle = title.trim();
+    if (!nextTitle) {
+      return;
+    }
+
+    const prefix = path.join('/');
+    for (const list of workspace.lists) {
+      const currentPath = getChannelListDirectoryPath(list);
+      if (currentPath.slice(0, path.length).join('/') !== prefix) {
+        continue;
+      }
+
+      updateListWithActor(list.id, {
+        directoryPath: [...path.slice(0, -1), nextTitle, ...currentPath.slice(path.length)],
+      });
+    }
+  };
+  const handleMoveListToDirectory = (directoryPath: string[]) => {
+    if (!activeList) {
+      return;
+    }
+
+    updateListWithActor(activeList.id, { directoryPath });
+    setIsListDirectoryManagerOpen(false);
+    setIsListDirectoryOpen(true);
   };
   const handleSetFieldFilter = (fieldId: string, value: string) => {
     setListFieldFilters((current) => ({
@@ -422,7 +636,7 @@ export function ChannelListsSurface({
     }
 
     const field = createChannelListField(label, newColumnType, activeList.fields);
-    onUpdateList(activeList.id, { fields: [...activeList.fields, field] });
+    updateListWithActor(activeList.id, { fields: [...activeList.fields, field] });
     setNewColumnLabel('');
     setNewColumnType('text');
     setColumnFormError(undefined);
@@ -490,7 +704,7 @@ export function ChannelListsSurface({
       return;
     }
 
-    onUpdateList(activeList.id, { fields: activeList.fields.filter((field) => field.id !== fieldId) });
+    updateListWithActor(activeList.id, { fields: activeList.fields.filter((field) => field.id !== fieldId) });
     setActiveColumnMenuFieldId(null);
     setDeleteColumnCandidate(undefined);
   };
@@ -557,7 +771,7 @@ export function ChannelListsSurface({
       return nextField;
     });
 
-    onUpdateList(activeList.id, { fields: nextFields });
+    updateListWithActor(activeList.id, { fields: nextFields });
     resetEditColumnState();
   };
 
@@ -575,94 +789,158 @@ export function ChannelListsSurface({
         <div className="slack-list-page">
           {activeList && (
             <>
-              <ChannelListHeaderToolbar
-                activeList={activeList}
-                activeListFilterCount={activeListFilterCount}
-                activeListItemCount={activeListItems.length}
-                activeListSortLabel={activeListSortLabel}
-                activeListSourceCount={activeListSourceCount}
-                activeListTitle={activeListTitle}
-                activeListViewLabel={activeListViewLabel}
-                filterableFields={filterableFields}
-                isListFilterOpen={isListFilterOpen}
-                isListSearchOpen={isListSearchOpen}
-                isListSortOpen={isListSortOpen}
-                isListViewMenuOpen={isListViewMenuOpen}
-                listFieldFilters={listFieldFilters}
-                listItemCountsById={listItemCountsById}
-                listSearchQuery={listSearchQuery}
-                listSort={listSort}
-                listViewFilter={listViewFilter}
-                lists={workspace.lists}
-                normalizedListSearchQuery={normalizedListSearchQuery}
-                sortableFields={sortableFields}
-                visibleListRowCount={visibleListRows.length}
-                onChangeListSortDirection={handleChangeListSortDirection}
-                onChangeListSortField={handleChangeListSortField}
-                onClearFilters={() => setListFieldFilters({})}
-                onClearSearch={() => setListSearchQuery('')}
-                onClearSort={() => setListSort(undefined)}
-                onCreateList={handleCreateList}
-                onSearchQueryChange={setListSearchQuery}
-                onSelectList={handleSelectList}
-                onSelectListViewFilter={handleSelectListViewFilter}
-                onSetFieldFilter={handleSetFieldFilter}
-                onToggleListFilter={handleToggleListFilter}
-                onToggleListSearch={handleToggleListSearch}
-                onToggleListSort={handleToggleListSort}
-                onToggleListViewMenu={handleToggleListViewMenu}
-                onUpdateTitle={(title) => onUpdateList(activeList.id, { title })}
-              />
-              <section className="slack-list-action-strip" aria-label="Slack 式 List 操作">
-                <div className="slack-list-action-summary">
-                  <TableProperties size={16} aria-hidden="true" />
-                  <div>
-                    <strong>{activeListTitle}</strong>
-                    <span>
-                      {visibleListRows.length} / {activeListItems.length} 行 · {editableFields.length} 个字段 · {activeListViewLabel}
-                    </span>
-                  </div>
-                </div>
-                <div className="slack-list-action-buttons">
-                  <button
-                    aria-expanded={isSlackListSharingOpen}
-                    className={isSlackListSharingOpen ? 'active' : undefined}
-                    onClick={handleToggleSlackListSharing}
-                    type="button"
-                  >
-                    <Share2 size={15} aria-hidden="true" />
-                    共享
-                  </button>
-                  <button
-                    aria-expanded={isSlackListConfigOpen}
-                    className={isSlackListConfigOpen ? 'active' : undefined}
-                    onClick={handleToggleSlackListConfig}
-                    type="button"
-                  >
-                    <PanelRightOpen size={15} aria-hidden="true" />
-                    字段配置
-                  </button>
-                  <button onClick={handleOpenSlackListSearch} type="button">
-                    <Search size={15} aria-hidden="true" />
-                    搜索行
-                  </button>
-                  <button onClick={handleToggleColumnForm} type="button">
-                    <Columns3 size={15} aria-hidden="true" />
-                    添加字段
-                  </button>
-                  <button onClick={handleAddItem} type="button">
-                    <Plus size={15} aria-hidden="true" />
-                    新增行
-                  </button>
-                </div>
-              </section>
+              <div className={`slack-list-workbench${isListDirectoryOpen ? '' : ' directory-collapsed'}`}>
+                {isListDirectoryOpen ? (
+                  <ChannelListDirectory
+                    activeListId={activeList.id}
+                    lists={workspace.lists}
+                    onRenameDirectorySegment={handleRenameDirectorySegment}
+                    onRenameList={handleRenameList}
+                    onSelectList={handleSelectList}
+                  />
+                ) : null}
+                <div className="slack-list-main-column">
+                  <ChannelListHeaderToolbar
+                    activeList={activeList}
+                    activeListCreatorLabel={activeListCreatorLabel}
+                    activeListFilterCount={activeListFilterCount}
+                    activeListItemCount={activeListItems.length}
+                    activeListLastEditorLabel={activeListLastEditorLabel}
+                    activeListPathSegments={activeListPathSegments}
+                    activeListSortLabel={activeListSortLabel}
+                    activeListSourceCount={activeListSourceCount}
+                    activeListTitle={activeListTitle}
+                    activeListUpdatedAtLabel={activeListUpdatedAtLabel}
+                    activeListViewLabel={activeListViewLabel}
+                    availableLists={workspace.lists.filter((list) => !visibleOpenListIds.includes(list.id))}
+                    filterableFields={filterableFields}
+                    isListLibraryOpen={isListLibraryOpen}
+                    isListFilterOpen={isListFilterOpen}
+                    isListSearchOpen={isListSearchOpen}
+                    isListSortOpen={isListSortOpen}
+                    isListViewMenuOpen={isListViewMenuOpen}
+                    listFieldFilters={listFieldFilters}
+                    listItemCountsById={listItemCountsById}
+                    listSearchQuery={listSearchQuery}
+                    listSort={listSort}
+                    listViewFilter={listViewFilter}
+                    openLists={visibleOpenListIds
+                      .map((listId) => workspace.lists.find((list) => list.id === listId))
+                      .filter((list): list is ChannelList => Boolean(list))}
+                    normalizedListSearchQuery={normalizedListSearchQuery}
+                    sortableFields={sortableFields}
+                    visibleListRowCount={visibleListRows.length}
+                    onChangeListSortDirection={handleChangeListSortDirection}
+                    onChangeListSortField={handleChangeListSortField}
+                    onClearFilters={() => setListFieldFilters({})}
+                    onClearSearch={() => setListSearchQuery('')}
+                    onClearSort={() => setListSort(undefined)}
+                    onCloseList={handleCloseList}
+                    onCreateList={handleCreateList}
+                    onOpenList={handleSelectList}
+                    onSearchQueryChange={setListSearchQuery}
+                    onSelectList={handleSelectList}
+                    onSelectListViewFilter={handleSelectListViewFilter}
+                    onSetFieldFilter={handleSetFieldFilter}
+                    onToggleListLibrary={handleToggleListLibrary}
+                    onToggleListFilter={handleToggleListFilter}
+                    onToggleListSearch={handleToggleListSearch}
+                    onToggleListSort={handleToggleListSort}
+                    onToggleListViewMenu={handleToggleListViewMenu}
+                    onUpdateTitle={(title) => updateListWithActor(activeList.id, { title })}
+                  />
+                  <section className="slack-list-action-strip" aria-label="Slack 式 List 操作">
+                    <div className="slack-list-action-summary">
+                      <TableProperties size={16} aria-hidden="true" />
+                      <div>
+                        <strong>{activeListTitle}</strong>
+                        <span>
+                          {visibleListRows.length} / {activeListItems.length} 行 · {editableFields.length} 个字段 · {activeListViewLabel}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="slack-list-action-buttons">
+                      <button
+                        aria-expanded={isSlackListConfigOpen}
+                        className={isSlackListConfigOpen ? 'active' : undefined}
+                        onClick={handleToggleSlackListConfig}
+                        type="button"
+                      >
+                        <PanelRightOpen size={15} aria-hidden="true" />
+                        字段配置
+                      </button>
+                      <button onClick={handleOpenSlackListSearch} type="button">
+                        <Search size={15} aria-hidden="true" />
+                        搜索行
+                      </button>
+                      <button onClick={() => setIsListDirectoryOpen((current) => !current)} type="button">
+                        <FolderInput size={15} aria-hidden="true" />
+                        打开目录
+                      </button>
+                      <button onClick={handleToggleColumnForm} type="button">
+                        <Columns3 size={15} aria-hidden="true" />
+                        添加字段
+                      </button>
+                      <button onClick={handleAddItem} type="button">
+                        <Plus size={15} aria-hidden="true" />
+                        新增行
+                      </button>
+                      <span className="slack-canvas-action-shell slack-list-more-shell">
+                        <button
+                          aria-expanded={isListMoreOpen}
+                          aria-label="List 更多操作"
+                          className={isListMoreOpen ? 'slack-list-icon-button active' : 'slack-list-icon-button'}
+                          onClick={() => setIsListMoreOpen((current) => !current)}
+                          type="button"
+                        >
+                          <MoreVertical size={15} aria-hidden="true" />
+                        </button>
+                        {isListMoreOpen ? (
+                          <div className="slack-list-column-menu slack-canvas-document-menu" aria-label="List 更多操作菜单" role="menu">
+                            <button onClick={() => handleExportList('xlsx')} role="menuitem" type="button">
+                              <FileSpreadsheet size={14} aria-hidden="true" />
+                              导出为 XLSX
+                            </button>
+                            <button onClick={() => handleExportList('xls')} role="menuitem" type="button">
+                              <FileSpreadsheet size={14} aria-hidden="true" />
+                              导出为 XLS
+                            </button>
+                            <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
+                            <button onClick={handleSaveCurrentListVersion} role="menuitem" type="button">
+                              <History size={14} aria-hidden="true" />
+                              保存当前版本
+                            </button>
+                            <button onClick={handleOpenListVersionHistory} role="menuitem" type="button">
+                              <History size={14} aria-hidden="true" />
+                              版本历史
+                            </button>
+                            <button onClick={handleToggleSlackListSharing} role="menuitem" type="button">
+                              <Share2 size={14} aria-hidden="true" />
+                              权限设置
+                            </button>
+                            <button
+                              onClick={() => {
+                                setIsListDirectoryManagerOpen(true);
+                                setIsListMoreOpen(false);
+                              }}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <FolderInput size={14} aria-hidden="true" />
+                              整理目录
+                            </button>
+                          </div>
+                        ) : null}
+                      </span>
+                    </div>
+                  </section>
 
-              <div
-                className={`slack-list-editing-area${listSidePanelMode ? ' with-slack-config' : ''}`}
-                role="region"
-                aria-label="List 编辑区"
-              >
-                <ChannelListTable
+                  <div
+                    className={`slack-list-editing-area${listSidePanelMode ? ' with-slack-config' : ''}`}
+                    role="region"
+                    aria-label="List 编辑区"
+                  >
+                    <ChannelListTable
                   activeColumnMenuFieldId={activeColumnMenuFieldId}
                   activeRowMenuItemId={activeRowMenuItemId}
                   columnFormError={columnFormError}
@@ -691,124 +969,134 @@ export function ChannelListsSurface({
                   onToggleRowMenu={handleToggleRowMenu}
                   onUpdateItem={onUpdateItem}
                 />
-                {listSidePanelMode ? (
-                  <aside
-                    className="slack-list-config-panel"
-                    aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}
-                  >
-                    <div className="slack-list-side-panel-tabs" role="tablist" aria-label="List 辅助栏模式">
-                      <button
-                        aria-selected={listSidePanelMode === 'config'}
-                        className={listSidePanelMode === 'config' ? 'active' : undefined}
-                        onClick={() => setListSidePanelMode('config')}
-                        role="tab"
-                        type="button"
+                    {listSidePanelMode ? (
+                      <aside
+                        className="slack-list-config-panel"
+                        aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}
                       >
-                        配置
-                      </button>
-                      <button
-                        aria-selected={listSidePanelMode === 'sharing'}
-                        className={listSidePanelMode === 'sharing' ? 'active' : undefined}
-                        onClick={() => setListSidePanelMode('sharing')}
-                        role="tab"
-                        type="button"
-                      >
-                        共享
-                      </button>
-                    </div>
-                    {listSidePanelMode === 'config' ? (
-                      <>
-                        <div className="slack-list-config-header">
-                          <div>
-                            <span>List 设置</span>
-                            <strong>{activeListTitle}</strong>
-                          </div>
-                          <button aria-label="关闭 List 配置" onClick={() => setListSidePanelMode(null)} type="button">
-                            <X size={15} aria-hidden="true" />
+                        <div className="slack-list-side-panel-tabs" role="tablist" aria-label="List 辅助栏模式">
+                          <button
+                            aria-selected={listSidePanelMode === 'config'}
+                            className={listSidePanelMode === 'config' ? 'active' : undefined}
+                            onClick={() => setListSidePanelMode('config')}
+                            role="tab"
+                            type="button"
+                          >
+                            配置
+                          </button>
+                          <button
+                            aria-selected={listSidePanelMode === 'sharing'}
+                            className={listSidePanelMode === 'sharing' ? 'active' : undefined}
+                            onClick={() => setListSidePanelMode('sharing')}
+                            role="tab"
+                            type="button"
+                          >
+                            权限
                           </button>
                         </div>
-                        <div className="slack-list-config-stats" aria-label="List 当前状态">
-                          <span>{visibleListRows.length} 可见行</span>
-                          <span>{activeListFilterCount} 个筛选</span>
-                          <span>{activeListSortLabel ?? '未排序'}</span>
-                        </div>
-                        <div className="slack-list-config-section">
-                          <div className="slack-list-config-section-title">
-                            <Settings2 size={14} aria-hidden="true" />
-                            <span>字段</span>
-                          </div>
-                          <div className="slack-list-config-field-list">
-                            {activeList.fields.map((field) => {
-                              const isPrimaryField = field.id === primaryField?.id;
-                              return (
-                                <div className="slack-list-config-field" key={field.id}>
-                                  <div>
-                                    <strong>{field.label}</strong>
-                                    <span>
-                                      {field.type}
-                                      {isPrimaryField ? ' · 主字段' : ''}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <button onClick={() => openEditColumnDialog(field)} type="button">
-                                      编辑
-                                    </button>
-                                    <button
-                                      disabled={isPrimaryField}
-                                      onClick={() => handleRequestDeleteColumn(field)}
-                                      type="button"
-                                    >
-                                      删除
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="slack-list-config-section">
-                          <div className="slack-list-config-section-title">
-                            <SlidersHorizontal size={14} aria-hidden="true" />
-                            <span>视图</span>
-                          </div>
-                          <div className="slack-list-config-actions">
-                            <button onClick={handleOpenSlackListSearch} type="button">
-                              打开搜索
-                            </button>
-                            <button onClick={handleToggleListFilter} type="button">
-                              设置筛选
-                            </button>
-                            <button onClick={handleToggleListSort} type="button">
-                              设置排序
-                            </button>
-                            <button onClick={handleAddItem} type="button">
-                              添加项目
-                            </button>
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="slack-list-config-header">
-                          <div>
-                            <span>List 共享</span>
-                            <strong>{activeListTitle}</strong>
-                          </div>
-                          <button aria-label="关闭 List 共享" onClick={() => setListSidePanelMode(null)} type="button">
-                            <X size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                        <ChannelSharingGovernancePanel
-                          artifactTitle={activeListTitle}
-                          channel={workspace.channel}
-                          kind="list"
-                          sourceCount={activeListSourceCount}
-                        />
-                      </>
-                    )}
-                  </aside>
-                ) : null}
-                <ChannelListDialogs
+                        {listSidePanelMode === 'config' ? (
+                          <>
+                            <div className="slack-list-config-header">
+                              <div>
+                                <span>List 设置</span>
+                                <strong>{activeListTitle}</strong>
+                              </div>
+                              <button aria-label="关闭 List 配置" onClick={() => setListSidePanelMode(null)} type="button">
+                                <X size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                            <div className="slack-list-config-stats" aria-label="List 当前状态">
+                              <span>{visibleListRows.length} 可见行</span>
+                              <span>{activeListFilterCount} 个筛选</span>
+                              <span>{activeListSortLabel ?? '未排序'}</span>
+                            </div>
+                            <div className="slack-list-config-section">
+                              <div className="slack-list-config-section-title">
+                                <Settings2 size={14} aria-hidden="true" />
+                                <span>字段</span>
+                              </div>
+                              <div className="slack-list-config-field-list">
+                                {activeList.fields.map((field) => {
+                                  const isPrimaryField = field.id === primaryField?.id;
+                                  return (
+                                    <div className="slack-list-config-field" key={field.id}>
+                                      <div>
+                                        <strong>{field.label}</strong>
+                                        <span>
+                                          {field.type}
+                                          {isPrimaryField ? ' · 主字段' : ''}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <button onClick={() => openEditColumnDialog(field)} type="button">
+                                          编辑
+                                        </button>
+                                        <button
+                                          disabled={isPrimaryField}
+                                          onClick={() => handleRequestDeleteColumn(field)}
+                                          type="button"
+                                        >
+                                          删除
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            <div className="slack-list-config-section">
+                              <div className="slack-list-config-section-title">
+                                <SlidersHorizontal size={14} aria-hidden="true" />
+                                <span>视图</span>
+                              </div>
+                              <div className="slack-list-config-actions">
+                                <button onClick={handleOpenSlackListSearch} type="button">
+                                  打开搜索
+                                </button>
+                                <button onClick={handleToggleListFilter} type="button">
+                                  设置筛选
+                                </button>
+                                <button onClick={handleToggleListSort} type="button">
+                                  设置排序
+                                </button>
+                                <button onClick={handleAddItem} type="button">
+                                  添加项目
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="slack-list-config-header">
+                              <div>
+                                <span>List 权限</span>
+                                <strong>{activeListTitle}</strong>
+                              </div>
+                              <button aria-label="关闭 List 权限" onClick={() => setListSidePanelMode(null)} type="button">
+                                <X size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                            <ChannelArtifactPermissionsPanel
+                              artifactTitle={activeListTitle}
+                              channel={workspace.channel}
+                              kind="list"
+                              members={workspaceMembers}
+                              onChangePermissions={(permissions) => updateListWithActor(activeList.id, { permissions })}
+                              permissions={
+                                activeList.permissions ?? {
+                                  allowExport: true,
+                                  editorMemberIds: [activeList.createdBy],
+                                  viewerMemberIds: [],
+                                  visibility: 'channel_members',
+                                }
+                              }
+                              sourceCount={activeListSourceCount}
+                            />
+                          </>
+                        )}
+                      </aside>
+                    ) : null}
+                    <ChannelListDialogs
                   deleteColumnCandidate={deleteColumnCandidate}
                   deleteItemCandidate={deleteItemCandidate}
                   editColumnCandidate={editColumnCandidate}
@@ -832,11 +1120,34 @@ export function ChannelListsSurface({
                   onEditColumnTypeChange={handleEditColumnTypeChange}
                   onSaveEditedColumn={handleSaveEditedColumn}
                 />
+                  </div>
+                </div>
               </div>
             </>
           )}
         </div>
       )}
+      {isListVersionHistoryOpen && activeList ? (
+        <ChannelListVersionHistoryDialog
+          activeListTitle={activeListTitle}
+          currentRowCount={activeListItems.length}
+          selectedVersion={selectedListVersion}
+          versions={activeListVersions}
+          onClose={() => setIsListVersionHistoryOpen(false)}
+          onRestoreVersion={handleRestoreListVersion}
+          onSaveCurrentVersion={handleSaveCurrentListVersion}
+          onSelectVersion={setSelectedListVersionId}
+        />
+      ) : null}
+      {isListDirectoryManagerOpen && activeList ? (
+        <ChannelListDirectoryManagerDialog
+          activeListTitle={activeListTitle}
+          currentPath={getChannelListDirectoryPath(activeList)}
+          directoryEntries={listDirectoryEntries}
+          onClose={() => setIsListDirectoryManagerOpen(false)}
+          onMoveList={handleMoveListToDirectory}
+        />
+      ) : null}
     </section>
   );
 }

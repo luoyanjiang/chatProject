@@ -207,7 +207,6 @@ function App() {
 
     return listId;
   };
-
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
     if (aiEventPanelContext.primarySmartLink) {

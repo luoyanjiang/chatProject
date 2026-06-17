@@ -195,9 +195,10 @@ describe('App Slack parity channel interactions', () => {
     expect(container.querySelector('.context-strip')).toBeNull();
     expect(container.querySelector('.topbar')?.classList.contains('channel-compact')).toBe(true);
 
+    const channelHeading = await screen.findByRole('heading', { name: 'B2C业务' });
     const channelNavigation = await screen.findByLabelText('频道工作区导航');
+    expect(channelHeading.compareDocumentPosition(channelNavigation) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(channelNavigation.classList.contains('compact')).toBe(true);
-    expect(await screen.findByRole('heading', { name: 'B2C业务' })).toBeTruthy();
     const huddleButton = screen.getByRole('button', { name: '开始在 B2C业务 中抱团' });
     expect(huddleButton.textContent).toBe('抱团');
     await userEvent.click(screen.getByRole('button', { name: '更多频道操作' }));

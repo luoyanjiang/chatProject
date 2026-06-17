@@ -19,6 +19,7 @@ import {
   ExternalLink,
   FileText,
   Folder,
+  FolderPlus,
   Image as ImageIcon,
   Italic,
   Link,
@@ -37,13 +38,18 @@ import {
   Smile,
   Table2,
   Underline,
+  Upload,
   Video,
   Workflow,
   X,
   type LucideIcon,
 } from 'lucide-react';
 
-import { ChannelDiscussionGroupCards, type ChannelDiscussionGroup } from './ChannelDiscussionGroupCards';
+import {
+  ChannelDiscussionGroupCards,
+  type ChannelDiscussionGroup,
+  type ChannelDiscussionGroupMessage,
+} from './ChannelDiscussionGroupCards';
 import { ChannelContextPanel } from './ChannelContextPanel';
 import {
   ChannelHeaderPanel,
@@ -133,6 +139,43 @@ const fileToChannelMessageAttachmentInput = (file: File, index: number): Channel
   };
 };
 
+const fileToDataUrl = (file: File, index: number) =>
+  new Promise<string>((resolve) => {
+    if (typeof FileReader === 'undefined') {
+      resolve(`data:${file.type || 'application/octet-stream'};filename=${encodeURIComponent(file.name || `file-${index}`)}`);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      resolve(typeof reader.result === 'string' ? reader.result : '');
+    });
+    reader.addEventListener('error', () => {
+      resolve(`data:${file.type || 'application/octet-stream'};filename=${encodeURIComponent(file.name || `file-${index}`)}`);
+    });
+    reader.readAsDataURL(file);
+  });
+
+const defaultChannelFolders: ChannelFolderRecord[] = [
+  {
+    detail: '频道文档、Lists 与长期资料',
+    id: 'folder-channel-documents',
+    title: '频道资料',
+  },
+  {
+    detail: '上传文件与外部链接',
+    id: 'folder-channel-links',
+    title: '文件与链接',
+  },
+];
+
+let channelUiSequence = 0;
+
+const createChannelUiId = (prefix: string) => {
+  channelUiSequence += 1;
+  return `${prefix}-${channelUiSequence.toString(36)}`;
+};
+
 const formatSlackDirectoryFileSize = (size: number) => {
   if (size < 1024) {
     return `${size} B`;
@@ -208,7 +251,7 @@ type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | 
 
 type SlackDetailTabKey = 'about' | 'members' | 'tabs' | 'integrations' | 'settings';
 
-type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
+type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list';
 
 type SlackFilesPanelMode = 'filters' | 'detail' | null;
 
@@ -217,13 +260,21 @@ type ChannelSidePanelMode = 'overview' | 'groups' | 'people' | 'pins' | 'context
 type SlackFileDirectoryItem = {
   actionLabel: string;
   detail: string;
+  folderId?: string;
   id: string;
   kind: SlackFileDirectoryKind;
   owner?: string;
   sourceLabel: string;
+  sourceUrl?: string;
   targetId?: string;
   title: string;
   updatedAt?: string;
+};
+
+type ChannelFolderRecord = {
+  detail: string;
+  id: string;
+  title: string;
 };
 
 const slackFileDirectoryKindLabels: Record<SlackFileDirectoryKind | 'all', string> = {
@@ -232,7 +283,6 @@ const slackFileDirectoryKindLabels: Record<SlackFileDirectoryKind | 'all', strin
   shared_post: '链接',
   document: '文档',
   list: 'Lists',
-  folder: '文件夹',
 };
 
 const slackDetailTabs: Array<{ icon: LucideIcon; id: SlackDetailTabKey; label: string }> = [
@@ -367,6 +417,7 @@ export function ChannelsView({
   signalLinkedChannelMessageIds,
   channelNotificationKeywords = [],
   channelNotificationLevel = 'all',
+  channelMemberDirectory = [],
   currentActorId,
   contextSignals,
   contextSnapshots,
@@ -465,6 +516,7 @@ export function ChannelsView({
   signalLinkedChannelMessageIds: Set<string>;
   channelNotificationKeywords?: string[];
   channelNotificationLevel?: ChannelNotificationLevel;
+  channelMemberDirectory?: ChannelMember[];
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
   contextSnapshots: ContextSnapshotProjection[];
@@ -609,26 +661,24 @@ export function ChannelsView({
   const [slackFilesKindFilter, setSlackFilesKindFilter] = useState<SlackFileDirectoryKind | 'all'>('all');
   const [slackFilesPanelMode, setSlackFilesPanelMode] = useState<SlackFilesPanelMode>(null);
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
+  const [selectedSlackFolderId, setSelectedSlackFolderId] = useState<string>('all');
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
+  const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
+  const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
+  const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
+  const [isSlackLinkModalOpen, setIsSlackLinkModalOpen] = useState(false);
+  const [slackLinkTitleDraft, setSlackLinkTitleDraft] = useState('');
+  const [slackLinkUrlDraft, setSlackLinkUrlDraft] = useState('');
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
   const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
   const [discussionSidePanelMode, setDiscussionSidePanelMode] = useState<ChannelSidePanelMode>('groups');
   const [auxiliarySidePanelMode, setAuxiliarySidePanelMode] = useState<ChannelSidePanelMode>('overview');
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
-  const [folderDraftName, setFolderDraftName] = useState('频道资料');
-  const [channelFolders, setChannelFolders] = useState([
-    {
-      detail: '频道文档、说明和长期上下文',
-      id: 'folder-channel-documents',
-      title: '频道文档',
-    },
-    {
-      detail: '消息附件、链接和来源引用',
-      id: 'folder-channel-sources',
-      title: '附件与来源',
-    },
-  ]);
+  const [channelFoldersByChannel, setChannelFoldersByChannel] = useState<Record<string, ChannelFolderRecord[]>>({});
+  const [customSlackFileItemsByChannel, setCustomSlackFileItemsByChannel] = useState<
+    Record<string, SlackFileDirectoryItem[]>
+  >({});
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [pendingAttachments, setPendingAttachments] = useState<ChannelMessageAttachmentInput[]>([]);
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
@@ -647,6 +697,12 @@ export function ChannelsView({
   const [threadSummaryRootMessageId, setThreadSummaryRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
+  const [discussionGroupMessagesByChannel, setDiscussionGroupMessagesByChannel] = useState<
+    Record<string, Record<string, ChannelDiscussionGroupMessage[]>>
+  >({});
+  const [discussionGroupDraftsByChannel, setDiscussionGroupDraftsByChannel] = useState<
+    Record<string, Record<string, string>>
+  >({});
   const [discussionGroupAiRoleKeysByChannel, setDiscussionGroupAiRoleKeysByChannel] = useState<
     Record<string, ChannelCanvasRoleAgentKey[]>
   >({});
@@ -659,6 +715,8 @@ export function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
   const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
+  const channelFolders = channelFoldersByChannel[workspace.channel.id] ?? defaultChannelFolders;
+  const customSlackFileItems = customSlackFileItemsByChannel[workspace.channel.id] ?? [];
   const discussionGroupAiRoleKeys = discussionGroupAiRoleKeysByChannel[workspace.channel.id] ?? [];
   const customDiscussionGroups = customDiscussionGroupsByChannel[workspace.channel.id] ?? [];
   const slackDetailMembers = useMemo(
@@ -674,14 +732,92 @@ export function ChannelsView({
     [workspace.admins, workspace.aiParticipants, workspace.participants],
   );
   const channelMembersById = new Map(slackDetailMembers.map((member) => [member.id, member]));
+  const discussionGroupFocusById = new Map<string, string>([
+    ['budget-narrative', '围绕预算审批阻塞、价值叙事和 ROI 论据沉淀可复用说法。'],
+    ['customer-samples', '沉淀客户样本、典型场景和可复述的客户证据。'],
+    ['roi-materials', '集中整理 ROI 证明链、反证材料和预算会需要的补充数据。'],
+    ...customDiscussionGroups.map(
+      (group) => [group.id, group.focus ?? `围绕 ${group.label} 聚合上下文。`] as const,
+    ),
+  ]);
+  const discussionGroupSeedMessagesById = useMemo<Record<string, ChannelDiscussionGroupMessage[]>>(
+    () => ({
+      'budget-narrative': workspace.messages
+        .filter((message) => /预算|审批|champion/i.test(message.content))
+        .slice(0, 3)
+        .map((message) => ({
+          authorLabel: message.authorName,
+          authorType: message.authorKind === 'human' ? 'human' : 'ai',
+          createdAt: message.createdAt,
+          id: `discussion-seed-${message.id}`,
+          text: message.content,
+        })),
+      'customer-samples': workspace.messages
+        .filter((message) => message.content.includes('客户'))
+        .slice(0, 3)
+        .map((message) => ({
+          authorLabel: message.authorName,
+          authorType: message.authorKind === 'human' ? 'human' : 'ai',
+          createdAt: message.createdAt,
+          id: `discussion-seed-${message.id}`,
+          text: message.content,
+        })),
+      'roi-materials': workspace.messages
+        .filter((message) => /roi/i.test(message.content))
+        .slice(0, 3)
+        .map((message) => ({
+          authorLabel: message.authorName,
+          authorType: message.authorKind === 'human' ? 'human' : 'ai',
+          createdAt: message.createdAt,
+          id: `discussion-seed-${message.id}`,
+          text: message.content,
+        })),
+    }),
+    [workspace.messages],
+  );
+  const localDiscussionGroupMessages = discussionGroupMessagesByChannel[workspace.channel.id] ?? {};
+  const discussionGroupDrafts = discussionGroupDraftsByChannel[workspace.channel.id] ?? {};
   const baseDiscussionGroups = [
-    { id: 'budget-narrative', label: '预算审批叙事', count: workspace.discussions.length + 1 },
-    { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
-    { id: 'roi-materials', label: 'ROI材料', count: workspace.messages.filter((message) => /roi/i.test(message.content)).length },
+    {
+      id: 'budget-narrative',
+      label: '预算审批叙事',
+      focus: discussionGroupFocusById.get('budget-narrative'),
+      count:
+        (discussionGroupSeedMessagesById['budget-narrative']?.length ?? 0) +
+        (localDiscussionGroupMessages['budget-narrative']?.length ?? 0),
+    },
+    {
+      id: 'customer-samples',
+      label: '客户样本',
+      focus: discussionGroupFocusById.get('customer-samples'),
+      count:
+        (discussionGroupSeedMessagesById['customer-samples']?.length ?? 0) +
+        (localDiscussionGroupMessages['customer-samples']?.length ?? 0),
+    },
+    {
+      id: 'roi-materials',
+      label: 'ROI材料',
+      focus: discussionGroupFocusById.get('roi-materials'),
+      count:
+        (discussionGroupSeedMessagesById['roi-materials']?.length ?? 0) +
+        (localDiscussionGroupMessages['roi-materials']?.length ?? 0),
+    },
   ];
-  const channelDiscussionGroups = [...baseDiscussionGroups, ...customDiscussionGroups];
+  const channelDiscussionGroups = [...baseDiscussionGroups, ...customDiscussionGroups].map((group) => ({
+    ...group,
+    count:
+      group.count ||
+      (discussionGroupSeedMessagesById[group.id]?.length ?? 0) + (localDiscussionGroupMessages[group.id]?.length ?? 0),
+  }));
   const activeDiscussionGroup =
     channelDiscussionGroups.find((group) => group.id === activeDiscussionGroupId) ?? channelDiscussionGroups[0];
+  const activeDiscussionGroupMessages = activeDiscussionGroup
+    ? [
+        ...(discussionGroupSeedMessagesById[activeDiscussionGroup.id] ?? []),
+        ...(localDiscussionGroupMessages[activeDiscussionGroup.id] ?? []),
+      ]
+    : [];
+  const activeDiscussionGroupDraft = activeDiscussionGroup ? discussionGroupDrafts[activeDiscussionGroup.id] ?? '' : '';
   const availableSidePanelModes = activeTab === 'discussion' ? discussionSidePanelModes : nonDiscussionSidePanelModes;
   const activeSidePanelMode = activeTab === 'discussion' ? discussionSidePanelMode : auxiliarySidePanelMode;
   const composerMentionOptions = useMemo(
@@ -751,10 +887,12 @@ export function ChannelsView({
       (message.attachments ?? []).map((attachment) => ({
         actionLabel: '打开附件来源',
         detail: `${attachment.mimeType} · ${formatSlackDirectoryFileSize(attachment.size)}`,
+        folderId: 'folder-channel-links',
         id: `attachment-${message.id}-${attachment.id}`,
         kind: 'attachment' as const,
         owner: attachment.uploaderName,
         sourceLabel: `消息 · ${message.authorName}`,
+        sourceUrl: attachment.url,
         targetId: message.id,
         title: attachment.name,
         updatedAt: attachment.createdAt,
@@ -765,10 +903,12 @@ export function ChannelsView({
       .map((message) => ({
         actionLabel: '打开分享来源',
         detail: message.sharedPost?.url ?? message.content,
+        folderId: 'folder-channel-links',
         id: `shared-post-${message.id}`,
         kind: 'shared_post' as const,
         owner: message.authorName,
         sourceLabel: message.sharedPost?.sourceLabel ?? '分享链接',
+        sourceUrl: message.sharedPost?.url,
         targetId: message.id,
         title: message.sharedPost?.title ?? '共享帖子',
         updatedAt: message.createdAt,
@@ -776,6 +916,7 @@ export function ChannelsView({
     ...activeCanvases.map((canvas) => ({
       actionLabel: '打开文档',
       detail: `${workspace.canvasBlocks.filter((block) => block.canvasId === canvas.id).length} 个内容块`,
+      folderId: 'folder-channel-documents',
       id: `document-${canvas.id}`,
       kind: 'document' as const,
       owner: channelMembersById.get(canvas.createdBy)?.name ?? canvas.createdBy,
@@ -787,6 +928,7 @@ export function ChannelsView({
     ...activeLists.map((list) => ({
       actionLabel: '打开 List',
       detail: `${list.fields.length} 个字段 · ${workspace.listItems.filter((item) => item.listId === list.id).length} 个条目`,
+      folderId: 'folder-channel-documents',
       id: `list-${list.id}`,
       kind: 'list' as const,
       owner: channelMembersById.get(list.createdBy)?.name ?? list.createdBy,
@@ -795,15 +937,7 @@ export function ChannelsView({
       title: list.title.trim() || '未命名表格',
       updatedAt: list.updatedAt,
     })),
-    ...channelFolders.map((folder) => ({
-      actionLabel: '查看文件夹',
-      detail: folder.detail,
-      id: `folder-${folder.id}`,
-      kind: 'folder' as const,
-      sourceLabel: '频道文件夹',
-      targetId: folder.id,
-      title: folder.title,
-    })),
+    ...customSlackFileItems,
   ];
   const slackFileDirectoryCounts = slackFileDirectoryItems.reduce<Record<SlackFileDirectoryKind | 'all', number>>(
     (counts, item) => ({
@@ -811,18 +945,27 @@ export function ChannelsView({
       all: counts.all + 1,
       [item.kind]: counts[item.kind] + 1,
     }),
-    { all: 0, attachment: 0, shared_post: 0, document: 0, list: 0, folder: 0 },
+    { all: 0, attachment: 0, shared_post: 0, document: 0, list: 0 },
   );
+  const effectiveSelectedSlackFolderId =
+    selectedSlackFolderId !== 'all' && !channelFolders.some((folder) => folder.id === selectedSlackFolderId)
+      ? channelFolders[0]?.id ?? 'all'
+      : selectedSlackFolderId;
+  const isSlackFilesPanelVisible = isSlackFilesOpen || activeToolDraft === 'folder';
+  const isSlackFilesWorkspaceFocus = isSlackFilesPanelVisible && activeTab === 'discussion';
+  const isSlackFolderScopeActive = activeToolDraft === 'folder' || effectiveSelectedSlackFolderId !== 'all';
   const filteredSlackFileDirectoryItems = slackFileDirectoryItems.filter((item) => {
     const normalizedQuery = slackFilesQuery.trim().toLowerCase();
     const matchesKind = slackFilesKindFilter === 'all' || item.kind === slackFilesKindFilter;
+    const matchesFolder =
+      effectiveSelectedSlackFolderId === 'all' || item.folderId === effectiveSelectedSlackFolderId;
     const matchesQuery =
       !normalizedQuery ||
       `${item.title} ${item.detail} ${item.sourceLabel} ${item.owner ?? ''}`
         .toLowerCase()
         .includes(normalizedQuery);
 
-    return matchesKind && matchesQuery;
+    return matchesKind && matchesFolder && matchesQuery;
   });
   const selectedSlackFileDirectoryItem =
     filteredSlackFileDirectoryItems.find((item) => item.id === selectedSlackFileId) ??
@@ -1129,6 +1272,12 @@ export function ChannelsView({
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
+  const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
+  const openSlackFilesPanel = useCallback((scope: 'all' | 'folder' = 'all') => {
+    setIsSlackFilesOpen(true);
+    setSlackFilesPanelMode(null);
+    setSelectedSlackFolderId(scope === 'folder' ? channelFolders[0]?.id ?? 'all' : 'all');
+  }, [channelFolders]);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -1142,10 +1291,12 @@ export function ChannelsView({
       };
     });
   };
-  const handleCreateDiscussionGroup = ({ label }: { focus: string; label: string }) => {
+  const handleCreateDiscussionGroup = ({ focus, label }: { focus: string; label: string }) => {
+    const groupId = `discussion-group-${Date.now().toString(36)}`;
     const nextGroup: ChannelDiscussionGroup = {
       count: 0,
-      id: `discussion-group-${Date.now().toString(36)}`,
+      focus,
+      id: groupId,
       label,
     };
 
@@ -1153,27 +1304,194 @@ export function ChannelsView({
       ...current,
       [workspace.channel.id]: [...(current[workspace.channel.id] ?? []), nextGroup],
     }));
-    setActiveDiscussionGroupId(nextGroup.id);
+    setDiscussionGroupMessagesByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: {
+        ...(current[workspace.channel.id] ?? {}),
+        [groupId]: [
+          {
+            authorLabel: '通用 AI',
+            authorType: 'ai',
+            createdAt: new Date().toISOString(),
+            id: `discussion-group-ai-${groupId}`,
+            text: `我会围绕“${label}”帮你收敛证据、拆分问题并整理下一步动作。`,
+          },
+        ],
+      },
+    }));
+    setActiveDiscussionGroupId(groupId);
+  };
+  const handleChangeDiscussionGroupDraft = (value: string) => {
+    if (!activeDiscussionGroup) {
+      return;
+    }
+
+    setDiscussionGroupDraftsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: {
+        ...(current[workspace.channel.id] ?? {}),
+        [activeDiscussionGroup.id]: value,
+      },
+    }));
+  };
+  const handleSubmitDiscussionGroupMessage = () => {
+    if (!activeDiscussionGroup) {
+      return;
+    }
+
+    const draft = activeDiscussionGroupDraft.trim();
+    if (!draft) {
+      return;
+    }
+
+    const createdAt = new Date().toISOString();
+    const nextMessages: ChannelDiscussionGroupMessage[] = [
+      {
+        authorLabel: currentActorLabel,
+        authorType: 'human',
+        createdAt,
+        id: createChannelUiId('discussion-group-message'),
+        text: draft,
+      },
+    ];
+    if (/@ai/i.test(draft)) {
+      nextMessages.push({
+        authorLabel: '通用 AI',
+        authorType: 'ai',
+        createdAt,
+        id: createChannelUiId('discussion-group-ai-reply'),
+        text: `收到。我会按“${activeDiscussionGroup.label}”补充可验证证据和下一步建议。`,
+      });
+    }
+
+    setDiscussionGroupMessagesByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: {
+        ...(current[workspace.channel.id] ?? {}),
+        [activeDiscussionGroup.id]: [...(current[workspace.channel.id]?.[activeDiscussionGroup.id] ?? []), ...nextMessages],
+      },
+    }));
+    setDiscussionGroupDraftsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: {
+        ...(current[workspace.channel.id] ?? {}),
+        [activeDiscussionGroup.id]: '',
+      },
+    }));
   };
   const handleListFocusListSettled = (listId: string) => {
     setLocalPendingListFocusListId((current) => (current === listId ? undefined : current));
     onListFocusListSettled?.(listId);
   };
-  const handleCreateFolderFromDraft = () => {
-    const title = folderDraftName.trim();
+  const handleCreateCanvasFromToolbar = () => {
+    const canvasId = onCreateCanvas();
+    if (canvasId) {
+      onOpenCanvasArtifact(canvasId);
+    }
+
+    return canvasId;
+  };
+  const handleCreateListFromToolbar = () => {
+    const listId = onCreateList({ preserveActiveTab: true });
+    if (listId) {
+      setLocalPendingListFocusListId(listId);
+    }
+
+    return listId;
+  };
+  const handleCreateSlackFolder = () => {
+    const title = slackFolderNameDraft.trim();
     if (!title) {
       return;
     }
 
-    setChannelFolders((current) => [
-      {
-        detail: `${activeCanvases.length} 个文档，${activeLists.length} 个 List 可归档`,
-        id: `folder-${Date.now().toString(36)}`,
-        title,
-      },
+    const folderId = `folder-${Date.now().toString(36)}`;
+    setChannelFoldersByChannel((current) => ({
       ...current,
-    ]);
-    setFolderDraftName('');
+      [workspace.channel.id]: [
+        ...(current[workspace.channel.id] ?? defaultChannelFolders),
+        {
+          detail: slackFolderDetailDraft.trim() || '频道内整理文件和链接',
+          id: folderId,
+          title,
+        },
+      ],
+    }));
+    setSelectedSlackFolderId(folderId);
+    setSlackFolderNameDraft('项目资料');
+    setSlackFolderDetailDraft('');
+    setIsSlackFolderCreateOpen(false);
+    setSlackFilesStatus(`已创建文件夹：${title}`);
+  };
+  const handleAddSlackLinkToFolder = () => {
+    if (effectiveSelectedSlackFolderId === 'all') {
+      return;
+    }
+
+    const title = slackLinkTitleDraft.trim() || slackLinkUrlDraft.trim();
+    const url = slackLinkUrlDraft.trim();
+    if (!title || !url) {
+      return;
+    }
+
+    const createdAt = new Date().toISOString();
+    const nextItem: SlackFileDirectoryItem = {
+      actionLabel: '打开链接',
+      detail: url,
+      folderId: effectiveSelectedSlackFolderId,
+      id: createChannelUiId('folder-link'),
+      kind: 'shared_post',
+      owner: currentActorLabel,
+      sourceLabel:
+        channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.title ?? '频道文件夹',
+      sourceUrl: url,
+      title,
+      updatedAt: createdAt,
+    };
+    setCustomSlackFileItemsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: [
+        ...(current[workspace.channel.id] ?? []),
+        nextItem,
+      ],
+    }));
+    setSlackFilesKindFilter('shared_post');
+    setSelectedSlackFileId(nextItem.id);
+    setSlackFilesPanelMode('detail');
+    setSlackLinkTitleDraft('');
+    setSlackLinkUrlDraft('');
+    setIsSlackLinkModalOpen(false);
+    setSlackFilesStatus(`已添加链接：${title}`);
+  };
+  const handleAddFilesToFolder = async (files: FileList | null) => {
+    if (!files || effectiveSelectedSlackFolderId === 'all') {
+      return;
+    }
+
+    const nextItems = await Promise.all(
+      Array.from(files).map(async (file, index) => ({
+        actionLabel: '下载文件',
+        detail: `${file.type || 'application/octet-stream'} · ${formatSlackDirectoryFileSize(file.size)}`,
+        folderId: effectiveSelectedSlackFolderId,
+        id: `${createChannelUiId('folder-file')}-${file.name.replace(/[^a-zA-Z0-9_-]/g, '-')}-${file.lastModified || index}`,
+        kind: 'attachment' as const,
+        owner: currentActorLabel,
+        sourceLabel:
+          channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.title ?? '频道文件夹',
+        sourceUrl: await fileToDataUrl(file, index),
+        title: file.name,
+        updatedAt: new Date().toISOString(),
+      })),
+    );
+
+    setCustomSlackFileItemsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: [...(current[workspace.channel.id] ?? []), ...nextItems],
+    }));
+    setSlackFilesKindFilter('attachment');
+    setSelectedSlackFileId(nextItems[0]?.id);
+    setSlackFilesPanelMode('detail');
+    setSlackFilesStatus(`已上传 ${nextItems.length} 个文件到当前文件夹。`);
   };
   const handleOpenSlackFileDirectoryItem = (item: SlackFileDirectoryItem) => {
     setSelectedSlackFileId(item.id);
@@ -1197,6 +1515,23 @@ export function ChannelsView({
         behavior: 'smooth',
       });
       setSlackFilesStatus(`已定位来源：${item.sourceLabel}`);
+      return;
+    }
+
+    if (item.kind === 'shared_post' && item.sourceUrl) {
+      window.open?.(item.sourceUrl, '_blank', 'noopener,noreferrer');
+      setSlackFilesStatus(`已打开链接：${item.title}`);
+      return;
+    }
+
+    if (item.kind === 'attachment' && item.sourceUrl) {
+      const downloadLink = document.createElement('a');
+      downloadLink.href = item.sourceUrl;
+      downloadLink.download = item.title;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      setSlackFilesStatus(`已下载文件：${item.title}`);
       return;
     }
 
@@ -1637,23 +1972,11 @@ export function ChannelsView({
       className={isToolFullscreenTab ? 'channel-workspace-shell tool-fullscreen' : 'channel-workspace-shell'}
       aria-label={`${channelDisplayName} 频道工作区`}
     >
-      {showTabbar && (
-        <ChannelWorkspaceTabs
-          activeTab={activeTab}
-          activeLifecycleStage={activeLifecycleStage}
-          smartLinks={workspace.smartLinks}
-          workspace={workspace}
-          onCreateCanvas={onCreateCanvas}
-          onCreateList={onCreateList}
-          onOpenToolDraft={onOpenToolDraft}
-          onSelectTab={onSelectTab}
-        />
-      )}
-
-      <div
+        <div
         className={[
           'channel-workspace',
           isToolFullscreenTab ? 'tool-fullscreen' : undefined,
+          isSlackFilesWorkspaceFocus ? 'files-focus' : undefined,
           isSlackDetailPanelOpen && !isToolFullscreenTab ? 'with-slack-detail' : undefined,
         ]
           .filter(Boolean)
@@ -1662,13 +1985,14 @@ export function ChannelsView({
       <div className="channel-main">
         <ChannelHeaderPanel
           channelDisplayName={channelDisplayName}
+          memberDirectory={channelMemberDirectory}
           workspace={workspace}
           onAddAiRole={onAddAiRole}
           onCreateHuddleNote={onCreateHuddleNote}
           onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
           onOpenFilesDirectory={() => {
             onSelectTab('discussion');
-            setIsSlackFilesOpen(true);
+            openSlackFilesPanel('all');
           }}
           onOpenNotifications={() => setIsNotificationMenuOpen(true)}
           onInviteMember={onInviteMember}
@@ -1685,58 +2009,91 @@ export function ChannelsView({
             ))}
           </section>
 
-          {!isToolFullscreenTab && (
-            <section className="channel-slack-actions" aria-label="Slack 式频道操作">
-              <button onClick={() => setIsChannelSearchOpen(true)} type="button">
-                <Search size={15} aria-hidden="true" />
-                搜索频道
-              </button>
-              <button
-                className={activeSidePanelMode === 'context' ? 'active' : undefined}
-                onClick={() => handleSelectSidePanelMode('context')}
-                title={channelRightPanelEntries[0]?.description}
-                type="button"
-              >
-                <SlidersHorizontal size={15} aria-hidden="true" />
-                {channelRightPanelEntries[0]?.label ?? '频道上下文'}
-              </button>
-              <button
-                className={isSlackFilesOpen ? 'active' : undefined}
-                onClick={() => {
-                  setIsSlackFilesOpen((current) => {
-                    const nextOpen = !current;
-                    if (nextOpen) {
-                      setSlackFilesPanelMode(null);
-                    }
-                    return nextOpen;
-                  });
-                }}
-                type="button"
-              >
-                <Folder size={15} aria-hidden="true" />
-                文件目录
-              </button>
-              <button
-                className={isSlackDetailPanelOpen ? 'active' : undefined}
-                onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
-                type="button"
-              >
-                <FileText size={15} aria-hidden="true" />
-                {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
-              </button>
-              <button
-                className={isNotificationMenuOpen ? 'active' : undefined}
-                onClick={() => setIsNotificationMenuOpen((current) => !current)}
-                type="button"
-              >
-                <Bell size={15} aria-hidden="true" />
-                通知提醒
-              </button>
-              <button aria-label="打开工作流程构建器" onClick={() => onOpenToolDraft?.('workflow')} type="button">
-                <Workflow size={15} aria-hidden="true" />
-                工作流
-              </button>
-            </section>
+          {(showTabbar || !isToolFullscreenTab) && (
+            <div className="channel-toolbar-row">
+              {showTabbar && (
+                <ChannelWorkspaceTabs
+                  activeTab={activeTab}
+                  activeLifecycleStage={activeLifecycleStage}
+                  embedded
+                  smartLinks={workspace.smartLinks}
+                  workspace={workspace}
+                  onCreateCanvas={handleCreateCanvasFromToolbar}
+                  onCreateList={handleCreateListFromToolbar}
+                  onOpenToolDraft={onOpenToolDraft}
+                  onSelectTab={onSelectTab}
+                />
+              )}
+
+              {!isToolFullscreenTab && (
+                <section className="channel-slack-actions" aria-label="Slack 式频道操作">
+                  <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+                    <Search size={15} aria-hidden="true" />
+                    搜索频道
+                  </button>
+                  <button
+                    className={activeSidePanelMode === 'context' ? 'active' : undefined}
+                    onClick={() => handleSelectSidePanelMode('context')}
+                    title={channelRightPanelEntries[0]?.description}
+                    type="button"
+                  >
+                    <SlidersHorizontal size={15} aria-hidden="true" />
+                    {channelRightPanelEntries[0]?.label ?? '频道上下文'}
+                  </button>
+                  <button
+                    aria-label="打开频道文件夹"
+                    className={isSlackFolderScopeActive ? 'active' : undefined}
+                    onClick={() => {
+                      onOpenToolDraft?.('folder');
+                      openSlackFilesPanel('folder');
+                    }}
+                    type="button"
+                  >
+                    <Folder size={15} aria-hidden="true" />
+                    文件夹
+                  </button>
+                  <button
+                    className={isSlackFilesOpen ? 'active' : undefined}
+                    onClick={() => {
+                      if (isSlackFilesOpen && effectiveSelectedSlackFolderId === 'all') {
+                        setIsSlackFilesOpen(false);
+                        return;
+                      }
+
+                      openSlackFilesPanel('all');
+                    }}
+                    type="button"
+                  >
+                    <Folder size={15} aria-hidden="true" />
+                    文件目录
+                  </button>
+                  <button
+                    className={isSlackDetailPanelOpen ? 'active' : undefined}
+                    onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
+                    type="button"
+                  >
+                    <FileText size={15} aria-hidden="true" />
+                    {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
+                  </button>
+                  <button
+                    className={isNotificationMenuOpen ? 'active' : undefined}
+                    onClick={() => setIsNotificationMenuOpen((current) => !current)}
+                    type="button"
+                  >
+                    <Bell size={15} aria-hidden="true" />
+                    通知提醒
+                  </button>
+                  <button
+                    aria-label="打开工作流程构建器"
+                    onClick={() => onOpenToolDraft?.('workflow')}
+                    type="button"
+                  >
+                    <Workflow size={15} aria-hidden="true" />
+                    工作流
+                  </button>
+                </section>
+              )}
+            </div>
           )}
         </div>
 
@@ -1774,17 +2131,23 @@ export function ChannelsView({
           />
         ) : (
           <>
-            {isSlackFilesOpen && (
+            {isSlackFilesPanelVisible && (
               <section className="channel-files-directory-panel" aria-label="Slack 式文件目录">
                 <div className="channel-files-directory-header">
                   <div>
-                    <span>频道资料</span>
-                    <h3>文件目录</h3>
+                    <span>Files & links</span>
+                    <h3>文件与链接</h3>
                   </div>
                   <button
                     aria-label="关闭文件目录"
                     className="icon-button"
-                    onClick={() => setIsSlackFilesOpen(false)}
+                    onClick={() => {
+                      setIsSlackFilesOpen(false);
+                      setSelectedSlackFolderId('all');
+                      if (activeToolDraft === 'folder') {
+                        onCloseToolDraft?.();
+                      }
+                    }}
                     type="button"
                   >
                     <X size={15} aria-hidden="true" />
@@ -1796,11 +2159,48 @@ export function ChannelsView({
                     <input
                       aria-label="搜索频道文件"
                       onChange={(event) => setSlackFilesQuery(event.target.value)}
-                      placeholder="搜索附件、链接、文档、List 或文件夹"
+                      placeholder="搜索文件、链接、文档或 List"
                       value={slackFilesQuery}
                     />
                   </label>
                   <div aria-label="文件目录场景" className="channel-files-directory-tools" role="group">
+                    <button onClick={() => setIsSlackFolderCreateOpen(true)} type="button">
+                      <FolderPlus size={15} aria-hidden="true" />
+                      新建文件夹
+                    </button>
+                    <label
+                      className={effectiveSelectedSlackFolderId === 'all' ? 'disabled-file-action' : undefined}
+                      title={
+                        effectiveSelectedSlackFolderId === 'all' ? '先打开一个文件夹，再上传文件。' : '上传文件到当前文件夹'
+                      }
+                    >
+                      <Upload size={15} aria-hidden="true" />
+                      上传文件
+                      <input
+                        aria-label="上传文件到当前文件夹"
+                        disabled={effectiveSelectedSlackFolderId === 'all'}
+                        hidden
+                        multiple
+                        onChange={(event) => {
+                          void handleAddFilesToFolder(event.target.files);
+                          event.target.value = '';
+                        }}
+                        type="file"
+                      />
+                    </label>
+                    <button
+                      disabled={effectiveSelectedSlackFolderId === 'all'}
+                      onClick={() => setIsSlackLinkModalOpen(true)}
+                      title={
+                        effectiveSelectedSlackFolderId === 'all'
+                          ? '先打开一个文件夹，再添加链接。'
+                          : '添加链接到当前文件夹'
+                      }
+                      type="button"
+                    >
+                      <Link size={15} aria-hidden="true" />
+                      添加链接
+                    </button>
                     <button
                       className={slackFilesPanelMode === 'filters' ? 'active' : undefined}
                       onClick={() =>
@@ -1822,9 +2222,49 @@ export function ChannelsView({
                     </button>
                   </div>
                 </div>
+                <div className="channel-files-directory-folders" aria-label="文件夹列表" role="tablist">
+                  <button
+                    aria-selected={effectiveSelectedSlackFolderId === 'all'}
+                    className={effectiveSelectedSlackFolderId === 'all' ? 'active' : undefined}
+                    onClick={() => setSelectedSlackFolderId('all')}
+                    role="tab"
+                    type="button"
+                  >
+                    <span>全部</span>
+                    <strong>{slackFileDirectoryCounts.all}</strong>
+                  </button>
+                  {channelFolders.map((folder) => {
+                    const folderCount = slackFileDirectoryItems.filter((item) => item.folderId === folder.id).length;
+                    return (
+                      <button
+                        aria-selected={effectiveSelectedSlackFolderId === folder.id}
+                        className={effectiveSelectedSlackFolderId === folder.id ? 'active' : undefined}
+                        key={folder.id}
+                        onClick={() => setSelectedSlackFolderId(folder.id)}
+                        role="tab"
+                        type="button"
+                      >
+                        <span>{folder.title}</span>
+                        <strong>{folderCount}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="channel-files-directory-folder-context">
+                  <strong>
+                    {effectiveSelectedSlackFolderId === 'all'
+                      ? '全部文件与链接'
+                      : channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.title ?? '当前文件夹'}
+                  </strong>
+                  <small>
+                    {effectiveSelectedSlackFolderId === 'all'
+                      ? '聚合查看当前频道的文档、Lists、文件和外部链接。'
+                      : channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.detail ?? '当前文件夹内容'}
+                  </small>
+                </div>
                 {slackFilesPanelMode === 'filters' && (
                   <div aria-label="文件类型筛选" className="channel-files-directory-filters" role="group">
-                    {(['all', 'attachment', 'shared_post', 'document', 'list', 'folder'] as Array<
+                    {(['all', 'attachment', 'shared_post', 'document', 'list'] as Array<
                       SlackFileDirectoryKind | 'all'
                     >).map((kind) => (
                       <button
@@ -1864,9 +2304,7 @@ export function ChannelsView({
                               <FileText size={17} />
                             ) : item.kind === 'list' ? (
                               <Table2 size={17} />
-                            ) : (
-                              <Folder size={17} />
-                            )}
+                            ) : null}
                           </span>
                           <strong>{item.title}</strong>
                           <small>{item.detail}</small>
@@ -1927,54 +2365,116 @@ export function ChannelsView({
                 )}
               </section>
             )}
-
-            {activeToolDraft === 'folder' && (
-              <section className="channel-tool-draft-panel" aria-label="频道文件夹草稿">
-                <div className="channel-tool-draft-heading">
-                  <div>
-                    <span>添加到此频道</span>
-                    <h3>频道文件夹</h3>
-                  </div>
-                  {onCloseToolDraft && (
+            {isSlackFolderCreateOpen ? (
+              <div className="channel-side-panel-modal-backdrop" role="presentation">
+                <form
+                  aria-label="新建文件夹"
+                  aria-modal="true"
+                  className="channel-side-panel-modal"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleCreateSlackFolder();
+                  }}
+                  role="dialog"
+                >
+                  <div className="channel-side-panel-modal-header">
+                    <div>
+                      <span>频道资料</span>
+                      <h2>新建文件夹</h2>
+                    </div>
                     <button
-                      aria-label="关闭频道文件夹草稿"
-                      className="icon-button"
-                      onClick={onCloseToolDraft}
+                      aria-label="关闭 新建文件夹"
+                      className="channel-side-panel-modal-close"
+                      onClick={() => setIsSlackFolderCreateOpen(false)}
                       type="button"
                     >
                       <X size={15} aria-hidden="true" />
                     </button>
-                  )}
-                </div>
-                <div className="channel-tool-draft-body">
-                  <label className="channel-tool-draft-field">
+                  </div>
+                  <label className="invite-field">
                     <span>文件夹名称</span>
                     <input
                       aria-label="文件夹名称"
-                      onChange={(event) => setFolderDraftName(event.target.value)}
+                      onChange={(event) => setSlackFolderNameDraft(event.target.value)}
                       placeholder="例如：预算材料"
-                      value={folderDraftName}
+                      value={slackFolderNameDraft}
                     />
                   </label>
-                  <button
-                    className="primary-action"
-                    disabled={!folderDraftName.trim()}
-                    onClick={handleCreateFolderFromDraft}
-                    type="button"
-                  >
-                    创建文件夹
-                  </button>
-                </div>
-                <div className="channel-tool-folder-list" aria-label="频道文件夹列表">
-                  {channelFolders.map((folder) => (
-                    <article key={folder.id}>
-                      <strong>{folder.title}</strong>
-                      <small>{folder.detail}</small>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
+                  <label className="invite-field">
+                    <span>说明</span>
+                    <input
+                      aria-label="文件夹说明"
+                      onChange={(event) => setSlackFolderDetailDraft(event.target.value)}
+                      placeholder="例如：预算委员会沟通资料与 ROI 证明链"
+                      value={slackFolderDetailDraft}
+                    />
+                  </label>
+                  <div className="package-actions">
+                    <button className="primary-action" disabled={!slackFolderNameDraft.trim()} type="submit">
+                      创建文件夹
+                    </button>
+                    <button className="ghost-action" onClick={() => setIsSlackFolderCreateOpen(false)} type="button">
+                      取消
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : null}
+            {isSlackLinkModalOpen ? (
+              <div className="channel-side-panel-modal-backdrop" role="presentation">
+                <form
+                  aria-label="添加链接到文件夹"
+                  aria-modal="true"
+                  className="channel-side-panel-modal"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    handleAddSlackLinkToFolder();
+                  }}
+                  role="dialog"
+                >
+                  <div className="channel-side-panel-modal-header">
+                    <div>
+                      <span>当前文件夹</span>
+                      <h2>添加链接</h2>
+                    </div>
+                    <button
+                      aria-label="关闭 添加链接到文件夹"
+                      className="channel-side-panel-modal-close"
+                      onClick={() => setIsSlackLinkModalOpen(false)}
+                      type="button"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <label className="invite-field">
+                    <span>显示名称</span>
+                    <input
+                      aria-label="链接显示名称"
+                      onChange={(event) => setSlackLinkTitleDraft(event.target.value)}
+                      placeholder="例如：预算委员会 ROI 佐证"
+                      value={slackLinkTitleDraft}
+                    />
+                  </label>
+                  <label className="invite-field">
+                    <span>URL</span>
+                    <input
+                      aria-label="链接地址"
+                      onChange={(event) => setSlackLinkUrlDraft(event.target.value)}
+                      placeholder="https://example.com/roi"
+                      value={slackLinkUrlDraft}
+                    />
+                  </label>
+                  <div className="package-actions">
+                    <button className="primary-action" disabled={!slackLinkUrlDraft.trim()} type="submit">
+                      添加链接
+                    </button>
+                    <button className="ghost-action" onClick={() => setIsSlackLinkModalOpen(false)} type="button">
+                      取消
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : null}
 
             <div className="message-stream im-stream">
               {channelStreamMessages.map((message) => {
@@ -2854,7 +3354,7 @@ export function ChannelsView({
         )}
       </div>
 
-      {!isToolFullscreenTab && (
+      {!isToolFullscreenTab && !isSlackFilesWorkspaceFocus && (
         <aside className="channel-context" aria-label="频道上下文">
           <div className="channel-side-panel-tabs" role="toolbar" aria-label="频道侧栏模式">
             {availableSidePanelModes.map((mode) => (
@@ -2873,12 +3373,17 @@ export function ChannelsView({
             {activeSidePanelMode === 'groups' && activeTab === 'discussion' ? (
               <ChannelDiscussionGroupCards
                 activeGroup={activeDiscussionGroup}
+                activeGroupFocus={activeDiscussionGroup?.focus ?? discussionGroupFocusById.get(activeDiscussionGroup?.id ?? '')}
                 activeGroupId={activeDiscussionGroupId}
                 aiRoleKeys={discussionGroupAiRoleKeys}
+                draft={activeDiscussionGroupDraft}
                 groups={channelDiscussionGroups}
+                messages={activeDiscussionGroupMessages}
                 onAddAiRole={handleAddDiscussionGroupAiRole}
+                onChangeDraft={handleChangeDiscussionGroupDraft}
                 onCreateGroup={handleCreateDiscussionGroup}
                 onGroupChange={setActiveDiscussionGroupId}
+                onSubmitMessage={handleSubmitDiscussionGroupMessage}
               />
             ) : null}
             {activeSidePanelMode === 'people' && activeTab === 'discussion' ? (

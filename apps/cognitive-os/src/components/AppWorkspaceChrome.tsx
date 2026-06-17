@@ -88,7 +88,7 @@ export function AppWorkspaceChrome({
         workspaceHistoryEntries={workspaceHistoryEntries}
         workspaceHistoryIndex={workspaceHistoryIndex}
       />
-      {shouldShowChannelTabs && (
+      {shouldShowChannelTabs && activeView !== 'channels' && (
         <ChannelWorkspaceTabs
           activeTab={activeChannelTab}
           activeLifecycleStage={activeChannelLifecycleStage}

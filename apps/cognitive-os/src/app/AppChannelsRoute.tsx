@@ -409,6 +409,7 @@ export function AppChannelsRoute({
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
       channelNotificationKeywords={channelNotificationKeywords}
       channelNotificationLevel={channelNotificationLevel}
+      channelMemberDirectory={snapshotState.channelMemberRows}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
@@ -492,7 +493,7 @@ export function AppChannelsRoute({
         setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));
       }}
       onThreadFocusSettled={onThreadFocusSettled}
-      showTabbar={false}
+      showTabbar
     />
   );
 }

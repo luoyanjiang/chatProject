@@ -167,6 +167,29 @@ const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boo
 
 const normalizeIdPart = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
+const createDefaultArtifactPermissions = (actorId: string) => ({
+  allowExport: true,
+  editorMemberIds: [actorId],
+  viewerMemberIds: [],
+  visibility: 'channel_members' as const,
+});
+
+const defaultCanvasDirectoryPathByPurpose: Record<ChannelCanvas['purpose'], string[]> = {
+  custom: ['频道文档', '草稿'],
+  idea_validation: ['频道文档', '验证档案'],
+  opportunity_discovery: ['频道文档', '机会发现'],
+  post_launch_review: ['频道文档', '复盘记录'],
+  project_handoff: ['频道文档', '项目交接'],
+};
+
+const defaultListDirectoryPathByKind: Record<ChannelList['kind'], string[]> = {
+  custom: ['频道清单', '草稿'],
+  decision_tracker: ['频道清单', '决策记录'],
+  experiment_tracker: ['频道清单', '实验跟踪'],
+  risk_tracker: ['频道清单', '风险跟踪'],
+  signal_tracker: ['频道清单', '信号跟踪'],
+};
+
 const truncateTitle = (value: string, maxLength = 32) => {
   const trimmed = value.trim();
   if (trimmed.length <= maxLength) {
@@ -206,10 +229,13 @@ const baseCanvas = ({
   channelId,
   createdAt: now,
   createdBy: actorId,
+  directoryPath: defaultCanvasDirectoryPathByPurpose[purpose],
+  permissions: createDefaultArtifactPermissions(actorId),
   purpose,
   sourceRefs,
   status: 'active',
   title,
+  updatedBy: actorId,
   updatedAt: now,
 });
 
@@ -265,11 +291,14 @@ const list = ({
   channelId,
   createdAt: now,
   createdBy: actorId,
+  directoryPath: defaultListDirectoryPathByKind[kind],
   fields,
   kind,
+  permissions: createDefaultArtifactPermissions(actorId),
   sourceRefs,
   status: 'active',
   title,
+  updatedBy: actorId,
   updatedAt: now,
 });
 
@@ -426,15 +455,18 @@ export function createManualChannelList({
     channelId,
     createdAt: now,
     createdBy: actorId,
+    directoryPath: defaultListDirectoryPathByKind.custom,
     fields: [
       { id: 'name', label: '名称', type: 'text', required: true },
       { id: 'owner', label: '负责人', type: 'user' },
       { id: 'status', label: '状态', type: 'status', options: ['todo', 'doing', 'done', 'blocked'] },
     ],
     kind: 'custom',
+    permissions: createDefaultArtifactPermissions(actorId),
     sourceRefs: [`channel:${channelId}`, 'manual:list-created'],
     status: 'active',
     title: '未命名表格',
+    updatedBy: actorId,
     updatedAt: now,
   };
 }
@@ -494,10 +526,13 @@ export function createManualChannelCanvas({
     channelId,
     createdAt: now,
     createdBy: actorId,
+    directoryPath: defaultCanvasDirectoryPathByPurpose.custom,
+    permissions: createDefaultArtifactPermissions(actorId),
     purpose: 'custom',
     sourceRefs,
     status: 'active',
     title: '未命名文档',
+    updatedBy: actorId,
     updatedAt: now,
   };
   const firstBlock: ChannelCanvasBlock = {
@@ -569,6 +604,8 @@ export function copyChannelCanvas({
     id: nextCanvasId,
     createdAt: now,
     createdBy: actorId,
+    directoryPath: sourceCanvas.directoryPath,
+    permissions: sourceCanvas.permissions,
     sourceRefs: uniqueStrings([
       ...sourceCanvas.sourceRefs,
       `channel:${channelId}`,
@@ -577,6 +614,7 @@ export function copyChannelCanvas({
     ]),
     status: 'active',
     title: `${formatTitle(sourceCanvas.title)} 副本`,
+    updatedBy: actorId,
     updatedAt: now,
   };
   const copiedBlocks = blocks

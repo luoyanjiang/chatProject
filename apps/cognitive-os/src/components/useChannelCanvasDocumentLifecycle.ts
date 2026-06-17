@@ -8,6 +8,7 @@ import {
 } from './channelCanvasVersionModel';
 import {
   downloadChannelCanvasDocument,
+  type ChannelCanvasSemanticExportOptions,
   type ChannelCanvasExportFormat,
 } from './channelCanvasExportModel';
 import type { ChannelCanvasBlockPatch, ChannelCanvasPatch } from './channelWorkArtifactTypes';
@@ -16,6 +17,7 @@ type UseChannelCanvasDocumentLifecycleOptions = {
   activeCanvas?: ChannelCanvas;
   activeCanvasBlocks: ChannelCanvasBlock[];
   canvases: ChannelCanvas[];
+  exportOptions?: ChannelCanvasSemanticExportOptions;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateCanvas: () => string | undefined;
   onCopyCanvas: (canvasId: string) => string | undefined;
@@ -31,6 +33,7 @@ export function useChannelCanvasDocumentLifecycle({
   activeCanvas,
   activeCanvasBlocks,
   canvases,
+  exportOptions,
   onCreateBlock,
   onCreateCanvas,
   onCopyCanvas,
@@ -101,7 +104,7 @@ export function useChannelCanvasDocumentLifecycle({
       return;
     }
 
-    downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format);
+    void downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format, exportOptions);
     setIsDocumentMenuOpen(false);
   };
 

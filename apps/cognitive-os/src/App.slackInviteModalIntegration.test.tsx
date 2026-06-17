@@ -42,9 +42,10 @@ describe('App Slack invite modal integration', () => {
     expect(inviteDialog.getAttribute('aria-modal')).toBe('true');
     expect(inviteDialog.closest('.channel-header-invite-modal-backdrop')).toBeTruthy();
 
-    await userEvent.type(within(inviteDialog).getByRole('textbox', { name: '成员姓名' }), '运营负责人');
+    await userEvent.type(within(inviteDialog).getByRole('textbox', { name: '成员姓名' }), '增长');
+    await userEvent.click(await within(inviteDialog).findByRole('button', { name: '选择 增长负责人' }));
     await userEvent.clear(within(inviteDialog).getByRole('textbox', { name: '协作角色' }));
-    await userEvent.type(within(inviteDialog).getByRole('textbox', { name: '协作角色' }), '运营协同');
+    await userEvent.type(within(inviteDialog).getByRole('textbox', { name: '协作角色' }), '增长协同');
     await userEvent.click(within(inviteDialog).getByRole('button', { name: /发送邀请/ }));
 
     expect(screen.queryByRole('dialog', { name: '邀请成员' })).toBeNull();
@@ -56,7 +57,7 @@ describe('App Slack invite modal integration', () => {
       throw new Error('participant panel not found.');
     }
 
-    expect(await within(participantPanel).findByText('运营负责人')).toBeTruthy();
-    expect(within(participantPanel).getByText('运营协同 · 待确认')).toBeTruthy();
+    expect(await within(participantPanel).findByText('增长负责人')).toBeTruthy();
+    expect(within(participantPanel).getByText('增长协同 · 待确认')).toBeTruthy();
   }, 10000);
 });

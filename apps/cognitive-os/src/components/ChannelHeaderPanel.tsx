@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   Bell,
   Bot,
@@ -12,13 +12,15 @@ import {
   MonitorUp,
   MoreHorizontal,
   Phone,
+  Search,
+  UserCheck,
   UserPlus,
   Video,
   X,
 } from 'lucide-react';
 
 import { Badge } from './commonUi';
-import type { Channel, ChannelWorkspace } from '../domain/types';
+import type { Channel, ChannelMember, ChannelWorkspace } from '../domain/types';
 import type { ChannelToolKey } from '../domain/workspaceNavigation';
 
 export interface ChannelInviteRequest {
@@ -34,6 +36,7 @@ export interface ChannelAiRoleRequest {
 
 export function ChannelHeaderPanel({
   channelDisplayName,
+  memberDirectory = [],
   workspace,
   onAddAiRole,
   onCreateHuddleNote,
@@ -44,6 +47,7 @@ export function ChannelHeaderPanel({
   onSelectChannelTool,
 }: {
   channelDisplayName: string;
+  memberDirectory?: ChannelMember[];
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateHuddleNote?: () => string | undefined;
@@ -67,6 +71,7 @@ export function ChannelHeaderPanel({
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('协作成员');
   const [inviteError, setInviteError] = useState<string | undefined>();
+  const [selectedInviteCandidateId, setSelectedInviteCandidateId] = useState<string | undefined>();
   const [isInviteSubmitting, setIsInviteSubmitting] = useState(false);
   const [aiName, setAiName] = useState('');
   const [aiRole, setAiRole] = useState('研究员');
@@ -78,6 +83,38 @@ export function ChannelHeaderPanel({
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
   const huddleDeviceLabel = 'MacBook Pro 麦克风 / 扬声器（系统默认）';
+  const currentHumanMemberNames = useMemo(
+    () =>
+      new Set(
+        [...workspace.admins, ...workspace.participants]
+          .filter((member) => member.kind === 'human')
+          .map((member) => member.name),
+      ),
+    [workspace.admins, workspace.participants],
+  );
+  const inviteCandidates = useMemo(() => {
+    const candidatesByName = new Map<string, ChannelMember>();
+
+    for (const member of memberDirectory) {
+      if (member.kind !== 'human' || currentHumanMemberNames.has(member.name) || candidatesByName.has(member.name)) {
+        continue;
+      }
+
+      candidatesByName.set(member.name, member);
+    }
+
+    return Array.from(candidatesByName.values()).sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN'));
+  }, [currentHumanMemberNames, memberDirectory]);
+  const normalizedInviteQuery = inviteName.trim().toLowerCase();
+  const visibleInviteCandidates = inviteCandidates
+    .filter((member) => {
+      if (!normalizedInviteQuery) {
+        return true;
+      }
+
+      return `${member.name} ${member.role} ${member.channelId}`.toLowerCase().includes(normalizedInviteQuery);
+    })
+    .slice(0, 6);
 
   const closeChannelMorePanels = () => {
     setIsChannelMoreOpen(false);
@@ -164,6 +201,7 @@ export function ChannelHeaderPanel({
 
       setInviteName('');
       setInviteRole('协作成员');
+      setSelectedInviteCandidateId(undefined);
       setInviteError(undefined);
       setIsInvitePanelOpen(false);
     } finally {
@@ -232,6 +270,7 @@ export function ChannelHeaderPanel({
               setIsInvitePanelOpen(false);
               setIsAiRolePanelOpen(false);
             }}
+            title="开始抱团"
             type="button"
           >
             <Headphones size={15} aria-hidden="true" />
@@ -245,6 +284,7 @@ export function ChannelHeaderPanel({
               setIsHuddlePreviewOpen(false);
               closeChannelMorePanels();
             }}
+            title="更多抱团选项"
             type="button"
           >
             <ChevronDown size={16} aria-hidden="true" />
@@ -252,7 +292,8 @@ export function ChannelHeaderPanel({
         </div>
         <div className="channel-admin-actions">
           <button
-            className="secondary-action"
+            aria-label="邀请成员"
+            className={isInvitePanelOpen ? 'icon-button active channel-header-command' : 'icon-button channel-header-command'}
             onClick={() => {
               setIsInvitePanelOpen((isOpen) => !isOpen);
               setIsAiRolePanelOpen(false);
@@ -260,13 +301,15 @@ export function ChannelHeaderPanel({
               closeChannelMorePanels();
               setInviteError(undefined);
             }}
+            title="邀请成员"
             type="button"
           >
-            邀请成员
             <UserPlus size={15} aria-hidden="true" />
+            <span className="sr-only">邀请成员</span>
           </button>
           <button
-            className="ghost-action"
+            aria-label="添加 AI 角色"
+            className={isAiRolePanelOpen ? 'icon-button active channel-header-command' : 'icon-button channel-header-command'}
             onClick={() => {
               setIsAiRolePanelOpen((isOpen) => !isOpen);
               setIsInvitePanelOpen(false);
@@ -274,10 +317,11 @@ export function ChannelHeaderPanel({
               closeChannelMorePanels();
               setAiRoleError(undefined);
             }}
+            title="添加 AI 角色"
             type="button"
           >
-            添加 AI 角色
             <Bot size={15} aria-hidden="true" />
+            <span className="sr-only">添加 AI 角色</span>
           </button>
           <button
             aria-label="更多频道操作"
@@ -289,6 +333,7 @@ export function ChannelHeaderPanel({
               setIsInvitePanelOpen(false);
               setIsAiRolePanelOpen(false);
             }}
+            title="更多频道操作"
             type="button"
           >
             <MoreHorizontal size={16} aria-hidden="true" />
@@ -511,21 +556,42 @@ export function ChannelHeaderPanel({
               onSubmit={handleInviteSubmit}
               role="dialog"
             >
+              <div className="invite-modal-heading">
+                <div>
+                  <span>成员邀请</span>
+                  <h3>搜索并加入频道</h3>
+                </div>
+                <button
+                  aria-label="关闭邀请成员"
+                  className="icon-button"
+                  onClick={() => {
+                    setIsInvitePanelOpen(false);
+                    setInviteError(undefined);
+                  }}
+                  type="button"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
               <p className="governance-inline-note">
                 成员邀请由 {channelAdminNames} 确认；未授权请求会进入后台人工审批。
               </p>
               <div className="invite-grid">
-                <label className="invite-field">
+                <label className="invite-field invite-search-field">
                   <span>成员姓名</span>
-                  <input
-                    aria-label="成员姓名"
-                    onChange={(event) => {
-                      setInviteName(event.target.value);
-                      setInviteError(undefined);
-                    }}
-                    placeholder="例如：运营负责人"
-                    value={inviteName}
-                  />
+                  <span>
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      aria-label="成员姓名"
+                      onChange={(event) => {
+                        setInviteName(event.target.value);
+                        setSelectedInviteCandidateId(undefined);
+                        setInviteError(undefined);
+                      }}
+                      placeholder="搜索姓名、角色或所属频道"
+                      value={inviteName}
+                    />
+                  </span>
                 </label>
                 <label className="invite-field">
                   <span>协作角色</span>
@@ -536,6 +602,33 @@ export function ChannelHeaderPanel({
                     value={inviteRole}
                   />
                 </label>
+              </div>
+              <div className="invite-candidate-list" aria-label="可邀请成员">
+                {visibleInviteCandidates.length > 0 ? (
+                  visibleInviteCandidates.map((member) => (
+                    <button
+                      aria-label={`选择 ${member.name}`}
+                      className={selectedInviteCandidateId === member.id ? 'active' : undefined}
+                      key={member.id}
+                      onClick={() => {
+                        setInviteName(member.name);
+                        setInviteRole(member.role || '协作成员');
+                        setSelectedInviteCandidateId(member.id);
+                        setInviteError(undefined);
+                      }}
+                      type="button"
+                    >
+                      <span className="invite-candidate-avatar">{member.name.slice(0, 1)}</span>
+                      <span>
+                        <strong>{member.name}</strong>
+                        <small>{`${member.role} · ${member.presence === 'online' ? '在线' : '稍后通知'}`}</small>
+                      </span>
+                      {selectedInviteCandidateId === member.id ? <UserCheck size={15} aria-hidden="true" /> : null}
+                    </button>
+                  ))
+                ) : (
+                  <p>没有匹配成员，可继续发送手动邀请。</p>
+                )}
               </div>
               {inviteError && <p className="invite-error">{inviteError}</p>}
               <div className="package-actions">
