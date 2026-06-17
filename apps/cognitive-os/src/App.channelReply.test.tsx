@@ -37,7 +37,9 @@ describe('App channel message replies', () => {
     render(<App />);
 
     const quotedBubble = await screen.findByRole('article', { name: `频道消息：${quotedMessage.content}` });
-    await userEvent.click(within(quotedBubble).getByRole('button', { name: '引用' }));
+    await userEvent.click(within(quotedBubble).getByRole('button', { name: '打开消息更多操作' }));
+    const moreMenu = await within(quotedBubble).findByRole('menu', { name: `消息更多操作：${quotedMessage.content}` });
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '引用' }));
     const replyPreview = screen.getByRole('note', { name: '当前引用消息' });
     expect(within(replyPreview).getByText(`正在引用 ${quotedMessage.authorName}`)).toBeTruthy();
     expect(within(replyPreview).getByText(quotedMessage.content)).toBeTruthy();

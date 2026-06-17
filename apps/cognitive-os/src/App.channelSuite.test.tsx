@@ -176,14 +176,38 @@ async function renderChannelSuiteApp(snapshotOverrides: ChannelSuiteSnapshotOver
 }
 
 async function addMessageToChannelList(messageBubble: HTMLElement, listName = '项目任务表') {
-  await userEvent.click(within(messageBubble).getByRole('button', { name: '加入 List' }));
+  const moreMenu = await openMessageMoreMenu(messageBubble);
+  await userEvent.click(within(moreMenu).getByRole('menuitem', { name: /加入/ }));
   const picker = await screen.findByRole('dialog', { name: `选择 List：${suiteMessage.content}` });
   await userEvent.click(within(picker).getByRole('button', { name: `加入 ${listName}` }));
 }
 
 async function openMessageMoreMenu(messageBubble: HTMLElement, message: ChannelMessage = suiteMessage) {
-  await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
-  return within(messageBubble).findByRole('menu', { name: `消息更多操作：${message.content}` });
+  const toolbar = within(messageBubble).getByRole('toolbar', { name: `Slack 式消息工具：${message.content}` });
+  await userEvent.click(within(toolbar).getByRole('button', { name: '打开消息更多操作' }));
+  return within(toolbar).findByRole('menu', { name: `消息更多操作：${message.content}` });
+}
+
+function getMessageToolbar(messageBubble: HTMLElement, message: ChannelMessage = suiteMessage) {
+  return within(messageBubble).getByRole('toolbar', { name: `Slack 式消息工具：${message.content}` });
+}
+
+async function openMessageReactionMenu(messageBubble: HTMLElement, message: ChannelMessage = suiteMessage) {
+  const toolbar = getMessageToolbar(messageBubble, message);
+  const reactionButton = within(toolbar).getByRole('button', { name: '打开消息表情反应' });
+  await userEvent.click(reactionButton);
+  const reactionMenu = await within(toolbar).findByRole('menu', { name: `消息反应：${message.content}` });
+  return { reactionButton, reactionMenu, toolbar };
+}
+
+async function createDiscussionFromMessage(messageBubble: HTMLElement) {
+  const moreMenu = await openMessageMoreMenu(messageBubble);
+  await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '创建讨论' }));
+}
+
+async function writeMessageToDocument(messageBubble: HTMLElement) {
+  const moreMenu = await openMessageMoreMenu(messageBubble);
+  await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '写入文档' }));
 }
 
 async function selectChannelSidePanel(modeLabel: string) {
@@ -246,8 +270,11 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(searchWorkspace).getByRole('button', { name: '生成带引用回答' }));
 
-    expect(within(searchWorkspace).getByRole('heading', { name: 'AI 带引用回答' })).toBeTruthy();
+    const answer = within(searchWorkspace).getByRole('region', { name: 'AI 带引用回答' });
+    expect(within(answer).getByRole('heading', { name: 'AI 带引用回答' })).toBeTruthy();
     expect(within(searchWorkspace).getByText(/基于可见记录/)).toBeTruthy();
+    expect(within(answer).queryByRole('region', { name: '引用来源' })).toBeNull();
+    await userEvent.click(within(answer).getByRole('button', { name: '查看引用来源' }));
     const citations = within(searchWorkspace).getByRole('region', { name: '引用来源' });
     expect(within(citations).getByText('message:message-sales-2')).toBeTruthy();
     expect(within(citations).getByText('opportunity:opp-budget-roi')).toBeTruthy();
@@ -409,7 +436,7 @@ describe('App channel collaboration suite', () => {
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     const searchInput = within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }) as HTMLInputElement;
     expect(searchInput.value).toBe('ROI');
-    expect(within(searchWorkspace).getByText('搜索订阅')).toBeTruthy();
+    expect(within(searchWorkspace).getByRole('region', { name: '搜索订阅' })).toBeTruthy();
     expect(within(searchWorkspace).getAllByText('ROI').length).toBeGreaterThan(0);
     await waitFor(() => {
       const persisted = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
@@ -972,11 +999,12 @@ describe('App channel collaboration suite', () => {
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     expect(within(agentWorkspace).getByRole('heading', { name: 'Agent 使用与接入' })).toBeTruthy();
     expect(within(agentWorkspace).getByText('发现、试用、创建个人智能体草稿，并把外部 Agent 接入频道和文档协作。')).toBeTruthy();
-    const createAgentForm = within(agentWorkspace).getByRole('form', { name: '创建个人智能体草稿' });
-    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
     expect(within(agentWorkspace).getByRole('region', { name: '可用 Agent 目录' })).toBeTruthy();
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开 Agent 本地调用路由' }));
     expect(within(agentWorkspace).getByRole('region', { name: 'Agent 本地调用路由' })).toBeTruthy();
-    expect(externalAgentForm).toBeTruthy();
+
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开创建个人智能体草稿' }));
+    const createAgentForm = within(agentWorkspace).getByRole('form', { name: '创建个人智能体草稿' });
 
     await userEvent.type(within(createAgentForm).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '角色模板' }), '研究员');
@@ -994,8 +1022,10 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(createAgentForm).getByRole('button', { name: '创建个人智能体草稿' }));
     expect((await within(agentWorkspace).findAllByText('预算分析 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('ROI 证据链分析')).toBeTruthy();
-    expect(within(agentWorkspace).getAllByText('中期 + 长期').length).toBeGreaterThan(1);
+    expect(within(agentWorkspace).getByText('中期 + 长期')).toBeTruthy();
 
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开接入外部 Agent' }));
+    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
     await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
     await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
@@ -1031,8 +1061,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开创建个人智能体草稿' }));
     const createAgentForm = within(agentWorkspace).getByRole('form', { name: '创建个人智能体草稿' });
-    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
     await userEvent.type(within(createAgentForm).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
     await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '角色模板' }), '研究员');
     await userEvent.clear(within(createAgentForm).getByRole('textbox', { name: '本地 Agent Prompt' }));
@@ -1048,6 +1078,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(createAgentForm).getByRole('button', { name: '创建个人智能体草稿' }));
 
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开写入 Agent 记忆' }));
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆所属 Agent' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆期限' }), 'long');
     await userEvent.type(
@@ -1060,6 +1091,8 @@ describe('App channel collaboration suite', () => {
     );
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '写入 Agent 记忆' }));
 
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开接入外部 Agent' }));
+    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
     await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
     await userEvent.click(within(externalAgentForm).getByRole('button', { name: '接入外部 Agent' }));
@@ -1172,6 +1205,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开 Agent 穿透测试' }));
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试 Agent' }), '市场分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试频道' }), 'channel-sales');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '生成穿透测试包' }));
@@ -1197,12 +1231,23 @@ describe('App channel collaboration suite', () => {
     expect(within(discussionGroups).getByRole('button', { name: 'ROI材料' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: '新建讨论群' })).toBeTruthy();
     expect(document.querySelector('.channel-main .channel-discussion-groups')).toBeNull();
+    await userEvent.click(within(discussionGroups).getByRole('button', { name: '新建讨论群' }));
+    const createGroupDialog = await screen.findByRole('dialog', { name: '新建讨论群' });
+    await userEvent.type(within(createGroupDialog).getByRole('textbox', { name: '讨论群名称' }), '审批异议澄清');
+    await userEvent.type(
+      within(createGroupDialog).getByRole('textbox', { name: '关注主题' }),
+      '围绕预算审批异议整理证据和后续动作',
+    );
+    await userEvent.click(within(createGroupDialog).getByRole('button', { name: '创建讨论群' }));
+    expect(await within(discussionGroups).findByRole('button', { name: '审批异议澄清' })).toBeTruthy();
 
     const discussionAi = within(rightRail).getByRole('region', { name: '讨论群 AI 协作' });
     expect(within(discussionAi).getByText('通用 AI')).toBeTruthy();
     await userEvent.click(within(discussionAi).getByRole('button', { name: '拉入角色 AI' }));
-    const roleMenu = within(discussionAi).getByRole('menu', { name: '讨论群可加入的 AI' });
-    await userEvent.click(within(roleMenu).getByRole('menuitem', { name: '数据分析师 Agent' }));
+    const inviteDialog = await screen.findByRole('dialog', { name: '拉入角色 AI' });
+    await userEvent.type(within(inviteDialog).getByRole('searchbox', { name: '搜索可加入的 AI' }), '数据分析');
+    await userEvent.click(within(inviteDialog).getByRole('button', { name: /数据分析师 Agent/ }));
+    await userEvent.click(within(inviteDialog).getByRole('button', { name: '加入当前讨论群' }));
     expect(within(discussionAi).getByText('数据分析师 Agent')).toBeTruthy();
   });
 
@@ -2046,7 +2091,7 @@ describe('App channel collaboration suite', () => {
     }
 
     expect(within(participantPanel).getByText('外部 Guest 2')).toBeTruthy();
-    expect(within(participantPanel).getByText('外部组织 customer:acme')).toBeTruthy();
+    expect(within(participantPanel).getByText(/外部组织 customer:acme/)).toBeTruthy();
     expect(within(participantPanel).getByText('邀请状态写入审计：channel.member_invited')).toBeTruthy();
     const acmeBuyerRow = within(participantPanel).getByText('ACME 采购').closest('.member-row');
 
@@ -2129,10 +2174,11 @@ describe('App channel collaboration suite', () => {
   it('shows thread, discussion, and pin actions on each message row', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
+    const toolbar = getMessageToolbar(messageBubble);
+    expect(within(toolbar).getByRole('button', { name: '在线程中回复' })).toBeTruthy();
     const moreMenu = await openMessageMoreMenu(messageBubble);
+    expect(within(moreMenu).getByRole('menuitem', { name: '创建讨论' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '加入 List' })).toBeTruthy();
     expect(within(moreMenu).getByRole('menuitem', { name: '置顶' })).toBeTruthy();
   });
 
@@ -2146,14 +2192,13 @@ describe('App channel collaboration suite', () => {
 
     expect(within(messageBubble).queryByRole('button', { name: '复制链接' })).toBeNull();
     expect(within(messageBubble).queryByRole('button', { name: '置顶' })).toBeNull();
-    expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
+    expect(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' })).toBeTruthy();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
-    const moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${suiteMessage.content}` });
+    const moreMenu = await openMessageMoreMenu(messageBubble);
 
     expect(within(moreMenu).getByRole('menuitem', { name: '复制链接' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '创建讨论' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '加入 List' })).toBeTruthy();
     expect(within(moreMenu).getByRole('menuitem', { name: '置顶' })).toBeTruthy();
     expect(within(moreMenu).getByRole('menuitem', { name: '编辑' })).toBeTruthy();
     expect(within(moreMenu).getByRole('menuitem', { name: '删除' })).toBeTruthy();
@@ -2175,25 +2220,25 @@ describe('App channel collaboration suite', () => {
 
   it('supports keyboard navigation and focus return in a message more menu', async () => {
     const messageBubble = await renderChannelSuiteApp();
-    const moreActionsButton = within(messageBubble).getByRole('button', { name: '更多操作' });
+    const moreActionsButton = within(getMessageToolbar(messageBubble)).getByRole('button', { name: '打开消息更多操作' });
 
     await userEvent.click(moreActionsButton);
-    const moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${suiteMessage.content}` });
-    const pinAction = within(moreMenu).getByRole('menuitem', { name: '置顶' });
-    const copyAction = within(moreMenu).getByRole('menuitem', { name: '复制链接' });
-    const deleteAction = within(moreMenu).getByRole('menuitem', { name: '删除' });
+    const moreMenu = await within(getMessageToolbar(messageBubble)).findByRole('menu', {
+      name: `消息更多操作：${suiteMessage.content}`,
+    });
+    const menuItems = within(moreMenu).getAllByRole('menuitem');
 
     await userEvent.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(deleteAction);
+    expect(document.activeElement).toBe(menuItems[menuItems.length - 1]);
 
     await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(pinAction);
+    expect(document.activeElement).toBe(menuItems[0]);
 
     await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(copyAction);
+    expect(document.activeElement).toBe(menuItems[1]);
 
     await userEvent.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(pinAction);
+    expect(document.activeElement).toBe(menuItems[0]);
 
     await userEvent.keyboard('{Escape}');
 
@@ -2341,8 +2386,9 @@ describe('App channel collaboration suite', () => {
 
   it('lets users react to a channel message and persist the reaction summary', async () => {
     const messageBubble = await renderChannelSuiteApp();
+    const toolbar = getMessageToolbar(messageBubble);
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '消息点赞，当前 0' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '快速添加赞反应' }));
     expect(within(messageBubble).getByRole('button', { name: '消息点赞，当前 1' })).toBeTruthy();
 
     await waitFor(() => {
@@ -2359,15 +2405,14 @@ describe('App channel collaboration suite', () => {
     });
 
     await userEvent.click(within(messageBubble).getByRole('button', { name: '消息点赞，当前 1' }));
-    expect(within(messageBubble).getByRole('button', { name: '消息点赞，当前 0' })).toBeTruthy();
+    expect(within(messageBubble).queryByRole('button', { name: /消息点赞，当前/ })).toBeNull();
   });
 
   it('opens a message reaction picker and persists non-like reactions', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '添加反应' }));
-    const reactionMenu = await within(messageBubble).findByRole('menu', { name: `消息反应：${suiteMessage.content}` });
-    expect(reactionMenu.className).toContain('message-reaction-menu-above');
+    const { reactionMenu } = await openMessageReactionMenu(messageBubble);
+    expect(reactionMenu.className).toContain('slack-toolbar-popover-surface');
     await userEvent.click(within(reactionMenu).getByRole('menuitem', { name: '疑问' }));
 
     expect(within(messageBubble).getByRole('button', { name: '消息反应 疑问，当前 1' })).toBeTruthy();
@@ -2388,14 +2433,11 @@ describe('App channel collaboration suite', () => {
 
   it('closes a message reaction picker with Escape and returns focus to the trigger', async () => {
     const messageBubble = await renderChannelSuiteApp();
-    const reactionButton = within(messageBubble).getByRole('button', { name: '添加反应' });
-
-    await userEvent.click(reactionButton);
-    await within(messageBubble).findByRole('menu', { name: `消息反应：${suiteMessage.content}` });
+    const { reactionButton, toolbar } = await openMessageReactionMenu(messageBubble);
 
     await userEvent.keyboard('{Escape}');
 
-    expect(within(messageBubble).queryByRole('menu', { name: `消息反应：${suiteMessage.content}` })).toBeNull();
+    expect(within(toolbar).queryByRole('menu', { name: `消息反应：${suiteMessage.content}` })).toBeNull();
     expect(document.activeElement).toBe(reactionButton);
   });
 
@@ -2515,7 +2557,7 @@ describe('App channel collaboration suite', () => {
       channelThreads: [existingThread],
     });
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    await userEvent.click(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' }));
     const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
     const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
 
@@ -2561,7 +2603,7 @@ describe('App channel collaboration suite', () => {
       channelThreads: [existingThread],
     });
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    await userEvent.click(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' }));
     const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
     const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
 
@@ -2627,7 +2669,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '频道' }));
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
     expect(within(messageBubble).queryByRole('button', { name: '创建线程' })).toBeNull();
-    expect(within(messageBubble).getByRole('button', { name: '打开线程' })).toBeTruthy();
+    expect(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' })).toBeTruthy();
     expect(within(messageBubble).getByText('1 人关注')).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '关注线程' })).toBeTruthy();
     await userEvent.click(within(messageBubble).getByRole('button', { name: '关注线程' }));
@@ -2947,7 +2989,7 @@ describe('App channel collaboration suite', () => {
   it('creates a discussion from a message and renders it in the channel workspace', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await createDiscussionFromMessage(messageBubble);
 
     expect(await screen.findByRole('region', { name: '频道讨论' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: suiteMessage.content })).toBeTruthy();
@@ -2956,7 +2998,7 @@ describe('App channel collaboration suite', () => {
   it('creates a document decision block from a channel discussion', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await createDiscussionFromMessage(messageBubble);
     const discussionRegion = await screen.findByRole('region', { name: '频道讨论' });
     await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入文档' }));
 
@@ -2992,7 +3034,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
     const updatedMessageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    await userEvent.click(within(updatedMessageBubble).getByRole('button', { name: '写入文档' }));
+    await writeMessageToDocument(updatedMessageBubble);
 
     const picker = await screen.findByRole('dialog', { name: `选择文档：${suiteMessage.content}` });
     expect(within(picker).getByRole('button', { name: '写入 Idea 验证文档' })).toBeTruthy();
@@ -5303,7 +5345,8 @@ describe('App channel collaboration suite', () => {
     expect(within(listsRegion).getAllByDisplayValue('待定义成功指标').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
     const updatedMessageBubble = screen.getByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    expect(within(updatedMessageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
+    const updatedMoreMenu = await openMessageMoreMenu(updatedMessageBubble);
+    expect(within(updatedMoreMenu).getByRole('menuitem', { name: '已加入 1 个 List' })).toBeTruthy();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -5679,7 +5722,8 @@ describe('App channel collaboration suite', () => {
   it('lets users pick which List receives an item created from a channel message', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入 List' }));
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '加入 List' }));
     const picker = await screen.findByRole('dialog', { name: `选择 List：${suiteMessage.content}` });
     expect(within(picker).getByRole('button', { name: '加入 项目任务表' })).toBeTruthy();
     await userEvent.click(within(picker).getByRole('button', { name: '加入 决策记录表' }));
@@ -5687,6 +5731,11 @@ describe('App channel collaboration suite', () => {
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('tab', { name: '决策记录表' }).getAttribute('aria-selected')).toBe('true');
     expect(within(listsRegion).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    const updatedMessageBubble = screen.getByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    const updatedMoreMenu = await openMessageMoreMenu(updatedMessageBubble);
+    expect(within(updatedMoreMenu).getByRole('menuitem', { name: '已加入 1 个 List' })).toBeTruthy();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -6104,6 +6153,27 @@ describe('App channel collaboration suite', () => {
     expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
   });
 
+  it('resets right rail scroll when switching side panel modes', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+    const sidePanelBody = rightRail.querySelector('.channel-side-panel-body') as HTMLDivElement | null;
+
+    if (!sidePanelBody) {
+      throw new Error('side panel body not found.');
+    }
+
+    sidePanelBody.scrollTop = 144;
+    await userEvent.click(within(rightRail).getByRole('button', { name: '成员' }));
+    expect(sidePanelBody.scrollTop).toBe(0);
+
+    sidePanelBody.scrollTop = 96;
+    await userEvent.click(within(rightRail).getByRole('button', { name: '概览' }));
+    expect(sidePanelBody.scrollTop).toBe(0);
+    expect(within(rightRail).getByRole('toolbar', { name: '频道侧栏模式' })).toBeTruthy();
+  });
+
   it('restores persisted documents and Lists tab selection on reload', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
 
@@ -6177,10 +6247,10 @@ describe('App channel collaboration suite', () => {
       channelThreads: [existingThread],
     });
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await userEvent.click(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' }));
+    await userEvent.click(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' }));
+    await createDiscussionFromMessage(messageBubble);
+    await createDiscussionFromMessage(messageBubble);
 
     expect(screen.getByRole('heading', { name: existingDiscussion.title })).toBeTruthy();
     await waitFor(() => {
@@ -6416,7 +6486,7 @@ describe('App channel collaboration suite', () => {
 
     render(<App />);
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await createDiscussionFromMessage(messageBubble);
     const moreMenu = await openMessageMoreMenu(messageBubble);
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '置顶' }));
 

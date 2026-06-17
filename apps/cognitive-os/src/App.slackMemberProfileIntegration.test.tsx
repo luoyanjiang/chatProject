@@ -45,6 +45,7 @@ describe('App Slack member profile integration', () => {
       throw new Error('participant panel not found.');
     }
 
+    await userEvent.click(within(participantPanel).getByRole('button', { name: '查看 销售负责人 成员详情' }));
     await userEvent.click(within(participantPanel).getByRole('button', { name: '销售负责人 用户资料' }));
     const profileCard = await screen.findByRole('dialog', { name: '销售负责人 的 Slack 式资料卡' });
 
@@ -63,7 +64,7 @@ describe('App Slack member profile integration', () => {
     await userEvent.click(screen.getByRole('button', { name: '关闭 销售负责人 资料卡' }));
     expect(screen.queryByRole('dialog', { name: '销售负责人 的 Slack 式资料卡' })).toBeNull();
 
-    await userEvent.click(within(participantPanel).getAllByRole('button', { name: '权限' })[0]);
+    await userEvent.click(within(participantPanel).getByRole('button', { name: '权限' }));
     expect(await screen.findByText(/频道管理员，可确认成员、AI 角色、知识推荐和高风险动作/)).toBeTruthy();
   }, 10000);
 });

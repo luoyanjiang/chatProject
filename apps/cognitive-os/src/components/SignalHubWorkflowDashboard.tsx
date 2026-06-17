@@ -1,4 +1,16 @@
-import { AlertTriangle, Copy, ExternalLink, LayoutDashboard, PauseCircle, Search, Workflow, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  ExternalLink,
+  LayoutDashboard,
+  PauseCircle,
+  Search,
+  ShieldCheck,
+  Workflow,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   buildChannelWorkflowExecutionGovernanceSummary,
@@ -24,6 +36,7 @@ type WorkflowDashboardStatusFilter =
   | 'published'
   | 'disabled'
   | 'failed'
+  | 'pending_approval'
   | 'waiting_external_receipt';
 
 type WorkflowDashboardCandidate = WorkflowGenerationCandidate & {
@@ -54,6 +67,7 @@ const dashboardStatusLabels: Record<WorkflowDashboardStatusFilter | 'archived', 
   disabled: '已禁用',
   draft: '草稿',
   failed: '运行失败',
+  pending_approval: '待审批',
   published: '已发布',
   waiting_external_receipt: '等待外部回执',
 };
@@ -71,9 +85,24 @@ const dashboardStatusFilters: Array<{ label: string; value: WorkflowDashboardSta
   { label: dashboardStatusLabels.draft, value: 'draft' },
   { label: dashboardStatusLabels.published, value: 'published' },
   { label: dashboardStatusLabels.disabled, value: 'disabled' },
+  { label: dashboardStatusLabels.pending_approval, value: 'pending_approval' },
   { label: dashboardStatusLabels.failed, value: 'failed' },
   { label: dashboardStatusLabels.waiting_external_receipt, value: 'waiting_external_receipt' },
 ];
+
+const dashboardApprovalStatusLabels: Record<NonNullable<ChannelWorkflowDraft['approval']>['status'], string> = {
+  approved: '已批准',
+  not_required: '不需要审批',
+  pending: '待审批',
+  rejected: '已拒绝',
+};
+
+const dashboardApprovalRoleLabels: Record<NonNullable<ChannelWorkflowDraft['approval']>['requiredApproverRole'], string> =
+  {
+    channel_admin: '频道管理员',
+    self: '作者本人',
+    super_admin: '超级管理员',
+  };
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -141,6 +170,35 @@ const getWaitingRunForDraft = (
 
 const getPromptExcerpt = (prompt: string) => (prompt.length > 72 ? `${prompt.slice(0, 72)}...` : prompt);
 
+const getWorkflowApprovalOwnerLabel = (draft: ChannelWorkflowDraft, channelMembers: ChannelMember[]) => {
+  const approvalRole = draft.approval?.requiredApproverRole ?? draft.scope?.requiredApproverRole ?? 'channel_admin';
+
+  if (approvalRole === 'self') {
+    return '作者本人';
+  }
+
+  if (approvalRole === 'super_admin') {
+    return '超级管理员';
+  }
+
+  const adminNames = channelMembers.filter((member) => member.isAdmin).map((member) => member.name);
+
+  return adminNames.length > 0 ? adminNames.join('、') : '频道管理员';
+};
+
+const getWorkflowApprovalStatusLabel = (draft: ChannelWorkflowDraft) => {
+  const approval = draft.approval;
+
+  if (!approval) {
+    return draft.scope?.approvalRequired ? '待审批' : '不需要审批';
+  }
+
+  return dashboardApprovalStatusLabels[approval.status];
+};
+
+const getWorkflowApprovalRoleLabel = (draft: ChannelWorkflowDraft) =>
+  dashboardApprovalRoleLabels[draft.approval?.requiredApproverRole ?? draft.scope?.requiredApproverRole ?? 'channel_admin'];
+
 export function SignalHubWorkflowDashboard({
   auditEvents = [],
   channelMembers = [],
@@ -193,6 +251,30 @@ export function SignalHubWorkflowDashboard({
         .filter(isWorkflowDashboardCandidate),
     [auditEvents],
   );
+  const pendingApprovalDrafts = useMemo(
+    () => workflowDrafts.filter((draft) => draft.approval?.status === 'pending'),
+    [workflowDrafts],
+  );
+  const failedRuns = useMemo(
+    () => workflowRuns.filter((run) => run.status === 'workflow_error'),
+    [workflowRuns],
+  );
+  const waitingExternalRuns = useMemo(
+    () => workflowRuns.filter((run) => isRunWaitingForExternalReceipt(run, workflowOutboxItems)),
+    [workflowOutboxItems, workflowRuns],
+  );
+  const candidatesNeedingReview = useMemo(
+    () =>
+      generatedCandidates.filter(
+        (candidate) =>
+          candidate.riskSummary?.requiresHumanReview ||
+          (candidate.validationIssues?.length ?? 0) > 0 ||
+          candidate.riskSummary?.highestRiskLevel === 'L2' ||
+          candidate.riskSummary?.highestRiskLevel === 'L3' ||
+          candidate.riskSummary?.highestRiskLevel === 'L4',
+      ),
+    [generatedCandidates],
+  );
   const filteredDrafts = useMemo(
     () =>
       workflowDrafts.filter((draft) => {
@@ -205,6 +287,7 @@ export function SignalHubWorkflowDashboard({
         const matchesStatus =
           statusFilter === 'all' ||
           (statusFilter === 'failed' && Boolean(failedRun)) ||
+          (statusFilter === 'pending_approval' && draft.approval?.status === 'pending') ||
           (statusFilter === 'waiting_external_receipt' && Boolean(waitingRun)) ||
           effectiveDraftStatus === statusFilter;
 
@@ -301,6 +384,9 @@ export function SignalHubWorkflowDashboard({
         channelMembers,
         draft,
       });
+      const approvalStatusLabel = getWorkflowApprovalStatusLabel(draft);
+      const approvalRoleLabel = getWorkflowApprovalRoleLabel(draft);
+      const approvalOwnerLabel = getWorkflowApprovalOwnerLabel(draft, channelMembers);
 
       return (
         <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
@@ -381,6 +467,37 @@ export function SignalHubWorkflowDashboard({
                 <strong>审批：{scopeGovernanceSummary.approvalLabel}</strong>
                 <small>{draft.scope?.label ?? '当前频道工作流'}</small>
               </div>
+            </div>
+          </section>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>发布审批</h4>
+              <span>{approvalStatusLabel}</span>
+            </div>
+            <div className="slack-workflow-operator-grid">
+              <div className="slack-workflow-agent-card">
+                <span>审批责任</span>
+                <strong>审批责任：{approvalRoleLabel}</strong>
+                <small>{approvalOwnerLabel}</small>
+              </div>
+              <div className="slack-workflow-agent-card">
+                <span>审批状态</span>
+                <strong>状态：{approvalStatusLabel}</strong>
+                <small>
+                  {draft.approval?.requestedAt
+                    ? `请求时间 ${draft.approval.requestedAt}`
+                    : draft.scope?.approvalRequired
+                      ? '等待提交发布审核'
+                      : '当前范围无需审批'}
+                </small>
+              </div>
+              {draft.approval?.decidedBy || draft.approval?.decidedAt ? (
+                <div className="slack-workflow-agent-card">
+                  <span>审批记录</span>
+                  <strong>{draft.approval.decidedBy ? memberNamesById.get(draft.approval.decidedBy) ?? draft.approval.decidedBy : '未记录决策人'}</strong>
+                  <small>{draft.approval.decidedAt ?? '未记录决策时间'}</small>
+                </div>
+              ) : null}
             </div>
           </section>
           <section className="slack-workflow-operator-section">
@@ -574,8 +691,12 @@ export function SignalHubWorkflowDashboard({
             <span>已保存工作流</span>
           </div>
           <div>
-            <strong>{workflowRuns.filter((run) => run.status === 'workflow_error').length}</strong>
+            <strong>{failedRuns.length}</strong>
             <span>最近失败</span>
+          </div>
+          <div>
+            <strong>{pendingApprovalDrafts.length}</strong>
+            <span>待审批</span>
           </div>
           <div>
             <strong>{generatedCandidates.length}</strong>
@@ -620,6 +741,84 @@ export function SignalHubWorkflowDashboard({
             </select>
           </label>
         </div>
+        <section className="slack-workflow-operator-queue" aria-label="Workflow 运营队列">
+          <button
+            className="slack-workflow-operator-queue-card"
+            disabled={pendingApprovalDrafts.length === 0}
+            onClick={() => {
+              const draft = pendingApprovalDrafts[0];
+
+              if (!draft) {
+                return;
+              }
+
+              setStatusFilter('pending_approval');
+              setSelectedDashboardItem({ id: draft.id, kind: 'draft' });
+            }}
+            type="button"
+          >
+            <ShieldCheck size={16} aria-hidden="true" />
+            <strong>待审批 {pendingApprovalDrafts.length}</strong>
+            <span>需要负责人确认发布范围</span>
+          </button>
+          <button
+            className="slack-workflow-operator-queue-card"
+            disabled={failedRuns.length === 0}
+            onClick={() => {
+              const run = failedRuns[0];
+
+              if (!run) {
+                return;
+              }
+
+              setStatusFilter('failed');
+              setSelectedDashboardItem({ id: run.id, kind: 'run' });
+            }}
+            type="button"
+          >
+            <AlertTriangle size={16} aria-hidden="true" />
+            <strong>失败 {failedRuns.length}</strong>
+            <span>需要修复或重试</span>
+          </button>
+          <button
+            className="slack-workflow-operator-queue-card"
+            disabled={waitingExternalRuns.length === 0}
+            onClick={() => {
+              const run = waitingExternalRuns[0];
+
+              if (!run) {
+                return;
+              }
+
+              setStatusFilter('waiting_external_receipt');
+              setSelectedDashboardItem({ id: run.id, kind: 'run' });
+            }}
+            type="button"
+          >
+            <Clock3 size={16} aria-hidden="true" />
+            <strong>等待回执 {waitingExternalRuns.length}</strong>
+            <span>外部系统尚未返回结果</span>
+          </button>
+          <button
+            className="slack-workflow-operator-queue-card"
+            disabled={generatedCandidates.length === 0}
+            onClick={() => {
+              const candidate = candidatesNeedingReview[0] ?? generatedCandidates[0];
+
+              if (!candidate) {
+                return;
+              }
+
+              setStatusFilter('all');
+              setSelectedDashboardItem({ id: candidate.id, kind: 'candidate' });
+            }}
+            type="button"
+          >
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <strong>候选待确认 {generatedCandidates.length}</strong>
+            <span>{candidatesNeedingReview.length} 个需要额外审阅</span>
+          </button>
+        </section>
 
         <div className="slack-workflow-dashboard-layout">
           <div className="slack-workflow-dashboard-content">

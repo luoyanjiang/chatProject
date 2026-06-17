@@ -71,7 +71,7 @@ describe('App Slack message toolbar integration', () => {
     const moreMenu = await within(toolbar).findByRole('menu', { name: `消息更多操作：${targetMessage.content}` });
     expect(moreMenu.className).toContain('slack-toolbar-popover-surface');
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '复制链接' }));
-    expect(await within(messageBubble).findAllByText('已复制消息链接')).toHaveLength(2);
+    expect(await within(messageBubble).findByText('已复制消息链接')).toBeTruthy();
   }, 10000);
 
   it('edits rich text messages as WYSIWYG content instead of raw markup', async () => {
@@ -174,14 +174,13 @@ describe('App Slack message toolbar integration', () => {
 
     await userEvent.click(moreButton);
     const moreMenu = await within(toolbar).findByRole('menu', { name: `消息更多操作：${targetMessage.content}` });
-    const pinAction = within(moreMenu).getByRole('menuitem', { name: '置顶' });
-    const copyAction = within(moreMenu).getByRole('menuitem', { name: '复制链接' });
+    const menuItems = within(moreMenu).getAllByRole('menuitem');
 
     await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(pinAction);
+    expect(document.activeElement).toBe(menuItems[0]);
 
     await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(copyAction);
+    expect(document.activeElement).toBe(menuItems[1]);
 
     await userEvent.keyboard('{Escape}');
 

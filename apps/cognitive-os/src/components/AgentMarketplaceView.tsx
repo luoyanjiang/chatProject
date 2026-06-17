@@ -42,10 +42,14 @@ export function AgentMarketplaceView({
   agentRoleTemplates,
   channels,
   managedAgents,
+  onOpenCreateAgentDraft,
+  onOpenImportExternalAgent,
 }: {
   agentRoleTemplates: AgentRoleTemplate[];
   channels: Channel[];
   managedAgents: ManagedAgentDefinition[];
+  onOpenCreateAgentDraft?: () => void;
+  onOpenImportExternalAgent?: () => void;
 }) {
   const [addedAgentId, setAddedAgentId] = useState<string>();
   const [trialAgentId, setTrialAgentId] = useState<string>();
@@ -66,11 +70,11 @@ export function AgentMarketplaceView({
         <span>个人 Agent 草稿 {managedAgents.filter((agent) => agent.source === 'internal').length}</span>
       </div>
       <div className="package-actions">
-        <button className="primary-action" type="button">
+        <button className="primary-action" onClick={onOpenImportExternalAgent} type="button">
           接入外部 Agent
           <ExternalLink size={16} aria-hidden="true" />
         </button>
-        <button className="secondary-action" type="button">
+        <button className="secondary-action" onClick={onOpenCreateAgentDraft} type="button">
           创建个人智能体草稿
           <Bot size={16} aria-hidden="true" />
         </button>

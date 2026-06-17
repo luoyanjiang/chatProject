@@ -1,4 +1,5 @@
-import { Bot, MessageSquareText, Plus, UserPlus } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Bot, MessageSquareText, Plus, Search, UserPlus, X } from 'lucide-react';
 
 import {
   channelCanvasRoleAgentKeys,
@@ -17,20 +18,74 @@ export function ChannelDiscussionGroupCards({
   activeGroupId,
   aiRoleKeys,
   groups,
-  isAiPickerOpen,
   onAddAiRole,
+  onCreateGroup,
   onGroupChange,
-  onToggleAiPicker,
 }: {
   activeGroup: ChannelDiscussionGroup | undefined;
   activeGroupId: string;
   aiRoleKeys: ChannelCanvasRoleAgentKey[];
   groups: ChannelDiscussionGroup[];
-  isAiPickerOpen: boolean;
   onAddAiRole: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onCreateGroup: (payload: { focus: string; label: string }) => void;
   onGroupChange: (groupId: string) => void;
-  onToggleAiPicker: () => void;
 }) {
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [groupLabelDraft, setGroupLabelDraft] = useState('');
+  const [groupFocusDraft, setGroupFocusDraft] = useState('');
+  const [groupCreateError, setGroupCreateError] = useState('');
+  const [aiSearchQuery, setAiSearchQuery] = useState('');
+  const [selectedAiRoleKey, setSelectedAiRoleKey] = useState<ChannelCanvasRoleAgentKey | undefined>();
+  const availableAiRoles = useMemo(
+    () =>
+      channelCanvasRoleAgentKeys
+        .filter((roleKey) => !aiRoleKeys.includes(roleKey))
+        .filter((roleKey) => {
+          const profile = channelCanvasRoleAgentProfiles[roleKey];
+          const normalizedQuery = aiSearchQuery.trim().toLowerCase();
+
+          if (!normalizedQuery) {
+            return true;
+          }
+
+          return `${profile.label} ${profile.focus}`.toLowerCase().includes(normalizedQuery);
+        }),
+    [aiRoleKeys, aiSearchQuery],
+  );
+
+  const handleCreateGroupSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const label = groupLabelDraft.trim();
+    const focus = groupFocusDraft.trim();
+
+    if (!label) {
+      setGroupCreateError('请输入讨论群名称。');
+      return;
+    }
+
+    onCreateGroup({
+      focus: focus || `围绕 ${label} 聚合消息、证据和后续动作。`,
+      label,
+    });
+    setGroupLabelDraft('');
+    setGroupFocusDraft('');
+    setGroupCreateError('');
+    setIsCreateModalOpen(false);
+  };
+
+  const handleInviteAiSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedAiRoleKey) {
+      return;
+    }
+
+    onAddAiRole(selectedAiRoleKey);
+    setSelectedAiRoleKey(undefined);
+    setAiSearchQuery('');
+    setIsInviteModalOpen(false);
+  };
+
   return (
     <>
       <section className="channel-card channel-discussion-groups-card" aria-label="本频道讨论群">
@@ -38,6 +93,14 @@ export function ChannelDiscussionGroupCards({
           <MessageSquareText size={17} aria-hidden="true" />
           <h3>本频道讨论群</h3>
           <span>{groups.length}</span>
+          <button
+            className="ghost-action compact-action discussion-group-inline-action"
+            onClick={() => setIsCreateModalOpen(true)}
+            type="button"
+          >
+            <Plus size={13} aria-hidden="true" />
+            新建讨论群
+          </button>
         </div>
         <div className="discussion-group-list">
           {groups.map((group) => (
@@ -53,10 +116,6 @@ export function ChannelDiscussionGroupCards({
               <strong>{group.count}</strong>
             </button>
           ))}
-          <button className="discussion-group-chip add" type="button">
-            <Plus size={14} aria-hidden="true" />
-            <span>新建讨论群</span>
-          </button>
         </div>
       </section>
       <section className="channel-card discussion-group-ai-card" aria-label="讨论群 AI 协作">
@@ -64,6 +123,14 @@ export function ChannelDiscussionGroupCards({
           <Bot size={17} aria-hidden="true" />
           <h3>讨论群 AI 协作</h3>
           <span>{aiRoleKeys.length + 1}</span>
+          <button
+            className="ghost-action compact-action discussion-group-inline-action"
+            onClick={() => setIsInviteModalOpen(true)}
+            type="button"
+          >
+            <UserPlus size={13} aria-hidden="true" />
+            拉入角色 AI
+          </button>
         </div>
         <div className="discussion-group-ai-current">
           <span>当前讨论群</span>
@@ -84,40 +151,161 @@ export function ChannelDiscussionGroupCards({
             );
           })}
         </div>
-        <div className="discussion-group-ai-actions">
-          <button
-            aria-expanded={isAiPickerOpen}
-            className="secondary-action compact-action"
-            onClick={onToggleAiPicker}
-            type="button"
-          >
-            <UserPlus size={14} aria-hidden="true" />
-            拉入角色 AI
-          </button>
-        </div>
-        {isAiPickerOpen ? (
-          <div className="discussion-group-ai-menu" role="menu" aria-label="讨论群可加入的 AI">
-            {channelCanvasRoleAgentKeys.map((roleKey) => {
-              const profile = channelCanvasRoleAgentProfiles[roleKey];
-              const isJoined = aiRoleKeys.includes(roleKey);
-              return (
-                <button
-                  aria-label={profile.label}
-                  disabled={isJoined}
-                  key={roleKey}
-                  onClick={() => onAddAiRole(roleKey)}
-                  role="menuitem"
-                  type="button"
-                >
-                  <span>AI</span>
-                  <strong>{profile.label}</strong>
-                  <small>{isJoined ? '已在当前讨论群' : profile.focus}</small>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
       </section>
+      {isCreateModalOpen ? (
+        <div className="channel-side-panel-modal-backdrop" role="presentation">
+          <form
+            aria-label="新建讨论群"
+            aria-modal="true"
+            className="channel-side-panel-modal"
+            onSubmit={handleCreateGroupSubmit}
+            role="dialog"
+          >
+            <div className="channel-side-panel-modal-header">
+              <div>
+                <span>讨论群设置</span>
+                <h2>新建讨论群</h2>
+              </div>
+              <button
+                aria-label="关闭 新建讨论群"
+                className="channel-side-panel-modal-close"
+                onClick={() => {
+                  setIsCreateModalOpen(false);
+                  setGroupLabelDraft('');
+                  setGroupFocusDraft('');
+                  setGroupCreateError('');
+                }}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="governance-inline-note">讨论群只在当前频道内沉淀主题线索，不新建独立数据层。</p>
+            <label className="invite-field">
+              <span>讨论群名称</span>
+              <input
+                aria-label="讨论群名称"
+                onChange={(event) => {
+                  setGroupLabelDraft(event.target.value);
+                  setGroupCreateError('');
+                }}
+                placeholder="例如：审批异议澄清"
+                value={groupLabelDraft}
+              />
+            </label>
+            <label className="invite-field">
+              <span>关注主题</span>
+              <input
+                aria-label="关注主题"
+                onChange={(event) => setGroupFocusDraft(event.target.value)}
+                placeholder="例如：围绕预算审批链条组织证据和后续动作"
+                value={groupFocusDraft}
+              />
+            </label>
+            {groupCreateError ? <p className="invite-error">{groupCreateError}</p> : null}
+            <div className="package-actions">
+              <button className="primary-action" disabled={!groupLabelDraft.trim()} type="submit">
+                创建讨论群
+              </button>
+              <button
+                className="ghost-action"
+                onClick={() => {
+                  setIsCreateModalOpen(false);
+                  setGroupLabelDraft('');
+                  setGroupFocusDraft('');
+                  setGroupCreateError('');
+                }}
+                type="button"
+              >
+                取消
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+      {isInviteModalOpen ? (
+        <div className="channel-side-panel-modal-backdrop" role="presentation">
+          <form
+            aria-label="拉入角色 AI"
+            aria-modal="true"
+            className="channel-side-panel-modal"
+            onSubmit={handleInviteAiSubmit}
+            role="dialog"
+          >
+            <div className="channel-side-panel-modal-header">
+              <div>
+                <span>讨论群 AI 协作</span>
+                <h2>拉入角色 AI</h2>
+              </div>
+              <button
+                aria-label="关闭 拉入角色 AI"
+                className="channel-side-panel-modal-close"
+                onClick={() => {
+                  setIsInviteModalOpen(false);
+                  setSelectedAiRoleKey(undefined);
+                  setAiSearchQuery('');
+                }}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="governance-inline-note">先搜索，再选择要加入当前讨论群的角色 AI；加入后仍继承频道权限。</p>
+            <label className="member-search-field discussion-group-search-field">
+              <Search size={13} aria-hidden="true" />
+              <input
+                aria-label="搜索可加入的 AI"
+                onChange={(event) => setAiSearchQuery(event.target.value)}
+                placeholder="搜索 AI 名称或擅长领域"
+                type="search"
+                value={aiSearchQuery}
+              />
+            </label>
+            <div className="discussion-group-ai-option-list" role="list" aria-label="可加入的角色 AI">
+              {availableAiRoles.length === 0 ? (
+                <p className="empty-note">没有可加入的角色 AI。</p>
+              ) : (
+                availableAiRoles.map((roleKey) => {
+                  const profile = channelCanvasRoleAgentProfiles[roleKey];
+                  const isSelected = selectedAiRoleKey === roleKey;
+
+                  return (
+                    <button
+                      aria-pressed={isSelected}
+                      className={isSelected ? 'discussion-group-ai-option active' : 'discussion-group-ai-option'}
+                      key={roleKey}
+                      onClick={() => setSelectedAiRoleKey(roleKey)}
+                      type="button"
+                    >
+                      <span>AI</span>
+                      <div>
+                        <strong>{profile.label}</strong>
+                        <small>{profile.focus}</small>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="package-actions">
+              <button className="primary-action" disabled={!selectedAiRoleKey} type="submit">
+                加入当前讨论群
+              </button>
+              <button
+                className="ghost-action"
+                onClick={() => {
+                  setIsInviteModalOpen(false);
+                  setSelectedAiRoleKey(undefined);
+                  setAiSearchQuery('');
+                }}
+                type="button"
+              >
+                取消
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </>
   );
 }

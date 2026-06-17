@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -96,6 +97,7 @@ export function ChannelMessageBubble({
   isLinkCopied = false,
   isLinkedMessage = false,
   isExperimentItemCreated = false,
+  experimentListLinkCount = 0,
   isMarkedForLater = false,
   isSaved = false,
   isSignalMarked = false,
@@ -123,11 +125,13 @@ export function ChannelMessageBubble({
   onToggleThreadFollow,
   threadFollowerCount,
   onOpenThreadSummary,
+  threadPreviewReplies = [],
   threadReplyCount = 0,
 }: {
   isLinkCopied?: boolean;
   isLinkedMessage?: boolean;
   isExperimentItemCreated?: boolean;
+  experimentListLinkCount?: number;
   isMarkedForLater?: boolean;
   isSaved?: boolean;
   isSignalMarked?: boolean;
@@ -155,6 +159,7 @@ export function ChannelMessageBubble({
   onToggleThreadFollow?: () => void;
   onOpenThreadSummary?: () => void;
   threadFollowerCount?: number;
+  threadPreviewReplies?: ChannelMessage[];
   threadReplyCount?: number;
 }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -164,6 +169,7 @@ export function ChannelMessageBubble({
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const [isSlackMoreActionsOpen, setIsSlackMoreActionsOpen] = useState(false);
   const [isSlackReactionPickerOpen, setIsSlackReactionPickerOpen] = useState(false);
+  const [isThreadPreviewOpen, setIsThreadPreviewOpen] = useState(false);
   const [reactionCategory, setReactionCategory] = useState('全部');
   const [reactionSearchQuery, setReactionSearchQuery] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
@@ -230,6 +236,18 @@ export function ChannelMessageBubble({
     ]),
   ];
   const channelAgentId = `channel-agent-${message.authorId}`;
+  const visibleThreadPreviewReplies = threadPreviewReplies.slice(-2);
+  const experimentListActionLabel = isExperimentItemCreated
+    ? '已加入全部 List'
+    : experimentListLinkCount > 0
+      ? `已加入 ${experimentListLinkCount} 个 List`
+      : '加入 List';
+  const quickReactionTooltip = '添加赞';
+  const reactionPickerTooltip = '添加反应';
+  const replyTooltip = onCreateThread ? '在线程中回复' : '引用回复';
+  const savedTooltip = isSaved ? '取消收藏' : '收藏';
+  const laterTooltip = isMarkedForLater ? '取消稍后处理' : '稍后处理';
+  const moreTooltip = '更多操作';
   const agentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
     onCreateDiscussion
       ? {
@@ -262,17 +280,13 @@ export function ChannelMessageBubble({
       ? {
           description: '把这条 Agent 输出转成 List 条目，进入后续跟踪。',
           id: 'create-list-item',
-          label: '加入 List',
+          label: experimentListActionLabel,
           riskLevel: 'L1',
           status: isExperimentItemCreated ? 'confirmed' : 'pending_confirmation',
         }
       : undefined,
   ].filter((action): action is AgentOutputCardActionSuggestion => Boolean(action));
 
-  const handleMoreAction = (action: () => void) => {
-    action();
-    setIsMoreActionsOpen(false);
-  };
   const handleSlackToolbarAction = (status: string, action?: () => void) => {
     action?.();
     setSlackToolbarStatus(status);
@@ -505,6 +519,15 @@ export function ChannelMessageBubble({
     setEditDraft((currentDraft) => (currentDraft === nextDraft ? currentDraft : nextDraft));
   }, [isEditing, message.content]);
 
+  const handleThreadPreviewBlur = (event: ReactFocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
+      return;
+    }
+
+    setIsThreadPreviewOpen(false);
+  };
+
   return (
     <article
       aria-label={`频道消息：${messageAccessibleText}`}
@@ -526,14 +549,22 @@ export function ChannelMessageBubble({
           <div className="message-slack-toolbar" role="toolbar" aria-label={`Slack 式消息工具：${messageAccessibleText}`}>
             {onToggleReaction && (
               <>
-                <button aria-label="快速添加赞反应" onClick={handleSlackQuickReaction} type="button">
+                <button
+                  aria-label="快速添加赞反应"
+                  className="message-toolbar-icon-button"
+                  data-tooltip={quickReactionTooltip}
+                  onClick={handleSlackQuickReaction}
+                  title={quickReactionTooltip}
+                  type="button"
+                >
                   <SmilePlus size={14} aria-hidden="true" />
                 </button>
                 <span className="message-reaction-picker">
                   <button
                     aria-expanded={isSlackReactionPickerOpen}
                     aria-label="打开消息表情反应"
-                    className={isSlackReactionPickerOpen ? 'active' : undefined}
+                    className={`message-toolbar-icon-button${isSlackReactionPickerOpen ? ' active' : ''}`}
+                    data-tooltip={reactionPickerTooltip}
                     onClick={() => {
                       setIsSlackReactionPickerOpen(!isSlackReactionPickerOpen);
                       setIsMoreActionsOpen(false);
@@ -541,6 +572,7 @@ export function ChannelMessageBubble({
                       setIsSlackMoreActionsOpen(false);
                     }}
                     ref={slackReactionButtonRef}
+                    title={reactionPickerTooltip}
                     type="button"
                   >
                     <Sparkles size={14} aria-hidden="true" />
@@ -556,15 +588,24 @@ export function ChannelMessageBubble({
               </>
             )}
             {(onCreateThread || onReply) && (
-              <button aria-label={onCreateThread ? '在线程中回复' : '引用回复'} onClick={handleSlackReply} type="button">
+              <button
+                aria-label={onCreateThread ? '在线程中回复' : '引用回复'}
+                className="message-toolbar-icon-button"
+                data-tooltip={replyTooltip}
+                onClick={handleSlackReply}
+                title={replyTooltip}
+                type="button"
+              >
                 <MessageSquareText size={14} aria-hidden="true" />
               </button>
             )}
             {onToggleSaved && (
               <button
                 aria-label={isSaved ? '取消收藏消息' : '收藏消息'}
-                className={isSaved ? 'active' : undefined}
+                className={`message-toolbar-icon-button${isSaved ? ' active' : ''}`}
+                data-tooltip={savedTooltip}
                 onClick={handleSlackToggleSaved}
+                title={savedTooltip}
                 type="button"
               >
                 <Bookmark size={14} aria-hidden="true" />
@@ -573,8 +614,10 @@ export function ChannelMessageBubble({
             {onToggleLater && (
               <button
                 aria-label={isMarkedForLater ? '取消稍后处理消息' : '稍后处理消息'}
-                className={isMarkedForLater ? 'active' : undefined}
+                className={`message-toolbar-icon-button${isMarkedForLater ? ' active' : ''}`}
+                data-tooltip={laterTooltip}
                 onClick={handleSlackToggleLater}
+                title={laterTooltip}
                 type="button"
               >
                 <Clock3 size={14} aria-hidden="true" />
@@ -585,7 +628,8 @@ export function ChannelMessageBubble({
                 <button
                   aria-expanded={isSlackMoreActionsOpen}
                   aria-label="打开消息更多操作"
-                  className={isSlackMoreActionsOpen ? 'active' : undefined}
+                  className={`message-toolbar-icon-button${isSlackMoreActionsOpen ? ' active' : ''}`}
+                  data-tooltip={moreTooltip}
                   onClick={() => {
                     setIsSlackMoreActionsOpen(!isSlackMoreActionsOpen);
                     setIsMoreActionsOpen(false);
@@ -593,20 +637,56 @@ export function ChannelMessageBubble({
                     setIsSlackReactionPickerOpen(false);
                   }}
                   ref={slackMoreActionsButtonRef}
+                  title={moreTooltip}
                   type="button"
                 >
                   <MoreHorizontal size={14} aria-hidden="true" />
                 </button>
-                {isSlackMoreActionsOpen && (
-                  <span
-                    aria-label={`消息更多操作：${messageAccessibleText}`}
-                    className="message-more-menu slack-toolbar-menu slack-toolbar-popover-surface"
-                    role="menu"
-                  >
-                    {onPin && (
-                      <button onClick={() => handleSlackToolbarMenuAction('已置顶消息', onPin)} role="menuitem" type="button">
-                        置顶
-                      </button>
+	                {isSlackMoreActionsOpen && (
+	                  <span
+	                    aria-label={`消息更多操作：${messageAccessibleText}`}
+	                    className="message-more-menu slack-toolbar-menu slack-toolbar-popover-surface"
+	                    role="menu"
+	                  >
+	                    {canOpenSummary && (
+	                      <button onClick={() => handleSlackToolbarMenuAction('已打开每日洞察', onOpenSummary)} role="menuitem" type="button">
+	                        打开每日洞察
+	                      </button>
+	                    )}
+	                    {onCreateDiscussion && (
+	                      <button onClick={() => handleSlackToolbarMenuAction('已创建讨论', onCreateDiscussion)} role="menuitem" type="button">
+	                        创建讨论
+	                      </button>
+	                    )}
+	                    {onReply && (
+	                      <button onClick={() => handleSlackToolbarMenuAction('已引用消息', onReply)} role="menuitem" type="button">
+	                        引用
+	                      </button>
+	                    )}
+	                    {onCreateCanvasBlock && (
+	                      <button onClick={() => handleSlackToolbarMenuAction('已写入文档', onCreateCanvasBlock)} role="menuitem" type="button">
+	                        写入文档
+	                      </button>
+	                    )}
+	                    {onCreateExperimentListItem && (
+	                      <button
+	                        disabled={isExperimentItemCreated}
+	                        onClick={() =>
+	                          handleSlackToolbarMenuAction(
+	                            isExperimentItemCreated ? '已加入全部 List' : '已加入 List',
+	                            onCreateExperimentListItem,
+	                          )
+	                        }
+	                        role="menuitem"
+	                        type="button"
+	                      >
+	                        {experimentListActionLabel}
+	                      </button>
+	                    )}
+	                    {onPin && (
+	                      <button onClick={() => handleSlackToolbarMenuAction('已置顶消息', onPin)} role="menuitem" type="button">
+	                        置顶
+	                      </button>
                     )}
                     {onCopyLink && (
                       <button onClick={() => handleSlackToolbarMenuAction('已复制消息链接', onCopyLink)} role="menuitem" type="button">
@@ -785,6 +865,7 @@ export function ChannelMessageBubble({
               id: message.id,
               title: `${message.authorName} · ${message.id}`,
             }}
+            presentation="compact"
             sourceRefs={agentOutputSourceRefs}
             onConfirmAction={handleAgentOutputAction}
             onEvaluate={
@@ -847,10 +928,83 @@ export function ChannelMessageBubble({
             ))}
           </div>
         )}
+        {(likeReactionCount > 0 || visibleNonLikeReactions.length > 0) && (
+          <div className="message-reaction-summary" role="group" aria-label="消息反应汇总">
+            {likeReactionCount > 0 && (
+              <button
+                aria-label={`消息点赞，当前 ${likeReactionCount}`}
+                className="message-reaction-action"
+                onClick={() => onToggleReaction?.('like')}
+                type="button"
+              >
+                {`赞 ${likeReactionCount}`}
+              </button>
+            )}
+            {visibleNonLikeReactions.map((reaction) => (
+              <button
+                aria-label={`消息反应 ${reaction.label}，当前 ${reaction.count}`}
+                className="message-reaction-action active"
+                key={reaction.key}
+                onClick={() => onToggleReaction?.(reaction.key)}
+                type="button"
+              >
+                {`${reaction.label} ${reaction.count}`}
+              </button>
+            ))}
+          </div>
+        )}
         {threadReplyCount > 0 && onOpenThreadSummary && (
-          <button className="message-thread-summary" onClick={onOpenThreadSummary} type="button">
-            {isThreadUnread ? `查看 ${threadReplyCount} 条线程回复，未读` : `查看 ${threadReplyCount} 条线程回复`}
-          </button>
+          <div
+            className="message-thread-summary-group"
+            onBlur={handleThreadPreviewBlur}
+            onFocus={() => setIsThreadPreviewOpen(true)}
+            onMouseEnter={() => setIsThreadPreviewOpen(true)}
+            onMouseLeave={() => setIsThreadPreviewOpen(false)}
+          >
+            <button
+              aria-describedby={visibleThreadPreviewReplies.length > 0 ? `thread-preview-${message.id}` : undefined}
+              className="message-thread-summary"
+              onClick={onOpenThreadSummary}
+              title="打开完整线程"
+              type="button"
+            >
+              {isThreadUnread ? `查看 ${threadReplyCount} 条线程回复，未读` : `查看 ${threadReplyCount} 条线程回复`}
+            </button>
+            {isThreadPreviewOpen && visibleThreadPreviewReplies.length > 0 && (
+              <div
+                aria-label={`线程回复预览：${messageAccessibleText}`}
+                className="message-thread-preview"
+                id={`thread-preview-${message.id}`}
+                role="note"
+              >
+                <div className="message-thread-preview-header">
+                  <strong>{`${threadReplyCount} 条线程回复`}</strong>
+                  <span>悬浮预览，点击可打开完整线程</span>
+                </div>
+                <div className="message-thread-preview-list">
+                  {visibleThreadPreviewReplies.map((reply) => (
+                    <article className="message-thread-preview-item" key={reply.id}>
+                      <div className="message-thread-preview-meta">
+                        <strong>{reply.authorName}</strong>
+                        <span>
+                          {new Date(reply.createdAt).toLocaleTimeString('zh-CN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p>{stripChannelMessageHtmlToText(reply.content) || reply.content}</p>
+                    </article>
+                  ))}
+                </div>
+                {threadReplyCount > visibleThreadPreviewReplies.length && (
+                  <span className="message-thread-preview-more">
+                    {`还有 ${threadReplyCount - visibleThreadPreviewReplies.length} 条回复`}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         )}
         {hasThread && (
           <div className="message-thread-follow-row" aria-label="消息线程关注状态">
@@ -892,175 +1046,10 @@ export function ChannelMessageBubble({
             {slackToolbarStatus}
           </span>
         )}
-        {hasActions && !isEditing && (
-          <div className="message-actions">
-            {canOpenSummary && (
-              <button className="ghost-action" onClick={onOpenSummary} type="button">
-                打开每日洞察
-              </button>
-            )}
-            {onReply && (
-              <button className="ghost-action" onClick={onReply} type="button">
-                引用
-              </button>
-            )}
-            {onCreateThread && (
-              <button className="message-suite-action" onClick={onCreateThread} type="button">
-                {hasThread ? '打开线程' : '创建线程'}
-              </button>
-            )}
-            {onCreateDiscussion && (
-              <button className="message-suite-action" onClick={onCreateDiscussion} type="button">
-                创建讨论
-              </button>
-            )}
-            {onCreateCanvasBlock && (
-              <button className="message-suite-action" onClick={onCreateCanvasBlock} type="button">
-                写入文档
-              </button>
-            )}
-            {onCreateExperimentListItem && (
-              <button
-                className={isExperimentItemCreated ? 'ghost-action extracted' : 'message-suite-action'}
-                disabled={isExperimentItemCreated}
-                onClick={onCreateExperimentListItem}
-                type="button"
-              >
-                {isExperimentItemCreated ? '已加入全部 List' : '加入 List'}
-              </button>
-            )}
-            {onToggleReaction && (
-              <>
-                <button
-                  aria-label={`消息点赞，当前 ${likeReactionCount}`}
-                  className="message-reaction-action"
-                  onClick={() => onToggleReaction('like')}
-                  type="button"
-                >
-                  {`赞 ${likeReactionCount}`}
-                </button>
-                {visibleNonLikeReactions.map((reaction) => (
-                  <button
-                    aria-label={`消息反应 ${reaction.label}，当前 ${reaction.count}`}
-                    className="message-reaction-action active"
-                    key={reaction.key}
-                    onClick={() => onToggleReaction(reaction.key)}
-                    type="button"
-                  >
-                    {`${reaction.label} ${reaction.count}`}
-                  </button>
-                ))}
-                <span className="message-reaction-picker">
-                  <button
-                    aria-expanded={isReactionPickerOpen}
-                    className="message-suite-action"
-                    onClick={() => {
-                      setIsReactionPickerOpen(!isReactionPickerOpen);
-                      setIsMoreActionsOpen(false);
-                      setIsSlackMoreActionsOpen(false);
-                      setIsSlackReactionPickerOpen(false);
-                    }}
-                    ref={reactionButtonRef}
-                    type="button"
-                  >
-                    添加反应
-                  </button>
-                  {isReactionPickerOpen && (
-                    renderReactionMenu(
-                      'message-reaction-menu message-reaction-menu-above',
-                      () => setIsReactionPickerOpen(false),
-                      false,
-                    )
-                  )}
-                </span>
-              </>
-            )}
-            {hasSecondaryActions && (
-              <span className="message-more-actions">
-                <button
-                  aria-expanded={isMoreActionsOpen}
-                  className="message-suite-action"
-                  onClick={() => {
-                    setIsMoreActionsOpen(!isMoreActionsOpen);
-                    setIsReactionPickerOpen(false);
-                    setIsSlackMoreActionsOpen(false);
-                    setIsSlackReactionPickerOpen(false);
-                  }}
-                  ref={moreActionsButtonRef}
-                  type="button"
-                >
-                  更多操作
-                </button>
-                {isMoreActionsOpen && (
-                  <span
-                    aria-label={`消息更多操作：${messageAccessibleText}`}
-                    className="message-more-menu"
-                    role="menu"
-                  >
-                    {onPin && (
-                      <button onClick={() => handleMoreAction(onPin)} role="menuitem" type="button">
-                        置顶
-                      </button>
-                    )}
-                    {onCopyLink && (
-                      <button onClick={() => handleMoreAction(onCopyLink)} role="menuitem" type="button">
-                        复制链接
-                      </button>
-                    )}
-                    {onEdit && !isEditing && (
-                      <button
-                        onClick={() =>
-                          handleMoreAction(() => {
-                            setEditDraft(message.content);
-                            setIsEditing(true);
-                          })
-                        }
-                        role="menuitem"
-                        type="button"
-                      >
-                        编辑
-                      </button>
-                    )}
-                    {onToggleSaved && (
-                      <button onClick={() => handleMoreAction(onToggleSaved)} role="menuitem" type="button">
-                        {isSaved ? '取消收藏' : '收藏'}
-                      </button>
-                    )}
-                    {onToggleLater && (
-                      <button onClick={() => handleMoreAction(onToggleLater)} role="menuitem" type="button">
-                        {isMarkedForLater ? '取消稍后处理' : '稍后处理'}
-                      </button>
-                    )}
-                    {onMarkSignal && (
-                      <button
-                        disabled={isSignalMarked}
-                        onClick={() => handleMoreAction(onMarkSignal)}
-                        role="menuitem"
-                        type="button"
-                      >
-                        {isSignalMarked ? '已标记信号' : '标记为信号'}
-                      </button>
-                    )}
-                    {onDelete && !isEditing && (
-                      <button
-                        className="danger"
-                        onClick={() => handleMoreAction(() => setIsDeleteConfirmOpen(true))}
-                        role="menuitem"
-                        type="button"
-                      >
-                        删除
-                      </button>
-                    )}
-                  </span>
-                )}
-              </span>
-            )}
-            {isLinkCopied && (
-              <span className="message-copy-status" role="status">
-                已复制消息链接
-              </span>
-            )}
-          </div>
+        {isLinkCopied && !slackToolbarStatus && (
+          <span className="message-copy-status" role="status">
+            已复制消息链接
+          </span>
         )}
       </div>
     </article>

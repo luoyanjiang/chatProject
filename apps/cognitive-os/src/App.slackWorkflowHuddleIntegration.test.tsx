@@ -5,7 +5,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
-import type { ChannelWorkflowDraft, ChannelWorkflowStepDetail } from './domain/types';
+import type { AuditEvent, ChannelWorkflowDraft, ChannelWorkflowRun, ChannelWorkflowStepDetail } from './domain/types';
+import type { WorkflowOutboxItem } from './domain/workflowOutbox';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -1646,6 +1647,62 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(savedWorkflows).queryByRole('button', { name: '禁用 每日销售摘要' })).toBeNull();
   }, 10000);
 
+  it('surfaces workflow operator queue items and approval responsibility in the dashboard', async () => {
+    const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-operator-queue');
+    const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
+    const baseDraft = snapshot.channelWorkflowDrafts.find(
+      (draft) => draft.id === 'workflow-draft-channel-sales-daily-digest',
+    ) as ChannelWorkflowDraft;
+    const pendingPublicDraft: ChannelWorkflowDraft = {
+      ...baseDraft,
+      approval: {
+        requestedAt: '2026-06-14T09:20:00.000Z',
+        requiredApproverRole: 'super_admin',
+        status: 'pending',
+      },
+      id: 'workflow-draft-public-sales-digest',
+      scope: {
+        approvalRequired: true,
+        channelIds: ['channel-sales', 'channel-customer-success'],
+        kind: 'public',
+        label: '跨频道公开销售摘要',
+        readChannelIds: [],
+        requiredApproverRole: 'super_admin',
+        visibility: 'workspace',
+      },
+      title: '公开跨频道销售摘要',
+      updatedAt: '2026-06-14T09:20:00.000Z',
+    };
+
+    render(
+      <SignalHubWorkflowDashboard
+        auditEvents={snapshot.auditEvents as AuditEvent[]}
+        channelMembers={snapshot.channelMembers.filter((member) => member.channelId === 'channel-sales')}
+        currentActorId="member-sales-owner"
+        workflowDrafts={[pendingPublicDraft, ...(snapshot.channelWorkflowDrafts as ChannelWorkflowDraft[])]}
+        workflowOutboxItems={snapshot.workflowOutboxItems as WorkflowOutboxItem[]}
+        workflowRuns={snapshot.channelWorkflowRuns as ChannelWorkflowRun[]}
+      />,
+    );
+
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const operatorQueue = within(dashboard).getByRole('region', { name: 'Workflow 运营队列' });
+    const operatorPanel = within(dashboard).getByRole('complementary', { name: 'Workflow 运营详情' });
+
+    expect(within(operatorQueue).getByRole('button', { name: /待审批 1/ })).toBeTruthy();
+    expect(within(operatorQueue).getByRole('button', { name: /失败 1/ })).toBeTruthy();
+    expect(within(operatorQueue).getByRole('button', { name: /等待回执 1/ })).toBeTruthy();
+    expect(within(operatorQueue).getByRole('button', { name: /候选待确认 1/ })).toBeTruthy();
+
+    await userEvent.click(within(operatorQueue).getByRole('button', { name: /待审批 1/ }));
+
+    expect(within(operatorPanel).getByText('公开跨频道销售摘要')).toBeTruthy();
+    expect(within(operatorPanel).getByText('发布审批')).toBeTruthy();
+    expect(within(operatorPanel).getByText('审批责任：超级管理员')).toBeTruthy();
+    expect(within(operatorPanel).getByText('状态：待审批')).toBeTruthy();
+    expect(within(operatorPanel).getByText('请求时间 2026-06-14T09:20:00.000Z')).toBeTruthy();
+  }, 10000);
+
   it('shows generated workflow candidates separately from saved drafts in the workflow dashboard', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-dashboard-candidates');
@@ -2785,6 +2842,7 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '个人智能体草稿' }));
     const personalBuilder = within(agentWorkspace).getByRole('region', { name: '个人智能体草稿构建器' });
 
     expect(within(personalBuilder).getByText('基础信息')).toBeTruthy();

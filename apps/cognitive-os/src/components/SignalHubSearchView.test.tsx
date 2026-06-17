@@ -48,8 +48,12 @@ describe('SignalHubSearchView', () => {
     await userEvent.click(screen.getByRole('button', { name: '生成带引用回答' }));
 
     const answer = screen.getByRole('region', { name: 'AI 带引用回答' });
-    const coverage = within(answer).getByRole('region', { name: '回答来源覆盖' });
-    const citations = within(answer).getByRole('region', { name: '引用来源' });
+    expect(within(answer).queryByRole('region', { name: '回答来源覆盖' })).toBeNull();
+    expect(within(answer).queryByRole('region', { name: '引用来源' })).toBeNull();
+
+    await userEvent.click(within(answer).getByRole('button', { name: '查看回答 Trace' }));
+    const searchDetails = screen.getByRole('complementary', { name: '搜索详情' });
+    const coverage = within(searchDetails).getByRole('region', { name: '回答来源覆盖' });
 
     expect(within(coverage).getByText('来源覆盖')).toBeTruthy();
     expect(within(coverage).getByText('2')).toBeTruthy();
@@ -57,18 +61,22 @@ describe('SignalHubSearchView', () => {
     expect(within(coverage).getByText('opportunity 1')).toBeTruthy();
     expect(within(coverage).getByText('B2B Sales')).toBeTruthy();
 
-    const grounding = within(answer).getByRole('region', { name: '回答可信度与权限边界' });
+    const grounding = within(searchDetails).getByRole('region', { name: '回答可信度与权限边界' });
     expect(within(grounding).getByText('可信度')).toBeTruthy();
     expect(within(grounding).getByText('中')).toBeTruthy();
     expect(within(grounding).getByText('仅基于当前用户可见频道与工具记录生成，不引用不可见频道内容。')).toBeTruthy();
     expect(within(grounding).getByText('按搜索分数和更新时间选择前 5 条可见结果。')).toBeTruthy();
 
-    const trace = within(answer).getByRole('region', { name: '回答生成 Trace' });
+    const trace = within(searchDetails).getByRole('region', { name: '回答生成 Trace' });
     expect(within(trace).getByText('候选记录')).toBeTruthy();
     expect(within(trace).getByText('2')).toBeTruthy();
     expect(within(trace).getByText('已引用 2')).toBeTruthy();
     expect(within(trace).getByText('未引用 0')).toBeTruthy();
 
+    await userEvent.click(within(answer).getByRole('button', { name: '查看引用来源' }));
+    const citations = within(screen.getByRole('complementary', { name: '搜索详情' })).getByRole('region', {
+      name: '引用来源',
+    });
     const messageCitation = within(citations).getByRole('article', { name: '引用：message:message-sales-2' });
     expect(within(messageCitation).getByText('销售负责人 · ROI 证明不足')).toBeTruthy();
     expect(within(messageCitation).getByText('预算审批阻塞更接近 ROI 证明不足，需要补齐客户案例。')).toBeTruthy();
@@ -125,14 +133,19 @@ describe('SignalHubSearchView', () => {
     await userEvent.click(screen.getByRole('button', { name: '生成带引用回答' }));
 
     const answer = screen.getByRole('region', { name: 'AI 带引用回答' });
-    const trace = within(answer).getByRole('region', { name: '回答生成 Trace' });
+    await userEvent.click(within(answer).getByRole('button', { name: '查看回答 Trace' }));
+    const searchDetails = screen.getByRole('complementary', { name: '搜索详情' });
+    const trace = within(searchDetails).getByRole('region', { name: '回答生成 Trace' });
     expect(within(trace).getByText('权限过滤 1')).toBeTruthy();
     expect(within(trace).getByText('内部折扣底线')).toBeTruthy();
     expect(within(trace).getByText('message')).toBeTruthy();
     expect(within(trace).getByText('channel.read')).toBeTruthy();
     expect(within(trace).getByText('channel:channel-private-margin')).toBeTruthy();
 
-    const permissionTracePanel = within(answer).getByRole('region', { name: '权限过滤 Trace' });
+    await userEvent.click(within(answer).getByRole('button', { name: '查看权限过滤' }));
+    const permissionTracePanel = within(screen.getByRole('complementary', { name: '搜索详情' })).getByRole('region', {
+      name: '权限过滤 Trace',
+    });
     expect(within(permissionTracePanel).getByText('可见候选 1')).toBeTruthy();
     expect(within(permissionTracePanel).getByText('隐藏候选 1')).toBeTruthy();
     expect(within(permissionTracePanel).getByText('可见范围 channel:channel-sales')).toBeTruthy();
@@ -214,8 +227,9 @@ describe('SignalHubSearchView', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
     await userEvent.click(screen.getByRole('button', { name: '订阅当前搜索' }));
 
-    expect(within(subscriptions).getByText('已订阅 ROI')).toBeTruthy();
-    expect(within(subscriptions).getAllByText('ROI')).toHaveLength(2);
+    const updatedSubscriptions = screen.getByRole('region', { name: '搜索订阅' });
+    expect(within(updatedSubscriptions).getByText('已订阅 ROI')).toBeTruthy();
+    expect(within(updatedSubscriptions).getAllByText('ROI')).toHaveLength(2);
   });
 
   it('pauses, resumes, and cancels saved search subscription alerts', async () => {

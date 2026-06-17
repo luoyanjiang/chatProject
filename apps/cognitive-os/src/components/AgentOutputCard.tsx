@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, CheckCircle2, MessageSquarePlus, Sparkles, ThumbsUp } from 'lucide-react';
+import { Bot, CheckCircle2, MessageSquarePlus, MoreHorizontal, Sparkles, ThumbsUp } from 'lucide-react';
 
 import type {
   AgentOutputAdoptionStatus,
@@ -90,6 +90,7 @@ export function AgentOutputCard({
   confirmationState,
   contextUsed,
   output,
+  presentation = 'full',
   sourceRefs,
   onConfirmAction,
   onEvaluate,
@@ -101,14 +102,21 @@ export function AgentOutputCard({
   confirmationState: AgentOutputConfirmationState;
   contextUsed: string[];
   output: AgentOutputCardOutput;
+  presentation?: 'compact' | 'full';
   sourceRefs: string[];
   onConfirmAction: (actionId: string) => void;
   onEvaluate: (payload: AgentOutputEvaluationPayload) => void;
   onRecommend: (agentId: string) => void;
   onSuggestImprovement: (payload: { outputId: string; summary: string }) => void;
 }) {
+  const isCompactPresentation = presentation === 'compact';
   const [improvementSummary, setImprovementSummary] = useState('');
+  const [isDetailsOpen, setIsDetailsOpen] = useState(!isCompactPresentation);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(!isCompactPresentation);
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
   const canSubmitImprovement = improvementSummary.trim().length > 0;
+  const compactVisibleActions = isCompactPresentation ? actionSuggestions.slice(0, 2) : actionSuggestions;
+  const compactOverflowActions = isCompactPresentation ? actionSuggestions.slice(2) : [];
 
   const submitImprovement = () => {
     const summary = improvementSummary.trim();
@@ -124,7 +132,10 @@ export function AgentOutputCard({
   };
 
   return (
-    <article className="agent-output-card" aria-label={`Agent 输出：${output.title}`}>
+    <article
+      aria-label={`Agent 输出：${output.title}`}
+      className={isCompactPresentation ? 'agent-output-card compact' : 'agent-output-card'}
+    >
       <header className="agent-output-card-header">
         <div className="agent-output-card-identity">
           <span className="agent-output-card-avatar" aria-hidden="true">
@@ -150,117 +161,218 @@ export function AgentOutputCard({
         <p>{output.content}</p>
       </section>
 
-      <section className="agent-output-card-section" aria-label="Agent 上下文与来源">
-        <div className="agent-output-context-grid">
-          <div>
-            <strong>上下文</strong>
-            <div className="agent-output-token-list">
-              {contextUsed.map((context) => (
-                <span key={context}>{context}</span>
-              ))}
-            </div>
-          </div>
-          <div>
-            <strong>来源</strong>
-            <div className="agent-output-token-list">
-              {sourceRefs.map((sourceRef) => (
-                <span key={sourceRef}>{sourceRef}</span>
-              ))}
-            </div>
-          </div>
-          <div>
-            <strong>能力</strong>
-            <div className="agent-output-token-list">
-              {agent.capabilities.map((capability) => (
-                <span key={capability}>{capability}</span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section className="agent-output-card-section" aria-label="Agent 建议动作">
         <div className="agent-output-section-title">
           <CheckCircle2 size={15} aria-hidden="true" />
           <strong>建议动作</strong>
         </div>
-        <div className="agent-output-action-grid">
-          {actionSuggestions.map((action) => (
-            <article className="agent-output-action" key={action.id}>
-              <div>
-                <strong>{action.label}</strong>
-                <p>{action.description}</p>
-              </div>
-              <div className="row-badges">
-                <Badge tone={action.riskLevel === 'L0' || action.riskLevel === 'L1' ? 'neutral' : 'warn'}>
-                  {action.riskLevel}
-                </Badge>
-                <Badge tone={action.status === 'pending_confirmation' ? 'warn' : 'positive'}>
-                  {actionStatusLabels[action.status]}
-                </Badge>
-              </div>
+        {isCompactPresentation ? (
+          <div className="agent-output-compact-toolbar">
+            <div className="agent-output-action-strip">
+              {compactVisibleActions.map((action) => (
+                <button
+                  aria-label={action.status === 'pending_confirmation' ? `确认动作：${action.label}` : `${actionStatusLabels[action.status]}：${action.label}`}
+                  className={action.status === 'pending_confirmation' ? 'secondary-action compact-action' : 'ghost-action compact-action'}
+                  disabled={action.status !== 'pending_confirmation'}
+                  key={action.id}
+                  onClick={() => {
+                    onConfirmAction(action.id);
+                    setIsActionMenuOpen(false);
+                  }}
+                  type="button"
+                >
+                  {action.status === 'pending_confirmation' ? action.label : `${actionStatusLabels[action.status]}：${action.label}`}
+                </button>
+              ))}
+              {compactOverflowActions.length > 0 && (
+                <span className="agent-output-action-menu">
+                  <button
+                    aria-expanded={isActionMenuOpen}
+                    aria-label="查看其他建议动作"
+                    className="ghost-action compact-action"
+                    onClick={() => setIsActionMenuOpen((current) => !current)}
+                    type="button"
+                  >
+                    <MoreHorizontal size={14} aria-hidden="true" />
+                  </button>
+                  {isActionMenuOpen && (
+                    <span className="agent-output-compact-menu" role="menu" aria-label="其他建议动作">
+                      {compactOverflowActions.map((action) => (
+                        <button
+                          aria-label={action.status === 'pending_confirmation' ? `确认动作：${action.label}` : `${actionStatusLabels[action.status]}：${action.label}`}
+                          disabled={action.status !== 'pending_confirmation'}
+                          key={`${action.id}-menu`}
+                          onClick={() => {
+                            onConfirmAction(action.id);
+                            setIsActionMenuOpen(false);
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          {action.status === 'pending_confirmation' ? action.label : `${actionStatusLabels[action.status]}：${action.label}`}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="agent-output-compact-toggles">
               <button
-                className="secondary-action compact-action"
-                disabled={action.status !== 'pending_confirmation'}
-                onClick={() => onConfirmAction(action.id)}
+                aria-label={isDetailsOpen ? '收起详情' : '查看详情'}
+                className="ghost-action compact-action"
+                onClick={() => setIsDetailsOpen((current) => !current)}
                 type="button"
               >
-                确认动作：{action.label}
-                <CheckCircle2 size={15} aria-hidden="true" />
+                {isDetailsOpen ? '收起' : '详情'}
               </button>
-            </article>
-          ))}
-        </div>
+              <button
+                aria-label={isFeedbackOpen ? '收起评价' : '评价与改进'}
+                className="ghost-action compact-action"
+                onClick={() => setIsFeedbackOpen((current) => !current)}
+                type="button"
+              >
+                {isFeedbackOpen ? '收起评价' : '评价'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="agent-output-action-grid">
+            {actionSuggestions.map((action) => (
+              <article className="agent-output-action" key={action.id}>
+                <div>
+                  <strong>{action.label}</strong>
+                  <p>{action.description}</p>
+                </div>
+                <div className="row-badges">
+                  <Badge tone={action.riskLevel === 'L0' || action.riskLevel === 'L1' ? 'neutral' : 'warn'}>
+                    {action.riskLevel}
+                  </Badge>
+                  <Badge tone={action.status === 'pending_confirmation' ? 'warn' : 'positive'}>
+                    {actionStatusLabels[action.status]}
+                  </Badge>
+                </div>
+                <button
+                  className="secondary-action compact-action"
+                  disabled={action.status !== 'pending_confirmation'}
+                  onClick={() => onConfirmAction(action.id)}
+                  type="button"
+                >
+                  确认动作：{action.label}
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
-      <section className="agent-output-card-section" aria-label="Agent 输出评价">
-        <div className="agent-output-section-title">
-          <ThumbsUp size={15} aria-hidden="true" />
-          <strong>评价与推荐</strong>
-        </div>
-        <div className="package-actions agent-output-evaluation-actions">
-          {evaluationOptions.map((option) => (
-            <button
-              className="secondary-action compact-action"
-              key={option.adoptionStatus}
-              onClick={() =>
-                onEvaluate({
-                  adoptionStatus: option.adoptionStatus,
-                  outputId: output.id,
-                  scores: option.scores,
-                })
-              }
-              type="button"
-            >
-              评价：{option.label}
-              <ThumbsUp size={15} aria-hidden="true" />
+      {isDetailsOpen && (
+        <>
+          <section className="agent-output-card-section" aria-label="Agent 上下文与来源">
+            <div className="agent-output-context-grid">
+              <div>
+                <strong>上下文</strong>
+                <div className="agent-output-token-list">
+                  {contextUsed.map((context) => (
+                    <span key={context}>{context}</span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <strong>来源</strong>
+                <div className="agent-output-token-list">
+                  {sourceRefs.map((sourceRef) => (
+                    <span key={sourceRef}>{sourceRef}</span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <strong>能力</strong>
+                <div className="agent-output-token-list">
+                  {agent.capabilities.map((capability) => (
+                    <span key={capability}>{capability}</span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {isCompactPresentation && (
+            <section className="agent-output-card-section" aria-label="Agent 动作说明">
+              <div className="agent-output-compact-note-list">
+                {actionSuggestions.map((action) => (
+                  <article className="agent-output-action-note" key={`${action.id}-note`}>
+                    <div>
+                      <strong>{action.label}</strong>
+                      <p>{action.description}</p>
+                    </div>
+                    <div className="row-badges">
+                      <Badge tone={action.riskLevel === 'L0' || action.riskLevel === 'L1' ? 'neutral' : 'warn'}>
+                        {action.riskLevel}
+                      </Badge>
+                      <Badge tone={action.status === 'pending_confirmation' ? 'warn' : 'positive'}>
+                        {actionStatusLabels[action.status]}
+                      </Badge>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {isFeedbackOpen && (
+        <section className="agent-output-card-section" aria-label="Agent 输出评价">
+          <div className="agent-output-section-title">
+            <ThumbsUp size={15} aria-hidden="true" />
+            <strong>评价与推荐</strong>
+          </div>
+          <div className="package-actions agent-output-evaluation-actions">
+            {evaluationOptions.map((option) => (
+              <button
+                className="secondary-action compact-action"
+                key={option.adoptionStatus}
+                onClick={() =>
+                  onEvaluate({
+                    adoptionStatus: option.adoptionStatus,
+                    outputId: output.id,
+                    scores: option.scores,
+                  })
+                }
+                type="button"
+              >
+                评价：{option.label}
+                <ThumbsUp size={15} aria-hidden="true" />
+              </button>
+            ))}
+            <button className="ghost-action compact-action" onClick={() => onRecommend(agent.id)} type="button">
+              推荐此 Agent
+              <Sparkles size={15} aria-hidden="true" />
             </button>
-          ))}
-          <button className="ghost-action compact-action" onClick={() => onRecommend(agent.id)} type="button">
-            推荐此 Agent
-            <Sparkles size={15} aria-hidden="true" />
+          </div>
+          <label className="agent-output-improvement-field">
+            <span>改进建议</span>
+            <textarea
+              aria-label="改进建议"
+              onChange={(event) => setImprovementSummary(event.target.value)}
+              placeholder="补充这个 Agent 应如何改进 prompt、skill、上下文或动作建议。"
+              rows={3}
+              value={improvementSummary}
+            />
+          </label>
+          <button
+            className="secondary-action compact-action"
+            disabled={!canSubmitImprovement}
+            onClick={submitImprovement}
+            type="button"
+          >
+            提交改进建议
+            <MessageSquarePlus size={15} aria-hidden="true" />
           </button>
-        </div>
-        <label className="agent-output-improvement-field">
-          <span>改进建议</span>
-          <textarea
-            aria-label="改进建议"
-            onChange={(event) => setImprovementSummary(event.target.value)}
-            placeholder="补充这个 Agent 应如何改进 prompt、skill、上下文或动作建议。"
-            rows={3}
-            value={improvementSummary}
-          />
-        </label>
-        <button
-          className="secondary-action compact-action"
-          disabled={!canSubmitImprovement}
-          onClick={submitImprovement}
-          type="button"
-        >
-          提交改进建议
-          <MessageSquarePlus size={15} aria-hidden="true" />
-        </button>
-      </section>
+        </section>
+      )}
     </article>
   );
 }

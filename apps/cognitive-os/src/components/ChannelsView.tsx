@@ -43,7 +43,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import { ChannelDiscussionGroupCards } from './ChannelDiscussionGroupCards';
+import { ChannelDiscussionGroupCards, type ChannelDiscussionGroup } from './ChannelDiscussionGroupCards';
 import { ChannelContextPanel } from './ChannelContextPanel';
 import {
   ChannelHeaderPanel,
@@ -647,13 +647,20 @@ export function ChannelsView({
   const [threadSummaryRootMessageId, setThreadSummaryRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
-  const [discussionGroupAiRoleKeys, setDiscussionGroupAiRoleKeys] = useState<ChannelCanvasRoleAgentKey[]>([]);
-  const [isDiscussionGroupAiPickerOpen, setIsDiscussionGroupAiPickerOpen] = useState(false);
+  const [discussionGroupAiRoleKeysByChannel, setDiscussionGroupAiRoleKeysByChannel] = useState<
+    Record<string, ChannelCanvasRoleAgentKey[]>
+  >({});
+  const [customDiscussionGroupsByChannel, setCustomDiscussionGroupsByChannel] = useState<
+    Record<string, ChannelDiscussionGroup[]>
+  >({});
   const [scheduledComposerDrafts, setScheduledComposerDrafts] = useState<SlackScheduledComposerDraft[]>([]);
+  const sidePanelBodyRef = useRef<HTMLDivElement | null>(null);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
   const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
+  const discussionGroupAiRoleKeys = discussionGroupAiRoleKeysByChannel[workspace.channel.id] ?? [];
+  const customDiscussionGroups = customDiscussionGroupsByChannel[workspace.channel.id] ?? [];
   const slackDetailMembers = useMemo(
     () =>
       Array.from(
@@ -667,11 +674,12 @@ export function ChannelsView({
     [workspace.admins, workspace.aiParticipants, workspace.participants],
   );
   const channelMembersById = new Map(slackDetailMembers.map((member) => [member.id, member]));
-  const channelDiscussionGroups = [
+  const baseDiscussionGroups = [
     { id: 'budget-narrative', label: '预算审批叙事', count: workspace.discussions.length + 1 },
     { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
     { id: 'roi-materials', label: 'ROI材料', count: workspace.messages.filter((message) => /roi/i.test(message.content)).length },
   ];
+  const channelDiscussionGroups = [...baseDiscussionGroups, ...customDiscussionGroups];
   const activeDiscussionGroup =
     channelDiscussionGroups.find((group) => group.id === activeDiscussionGroupId) ?? channelDiscussionGroups[0];
   const availableSidePanelModes = activeTab === 'discussion' ? discussionSidePanelModes : nonDiscussionSidePanelModes;
@@ -732,6 +740,12 @@ export function ChannelsView({
     workspace.messages,
     workspace.relatedTopics,
   ]);
+
+  useEffect(() => {
+    if (sidePanelBodyRef.current) {
+      sidePanelBodyRef.current.scrollTop = 0;
+    }
+  }, [activeSidePanelMode, activeTab]);
   const slackFileDirectoryItems: SlackFileDirectoryItem[] = [
     ...workspace.messages.flatMap((message) =>
       (message.attachments ?? []).map((attachment) => ({
@@ -978,14 +992,24 @@ export function ChannelsView({
     (message) => !message.replyToMessageId || !threadRootMessageIds.has(message.replyToMessageId),
   );
   const threadReplyCountsByRootMessageId = new Map<string, number>();
+  const threadRepliesByRootMessageId = new Map<string, ChannelMessage[]>();
   for (const message of workspace.messages) {
     if (!message.replyToMessageId) {
       continue;
     }
 
+    const threadReplies = threadRepliesByRootMessageId.get(message.replyToMessageId) ?? [];
+    threadReplies.push(message);
+    threadRepliesByRootMessageId.set(message.replyToMessageId, threadReplies);
     threadReplyCountsByRootMessageId.set(
       message.replyToMessageId,
       (threadReplyCountsByRootMessageId.get(message.replyToMessageId) ?? 0) + 1,
+    );
+  }
+  for (const [rootMessageId, replies] of threadRepliesByRootMessageId.entries()) {
+    threadRepliesByRootMessageId.set(
+      rootMessageId,
+      replies.sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
     );
   }
   for (const thread of workspace.threads) {
@@ -1106,8 +1130,30 @@ export function ChannelsView({
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
-    setDiscussionGroupAiRoleKeys((current) => (current.includes(roleKey) ? current : [...current, roleKey]));
-    setIsDiscussionGroupAiPickerOpen(false);
+    setDiscussionGroupAiRoleKeysByChannel((current) => {
+      const nextRoleKeys = current[workspace.channel.id] ?? [];
+      if (nextRoleKeys.includes(roleKey)) {
+        return current;
+      }
+
+      return {
+        ...current,
+        [workspace.channel.id]: [...nextRoleKeys, roleKey],
+      };
+    });
+  };
+  const handleCreateDiscussionGroup = ({ label }: { focus: string; label: string }) => {
+    const nextGroup: ChannelDiscussionGroup = {
+      count: 0,
+      id: `discussion-group-${Date.now().toString(36)}`,
+      label,
+    };
+
+    setCustomDiscussionGroupsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: [...(current[workspace.channel.id] ?? []), nextGroup],
+    }));
+    setActiveDiscussionGroupId(nextGroup.id);
   };
   const handleListFocusListSettled = (listId: string) => {
     setLocalPendingListFocusListId((current) => (current === listId ? undefined : current));
@@ -1629,68 +1675,70 @@ export function ChannelsView({
           onSelectChannelTool={(tab) => onSelectTab(tab)}
         />
 
-        <section className="channel-attention-rail" aria-label="频道关注事项">
-          {attentionItems.map((item) => (
-            <button className="attention-rail-item" key={item.key} type="button">
-              <span>{item.label}</span>
-              <strong>{item.count}</strong>
-            </button>
-          ))}
-        </section>
-
-        {!isToolFullscreenTab && (
-          <section className="channel-slack-actions" aria-label="Slack 式频道操作">
-            <button onClick={() => setIsChannelSearchOpen(true)} type="button">
-              <Search size={15} aria-hidden="true" />
-              搜索频道
-            </button>
-            <button
-              className={activeSidePanelMode === 'context' ? 'active' : undefined}
-              onClick={() => handleSelectSidePanelMode('context')}
-              title={channelRightPanelEntries[0]?.description}
-              type="button"
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              {channelRightPanelEntries[0]?.label ?? '频道上下文'}
-            </button>
-            <button
-              className={isSlackFilesOpen ? 'active' : undefined}
-              onClick={() => {
-                setIsSlackFilesOpen((current) => {
-                  const nextOpen = !current;
-                  if (nextOpen) {
-                    setSlackFilesPanelMode(null);
-                  }
-                  return nextOpen;
-                });
-              }}
-              type="button"
-            >
-              <Folder size={15} aria-hidden="true" />
-              文件目录
-            </button>
-            <button
-              className={isSlackDetailPanelOpen ? 'active' : undefined}
-              onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
-              type="button"
-            >
-              <FileText size={15} aria-hidden="true" />
-              {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
-            </button>
-            <button
-              className={isNotificationMenuOpen ? 'active' : undefined}
-              onClick={() => setIsNotificationMenuOpen((current) => !current)}
-              type="button"
-            >
-              <Bell size={15} aria-hidden="true" />
-              通知提醒
-            </button>
-            <button aria-label="打开工作流程构建器" onClick={() => onOpenToolDraft?.('workflow')} type="button">
-              <Workflow size={15} aria-hidden="true" />
-              工作流
-            </button>
+        <div className="channel-utility-bar">
+          <section className="channel-attention-rail" aria-label="频道关注事项">
+            {attentionItems.map((item) => (
+              <button className="attention-rail-item" key={item.key} type="button">
+                <span>{item.label}</span>
+                <strong>{item.count}</strong>
+              </button>
+            ))}
           </section>
-        )}
+
+          {!isToolFullscreenTab && (
+            <section className="channel-slack-actions" aria-label="Slack 式频道操作">
+              <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+                <Search size={15} aria-hidden="true" />
+                搜索频道
+              </button>
+              <button
+                className={activeSidePanelMode === 'context' ? 'active' : undefined}
+                onClick={() => handleSelectSidePanelMode('context')}
+                title={channelRightPanelEntries[0]?.description}
+                type="button"
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                {channelRightPanelEntries[0]?.label ?? '频道上下文'}
+              </button>
+              <button
+                className={isSlackFilesOpen ? 'active' : undefined}
+                onClick={() => {
+                  setIsSlackFilesOpen((current) => {
+                    const nextOpen = !current;
+                    if (nextOpen) {
+                      setSlackFilesPanelMode(null);
+                    }
+                    return nextOpen;
+                  });
+                }}
+                type="button"
+              >
+                <Folder size={15} aria-hidden="true" />
+                文件目录
+              </button>
+              <button
+                className={isSlackDetailPanelOpen ? 'active' : undefined}
+                onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
+                type="button"
+              >
+                <FileText size={15} aria-hidden="true" />
+                {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
+              </button>
+              <button
+                className={isNotificationMenuOpen ? 'active' : undefined}
+                onClick={() => setIsNotificationMenuOpen((current) => !current)}
+                type="button"
+              >
+                <Bell size={15} aria-hidden="true" />
+                通知提醒
+              </button>
+              <button aria-label="打开工作流程构建器" onClick={() => onOpenToolDraft?.('workflow')} type="button">
+                <Workflow size={15} aria-hidden="true" />
+                工作流
+              </button>
+            </section>
+          )}
+        </div>
 
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
@@ -1932,13 +1980,16 @@ export function ChannelsView({
               {channelStreamMessages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
                 const linkedListIds = listIdsByMessageId.get(message.id) ?? new Set<string>();
+                const experimentListLinkCount = linkedListIds.size;
                 const isMessageInAllLists =
                   activeLists.length > 0 && activeLists.every((list) => linkedListIds.has(list.id));
                 const threadReplyCount = threadReplyCountsByRootMessageId.get(message.id) ?? 0;
+                const threadPreviewReplies = threadRepliesByRootMessageId.get(message.id) ?? [];
                 const messageThread = threadsByRootMessageId.get(message.id);
 
                 return (
                   <ChannelMessageBubble
+                    experimentListLinkCount={experimentListLinkCount}
                     isExperimentItemCreated={isMessageInAllLists}
                     isLinkCopied={copiedMessageId === message.id}
                     isLinkedMessage={linkedMessageId === message.id}
@@ -1980,6 +2031,7 @@ export function ChannelsView({
                     onToggleThreadFollow={messageThread ? () => onToggleThreadFollow(messageThread.id) : undefined}
                     onOpenThreadSummary={threadReplyCount > 0 ? () => handleOpenThread(message) : undefined}
                     threadFollowerCount={messageThread?.followerIds.length}
+                    threadPreviewReplies={threadPreviewReplies}
                     threadReplyCount={threadReplyCount}
                   />
                 );
@@ -2817,17 +2869,16 @@ export function ChannelsView({
               </button>
             ))}
           </div>
-          <div className="channel-side-panel-body">
+          <div className="channel-side-panel-body" ref={sidePanelBodyRef}>
             {activeSidePanelMode === 'groups' && activeTab === 'discussion' ? (
               <ChannelDiscussionGroupCards
                 activeGroup={activeDiscussionGroup}
                 activeGroupId={activeDiscussionGroupId}
                 aiRoleKeys={discussionGroupAiRoleKeys}
                 groups={channelDiscussionGroups}
-                isAiPickerOpen={isDiscussionGroupAiPickerOpen}
                 onAddAiRole={handleAddDiscussionGroupAiRole}
+                onCreateGroup={handleCreateDiscussionGroup}
                 onGroupChange={setActiveDiscussionGroupId}
-                onToggleAiPicker={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
               />
             ) : null}
             {activeSidePanelMode === 'people' && activeTab === 'discussion' ? (

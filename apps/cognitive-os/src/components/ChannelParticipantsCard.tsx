@@ -1,5 +1,19 @@
 import { useState } from 'react';
-import { Bot, Copy, MessageCircle, Phone, RotateCcw, Search, ShieldCheck, User, UserCheck, Users, X } from 'lucide-react';
+import {
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  MessageCircle,
+  Phone,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  User,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
 
 import { Badge } from './commonUi';
 import { MemberGovernanceProfileCard } from './MemberGovernanceProfileCard';
@@ -81,6 +95,8 @@ export function ChannelParticipantsCard({
 }) {
   const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState<string | undefined>();
+  const [isExternalGovernanceExpanded, setIsExternalGovernanceExpanded] = useState(false);
   const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
   const [aiRoleDraft, setAiRoleDraft] = useState('');
   const [aiModeDraft, setAiModeDraft] = useState<Channel['aiMode']>('协作');
@@ -129,6 +145,7 @@ export function ChannelParticipantsCard({
   };
 
   const openRoleEditor = (member: ChannelMember) => {
+    setSelectedMemberId(member.id);
     setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setAiRoleEditorMemberId(undefined);
     setSlackProfileMemberId(undefined);
@@ -137,6 +154,7 @@ export function ChannelParticipantsCard({
   };
 
   const openAiRoleEditor = (member: ChannelMember) => {
+    setSelectedMemberId(member.id);
     setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setRoleEditorMemberId(undefined);
     setSlackProfileMemberId(undefined);
@@ -146,6 +164,7 @@ export function ChannelParticipantsCard({
   };
 
   const openSlackProfile = (member: ChannelMember) => {
+    setSelectedMemberId(member.id);
     setSlackProfileMemberId((current) => (current === member.id ? undefined : member.id));
     setRoleEditorMemberId(undefined);
     setAiRoleEditorMemberId(undefined);
@@ -200,6 +219,20 @@ export function ChannelParticipantsCard({
     }
   };
 
+  const toggleMemberDetail = (member: ChannelMember) => {
+    const nextSelectedMemberId = selectedMemberId === member.id ? undefined : member.id;
+    setSelectedMemberId(nextSelectedMemberId);
+
+    if (nextSelectedMemberId !== member.id) {
+      setExpandedGovernanceMemberId(undefined);
+      setRoleEditorMemberId(undefined);
+      setAiRoleEditorMemberId(undefined);
+      setSlackProfileMemberId(undefined);
+      setMemberActionError(undefined);
+      setSlackProfileStatus('');
+    }
+  };
+
   return (
     <section className="channel-card">
       <div className="channel-card-header">
@@ -237,12 +270,31 @@ export function ChannelParticipantsCard({
         ))}
       </div>
       {memberRosterSummary.externalGuests > 0 && (
-        <div className="member-external-governance" aria-label="外部成员治理">
-          <span>{`外部 Guest ${memberRosterSummary.externalGuests}`}</span>
-          <span>{`外部组织 ${externalOrgRefs.join('、')}`}</span>
-          <span>{`待确认 ${pendingExternalGuestCount}`}</span>
-          <span>邀请状态写入审计：channel.member_invited</span>
-        </div>
+        <section className="member-summary-panel" aria-label="外部成员治理">
+          <button
+            aria-expanded={isExternalGovernanceExpanded}
+            className="member-summary-toggle"
+            onClick={() => setIsExternalGovernanceExpanded((current) => !current)}
+            type="button"
+          >
+            <div>
+              <span>外部协作治理</span>
+              <strong>{`外部 Guest ${memberRosterSummary.externalGuests}`}</strong>
+              <small>{`外部组织 ${externalOrgRefs.join('、')} · 待确认 ${pendingExternalGuestCount}`}</small>
+            </div>
+            {isExternalGovernanceExpanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          </button>
+          {isExternalGovernanceExpanded ? (
+            <div className="member-external-governance">
+              <span>{`外部 Guest ${memberRosterSummary.externalGuests}`}</span>
+              <span>{`外部组织 ${externalOrgRefs.join('、')}`}</span>
+              <span>{`待确认 ${pendingExternalGuestCount}`}</span>
+              <span>邀请状态写入审计：channel.member_invited</span>
+            </div>
+          ) : (
+            <p className="member-summary-note">邀请状态写入审计：channel.member_invited</p>
+          )}
+        </section>
       )}
       <div className="member-list">
         {visibleParticipants.length === 0 && (
@@ -255,41 +307,101 @@ export function ChannelParticipantsCard({
           const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
           const aiRoleEditorModel = buildChannelAiRoleEditorModel(member);
           const isAiRoleEditorOpen = aiRoleEditorMemberId === member.id;
+          const isExpanded = selectedMemberId === member.id;
           const roleEditorModel = buildChannelMemberRoleEditorModel(member);
           const isRoleEditorOpen = roleEditorMemberId === member.id;
           const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
 
           return (
             <div className="member-row" key={member.id}>
-              <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
-              <div className="member-detail">
-                <strong>{member.name}</strong>
-                <span>{formatChannelMemberMeta(member)}</span>
-                {member.externalOrgRef && <span>外部协作方：{member.externalOrgRef}</span>}
-                <div className="member-controls">
-                  <button
-                    className="member-control-button"
-                    onClick={() =>
-                      setExpandedGovernanceMemberId((current) => (current === member.id ? undefined : member.id))
-                    }
-                    title="查看权限说明"
-                    type="button"
-                  >
-                    <ShieldCheck size={13} aria-hidden="true" />
-                    权限
-                  </button>
-                  <button
-                    aria-label={`${member.name} 用户资料`}
-                    className="member-control-button"
-                    onClick={() => openSlackProfile(member)}
-                    title="查看 Slack 式个人资料"
-                    type="button"
-                  >
-                    <User size={13} aria-hidden="true" />
-                    资料
-                  </button>
+              <button
+                aria-controls={`member-detail-${member.id}`}
+                aria-expanded={isExpanded}
+                aria-label={`查看 ${member.name} 成员详情`}
+                className={isExpanded ? 'member-summary-button active' : 'member-summary-button'}
+                onClick={() => toggleMemberDetail(member)}
+                type="button"
+              >
+                <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
+                <div className="member-detail">
+                  <strong>{member.name}</strong>
+                  <span>{formatChannelMemberMeta(member)}</span>
+                  {member.externalOrgRef && <span>外部协作方：{member.externalOrgRef}</span>}
                 </div>
-                {slackProfileMemberId === member.id && (
+                <div className="member-row-badges">
+                  {member.externalOrgRef && <Badge tone="warn">外部 Guest</Badge>}
+                  <Badge
+                    tone={
+                      member.invitationStatus === 'pending' ? 'warn' : member.presence === 'online' ? 'positive' : 'neutral'
+                    }
+                  >
+                    {member.invitationStatus === 'pending' ? '待确认' : member.presence}
+                  </Badge>
+                  <span className="member-row-disclosure">{isExpanded ? '收起' : '查看'}</span>
+                </div>
+              </button>
+              {isExpanded && (
+                <div className="member-detail-panel" id={`member-detail-${member.id}`}>
+                  <div className="member-controls member-controls-primary">
+                    <button
+                      aria-label={`${member.name} 用户资料`}
+                      className="member-control-button"
+                      onClick={() => openSlackProfile(member)}
+                      title="查看 Slack 式个人资料"
+                      type="button"
+                    >
+                      <User size={13} aria-hidden="true" />
+                      资料
+                    </button>
+                    <button
+                      className="member-control-button"
+                      onClick={() =>
+                        setExpandedGovernanceMemberId((current) => (current === member.id ? undefined : member.id))
+                      }
+                      title="查看权限说明"
+                      type="button"
+                    >
+                      <ShieldCheck size={13} aria-hidden="true" />
+                      权限
+                    </button>
+                    {roleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
+                      <button
+                        className="member-control-button"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => openRoleEditor(member)}
+                        title="调整频道角色"
+                        type="button"
+                      >
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        角色
+                      </button>
+                    ) : null}
+                    {aiRoleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
+                      <button
+                        className="member-control-button"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => openAiRoleEditor(member)}
+                        title="调整 AI 角色和参与模式"
+                        type="button"
+                      >
+                        <Bot size={13} aria-hidden="true" />
+                        AI 设置
+                      </button>
+                    ) : null}
+                    {canShowActiveMemberControls(member) ? (
+                      <button
+                        className="member-control-button danger"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
+                        title="移出频道"
+                        type="button"
+                      >
+                        <X size={13} aria-hidden="true" />
+                        移出
+                      </button>
+                    ) : null}
+                  </div>
+                  {slackProfileMemberId === member.id && (
                   <section
                     aria-label={`${member.name} 的 Slack 式资料卡`}
                     className="member-slack-profile-card"
@@ -339,80 +451,42 @@ export function ChannelParticipantsCard({
                       </p>
                     )}
                   </section>
-                )}
-                {isPendingInvitation && (
-                  <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
-                    <button
-                      className="member-control-button positive"
-                      disabled={Boolean(memberActionTargetId)}
-                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'accept'))}
-                      title="接受频道邀请"
-                      type="button"
-                    >
-                      <UserCheck size={13} aria-hidden="true" />
-                      接受
-                    </button>
-                    <button
-                      className="member-control-button"
-                      disabled={Boolean(memberActionTargetId)}
-                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'reject'))}
-                      title="拒绝频道邀请"
-                      type="button"
-                    >
-                      <X size={13} aria-hidden="true" />
-                      拒绝
-                    </button>
-                    <button
-                      className="member-control-button"
-                      disabled={Boolean(memberActionTargetId)}
-                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'revoke'))}
-                      title="撤回频道邀请"
-                      type="button"
-                    >
-                      <RotateCcw size={13} aria-hidden="true" />
-                      撤回
-                    </button>
-                  </div>
-                )}
-                {canShowActiveMemberControls(member) && (
-                  <div className="member-controls" aria-label={`${member.name} 成员管理`}>
-                    {roleEditorModel.canEdit && (
+                  )}
+                  {isPendingInvitation && (
+                    <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
+                      <button
+                        className="member-control-button positive"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'accept'))}
+                        title="接受频道邀请"
+                        type="button"
+                      >
+                        <UserCheck size={13} aria-hidden="true" />
+                        接受
+                      </button>
                       <button
                         className="member-control-button"
                         disabled={Boolean(memberActionTargetId)}
-                        onClick={() => openRoleEditor(member)}
-                        title="调整频道角色"
+                        onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'reject'))}
+                        title="拒绝频道邀请"
                         type="button"
                       >
-                        <ShieldCheck size={13} aria-hidden="true" />
-                        角色
+                        <X size={13} aria-hidden="true" />
+                        拒绝
                       </button>
-                    )}
-                    {aiRoleEditorModel.canEdit && (
                       <button
                         className="member-control-button"
                         disabled={Boolean(memberActionTargetId)}
-                        onClick={() => openAiRoleEditor(member)}
-                        title="调整 AI 角色和参与模式"
+                        onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'revoke'))}
+                        title="撤回频道邀请"
                         type="button"
                       >
-                        <Bot size={13} aria-hidden="true" />
-                        AI 设置
+                        <RotateCcw size={13} aria-hidden="true" />
+                        撤回
                       </button>
-                    )}
-                    <button
-                      className="member-control-button danger"
-                      disabled={Boolean(memberActionTargetId)}
-                      onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
-                      title="移出频道"
-                      type="button"
-                    >
-                      <X size={13} aria-hidden="true" />
-                      移出
-                    </button>
-                  </div>
-                )}
-                {isAiRoleEditorOpen && (
+                    </div>
+                  )}
+                  {isAiRoleEditorOpen && (
                   <form
                     className="member-role-editor member-ai-role-editor"
                     onSubmit={(event) => {
@@ -475,8 +549,8 @@ export function ChannelParticipantsCard({
                       </button>
                     </div>
                   </form>
-                )}
-                {isRoleEditorOpen && (
+                  )}
+                  {isRoleEditorOpen && (
                   <form
                     className="member-role-editor"
                     onSubmit={(event) => {
@@ -524,15 +598,12 @@ export function ChannelParticipantsCard({
                       </button>
                     </div>
                   </form>
-                )}
-                {isBusy && <p className="member-action-note">处理中...</p>}
-                {actionError && <p className="member-action-error">{actionError}</p>}
-                {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
-              </div>
-              <div className="member-row-badges">
-                {member.externalOrgRef && <Badge tone="warn">外部 Guest</Badge>}
-                <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
-              </div>
+                  )}
+                  {isBusy && <p className="member-action-note">处理中...</p>}
+                  {actionError && <p className="member-action-error">{actionError}</p>}
+                  {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
+                </div>
+              )}
             </div>
           );
         })}

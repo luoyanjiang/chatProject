@@ -78,6 +78,9 @@ describe('App project management status callback', () => {
 
     render(<App />);
     await screen.findByRole('heading', { name: '项目交接' });
+    expect(await screen.findByRole('button', { name: '打开工作流拆解' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: '打开阶段门' }));
+    expect(await screen.findByRole('region', { name: '阶段门' })).toBeTruthy();
     await userEvent.click(await screen.findByRole('button', { name: '接收上线回写' }));
 
     expect(await screen.findByText(/复盘来源/)).toBeTruthy();

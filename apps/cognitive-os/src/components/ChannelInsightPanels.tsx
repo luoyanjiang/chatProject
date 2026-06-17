@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import {
   Activity,
+  ChevronDown,
   DatabaseZap,
   FileText,
   Lightbulb,
@@ -263,7 +265,7 @@ export function ChannelSmartPanel({
   }
 
   return (
-    <>
+    <div className="channel-overview-stack">
       <div className="channel-card-header compact">
         <FileText size={17} aria-hidden="true" />
         <h3>每日洞察</h3>
@@ -287,7 +289,7 @@ export function ChannelSmartPanel({
         onReview={onReviewIdeaCandidate}
         compact
       />
-    </>
+    </div>
   );
 }
 
@@ -461,6 +463,12 @@ function KnowledgePacketPreview({
   onReview: (decision: 'approve' | 'reject') => void;
 }) {
   const isPending = packet.reviewStatus === 'pending_admin_review';
+  const [isExpanded, setIsExpanded] = useState(!compact);
+  const summaryItems: Array<[string, string]> = [
+    ['权限', `${packet.permission.visibility} · ${packet.permission.adminRole}确认`],
+    ['向量提示', packet.vectorHints.topics.join('、')],
+    ['证据链', `${packet.traceability.messageIds.length} 消息 · ${packet.traceability.diffIds.length} Diff`],
+  ];
 
   return (
     <div className={compact ? 'knowledge-packet compact' : 'knowledge-packet'}>
@@ -469,18 +477,24 @@ function KnowledgePacketPreview({
           <strong>知识库包预览</strong>
           <span>{packet.targetKnowledgeBase} · {packet.reviewStatus}</span>
         </div>
-        <Badge tone={packet.reviewStatus === 'approved_for_sync' ? 'positive' : 'accent'}>
-          {packet.blocks.length} blocks
-        </Badge>
+        <div className="knowledge-packet-heading-actions">
+          <Badge tone={packet.reviewStatus === 'approved_for_sync' ? 'positive' : 'accent'}>
+            {packet.blocks.length} blocks
+          </Badge>
+          {compact ? (
+            <button
+              aria-expanded={isExpanded}
+              className="side-panel-more-button inline"
+              onClick={() => setIsExpanded((current) => !current)}
+              type="button"
+            >
+              {isExpanded ? <ChevronDown size={14} aria-hidden="true" /> : '...'}
+            </button>
+          ) : null}
+        </div>
       </div>
-      <StructuredList
-        items={[
-          ['权限', `${packet.permission.visibility} · ${packet.permission.adminRole}确认`],
-          ['向量提示', packet.vectorHints.topics.join('、')],
-          ['证据链', `${packet.traceability.messageIds.length} 消息 · ${packet.traceability.diffIds.length} Diff`],
-        ]}
-      />
-      {!compact && (
+      <StructuredList items={compact && !isExpanded ? summaryItems.slice(0, 2) : summaryItems} />
+      {(!compact || isExpanded) && (
         <div className="knowledge-block-list">
           {packet.blocks.map((block) => (
             <article className="knowledge-block" key={block.id}>
@@ -518,6 +532,18 @@ function IdeaCandidatePreview({
 }) {
   const isSuggested = candidate.reviewStatus === 'suggested';
   const feedbackSummary = summarizeIdeaCandidateFeedback(feedbackCounts, candidate.confidence);
+  const [isExpanded, setIsExpanded] = useState(!compact);
+  const detailItems: Array<[string, string]> =
+    compact && !isExpanded
+      ? [
+          ['触发依据', candidate.rationale[0]],
+          ['研究问题', candidate.researchQuestions[0]],
+        ]
+      : [
+          ['触发依据', candidate.rationale[0]],
+          ['研究问题', candidate.researchQuestions[0]],
+          ['下一步', candidate.nextAction],
+        ];
   const statusText: Record<ChannelIdeaCandidate['reviewStatus'], string> = {
     suggested: '待频道管理员确认',
     accepted_for_research: '已进入 Idea 池',
@@ -531,9 +557,29 @@ function IdeaCandidatePreview({
           <strong>AI 生成 Idea 候选</strong>
           <span>{statusText[candidate.reviewStatus]} · {candidate.sourceChannelName}</span>
         </div>
-        <Badge tone={feedbackSummary.priority === 'high' ? 'positive' : candidate.reviewStatus === 'accepted_for_research' ? 'positive' : 'accent'}>
-          {Math.round(feedbackSummary.adjustedConfidence * 100)}% · {feedbackSummary.priorityLabel}
-        </Badge>
+        <div className="knowledge-packet-heading-actions">
+          <Badge
+            tone={
+              feedbackSummary.priority === 'high'
+                ? 'positive'
+                : candidate.reviewStatus === 'accepted_for_research'
+                  ? 'positive'
+                  : 'accent'
+            }
+          >
+            {Math.round(feedbackSummary.adjustedConfidence * 100)}% · {feedbackSummary.priorityLabel}
+          </Badge>
+          {compact ? (
+            <button
+              aria-expanded={isExpanded}
+              className="side-panel-more-button inline"
+              onClick={() => setIsExpanded((current) => !current)}
+              type="button"
+            >
+              {isExpanded ? <ChevronDown size={14} aria-hidden="true" /> : '...'}
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className="idea-candidate-body">
         <h4>{candidate.title}</h4>
@@ -556,14 +602,8 @@ function IdeaCandidatePreview({
           );
         })}
       </div>
-      <StructuredList
-        items={[
-          ['触发依据', candidate.rationale[0]],
-          ['研究问题', candidate.researchQuestions[0]],
-          ['下一步', candidate.nextAction],
-        ]}
-      />
-      {!compact && (
+      <StructuredList items={detailItems} />
+      {(!compact || isExpanded) && (
         <div className="smart-mini-list">
           {candidate.idea.successMetrics.map((metric) => (
             <article className="smart-mini-row" key={metric}>

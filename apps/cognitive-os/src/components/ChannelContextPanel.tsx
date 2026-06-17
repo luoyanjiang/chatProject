@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 
 import { Badge } from './commonUi';
 import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
@@ -100,6 +100,7 @@ export function ChannelContextPanel({
   const [timeRange, setTimeRange] = useState<ContextTimeRange>('all');
   const [localStatus, setLocalStatus] = useState('');
   const [isContextAgentOutputVisible, setIsContextAgentOutputVisible] = useState(false);
+  const [expandedTopicNames, setExpandedTopicNames] = useState<string[]>([]);
   const visibleSignals = useMemo(
     () =>
       contextSignals
@@ -170,6 +171,12 @@ export function ChannelContextPanel({
   const handleSuggestContextAgentImprovement = (payload: { outputId: string; summary: string }) => {
     setLocalStatus(`已记录上下文 Agent 改进建议：${payload.summary}`);
   };
+  const toggleTopicGroup = (topicName: string) => {
+    setExpandedTopicNames((current) =>
+      current.includes(topicName) ? current.filter((entry) => entry !== topicName) : [...current, topicName],
+    );
+  };
+  const sourceSummary = sourceOrder.filter((source) => sourceCounts[source] > 0);
 
   return (
     <section className="channel-card channel-context-panel" role="region" aria-label="频道上下文">
@@ -181,17 +188,18 @@ export function ChannelContextPanel({
         <Badge tone={visibleSignals.length > 0 ? 'positive' : 'neutral'}>{visibleSignals.length} signals</Badge>
       </div>
 
-      <div className="channel-context-actions" role="group" aria-label="频道上下文动作">
-        <button type="button" onClick={() => setLocalStatus('已创建本地订阅草稿，等待频道管理员确认。')}>
+      <div className="channel-side-action-strip channel-context-actions" role="group" aria-label="频道上下文动作">
+        <button className="ghost-action compact-action" type="button" onClick={() => setLocalStatus('已创建本地订阅草稿，等待频道管理员确认。')}>
           新建订阅
         </button>
-        <button type="button" onClick={() => setLocalStatus('主题管理会在 Context Hub 工作台继续编辑。')}>
+        <button className="ghost-action compact-action" type="button" onClick={() => setLocalStatus('主题管理会在 Context Hub 工作台继续编辑。')}>
           管理主题
         </button>
-        <button type="button" onClick={() => setLocalStatus('已准备创建 SignalHub 本地上下文快照。')}>
+        <button className="ghost-action compact-action" type="button" onClick={() => setLocalStatus('已准备创建 SignalHub 本地上下文快照。')}>
           创建快照
         </button>
         <button
+          className="secondary-action compact-action"
           type="button"
           onClick={() => {
             setIsContextAgentOutputVisible(true);
@@ -220,15 +228,23 @@ export function ChannelContextPanel({
       </div>
 
       <div className="channel-context-source-groups" aria-label="上下文来源分组">
-        {sourceOrder.map((source) => (
-          <span key={source}>
+        {(sourceSummary.length > 0 ? sourceSummary : sourceOrder).map((source) => (
+          <span className="channel-context-source-chip" key={source}>
             {sourceLabels[source]} {sourceCounts[source]}
           </span>
         ))}
       </div>
 
       {localStatus && <p className="empty-note">{localStatus}</p>}
-      <p className="empty-note">已创建快照 {channelSnapshotCount} 个，SignalHub 仅保存投影与本地操作记录。</p>
+      <section className="channel-side-summary-card" aria-label="上下文快照摘要">
+        <span>上下文快照</span>
+        <strong>{latestSnapshot?.title ?? '暂无频道快照'}</strong>
+        <p>
+          {`已创建快照 ${channelSnapshotCount} 个`}
+          {latestSnapshot ? ` · 最近快照覆盖 ${latestSnapshot.sourceRefs.length} 个来源` : ''}
+        </p>
+        <small>SignalHub 仅保存投影与本地操作记录。</small>
+      </section>
 
       {isContextAgentOutputVisible && (
         <AgentOutputCard
@@ -282,18 +298,31 @@ export function ChannelContextPanel({
         <p className="empty-note">当前频道暂无可见上下文信号。</p>
       ) : (
         topicGroups.map((group) => (
-          <article className="smart-mini-row" key={group.topicName}>
-            <div>
-              <span>主题</span>
-              <strong>{group.topicName}</strong>
-            </div>
+          <section className="channel-preview-section" key={group.topicName}>
+            <button
+              aria-expanded={expandedTopicNames.includes(group.topicName)}
+              className="channel-preview-section-toggle"
+              onClick={() => toggleTopicGroup(group.topicName)}
+              type="button"
+            >
+              <div>
+                <span>主题</span>
+                <strong>{group.topicName}</strong>
+                <small>{group.signals.length} 条上下文信号</small>
+              </div>
+              {expandedTopicNames.includes(group.topicName) ? (
+                <ChevronDown size={14} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={14} aria-hidden="true" />
+              )}
+            </button>
             <div className="channel-context-signal-list">
-              {group.signals.map((record) => {
+              {(expandedTopicNames.includes(group.topicName) ? group.signals : group.signals.slice(0, 2)).map((record) => {
                 const source = resolveSignalSource(record);
                 const sourceUrl = resolveSourceUrl(record);
 
                 return (
-                  <article className="smart-mini-row source-row" key={record.id}>
+                  <article className="smart-mini-row source-row channel-context-signal-row" key={record.id}>
                     <div>
                       <span>
                         {sourceLabels[source]} · {resolveImportance(record)} · {record.status}
@@ -312,7 +341,12 @@ export function ChannelContextPanel({
                 );
               })}
             </div>
-          </article>
+            {group.signals.length > 2 && !expandedTopicNames.includes(group.topicName) ? (
+              <button className="side-panel-more-button" onClick={() => toggleTopicGroup(group.topicName)} type="button">
+                ...
+              </button>
+            ) : null}
+          </section>
         ))
       )}
     </section>

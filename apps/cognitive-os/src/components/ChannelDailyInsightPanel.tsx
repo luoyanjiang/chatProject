@@ -1,4 +1,5 @@
-import { Activity, RefreshCw, Search } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, ChevronDown, ChevronRight, RefreshCw, Search } from 'lucide-react';
 
 import type {
   ChannelDailyInsight,
@@ -7,7 +8,76 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
 } from '../domain/types';
-import { StructuredList } from './commonUi';
+import { Badge } from './commonUi';
+
+type InsightPreviewItem = {
+  actionLabel?: string;
+  actionType?: 'scan';
+  detail: string;
+  id: string;
+  title: string;
+};
+
+function InsightPreviewSection({
+  emptyText,
+  items,
+  onRunScan,
+  previewLimit = 2,
+  title,
+}: {
+  emptyText: string;
+  items: InsightPreviewItem[];
+  onRunScan?: (sourceId: string) => void;
+  previewLimit?: number;
+  title: string;
+}) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const visibleItems = isExpanded ? items : items.slice(0, previewLimit);
+
+  return (
+    <section className="channel-preview-section">
+      <button
+        aria-expanded={isExpanded}
+        className="channel-preview-section-toggle"
+        onClick={() => setIsExpanded((current) => !current)}
+        type="button"
+      >
+        <div>
+          <span>{title}</span>
+          <strong>{items.length > 0 ? items[0].title : emptyText}</strong>
+          <small>{items.length} 条</small>
+        </div>
+        {isExpanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+      </button>
+
+      {items.length === 0 ? (
+        <p className="empty-note">{emptyText}</p>
+      ) : (
+        <div className="smart-mini-list">
+          {visibleItems.map((item) => (
+            <article className="smart-mini-row overview-mini-row" key={item.id}>
+              <div>
+                <strong>{item.title}</strong>
+                <span>{item.detail}</span>
+              </div>
+              {item.actionLabel && item.actionType === 'scan' && onRunScan ? (
+                <button className="ghost-action compact-action" onClick={() => onRunScan(item.id)} type="button">
+                  {item.actionLabel}
+                </button>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {items.length > previewLimit && !isExpanded ? (
+        <button className="side-panel-more-button" onClick={() => setIsExpanded(true)} type="button">
+          ...
+        </button>
+      ) : null}
+    </section>
+  );
+}
 
 export function ChannelDailyInsightPanel({
   externalScannerJobs,
@@ -39,133 +109,127 @@ export function ChannelDailyInsightPanel({
       return entries;
     }, new Map());
 
+  const summaryItems: InsightPreviewItem[] = [
+    {
+      detail: workspace.admins.map((member) => member.name).join('、') || '待指定',
+      id: 'admins',
+      title: '频道管理员',
+    },
+    {
+      detail: workspace.aiParticipants.map((member) => `${member.name}(${member.role})`).join('、') || '未加入',
+      id: 'ai-members',
+      title: 'AI 协作',
+    },
+    {
+      detail: summary.relationships.join('；') || '暂无',
+      id: 'relationships',
+      title: '关系结构',
+    },
+    {
+      detail: summary.tacitPatterns.join('；') || '暂无',
+      id: 'patterns',
+      title: '默会模式',
+    },
+    {
+      detail: summary.scenarios.join('；') || '暂无',
+      id: 'scenarios',
+      title: '场景',
+    },
+  ];
+
+  const externalSourceItems: InsightPreviewItem[] = externalSources.map((source) => {
+    const latestJob = latestExternalJobBySourceId.get(source.id);
+
+    return {
+      actionLabel: '扫描',
+      actionType: 'scan',
+      detail: `${source.type} · ${source.cadence} · ${source.trustLevel} · ${source.enabled ? '启用' : '停用'} · job ${latestJob?.status ?? '未排队'}`,
+      id: source.id,
+      title: source.name,
+    };
+  });
+
+  const internalSummaryItems: InsightPreviewItem[] = insight.internalSummary.map((item, index) => ({
+    detail: 'internal',
+    id: `internal-${index}`,
+    title: item,
+  }));
+
+  const externalSignalItems: InsightPreviewItem[] = insight.externalSignals.map((signal) => ({
+    detail: `${signal.source} · ${Math.round(signal.confidence * 100)}% · ${signal.url ?? '无链接'} · ${signal.summary}`,
+    id: signal.id,
+    title: signal.title,
+  }));
+
+  const candidateIdeaItems: InsightPreviewItem[] = insight.candidateIdeas.map((idea) => ({
+    detail: `${Math.round(idea.confidence * 100)}% · ${idea.feedbackPriority}`,
+    id: idea.id,
+    title: idea.title,
+  }));
+
+  const changeItems: InsightPreviewItem[] = insight.changes.map((change) => ({
+    detail: `${change.type} · ${change.evidenceCount} 证据 · ${Math.round(change.confidence * 100)}%`,
+    id: change.id,
+    title: change.title,
+  }));
+
+  const actionItems: InsightPreviewItem[] = insight.recommendedActions.map((action, index) => ({
+    detail: '等待频道管理员确认',
+    id: `action-${index}`,
+    title: action,
+  }));
+
   return (
     <div className="daily-insight">
-      <StructuredList
-        items={[
-          ['频道管理员', workspace.admins.map((member) => member.name).join('、') || '待指定'],
-          ['AI 角色', workspace.aiParticipants.map((member) => `${member.name}(${member.role})`).join('、') || '未加入'],
-          ['外部服务', 'External Scanner Service · webhook 回写'],
-          [
-            '外部扫描',
-            insight.externalSourceCoverage
-              ? `${insight.externalSourceCoverage.healthySourceCount}/${insight.externalSourceCoverage.enabledSourceCount} 健康 · 共 ${insight.externalSourceCoverage.sourceCount} 源`
-              : '未配置',
-          ],
-          ['最近扫描', insight.externalSourceCoverage?.latestRunAt ?? '暂无'],
-          ['关系结构', summary.relationships.join('；')],
-          ['默会模式', summary.tacitPatterns.join('；')],
-          ['场景', summary.scenarios.join('；')],
-        ]}
-      />
-      <section className="daily-source-governance">
-        <div className="source-governance-heading">
-          <h4>外部信息源</h4>
-          <div className="workflow-actions source-actions">
-            <button className="secondary-action" onClick={onCreateDailyDiff} type="button">
-              生成 Daily Diff
-              <Activity size={15} aria-hidden="true" />
-            </button>
-            <button className="secondary-action" onClick={onCreateExternalSource} type="button">
-              新增外部信息源
-              <Search size={15} aria-hidden="true" />
-            </button>
-            <button
-              className="ghost-action"
-              disabled={externalSources.length === 0}
-              onClick={() => onQueueExternalScanJob()}
-              type="button"
-            >
-              创建扫描任务
-              <RefreshCw size={15} aria-hidden="true" />
-            </button>
-          </div>
+      <section className="channel-side-summary-card daily-insight-summary-card">
+        <span>每日洞察</span>
+        <strong>{insight.generatedAt.slice(0, 10)}</strong>
+        <p>
+          {insight.externalSourceCoverage
+            ? `${insight.externalSourceCoverage.healthySourceCount}/${insight.externalSourceCoverage.enabledSourceCount} 健康 · ${insight.externalSourceCoverage.sourceCount} 个信息源`
+            : '未配置外部扫描源'}
+        </p>
+        <div className="daily-insight-stat-strip" aria-label="每日洞察概览">
+          <Badge tone="accent">{`AI ${workspace.aiParticipants.length}`}</Badge>
+          <Badge tone="neutral">{`管理员 ${workspace.admins.length}`}</Badge>
+          <Badge tone="neutral">{`候选 ${insight.candidateIdeas.length}`}</Badge>
+          <Badge tone="neutral">{`变化 ${insight.changes.length}`}</Badge>
         </div>
-        <div className="smart-mini-list">
-          {externalSources.length === 0 && <p className="notice-text">暂无外部信息源。</p>}
-          {externalSources.map((source) => {
-            const latestJob = latestExternalJobBySourceId.get(source.id);
-
-            return (
-              <article className="smart-mini-row source-row" key={source.id}>
-                <div>
-                  <strong>{source.name}</strong>
-                  <span>
-                    {source.type} · {source.cadence} · {source.trustLevel} · {source.enabled ? '启用' : '停用'} · job{' '}
-                    {latestJob?.status ?? '未排队'}
-                  </span>
-                </div>
-                <button
-                  className="ghost-action compact-action"
-                  disabled={!source.enabled}
-                  onClick={() => onQueueExternalScanJob(source.id)}
-                  type="button"
-                >
-                  扫描
-                </button>
-              </article>
-            );
-          })}
+        <div className="channel-side-action-strip">
+          <button className="secondary-action compact-action" onClick={onCreateDailyDiff} type="button">
+            生成 Daily Diff
+            <Activity size={14} aria-hidden="true" />
+          </button>
+          <button className="ghost-action compact-action" onClick={onCreateExternalSource} type="button">
+            新增信息源
+            <Search size={14} aria-hidden="true" />
+          </button>
+          <button
+            className="ghost-action compact-action"
+            disabled={externalSources.length === 0}
+            onClick={() => onQueueExternalScanJob()}
+            type="button"
+          >
+            创建扫描任务
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
         </div>
       </section>
-      <div className="daily-insight-grid">
-        <section>
-          <h4>频道内摘要</h4>
-          <div className="smart-mini-list">
-            {insight.internalSummary.map((item) => (
-              <article className="smart-mini-row" key={item}>
-                <strong>{item}</strong>
-                <span>internal</span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h4>外部信号</h4>
-          <div className="smart-mini-list">
-            {insight.externalSignals.map((signal) => (
-              <article className="smart-mini-row" key={signal.id}>
-                <strong>{signal.title}</strong>
-                <span>
-                  {signal.source} · {Math.round(signal.confidence * 100)}% · {signal.url ?? '无链接'} · {signal.summary}
-                </span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h4>候选 Idea</h4>
-          <div className="smart-mini-list">
-            {insight.candidateIdeas.map((idea) => (
-              <article className="smart-mini-row" key={idea.id}>
-                <strong>{idea.title}</strong>
-                <span>{Math.round(idea.confidence * 100)}% · {idea.feedbackPriority}</span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h4>变化</h4>
-          <div className="smart-mini-list">
-            {insight.changes.map((change) => (
-              <article className="smart-mini-row" key={change.id}>
-                <strong>{change.title}</strong>
-                <span>{change.type} · {change.evidenceCount} 证据 · {Math.round(change.confidence * 100)}%</span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h4>推荐动作</h4>
-          <div className="smart-mini-list">
-            {insight.recommendedActions.map((action) => (
-              <article className="smart-mini-row" key={action}>
-                <strong>{action}</strong>
-                <span>等待频道管理员确认</span>
-              </article>
-            ))}
-          </div>
-        </section>
+
+      <InsightPreviewSection emptyText="暂无频道摘要。" items={summaryItems} previewLimit={3} title="频道态势" />
+      <InsightPreviewSection
+        emptyText="暂无外部信息源。"
+        items={externalSourceItems}
+        onRunScan={(sourceId) => onQueueExternalScanJob(sourceId)}
+        title="外部信息源"
+      />
+
+      <div className="daily-insight-grid compact-preview-grid">
+        <InsightPreviewSection emptyText="暂无频道内摘要。" items={internalSummaryItems} title="频道内摘要" />
+        <InsightPreviewSection emptyText="暂无外部信号。" items={externalSignalItems} title="外部信号" />
+        <InsightPreviewSection emptyText="暂无候选 Idea。" items={candidateIdeaItems} title="候选 Idea" />
+        <InsightPreviewSection emptyText="暂无变化。" items={changeItems} title="变化" />
+        <InsightPreviewSection emptyText="暂无推荐动作。" items={actionItems} title="推荐动作" />
       </div>
     </div>
   );

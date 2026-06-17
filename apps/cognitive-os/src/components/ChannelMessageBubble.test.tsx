@@ -8,6 +8,63 @@ import type { ChannelMessage } from '../domain/types';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
 
 describe('ChannelMessageBubble', () => {
+  it('shows toolbar tips and previews thread replies on hover', async () => {
+    const message: ChannelMessage = {
+      id: 'message-thread-root',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '最近三个中型客户不是卡在价格，而是 champion 无法把价值讲给预算委员会。',
+      createdAt: '2026-05-24T08:00:00.000Z',
+      kind: 'message',
+    };
+    const threadReply: ChannelMessage = {
+      id: 'message-thread-reply-1',
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: '我补充一个客户现场例子，champion 需要能复述的短材料。',
+      createdAt: '2026-05-24T08:12:00.000Z',
+      kind: 'message',
+      replyToAuthorName: message.authorName,
+      replyToContentPreview: message.content,
+      replyToMessageId: message.id,
+    };
+
+    render(
+      <ChannelMessageBubble
+        message={message}
+        onCreateThread={vi.fn()}
+        onOpenSummary={vi.fn()}
+        onOpenThreadSummary={vi.fn()}
+        onToggleLater={vi.fn()}
+        onToggleReaction={vi.fn()}
+        onToggleSaved={vi.fn()}
+        threadPreviewReplies={[threadReply]}
+        threadReplyCount={1}
+      />,
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: `Slack 式消息工具：${message.content}` });
+    const quickReactionButton = within(toolbar).getByRole('button', { name: '快速添加赞反应' });
+    expect(quickReactionButton.getAttribute('data-tooltip')).toBe('添加赞');
+    expect(quickReactionButton.getAttribute('title')).toBe('添加赞');
+
+    const threadSummaryButton = screen.getByRole('button', { name: '查看 1 条线程回复' });
+    await userEvent.hover(threadSummaryButton);
+
+    const preview = screen.getByRole('note', { name: `线程回复预览：${message.content}` });
+    expect(within(preview).getByText(threadReply.authorName)).toBeTruthy();
+    expect(within(preview).getByText(threadReply.content)).toBeTruthy();
+
+    await userEvent.unhover(threadSummaryButton);
+    expect(screen.queryByRole('note', { name: `线程回复预览：${message.content}` })).toBeNull();
+  });
+
   it('renders AI insight messages as AgentOutputCard with explicit evaluation and action callbacks', async () => {
     const message: ChannelMessage = {
       id: 'message-ai-roi-gap',
@@ -40,14 +97,17 @@ describe('ChannelMessageBubble', () => {
     const outputCard = screen.getByRole('article', { name: 'Agent 输出：AI 专家同事 · message-ai-roi-gap' });
     expect(within(outputCard).getByText('AI 专家同事')).toBeTruthy();
     expect(within(outputCard).getByText('预算审批阻塞更接近 ROI 证明不足，而不是价格异议。')).toBeTruthy();
-    expect(within(outputCard).getByText('频道：channel-sales')).toBeTruthy();
-    expect(within(outputCard).getByText('skill:roi-evidence')).toBeTruthy();
     expect(within(outputCard).getByText('等待人工确认')).toBeTruthy();
     expect(onCreateCanvasBlock).not.toHaveBeenCalled();
 
     await userEvent.click(within(outputCard).getByRole('button', { name: '确认动作：写入文档' }));
     expect(onCreateCanvasBlock).toHaveBeenCalledTimes(1);
 
+    await userEvent.click(within(outputCard).getByRole('button', { name: '查看详情' }));
+    expect(within(outputCard).getByText('频道：channel-sales')).toBeTruthy();
+    expect(within(outputCard).getByText('skill:roi-evidence')).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '评价与改进' }));
     await userEvent.click(within(outputCard).getByRole('button', { name: '评价：采纳' }));
     expect(onEvaluateAgentOutput).toHaveBeenCalledWith(
       expect.objectContaining({
