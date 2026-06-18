@@ -25,6 +25,7 @@ import type {
   AuditEvent,
   AgentFeedbackRating,
   AgentFeedbackRecord,
+  AgentRuntimeRun,
   AgentRecommendationProposal,
   AgentRuntimeResearchArtifact,
   Channel,
@@ -43,6 +44,7 @@ import type {
   ChannelWorkflowContextScope,
   ChannelWorkflowDraft,
   ChannelWorkflowScheduleConfig,
+  ChannelWorkflowStepButton,
   ChannelWorkflowStepDetail,
   CognitiveDiff,
   ContextSignalProjection,
@@ -245,6 +247,22 @@ import {
   verifyKnowledgeCallbackSignature,
 } from './knowledgeCallbackSecurity';
 import {
+  buildAgentHubExecutionMessageContent,
+  buildAgentHubExecutionRequest,
+  buildAgentHubRunInputRefs,
+  buildEvolutionSignalMessageContent,
+  buildOntologyChangeChannelMessageContent,
+  buildOntologyChangeJiraIssueInput,
+  buildOntologyChangeSlackText,
+  mapGitHubWebhookToExecutionTrigger,
+  mapJiraWebhookToExecutionTrigger,
+  selectChannelContractAgent,
+  type AgentHubExecutionStatusChangedEvent,
+  type AgentHubWebhookEvent,
+  type ExternalWebhookExecutionTrigger,
+} from './nexaosIntegrationContract';
+import { verifyRawWebhookSignature } from './rawWebhookSecurity';
+import {
   SnapshotResourceRepository,
   resourceTableNames,
   type CognitiveOsResourceRepository,
@@ -268,6 +286,13 @@ export interface CognitiveOsBackendServiceOptions {
     baseUrl?: string;
     fetchFn?: typeof fetch;
   };
+  agentHub?: {
+    baseUrl?: string;
+    serviceJwt?: string;
+    webhookSecret?: string;
+    fetchFn?: typeof fetch;
+  };
+  githubWebhookSecret?: string;
   knowledgeCallbackSharedSecret?: string;
   openAiDocumentAgent?: {
     apiKey?: string;
@@ -278,6 +303,12 @@ export interface CognitiveOsBackendServiceOptions {
   };
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   projectManagementCallbackSharedSecret?: string;
+  slackFanout?: {
+    baseUrl?: string;
+    botToken?: string;
+    channelId?: string;
+    fetchFn?: typeof fetch;
+  };
   secretResolver?: SecretResolver;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
@@ -304,6 +335,12 @@ const corsHeaders = {
       'x-cognitive-os-timestamp',
       'x-cognitive-os-verified-jwt-claims',
       'x-cognitive-os-workspace-id',
+      'x-cognitive-os-channel-id',
+      'x-agenthub-signature',
+      'x-github-delivery',
+      'x-github-event',
+      'x-hub-signature-256',
+      'x-jira-signature',
     ].join(', '),
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-origin': '*',
@@ -709,6 +746,7 @@ const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']
   'ontologyRefUpdated',
   'knowledgeGapConfirmed',
   'patternRecommended',
+  'ontologyChangeTaskCreated',
 ]);
 
 const isKnowledgePlatformCallback = (value: unknown): value is KnowledgePlatformCallback => {
@@ -729,6 +767,228 @@ const isKnowledgePlatformCallback = (value: unknown): value is KnowledgePlatform
     callback.sourceRefs.every((ref) => typeof ref === 'string') &&
     typeof callback.occurredAt === 'string'
   );
+};
+
+const readOptionalString = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+
+const isWebhookPriority = (value: unknown): value is 'high' | 'medium' | 'low' =>
+  value === 'high' || value === 'medium' || value === 'low';
+
+const isCognitiveOsSensitivity = (
+  value: unknown,
+): value is NonNullable<KnowledgePlatformCallback['sensitivity']> =>
+  value === 'public' || value === 'internal' || value === 'confidential' || value === 'restricted';
+
+const normalizeOntologyChangeProposedChanges = (value: unknown): KnowledgePlatformCallback['proposedChanges'] => {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const changes = value.flatMap((item) => {
+    if (!isRecord(item)) {
+      return [];
+    }
+
+    const operation = readOptionalString(item.operation);
+    const conceptTitle = readOptionalString(item.conceptTitle);
+    const rationale = readOptionalString(item.rationale);
+    if (
+      !operation ||
+      !conceptTitle ||
+      !rationale ||
+      !['create_concept', 'update_concept', 'merge_concepts', 'deprecate_concept'].includes(operation)
+    ) {
+      return [];
+    }
+
+    return [{
+      operation: operation as NonNullable<KnowledgePlatformCallback['proposedChanges']>[number]['operation'],
+      ...(readOptionalString(item.conceptId) ? { conceptId: readOptionalString(item.conceptId) } : {}),
+      conceptTitle,
+      rationale,
+    }] satisfies NonNullable<KnowledgePlatformCallback['proposedChanges']>;
+  });
+
+  return changes.length > 0 ? changes : undefined;
+};
+
+const normalizeKnowledgePlatformCallbackBody = ({
+  defaultOccurredAt,
+  input,
+  workspaceId,
+}: {
+  defaultOccurredAt: string;
+  input: unknown;
+  workspaceId: string;
+}): KnowledgePlatformCallback | undefined => {
+  if (!isRecord(input)) {
+    return undefined;
+  }
+
+  if (isKnowledgePlatformCallback(input.callback)) {
+    return input.callback;
+  }
+
+  if (input.event !== 'ontologyChangeTaskCreated' || !isRecord(input.data)) {
+    return undefined;
+  }
+
+  const data = input.data;
+  const taskId = readOptionalString(data.taskId) ?? readOptionalString(input.id);
+  const title = readOptionalString(data.title);
+  const description = readOptionalString(data.description);
+  const summary = title ?? description;
+  const channelId = readOptionalString(data.channelId) ?? readOptionalString(input.channelId);
+
+  if (!taskId || !summary) {
+    return undefined;
+  }
+
+  return {
+    schemaVersion: 'knowledge-platform.callback.v2',
+    id: readOptionalString(input.id) ?? `callback-${taskId}`,
+    kind: 'ontologyChangeTaskCreated',
+    tenantId: readOptionalString(input.tenantId),
+    workspaceId,
+    ...(channelId ? { channelId } : {}),
+    linkedKnowledgeIds: toSignalHubStringArray(data.linkedKnowledgeIds),
+    taskId,
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    summary,
+    ontologyRefs: toSignalHubStringArray(data.ontologyRefs),
+    sourceRefs: toSignalHubStringArray(data.sourceRefs),
+    ...(readOptionalString(data.certaintyBasis) ? { certaintyBasis: readOptionalString(data.certaintyBasis) } : {}),
+    ...(isWebhookPriority(data.priority) ? { priority: data.priority } : {}),
+    ...(readOptionalString(data.reviewUrl) ? { reviewUrl: readOptionalString(data.reviewUrl) } : {}),
+    ...(readOptionalString(data.expiresAt) ? { expiresAt: readOptionalString(data.expiresAt) } : {}),
+    ...(normalizeOntologyChangeProposedChanges(data.proposedChanges)
+      ? { proposedChanges: normalizeOntologyChangeProposedChanges(data.proposedChanges) }
+      : {}),
+    ...(readOptionalString(data.permissionScope)
+      ? { permissionScope: readOptionalString(data.permissionScope) }
+      : channelId
+        ? { permissionScope: `channel:${channelId}` }
+        : {}),
+    ...(isCognitiveOsSensitivity(data.sensitivity) ? { sensitivity: data.sensitivity } : {}),
+    occurredAt: readOptionalString(data.occurredAt) ?? readOptionalString(input.timestamp) ?? defaultOccurredAt,
+  };
+};
+
+const resolveWebhookEnvelope = (request: Request, value: unknown) => {
+  const record = isRecord(value) ? value : {};
+  const payload = isRecord(record.payload) ? record.payload : record;
+  const headerWorkspaceId = readOptionalString(request.headers.get('x-cognitive-os-workspace-id'));
+  const headerChannelId = readOptionalString(request.headers.get('x-cognitive-os-channel-id'));
+
+  return {
+    body: record,
+    channelId: readOptionalString(record.channelId) ?? headerChannelId ?? readOptionalString(payload.channelId),
+    payload,
+    workspaceId: readOptionalString(record.workspaceId) ?? headerWorkspaceId ?? readOptionalString(payload.workspaceId),
+  };
+};
+
+const findAgentRuntimeRunByExecutionId = (runs: AgentRuntimeRun[], executionId: string) =>
+  runs.find((run) => run.inputRefs.includes(`agenthub-execution:${executionId}`));
+
+const resolveChannelWebhookActor = ({
+  agentId,
+  fallbackName,
+  fallbackRole,
+  channelId,
+  snapshot,
+}: {
+  agentId?: string;
+  fallbackName: string;
+  fallbackRole: string;
+  channelId: string;
+  snapshot: CognitiveOsSnapshot;
+}): ChannelMember => {
+  const normalizedAgentId = agentId?.trim();
+  const matchedMember = snapshot.channelMembers.find(
+    (member) =>
+      member.channelId === channelId &&
+      member.kind === 'ai' &&
+      (!normalizedAgentId ||
+        member.id === normalizedAgentId ||
+        member.name === normalizedAgentId ||
+        member.role === normalizedAgentId),
+  );
+
+  if (matchedMember) {
+    return matchedMember;
+  }
+
+  const firstAiMember = snapshot.channelMembers.find(
+    (member) => member.channelId === channelId && member.kind === 'ai',
+  );
+  if (firstAiMember) {
+    return firstAiMember;
+  }
+
+  return {
+    id: normalizedAgentId ?? `system-${channelId}-${compactSignalHubContractId(fallbackName)}`,
+    channelId,
+    kind: 'ai',
+    name: fallbackName,
+    presence: 'online',
+    role: fallbackRole,
+  };
+};
+
+const toAgentHubRunStatus = (status: AgentHubExecutionStatusChangedEvent['data']['status']): AgentRuntimeRun['status'] => {
+  if (status === 'completed') {
+    return 'succeeded';
+  }
+
+  if (status === 'paused_for_human') {
+    return 'blocked';
+  }
+
+  return 'failed';
+};
+
+const buildAgentHubExecutionWorkflowActions = (
+  event: AgentHubExecutionStatusChangedEvent,
+): ChannelWorkflowStepButton[] | undefined => {
+  if (event.data.status !== 'paused_for_human') {
+    return undefined;
+  }
+
+  return [
+    {
+      description: 'AgentHub 执行已暂停，需要在 AgentHub 或对应治理流中完成人工确认。',
+      kind: 'human_input',
+      label: '人工确认',
+      statusLabel: '等待人工确认',
+      value: event.data.executionId,
+      variant: 'primary',
+    },
+  ];
+};
+
+const isAgentHubWebhookEvent = (value: unknown): value is AgentHubWebhookEvent => {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.event !== 'string') {
+    return false;
+  }
+
+  if (value.event === 'execution.status_changed') {
+    return (
+      isRecord(value.data) &&
+      typeof value.data.executionId === 'string' &&
+      typeof value.data.agentId === 'string' &&
+      typeof value.data.orgId === 'string' &&
+      (value.data.channelId === null || typeof value.data.channelId === 'string') &&
+      (value.data.status === 'completed' || value.data.status === 'failed' || value.data.status === 'paused_for_human')
+    );
+  }
+
+  if (value.event === 'evolution.signal') {
+    return isRecord(value.data) && typeof value.data.orgId === 'string' && typeof value.data.period === 'string';
+  }
+
+  return false;
 };
 
 const isProjectManagementStatusCallback = (value: unknown): value is ProjectManagementStatusCallback => {
@@ -2369,8 +2629,14 @@ const loadAgentRuntimeSnapshot = async (
   const [
     snapshot,
     actions,
+    agentMemories,
     agentRuntimeRuns,
+    agentSkills,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelListItems,
+    channelLists,
     channelMembers,
     channelMessages,
     channels,
@@ -2379,11 +2645,18 @@ const loadAgentRuntimeSnapshot = async (
     externalInformationSources,
     ideas,
     knowledgeCandidates,
+    managedAgents,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'agent_memories'),
     repository.list(workspaceId, 'agent_runtime_runs'),
+    repository.list(workspaceId, 'agent_skills'),
     repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_canvas_blocks'),
+    repository.list(workspaceId, 'channel_canvases'),
+    repository.list(workspaceId, 'channel_list_items'),
+    repository.list(workspaceId, 'channel_lists'),
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
@@ -2392,13 +2665,20 @@ const loadAgentRuntimeSnapshot = async (
     repository.list(workspaceId, 'external_information_sources'),
     repository.list(workspaceId, 'ideas'),
     repository.list(workspaceId, 'knowledge_candidates'),
+    repository.list(workspaceId, 'managed_agents'),
   ]);
 
   return {
     ...snapshot,
     actions,
+    agentMemories,
     agentRuntimeRuns,
+    agentSkills,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelListItems,
+    channelLists,
     channelMembers,
     channelMessages,
     channels,
@@ -2407,6 +2687,7 @@ const loadAgentRuntimeSnapshot = async (
     externalInformationSources,
     ideas,
     knowledgeCandidates,
+    managedAgents,
   };
 };
 
@@ -2682,10 +2963,23 @@ const loadKnowledgePlatformCallbackSnapshot = async (
   store: WorkspaceStore,
   workspaceId: string,
 ): Promise<CognitiveOsSnapshot> => {
-  const [snapshot, auditEvents, knowledgeInteractionRecords, opportunities, signals, workflowOutboxItems] =
+  const [
+    snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    knowledgeInteractionRecords,
+    opportunities,
+    signals,
+    workflowOutboxItems,
+  ] =
     await Promise.all([
       store.getSnapshot(workspaceId),
       repository.list(workspaceId, 'audit_events'),
+      repository.list(workspaceId, 'channel_members'),
+      repository.list(workspaceId, 'channel_messages'),
+      repository.list(workspaceId, 'channels'),
       repository.list(workspaceId, 'knowledge_interaction_records'),
       repository.list(workspaceId, 'opportunities'),
       repository.list(workspaceId, 'signals'),
@@ -2695,6 +2989,9 @@ const loadKnowledgePlatformCallbackSnapshot = async (
   return {
     ...snapshot,
     auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
     knowledgeInteractionRecords,
     opportunities,
     signals,
@@ -5136,12 +5433,16 @@ const persistReviewKnowledgeIntakeSyncResources = async ({
 
 const persistKnowledgePlatformCallbackResources = async ({
   callbackId,
+  extraAuditEvents = [],
+  extraMessages = [],
   interactionId,
   repository,
   result,
   workspaceId,
 }: {
   callbackId: string;
+  extraAuditEvents?: AuditEvent[];
+  extraMessages?: ChannelMessage[];
   interactionId: string;
   repository: CognitiveOsResourceRepository;
   result: ReturnType<typeof applyKnowledgePlatformCallback>;
@@ -5202,6 +5503,22 @@ const persistKnowledgePlatformCallbackResources = async ({
           opportunity.id,
         ),
       ),
+      ...extraMessages.map((message) =>
+        createUpsertResourceMutationStep(
+          `upsert-knowledge-callback-message-${message.id}`,
+          'channel_messages',
+          message,
+          message.id,
+        ),
+      ),
+      ...extraAuditEvents.map((event) =>
+        createUpsertResourceMutationStep(
+          `upsert-knowledge-callback-extra-audit-${event.id}`,
+          'audit_events',
+          event,
+          event.id,
+        ),
+      ),
       ...result.outboxItems.map((item) =>
         createUpsertResourceMutationStep(
           `upsert-knowledge-callback-outbox-${item.id}`,
@@ -5215,6 +5532,83 @@ const persistKnowledgePlatformCallbackResources = async ({
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return {
+    receipt,
+    idempotentReplay: false,
+  };
+};
+
+const persistNexaosIntegrationResources = async ({
+  agentRuns = [],
+  auditEvents,
+  batchId,
+  idempotencyKey,
+  messages = [],
+  operation,
+  repository,
+  startedAt,
+  workspaceId,
+}: {
+  agentRuns?: AgentRuntimeRun[];
+  auditEvents: AuditEvent[];
+  batchId: string;
+  idempotencyKey: string;
+  messages?: ChannelMessage[];
+  operation: string;
+  repository: CognitiveOsResourceRepository;
+  startedAt: string;
+  workspaceId: string;
+}) => {
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: startedAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+      idempotentReplay: true,
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation,
+    startedAt,
+    steps: [
+      ...agentRuns.map((run) =>
+        createUpsertResourceMutationStep(
+          `upsert-nexaos-integration-agent-run-${run.id}`,
+          'agent_runtime_runs',
+          run,
+          run.id,
+        ),
+      ),
+      ...messages.map((message) =>
+        createUpsertResourceMutationStep(
+          `upsert-nexaos-integration-message-${message.id}`,
+          'channel_messages',
+          message,
+          message.id,
+        ),
+      ),
+      ...auditEvents.map((event) =>
+        createUpsertResourceMutationStep(
+          `upsert-nexaos-integration-audit-${event.id}`,
+          'audit_events',
+          event,
+          event.id,
+        ),
       ),
     ],
   });
@@ -8125,8 +8519,18 @@ export function createCognitiveOsBackendService(
   const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
   const now = options.now ?? (() => new Date().toISOString());
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
+  const agentHubBaseUrl = options.agentHub?.baseUrl?.trim().replace(/\/+$/, '');
+  const agentHubFetchFn = options.agentHub?.fetchFn ?? fetch;
+  const agentHubServiceJwt = options.agentHub?.serviceJwt?.trim();
+  const agentHubWebhookSecret = options.agentHub?.webhookSecret?.trim();
+  const githubWebhookSecret = options.githubWebhookSecret?.trim();
   const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
   const projectManagementCallbackSharedSecret = options.projectManagementCallbackSharedSecret?.trim();
+  const slackFanoutBaseUrl = (options.slackFanout?.baseUrl?.trim() || 'https://slack.com/api').replace(/\/+$/, '');
+  const slackFanoutBotToken = options.slackFanout?.botToken?.trim();
+  const slackFanoutChannelId = options.slackFanout?.channelId?.trim();
+  const slackFanoutFetchFn = options.slackFanout?.fetchFn ?? fetch;
+  const jiraFanoutFetchFn = options.jiraConnector?.fetchFn ?? fetch;
   const resolveJiraWebhookSharedSecret = async (workspaceId: string) => {
     if (projectManagementCallbackSharedSecret) {
       return projectManagementCallbackSharedSecret;
@@ -8146,6 +8550,401 @@ export function createCognitiveOsBackendService(
     });
 
     return materialized.config.webhookSecret?.trim();
+  };
+  const readRemoteJsonBody = async (response: Response) => {
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!contentType.includes('application/json')) {
+      return undefined;
+    }
+
+    try {
+      return await response.json() as unknown;
+    } catch {
+      return undefined;
+    }
+  };
+  const listKnownWorkspaceIds = async () => {
+    const workspaceIds = await store.listWorkspaceIds();
+
+    return workspaceIds.length > 0 ? workspaceIds : [defaultWorkspaceId];
+  };
+  const resolveWorkspaceIdByChannelId = async (channelId: string, preferredWorkspaceId?: string) => {
+    const candidateWorkspaceIds = uniqueStrings([
+      ...(preferredWorkspaceId ? [preferredWorkspaceId] : []),
+      ...(await listKnownWorkspaceIds()),
+    ]);
+
+    for (const workspaceId of candidateWorkspaceIds) {
+      const snapshot = await store.getSnapshot(workspaceId);
+      const storedChannels = snapshot.channels;
+      if (storedChannels.some((channel) => channel.id === channelId)) {
+        return workspaceId;
+      }
+
+      const resourceChannels = await resourceRepository.list(workspaceId, 'channels');
+      if (resourceChannels.some((channel) => channel.id === channelId)) {
+        return workspaceId;
+      }
+    }
+
+    return undefined;
+  };
+  const resolveWorkspaceIdByAgentHubExecutionId = async (executionId: string, preferredWorkspaceId?: string) => {
+    const candidateWorkspaceIds = uniqueStrings([
+      ...(preferredWorkspaceId ? [preferredWorkspaceId] : []),
+      ...(await listKnownWorkspaceIds()),
+    ]);
+
+    for (const workspaceId of candidateWorkspaceIds) {
+      const runs = await resourceRepository.list(workspaceId, 'agent_runtime_runs');
+      if (findAgentRuntimeRunByExecutionId(runs, executionId)) {
+        return workspaceId;
+      }
+    }
+
+    return undefined;
+  };
+  const resolveWorkspaceIdForAgentHubEvent = async (event: AgentHubWebhookEvent) => {
+    const orgWorkspaceId = readOptionalString(event.data.orgId);
+    if (orgWorkspaceId) {
+      const workspaceIds = await listKnownWorkspaceIds();
+      if (workspaceIds.includes(orgWorkspaceId)) {
+        return orgWorkspaceId;
+      }
+    }
+
+    if (event.event === 'execution.status_changed' && typeof event.data.channelId === 'string' && event.data.channelId.trim()) {
+      const byChannel = await resolveWorkspaceIdByChannelId(event.data.channelId.trim(), orgWorkspaceId);
+      if (byChannel) {
+        return byChannel;
+      }
+    }
+
+    if (event.event === 'execution.status_changed') {
+      return resolveWorkspaceIdByAgentHubExecutionId(event.data.executionId, orgWorkspaceId);
+    }
+
+    return orgWorkspaceId;
+  };
+  const resolveWorkspaceIdForExternalWebhook = async ({
+    hintedWorkspaceId,
+    channelId,
+  }: {
+    hintedWorkspaceId?: string;
+    channelId?: string;
+  }) => {
+    if (hintedWorkspaceId?.trim()) {
+      return hintedWorkspaceId.trim();
+    }
+
+    if (channelId?.trim()) {
+      return resolveWorkspaceIdByChannelId(channelId.trim());
+    }
+
+    return undefined;
+  };
+  const postSlackOntologyChangeFanout = async (callback: KnowledgePlatformCallback) => {
+    if (!slackFanoutBotToken || !slackFanoutChannelId) {
+      return {
+        skipped: true as const,
+      };
+    }
+
+    const response = await slackFanoutFetchFn(`${slackFanoutBaseUrl}/chat.postMessage`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${slackFanoutBotToken}`,
+        'content-type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({
+        channel: slackFanoutChannelId,
+        text: buildOntologyChangeSlackText(callback),
+      }),
+    });
+    const payload = await readRemoteJsonBody(response);
+
+    if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+      throw new Error(
+        isRecord(payload) && typeof payload.error === 'string'
+          ? `Slack fan-out failed: ${payload.error}`
+          : `Slack fan-out failed with HTTP ${response.status}.`,
+      );
+    }
+
+    return {
+      ok: true as const,
+      responseStatus: response.status,
+      responseBody: payload,
+    };
+  };
+  const postJiraOntologyChangeFanout = async (callback: KnowledgePlatformCallback) => {
+    if (!options.jiraConnector?.baseUrl?.trim() || !options.jiraConnector?.projectKey?.trim()) {
+      return {
+        skipped: true as const,
+      };
+    }
+
+    const materialized = await materializeJiraProjectManagementAdapterConfig({
+      config: {
+        ...options.jiraConnector,
+        now,
+      },
+      context: {
+        purpose: 'jira_connector_run',
+        tenantId: options.enterpriseAccess?.tenantId,
+        workspaceId: callback.workspaceId,
+      },
+      resolver: options.secretResolver,
+    });
+    const jiraConfig = materialized.config;
+    if (!jiraConfig.baseUrl?.trim() || !jiraConfig.projectKey?.trim()) {
+      return {
+        skipped: true as const,
+      };
+    }
+
+    const issueInput = buildOntologyChangeJiraIssueInput({
+      callback,
+      projectKey: jiraConfig.projectKey,
+    });
+    const jiraAuthMode = jiraConfig.authMode ?? (jiraConfig.deploymentKind === 'data_center' ? 'pat' : 'api_token');
+    const jiraHeaders: Record<string, string> = {
+      accept: 'application/json',
+      'content-type': 'application/json',
+    };
+    if (jiraAuthMode === 'api_token' && jiraConfig.email && jiraConfig.apiToken) {
+      jiraHeaders.authorization = `Basic ${Buffer.from(`${jiraConfig.email}:${jiraConfig.apiToken}`).toString('base64')}`;
+    }
+    if (jiraAuthMode === 'pat' && jiraConfig.personalAccessToken) {
+      jiraHeaders.authorization = `Bearer ${jiraConfig.personalAccessToken}`;
+    }
+    if (jiraAuthMode === 'oauth_app' && jiraConfig.bearerToken) {
+      jiraHeaders.authorization = `Bearer ${jiraConfig.bearerToken}`;
+    }
+
+    const response = await jiraFanoutFetchFn(`${jiraConfig.baseUrl.replace(/\/+$/, '')}/rest/api/3/issue`, {
+      method: 'POST',
+      headers: jiraHeaders,
+      body: JSON.stringify({
+        fields: issueInput.fields,
+      }),
+    });
+    const payload = await readRemoteJsonBody(response);
+
+    if (!response.ok) {
+      throw new Error(`Jira fan-out failed with HTTP ${response.status}.`);
+    }
+
+    return {
+      ok: true as const,
+      responseStatus: response.status,
+      responseBody: payload,
+      reviewUrl: issueInput.reviewUrl,
+    };
+  };
+  const dispatchExternalExecutionTrigger = async ({
+    fallbackActor,
+    trigger,
+  }: {
+    fallbackActor: string;
+    trigger: ExternalWebhookExecutionTrigger;
+  }) => {
+    const workspaceId = await resolveWorkspaceIdForExternalWebhook({
+      channelId: trigger.channelId,
+      hintedWorkspaceId: trigger.workspaceId,
+    });
+    if (!workspaceId) {
+      return {
+        error: `Unable to resolve workspace for channel ${trigger.channelId}.`,
+      } as const;
+    }
+
+    const idempotencySeed = uniqueStrings([
+      `channel:${trigger.channelId}`,
+      ...trigger.sourceRefs,
+      `${trigger.sourceEvent.sourceSystem}:${trigger.sourceEvent.type}:${trigger.sourceEvent.sourceId ?? 'local'}`,
+    ]).join(':');
+    const batchId = `resource-batch-external-trigger-${compactSignalHubContractId(idempotencySeed)}`;
+    const idempotencyKey = `resource-batch:external-trigger:${workspaceId}:${compactSignalHubContractId(idempotencySeed)}`;
+    const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+      resourceRepository,
+      workspaceId,
+      idempotencyKey,
+    );
+
+    if (existingReceipt) {
+      return {
+        idempotentReplay: true as const,
+        receipt: await recordResourceMutationReceiptReplay({
+          batchId,
+          now: now(),
+          repository: resourceRepository,
+          receipt: existingReceipt,
+          workspaceId,
+        }),
+        workspaceId,
+      };
+    }
+
+    const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
+    const channel = snapshot.channels.find((candidate) => candidate.id === trigger.channelId);
+    if (!channel) {
+      return {
+        error: `Channel ${trigger.channelId} was not found in workspace ${workspaceId}.`,
+      } as const;
+    }
+
+    const selectedAgent = selectChannelContractAgent(snapshot, channel.id);
+    const executionRequest = buildAgentHubExecutionRequest({
+      agentId: selectedAgent?.id ?? `external-agent-${channel.id}`,
+      certaintyLevel: trigger.certaintyLevel,
+      channel,
+      message: trigger.message,
+      now: now(),
+      snapshot,
+      sourceEvent: trigger.sourceEvent,
+    });
+
+    if (agentHubBaseUrl && agentHubServiceJwt) {
+      const response = await agentHubFetchFn(`${agentHubBaseUrl}/api/executions`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${agentHubServiceJwt}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(executionRequest),
+      });
+      const payload = await readRemoteJsonBody(response);
+
+      if (!response.ok) {
+        return {
+          error: `AgentHub execution request failed with HTTP ${response.status}.`,
+          responseBody: payload,
+          workspaceId,
+        } as const;
+      }
+
+      const executionId = isRecord(payload)
+        ? readOptionalString(payload.executionId) ?? readOptionalString(payload.id)
+        : undefined;
+      if (!executionId) {
+        return {
+          error: 'AgentHub execution response is missing executionId.',
+          responseBody: payload,
+          workspaceId,
+        } as const;
+      }
+
+      const occurredAt = now();
+      const agentRun: AgentRuntimeRun = {
+        id: `agent-run-agenthub-${compactSignalHubContractId(executionId)}`,
+        taskKind: 'discussion_intervention',
+        actor: selectedAgent?.name ?? executionRequest.agentId,
+        requestedBy: fallbackActor,
+        status: 'queued',
+        startedAt: occurredAt,
+        channelId: channel.id,
+        inputRefs: buildAgentHubRunInputRefs({
+          certaintyLevel: trigger.certaintyLevel,
+          executionId,
+          sourceEvent: trigger.sourceEvent,
+          sourceRefs: trigger.sourceRefs,
+        }),
+        outputRefs: [],
+        outputSummary: trigger.message,
+        auditEventId: `audit-agenthub-invocation-${compactSignalHubContractId(executionId)}`,
+        riskLevel: trigger.certaintyLevel === 'high' ? 'L2' : trigger.certaintyLevel === 'medium' ? 'L1' : 'L0',
+        approvalStatus: 'not_required',
+      };
+      const auditEvent: AuditEvent = {
+        id: `audit-agenthub-invocation-${compactSignalHubContractId(executionId)}`,
+        action: 'agent.invoked',
+        actor: fallbackActor,
+        targetId: executionId,
+        targetType: 'AgentInvocation',
+        channelId: channel.id,
+        summary: `${fallbackActor} 触发 AgentHub 执行：${channel.name}`,
+        createdAt: occurredAt,
+        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...trigger.sourceRefs]),
+        metadata: {
+          agentId: executionRequest.agentId,
+          certaintyLevel: trigger.certaintyLevel,
+          sourceEvent: trigger.sourceEvent,
+          workspaceId,
+        },
+      };
+      const persistResult = await persistNexaosIntegrationResources({
+        agentRuns: [agentRun],
+        auditEvents: [auditEvent],
+        batchId,
+        idempotencyKey,
+        operation: '触发 AgentHub 执行',
+        repository: resourceRepository,
+        startedAt: occurredAt,
+        workspaceId,
+      });
+
+      return {
+        executionId,
+        mode: 'agenthub' as const,
+        receipt: persistResult.receipt,
+        request: executionRequest,
+        workspaceId,
+      };
+    }
+
+    const result = runCognitiveOsAgentRuntimeTask({
+      actor: selectedAgent?.id,
+      channelId: channel.id,
+      kind: 'discussion_intervention',
+      now: now(),
+      requestedBy: fallbackActor,
+      snapshot,
+    });
+    const localRun: AgentRuntimeRun = {
+      ...result.agentRun,
+      inputRefs: buildAgentHubRunInputRefs({
+        certaintyLevel: trigger.certaintyLevel,
+        executionId: result.agentRun.id,
+        sourceEvent: trigger.sourceEvent,
+        sourceRefs: trigger.sourceRefs,
+      }),
+      requestedBy: fallbackActor,
+    };
+    const persistedAuditEvent: AuditEvent = {
+      ...result.auditEvent,
+      action: 'agent.invoked',
+      actor: fallbackActor,
+      targetId: localRun.id,
+      targetType: 'AgentInvocation',
+      summary: `${fallbackActor} 通过本地 Agent facade 触发执行：${channel.name}`,
+      sourceRefs: uniqueStrings([`channel:${channel.id}`, ...trigger.sourceRefs]),
+      metadata: {
+        certaintyLevel: trigger.certaintyLevel,
+        sourceEvent: trigger.sourceEvent,
+        workspaceId,
+      },
+    };
+    const persistResult = await persistNexaosIntegrationResources({
+      agentRuns: [localRun],
+      auditEvents: [persistedAuditEvent],
+      batchId,
+      idempotencyKey,
+      messages: result.createdMessages,
+      operation: '触发本地 Agent facade 执行',
+      repository: resourceRepository,
+      startedAt: result.agentRun.startedAt,
+      workspaceId,
+    });
+
+    return {
+      agentRun: localRun,
+      createdMessages: result.createdMessages,
+      mode: 'local_fallback' as const,
+      receipt: persistResult.receipt,
+      workspaceId,
+    };
   };
   const handleProjectManagementStatusCallback = async ({
     body,
@@ -18294,26 +19093,34 @@ export function createCognitiveOsBackendService(
           actor?: string;
           actorType?: unknown;
           callback?: unknown;
+          data?: unknown;
+          event?: unknown;
+          id?: unknown;
+          timestamp?: unknown;
         }>(rawBody);
+        const workspaceId = knowledgePlatformCallbackMatch[1];
+        const callback = normalizeKnowledgePlatformCallbackBody({
+          defaultOccurredAt: now(),
+          input: body,
+          workspaceId,
+        });
 
-        if (!isKnowledgePlatformCallback(body?.callback)) {
+        if (!callback) {
           return jsonResponse({ error: 'A valid knowledge platform callback is required.' }, 400);
         }
-
-        const workspaceId = knowledgePlatformCallbackMatch[1];
         const authorization = await authorizeEnterpriseRequestAction({
           action: 'knowledge.approve_callback',
           body,
-          idempotencyKey: body.callback.id,
+          idempotencyKey: callback.id,
           now: now(),
           options,
           repository: resourceRepository,
           request,
           resource: {
-            id: body.callback.id,
+            id: callback.id,
             type: 'knowledge_interaction',
           },
-          sourceRefs: body.callback.sourceRefs,
+          sourceRefs: callback.sourceRefs,
           workspaceId,
         });
 
@@ -18337,17 +19144,59 @@ export function createCognitiveOsBackendService(
             options,
             request,
           }),
-          callback: body.callback,
+          callback,
           knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
           opportunityRows: snapshot.opportunities,
           signalRows: snapshot.signals,
           snapshot,
         });
         const interactionId = result.auditEvent.targetId;
+        const ontologyChangeMessageResult =
+          callback.kind === 'ontologyChangeTaskCreated' && callback.channelId
+            ? (() => {
+                const channel = snapshot.channels.find((candidate) => candidate.id === callback.channelId);
+                if (!channel) {
+                  return undefined;
+                }
+
+                return createBackendChannelMessage({
+                  actor: resolveChannelWebhookActor({
+                    channelId: channel.id,
+                    fallbackName: 'OntoCore',
+                    fallbackRole: '知识平台',
+                    snapshot,
+                  }),
+                  channel,
+                  content: buildOntologyChangeChannelMessageContent(callback),
+                  kind: 'ai_insight',
+                  messageId: `message-knowledge-callback-${compactSignalHubContractId(callback.id)}`,
+                  now: callback.occurredAt,
+                  sourceRefs: uniqueStrings([`knowledge-callback:${callback.id}`, ...callback.sourceRefs]),
+                  workflowActions: callback.reviewUrl
+                    ? [
+                        {
+                          description: '打开 OntoCore 审阅本体变更任务。',
+                          href: callback.reviewUrl,
+                          kind: 'external_link',
+                          label: 'Review in OntoCore',
+                          value: callback.taskId ?? callback.id,
+                          variant: 'primary',
+                        },
+                      ]
+                    : undefined,
+                });
+              })()
+            : undefined;
 
         try {
           const persistResult = await persistKnowledgePlatformCallbackResources({
-            callbackId: body.callback.id,
+            callbackId: callback.id,
+            ...(ontologyChangeMessageResult
+              ? {
+                  extraAuditEvents: [ontologyChangeMessageResult.auditEvent],
+                  extraMessages: [ontologyChangeMessageResult.message],
+                }
+              : {}),
             interactionId,
             repository: resourceRepository,
             result,
@@ -18361,14 +19210,53 @@ export function createCognitiveOsBackendService(
               : {
                   ...snapshot,
                   ...snapshotPatch,
+                  ...(ontologyChangeMessageResult
+                    ? {
+                        channelMessages: [
+                          ontologyChangeMessageResult.message,
+                          ...snapshot.channelMessages.filter((message) => message.id !== ontologyChangeMessageResult.message.id),
+                        ],
+                      }
+                    : {}),
                   workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-                  auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+                  auditEvents: ontologyChangeMessageResult
+                    ? pushAuditEvent(
+                        pushAuditEvent(snapshot.auditEvents, ontologyChangeMessageResult.auditEvent),
+                        result.auditEvent,
+                      )
+                    : pushAuditEvent(snapshot.auditEvents, result.auditEvent),
                 };
+          const fanout =
+            callback.kind === 'ontologyChangeTaskCreated' && !persistResult.idempotentReplay
+              ? {
+                  jira: await (async () => {
+                    try {
+                      return await postJiraOntologyChangeFanout(callback);
+                    } catch (error) {
+                      return {
+                        error: error instanceof Error ? error.message : 'Jira fan-out failed.',
+                        ok: false as const,
+                      };
+                    }
+                  })(),
+                  slack: await (async () => {
+                    try {
+                      return await postSlackOntologyChangeFanout(callback);
+                    } catch (error) {
+                      return {
+                        error: error instanceof Error ? error.message : 'Slack fan-out failed.',
+                        ok: false as const,
+                      };
+                    }
+                  })(),
+                }
+              : undefined;
 
           return jsonResponse({
             snapshot: updatedSnapshot,
             auditEvent: result.auditEvent,
             effects: result.effects,
+            ...(fanout ? { fanout } : {}),
             idempotentReplay: result.idempotentReplay || persistResult.idempotentReplay || undefined,
             outboxItems: result.idempotentReplay ? replayedOutboxItems : result.outboxItems,
             receipt: persistResult.receipt,
@@ -18385,6 +19273,406 @@ export function createCognitiveOsBackendService(
             400,
           );
         }
+      }
+
+      if (pathname === '/api/webhooks/agenthub' && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (agentHubWebhookSecret) {
+          const verification = verifyRawWebhookSignature({
+            body: rawBody,
+            prefix: 'v1=',
+            secret: agentHubWebhookSecret,
+            signatureHeader: request.headers.get('x-agenthub-signature'),
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<unknown>(rawBody);
+        if (!isAgentHubWebhookEvent(body)) {
+          return jsonResponse({ error: 'A valid AgentHub webhook event is required.' }, 400);
+        }
+
+        const workspaceId = await resolveWorkspaceIdForAgentHubEvent(body);
+        if (!workspaceId) {
+          return jsonResponse({ error: 'Unable to resolve workspace for AgentHub webhook.' }, 404);
+        }
+
+        const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
+        const occurredAt = readOptionalString('timestamp' in body ? body.timestamp : undefined) ?? now();
+
+        if (body.event === 'execution.status_changed') {
+          const existingRun = findAgentRuntimeRunByExecutionId(snapshot.agentRuntimeRuns, body.data.executionId);
+          const channelId = readOptionalString(body.data.channelId) ?? existingRun?.channelId;
+          const channel = channelId ? snapshot.channels.find((candidate) => candidate.id === channelId) : undefined;
+          const messageResult =
+            channel
+              ? createBackendChannelMessage({
+                  actor: resolveChannelWebhookActor({
+                    agentId: body.data.agentId,
+                    channelId: channel.id,
+                    fallbackName: 'AgentHub',
+                    fallbackRole: '外部 Agent',
+                    snapshot,
+                  }),
+                  channel,
+                  content: buildAgentHubExecutionMessageContent(body),
+                  kind: 'ai_insight',
+                  messageId: `message-agenthub-${compactSignalHubContractId(body.id)}`,
+                  now: occurredAt,
+                  sourceRefs: uniqueStrings([
+                    `agenthub:event:${body.id}`,
+                    `agenthub:execution:${body.data.executionId}`,
+                    ...(Array.isArray(body.data.output?.citations)
+                      ? body.data.output.citations.filter((item): item is string => typeof item === 'string')
+                      : []),
+                  ]),
+                  workflowActions: buildAgentHubExecutionWorkflowActions(body),
+                })
+              : undefined;
+          const nextRun: AgentRuntimeRun = existingRun
+            ? {
+                ...existingRun,
+                actor: existingRun.actor || body.data.agentId,
+                approvalStatus:
+                  body.data.status === 'paused_for_human'
+                    ? 'pending'
+                    : existingRun.approvalStatus === 'pending'
+                      ? 'approved'
+                      : existingRun.approvalStatus,
+                ...(channelId ? { channelId } : {}),
+                ...(body.data.status === 'failed' ? { error: readOptionalString(body.data.output?.text) } : {}),
+                ...(body.data.output?.text ? { outputSummary: body.data.output.text } : {}),
+                ...(body.data.status === 'completed' || body.data.status === 'failed' ? { completedAt: occurredAt } : {}),
+                outputRefs: uniqueStrings([
+                  ...existingRun.outputRefs,
+                  ...(messageResult ? [messageResult.message.id] : []),
+                ]),
+                status: toAgentHubRunStatus(body.data.status),
+              }
+            : {
+                id: `agent-run-agenthub-${compactSignalHubContractId(body.data.executionId)}`,
+                taskKind: 'discussion_intervention',
+                actor: body.data.agentId,
+                status: toAgentHubRunStatus(body.data.status),
+                startedAt: occurredAt,
+                ...(body.data.status === 'completed' || body.data.status === 'failed' ? { completedAt: occurredAt } : {}),
+                ...(channelId ? { channelId } : {}),
+                inputRefs: [`agenthub-execution:${body.data.executionId}`],
+                outputRefs: messageResult ? [messageResult.message.id] : [],
+                ...(body.data.output?.text ? { outputSummary: body.data.output.text } : {}),
+                riskLevel: 'L1',
+                approvalStatus: body.data.status === 'paused_for_human' ? 'pending' : 'not_required',
+                ...(body.data.status === 'failed' ? { error: readOptionalString(body.data.output?.text) } : {}),
+              };
+          const auditEvent: AuditEvent = {
+            id: `audit-agenthub-webhook-${compactSignalHubContractId(body.id)}`,
+            action: 'agent.invoked',
+            actor: 'AgentHub',
+            targetId: body.data.executionId,
+            targetType: 'AgentInvocation',
+            ...(channelId ? { channelId } : {}),
+            createdAt: occurredAt,
+            sourceRefs: uniqueStrings([
+              `agenthub:event:${body.id}`,
+              `agenthub:execution:${body.data.executionId}`,
+            ]),
+            summary: `接收 AgentHub 执行状态回调：${body.data.status}`,
+            metadata: {
+              agentId: body.data.agentId,
+              orgId: body.data.orgId,
+              status: body.data.status,
+              workspaceId,
+            },
+          };
+          try {
+            const persistResult = await persistNexaosIntegrationResources({
+              agentRuns: [nextRun],
+              auditEvents: messageResult ? [auditEvent, messageResult.auditEvent] : [auditEvent],
+              batchId: `resource-batch-agenthub-webhook-${compactSignalHubContractId(body.id)}`,
+              idempotencyKey: `resource-batch:agenthub-webhook:${workspaceId}:${body.id}`,
+              ...(messageResult ? { messages: [messageResult.message] } : {}),
+              operation: '接收 AgentHub webhook',
+              repository: resourceRepository,
+              startedAt: occurredAt,
+              workspaceId,
+            });
+            const updatedSnapshot =
+              persistResult.idempotentReplay
+                ? snapshot
+                : {
+                    ...snapshot,
+                    agentRuntimeRuns: [
+                      nextRun,
+                      ...snapshot.agentRuntimeRuns.filter((run) => run.id !== nextRun.id),
+                    ],
+                    ...(messageResult
+                      ? {
+                          channelMessages: [
+                            messageResult.message,
+                            ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
+                          ],
+                        }
+                      : {}),
+                    auditEvents: (messageResult ? [messageResult.auditEvent, auditEvent] : [auditEvent]).reduce(
+                      (events, event) => pushAuditEvent(events, event),
+                      snapshot.auditEvents,
+                    ),
+                  };
+
+            return jsonResponse({
+              event: body.event,
+              received: true,
+              receipt: persistResult.receipt,
+              snapshot: updatedSnapshot,
+              status: body.data.status,
+              workspaceId,
+            });
+          } catch (error) {
+            if (error instanceof BackendResourceMutationBatchError) {
+              await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+              return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+            }
+
+            return jsonResponse(
+              { error: error instanceof Error ? error.message : 'AgentHub execution webhook failed.' },
+              400,
+            );
+          }
+        }
+
+        const workspaceChannel = snapshot.channels[0];
+        const messageResult = workspaceChannel
+          ? createBackendChannelMessage({
+              actor: resolveChannelWebhookActor({
+                channelId: workspaceChannel.id,
+                fallbackName: 'AgentHub',
+                fallbackRole: '演化信号',
+                snapshot,
+              }),
+              channel: workspaceChannel,
+              content: buildEvolutionSignalMessageContent(body),
+              kind: 'summary_card',
+              messageId: `message-agenthub-evolution-${compactSignalHubContractId(body.id)}`,
+              now: occurredAt,
+              sourceRefs: [`agenthub:event:${body.id}`],
+            })
+          : undefined;
+        const evolutionAuditEvent: AuditEvent = {
+          id: `audit-agenthub-evolution-${compactSignalHubContractId(body.id)}`,
+          action: 'agent.evolution_signal.sent',
+          actor: 'AgentHub',
+          targetId: body.id,
+          targetType: 'AgentEvolutionSignal',
+          ...(workspaceChannel ? { channelId: workspaceChannel.id } : {}),
+          createdAt: occurredAt,
+          sourceRefs: [`agenthub:event:${body.id}`],
+          summary: `接收 AgentHub 演化信号：${body.data.period}`,
+          metadata: {
+            insightCount: Array.isArray(body.data.insights) ? body.data.insights.length : 0,
+            orgId: body.data.orgId,
+            workspaceId,
+          },
+        };
+
+        try {
+          const persistResult = await persistNexaosIntegrationResources({
+            auditEvents: messageResult ? [evolutionAuditEvent, messageResult.auditEvent] : [evolutionAuditEvent],
+            batchId: `resource-batch-agenthub-evolution-${compactSignalHubContractId(body.id)}`,
+            idempotencyKey: `resource-batch:agenthub-evolution:${workspaceId}:${body.id}`,
+            ...(messageResult ? { messages: [messageResult.message] } : {}),
+            operation: '接收 AgentHub 演化信号',
+            repository: resourceRepository,
+            startedAt: occurredAt,
+            workspaceId,
+          });
+          const updatedSnapshot =
+            persistResult.idempotentReplay
+              ? snapshot
+              : {
+                  ...snapshot,
+                  ...(messageResult
+                    ? {
+                        channelMessages: [
+                          messageResult.message,
+                          ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
+                        ],
+                      }
+                    : {}),
+                  auditEvents: (messageResult ? [messageResult.auditEvent, evolutionAuditEvent] : [evolutionAuditEvent]).reduce(
+                    (events, event) => pushAuditEvent(events, event),
+                    snapshot.auditEvents,
+                  ),
+                };
+
+          return jsonResponse({
+            event: body.event,
+            received: true,
+            receipt: persistResult.receipt,
+            snapshot: updatedSnapshot,
+            workspaceId,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'AgentHub evolution signal webhook failed.' },
+            400,
+          );
+        }
+      }
+
+      if (pathname === '/api/webhooks/github' && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (githubWebhookSecret) {
+          const verification = verifyRawWebhookSignature({
+            body: rawBody,
+            prefix: 'sha256=',
+            secret: githubWebhookSecret,
+            signatureHeader: request.headers.get('x-hub-signature-256'),
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<unknown>(rawBody);
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'A valid GitHub webhook payload is required.' }, 400);
+        }
+
+        const envelope = resolveWebhookEnvelope(request, body);
+        const eventName = readOptionalString(request.headers.get('x-github-event')) ?? readOptionalString(envelope.body.event);
+        if (!eventName) {
+          return jsonResponse({ error: 'GitHub webhook event name is required.' }, 400);
+        }
+
+        if (!envelope.channelId) {
+          return jsonResponse({ error: 'GitHub webhook routing requires channelId.' }, 400);
+        }
+
+        const trigger = mapGitHubWebhookToExecutionTrigger({
+          channelId: envelope.channelId,
+          deliveryId: readOptionalString(request.headers.get('x-github-delivery')) ?? readOptionalString(envelope.body.deliveryId),
+          eventName,
+          payload: envelope.payload,
+          workspaceId: envelope.workspaceId,
+        });
+        if (!trigger) {
+          return jsonResponse({
+            event: eventName,
+            ignored: true,
+            received: true,
+          });
+        }
+
+        const dispatchResult = await dispatchExternalExecutionTrigger({
+          fallbackActor: 'github-webhook',
+          trigger,
+        });
+        if ('error' in dispatchResult) {
+          return jsonResponse(
+            {
+              error: dispatchResult.error,
+              ...('responseBody' in dispatchResult ? { responseBody: dispatchResult.responseBody } : {}),
+            },
+            502,
+          );
+        }
+
+        return jsonResponse({
+          event: eventName,
+          received: true,
+          trigger,
+          ...dispatchResult,
+        });
+      }
+
+      if (pathname === '/api/webhooks/jira' && request.method === 'POST') {
+        const rawBody = await request.text();
+        const configuredJiraWebhookSecret = options.jiraConnector?.webhookSecret?.trim();
+        const jiraSignatureHeader =
+          request.headers.get('x-jira-signature') ?? request.headers.get(knowledgeCallbackSignatureHeader);
+        if (configuredJiraWebhookSecret) {
+          const verification = verifyRawWebhookSignature({
+            body: rawBody,
+            ...(jiraSignatureHeader?.includes('sha256=') ? { prefix: 'sha256=' } : {}),
+            secret: configuredJiraWebhookSecret,
+            signatureHeader: jiraSignatureHeader,
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<unknown>(rawBody);
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'A valid Jira webhook payload is required.' }, 400);
+        }
+
+        const envelope = resolveWebhookEnvelope(request, body);
+        if (!envelope.channelId) {
+          return jsonResponse({ error: 'Jira webhook routing requires channelId.' }, 400);
+        }
+
+        const trigger = mapJiraWebhookToExecutionTrigger({
+          channelId: envelope.channelId,
+          payload: envelope.payload,
+          workspaceId: envelope.workspaceId,
+        });
+        if (!trigger) {
+          return jsonResponse({
+            ignored: true,
+            received: true,
+          });
+        }
+
+        const dispatchResult = await dispatchExternalExecutionTrigger({
+          fallbackActor: 'jira-webhook',
+          trigger,
+        });
+        if ('error' in dispatchResult) {
+          return jsonResponse(
+            {
+              error: dispatchResult.error,
+              ...('responseBody' in dispatchResult ? { responseBody: dispatchResult.responseBody } : {}),
+            },
+            502,
+          );
+        }
+
+        return jsonResponse({
+          received: true,
+          trigger,
+          ...dispatchResult,
+        });
       }
 
       const jiraIssueWebhookMatch = pathname.match(

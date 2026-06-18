@@ -84,7 +84,8 @@ export type KnowledgePlatformCallbackKind =
   | 'patternRecommended'
   | 'intakeAccepted'
   | 'intakeRejected'
-  | 'ontologyRefUpdated';
+  | 'ontologyRefUpdated'
+  | 'ontologyChangeTaskCreated';
 
 const knowledgePlatformOperationValues = [
   'searchKnowledgeContext',
@@ -104,6 +105,7 @@ const knowledgePlatformCallbackKindValues = [
   'intakeAccepted',
   'intakeRejected',
   'ontologyRefUpdated',
+  'ontologyChangeTaskCreated',
 ] as const;
 
 const cognitiveOsSensitivityValues = ['public', 'internal', 'confidential', 'restricted'] as const;
@@ -202,9 +204,33 @@ export const knowledgePlatformCallbackV2JsonSchema = {
     reviewId: { type: 'string', minLength: 1 },
     knowledgeBaseRef: { type: 'string', minLength: 1 },
     linkedKnowledgeIds: stringArraySchema,
+    taskId: { type: 'string', minLength: 1 },
+    title: { type: 'string', minLength: 1 },
+    description: { type: 'string', minLength: 1 },
     summary: { type: 'string', minLength: 1 },
     ontologyRefs: stringArraySchema,
     sourceRefs: stringArraySchema,
+    certaintyBasis: { type: 'string', minLength: 1 },
+    priority: { type: 'string', enum: ['high', 'medium', 'low'] },
+    reviewUrl: { type: 'string', minLength: 1 },
+    expiresAt: { type: 'string', format: 'date-time' },
+    proposedChanges: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['operation', 'conceptTitle', 'rationale'],
+        properties: {
+          operation: {
+            type: 'string',
+            enum: ['create_concept', 'update_concept', 'merge_concepts', 'deprecate_concept'],
+          },
+          conceptId: { type: 'string', minLength: 1 },
+          conceptTitle: { type: 'string', minLength: 1 },
+          rationale: { type: 'string', minLength: 1 },
+        },
+      },
+    },
     permissionScope: { type: 'string', minLength: 1 },
     sensitivity: { type: 'string', enum: cognitiveOsSensitivityValues },
     occurredAt: { type: 'string', format: 'date-time' },
@@ -304,8 +330,21 @@ export interface KnowledgePlatformCallback {
   knowledgeBaseRef?: string;
   linkedKnowledgeIds?: string[];
   summary: string;
+  title?: string;
+  description?: string;
   ontologyRefs: string[];
   sourceRefs: string[];
+  taskId?: string;
+  certaintyBasis?: string;
+  priority?: 'high' | 'medium' | 'low';
+  reviewUrl?: string;
+  expiresAt?: string;
+  proposedChanges?: Array<{
+    operation: 'create_concept' | 'update_concept' | 'merge_concepts' | 'deprecate_concept';
+    conceptId?: string;
+    conceptTitle: string;
+    rationale: string;
+  }>;
   permissionScope?: string;
   sensitivity?: CognitiveOsSensitivity;
   occurredAt: string;
@@ -350,6 +389,34 @@ export const knowledgePlatformCallbackV2Example = {
   permissionScope: 'channel:channel-sales',
   sensitivity: 'internal',
   occurredAt: '2026-05-25T11:05:00.000Z',
+} satisfies KnowledgePlatformCallback;
+
+export const ontologyChangeTaskCreatedCallbackExample = {
+  schemaVersion: 'knowledge-platform.callback.v2',
+  id: 'callback-ontology-task-pr-123',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  kind: 'ontologyChangeTaskCreated',
+  channelId: 'channel-sales',
+  taskId: 'ontology-task-pr-123',
+  title: '预算审批概念需要补充 ROI 证据链语义',
+  description: '上线需求与代码变更显示预算审批节点需要更明确地区分 ROI 证明材料和价格异议。',
+  summary: '预算审批概念需要补充 ROI 证据链语义',
+  ontologyRefs: ['ontology:budget-approval', 'ontology:roi-proof'],
+  sourceRefs: ['github:pull_request:123', 'jira:issue:ROI-42'],
+  certaintyBasis: 'code_merged: PR#123',
+  priority: 'high',
+  reviewUrl: 'https://ontocore.example.com/tasks/ontology-task-pr-123',
+  proposedChanges: [
+    {
+      conceptTitle: 'ROI 证据链',
+      operation: 'update_concept',
+      rationale: '把上线后已确认的证据链结构沉淀回本体。',
+    },
+  ],
+  permissionScope: 'channel:channel-sales',
+  sensitivity: 'internal',
+  occurredAt: '2026-06-18T10:10:00.000Z',
 } satisfies KnowledgePlatformCallback;
 
 export const knowledgeInteractionRecordV2Example = {
@@ -628,6 +695,10 @@ const callbackSignalShape: Record<
     recommendedAction: 'request_human_review',
     signalType: 'risk',
   },
+  ontologyChangeTaskCreated: {
+    recommendedAction: 'request_human_review',
+    signalType: 'risk',
+  },
   patternRecommended: {
     recommendedAction: 'promote_opportunity',
     signalType: 'reuse_pattern',
@@ -643,7 +714,10 @@ export function handleKnowledgePlatformCallback(
   snapshot: CognitiveOsSnapshot,
 ): KnowledgePlatformCallbackResult {
   const shape = callbackSignalShape[callback.kind];
-  const blockers = callback.kind === 'ontologyConflictDetected' ? [callback.summary] : [];
+  const blockers =
+    callback.kind === 'ontologyConflictDetected' || callback.kind === 'ontologyChangeTaskCreated'
+      ? [callback.summary]
+      : [];
   const sourceChannelId = callback.channelId ?? snapshot.channels[0]?.id;
   const signal: Signal = {
     id: toKnowledgeCallbackSignalId(callback.id),

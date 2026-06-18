@@ -394,8 +394,13 @@ export interface ChannelWorkflowDraft {
 }
 
 export interface ChannelWorkflowStepButton {
+  description?: string;
+  href?: string;
+  kind?: 'workflow_action' | 'external_link' | 'human_input';
   label: string;
+  statusLabel?: string;
   value: string;
+  variant?: 'primary' | 'secondary' | 'danger';
 }
 
 export type ChannelWorkflowFormQuestionType = 'short_text' | 'long_text' | 'single_select' | 'multi_select';

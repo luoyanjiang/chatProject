@@ -6,6 +6,7 @@ import {
   handleKnowledgePlatformCallback,
   knowledgeInteractionRecordV2Example,
   knowledgeInteractionRecordV2JsonSchema,
+  ontologyChangeTaskCreatedCallbackExample,
   knowledgePlatformCallbackV2Example,
   knowledgePlatformCallbackV2JsonSchema,
   knowledgePlatformRequestEnvelopeExample,
@@ -207,6 +208,20 @@ describe('knowledge platform contract', () => {
     });
   });
 
+  it('treats ontology change task callbacks as review-required ontology risk signals', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T10:10:00.000Z');
+    const result = handleKnowledgePlatformCallback(ontologyChangeTaskCreatedCallbackExample, snapshot);
+
+    expect(result.blockers).toEqual(['预算审批概念需要补充 ROI 证据链语义']);
+    expect(result.recommendedActions).toEqual(['request_human_review']);
+    expect(result.signals[0]).toMatchObject({
+      recommendedAction: 'request_human_review',
+      signalType: 'risk',
+      tags: ['ontologyChangeTaskCreated'],
+    });
+    expect(result.interactionRecord.summary).toBe('预算审批概念需要补充 ROI 证据链语义');
+  });
+
   it('publishes machine-readable schemas and examples for knowledge platform integration handoff', () => {
     expect(knowledgePlatformRequestEnvelopeJsonSchema.required).toContain('permissionScope');
     expect(knowledgePlatformRequestEnvelopeJsonSchema.required).toContain('idempotencyKey');
@@ -220,10 +235,16 @@ describe('knowledge platform contract', () => {
 
     expect(knowledgePlatformCallbackV2JsonSchema.required).toContain('linkedKnowledgeIds');
     expect(knowledgePlatformCallbackV2JsonSchema.properties.kind.enum).toContain('ontologyConflictDetected');
+    expect(knowledgePlatformCallbackV2JsonSchema.properties.kind.enum).toContain('ontologyChangeTaskCreated');
     expect(knowledgePlatformCallbackV2Example).toMatchObject({
       schemaVersion: 'knowledge-platform.callback.v2',
       kind: 'ontologyConflictDetected',
       permissionScope: 'channel:channel-sales',
+    });
+    expect(ontologyChangeTaskCreatedCallbackExample).toMatchObject({
+      kind: 'ontologyChangeTaskCreated',
+      priority: 'high',
+      reviewUrl: 'https://ontocore.example.com/tasks/ontology-task-pr-123',
     });
 
     expect(knowledgeInteractionRecordV2JsonSchema.properties.direction.enum).toEqual([

@@ -13,14 +13,18 @@ import { createPgMigrationClient, type PostgresMigrationNodeClient } from './pos
 import { PostgresResourceRepository } from './postgresResourceRepository';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
+import { handleNexaosWebhookRequest, type NexaosWebhookConfig } from './nexaosWebhooks';
 
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
 export interface CognitiveOsNodeServerOptions {
   host?: string;
+  agentHubServiceJwt?: string;
+  agentHubUrl?: string;
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  githubWebhookSecret?: string;
   connectPostgresClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
   databaseUrl?: string;
   enterpriseAccess?: CognitiveOsBackendServiceOptions['enterpriseAccess'];
@@ -33,6 +37,7 @@ export interface CognitiveOsNodeServerOptions {
   jiraEmail?: string;
   jiraPersonalAccessToken?: string;
   jiraProjectKey?: string;
+  jiraWebhookSecret?: string;
   knowledgeCallbackSharedSecret?: string;
   knowledgeIntegrationBaseUrl?: string;
   knowledgeIntegrationUserId?: string;
@@ -45,6 +50,9 @@ export interface CognitiveOsNodeServerOptions {
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
   projectManagementCallbackSharedSecret?: string;
+  signalHubWebhookSecret?: string;
+  slackBotToken?: string;
+  slackChannelId?: string;
   now?: () => string;
   store?: WorkspaceStore;
   workerIntervalMs?: number;
@@ -55,6 +63,14 @@ export interface CognitiveOsNodeServerOptions {
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
   resourceRepository?: CognitiveOsResourceRepository;
   resourceRepositoryMode?: CognitiveOsNodeResourceRepositoryMode;
+  /** NexaOS: OntoCore callback HMAC secret (x-cognitive-os-signature) */
+  ontocoreCallbackSecret?: string;
+  /** NexaOS: Slack channel for ontology review notifications */
+  slackDefaultChannel?: string;
+  /** NexaOS: AgentHub HMAC secret for forwarding high-certainty signals */
+  agentHubWebhookSecret?: string;
+  /** NexaOS: AgentHub API base URL for forwarding signals */
+  agentHubApiUrl?: string;
 }
 
 export interface CognitiveOsServerRuntime {
@@ -256,9 +272,20 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     email: options.jiraEmail ?? process.env.JIRA_EMAIL,
     personalAccessToken: options.jiraPersonalAccessToken ?? process.env.JIRA_PERSONAL_ACCESS_TOKEN,
     projectKey: options.jiraProjectKey ?? process.env.JIRA_PROJECT_KEY,
+    webhookSecret: options.jiraWebhookSecret ?? process.env.JIRA_WEBHOOK_SECRET,
+  };
+  const agentHub = {
+    baseUrl: options.agentHubUrl ?? process.env.AGENTHUB_URL,
+    serviceJwt: options.agentHubServiceJwt ?? process.env.AGENTHUB_SERVICE_JWT,
+    webhookSecret: options.signalHubWebhookSecret ?? process.env.SIGNALHUB_WEBHOOK_SECRET,
+  };
+  const slackFanout = {
+    botToken: options.slackBotToken ?? process.env.SLACK_BOT_TOKEN,
+    channelId: options.slackChannelId ?? process.env.SLACK_CHANNEL_ID,
   };
   const knowledgeCallbackSharedSecret =
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
+  const githubWebhookSecret = options.githubWebhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET;
   const knowledgeIntegrationBaseUrl =
     options.knowledgeIntegrationBaseUrl ??
     process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL ??
@@ -320,18 +347,40 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
           })
         : undefined);
   const service = createCognitiveOsBackendService({
+    agentHub,
     store,
     genericConnector,
     enterpriseAccess,
+    githubWebhookSecret,
     jiraConnector,
     knowledgeCallbackSharedSecret,
     knowledgeIntegration,
     openAiDocumentAgent,
     planeConnector,
     projectManagementCallbackSharedSecret,
+    slackFanout,
     now,
     resourceRepository,
   });
+
+  const nexaosWebhookConfig: NexaosWebhookConfig = {
+    githubWebhookSecret: options.githubWebhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET,
+    ontocoreCallbackSecret:
+      options.ontocoreCallbackSecret ??
+      process.env.ONTOCORE_CALLBACK_SECRET ??
+      knowledgeCallbackSharedSecret,
+    slackBotToken: options.slackBotToken ?? process.env.SLACK_BOT_TOKEN,
+    slackDefaultChannel: options.slackDefaultChannel ?? process.env.SLACK_DEFAULT_CHANNEL ?? '#nexaos-ontology',
+    agentHubWebhookSecret: options.agentHubWebhookSecret ?? process.env.AGENTHUB_WEBHOOK_SECRET,
+    agentHubApiUrl: options.agentHubApiUrl ?? process.env.AGENTHUB_API_URL,
+    jiraConnector: {
+      baseUrl: jiraConnector.baseUrl,
+      email: jiraConnector.email,
+      apiToken: jiraConnector.apiToken,
+      projectKey: jiraConnector.projectKey,
+    },
+  };
+
   const workerIntervalMs =
     options.workerIntervalMs ?? Number(process.env.BACKEND_WORKER_INTERVAL_MS ?? 0);
   let workerCyclePromise: Promise<unknown> | undefined;
@@ -365,6 +414,17 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       headers: incoming.headers as HeadersInit,
       body: requestBody,
     });
+
+    const webhookResponse = await handleNexaosWebhookRequest(request.clone(), nexaosWebhookConfig);
+    if (webhookResponse) {
+      outgoing.statusCode = webhookResponse.status;
+      webhookResponse.headers.forEach((value, key) => {
+        outgoing.setHeader(key, value);
+      });
+      outgoing.end(Buffer.from(await webhookResponse.arrayBuffer()));
+      return;
+    }
+
     const response = await service.handle(request);
     const responseHeaders = new Headers(response.headers);
 
