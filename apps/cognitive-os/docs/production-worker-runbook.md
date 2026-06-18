@@ -12,6 +12,7 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 - Connector loop: `npm run worker:connector:postgres:loop`
 - One-shot workflow outbox batch: `npm run worker:outbox:postgres`
 - One-shot connector batch: `npm run worker:connector:postgres`
+- Local NexaOS integration smoke lane: `npm run smoke:nexaos-integrations`
 
 ## Required Environment
 
@@ -63,6 +64,17 @@ For real production, let the Compose `db-release` service or an equivalent deplo
 - `POST /api/connector-jobs/:jobId/retry`: operator replay for failed, blocked or dead-letter project-management connector jobs.
 
 The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
+
+## NexaOS Integration Smoke Lane
+
+Run `npm run smoke:nexaos-integrations` from `apps/cognitive-os` before wiring real AgentHub, OntoCore, Slack or Jira credentials. The smoke lane uses the canonical SignalHub backend handler, an in-memory workspace/resource repository, HMAC-signed sample GitHub/Jira/AgentHub/OntoCore payloads, and fake AgentHub/Slack/Jira fetch implementations. It verifies:
+
+- `POST /api/webhooks/github` maps a merged PR into a high-certainty AgentHub execution.
+- `POST /api/webhooks/agenthub` routes a completed execution back into the originating channel.
+- `POST /api/webhooks/jira` maps a released issue into a high-certainty AgentHub execution.
+- `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` accepts `ontologyChangeTaskCreated` and fans out to Slack and Jira adapters.
+
+This is a local contract smoke test, not a live external-system acceptance test. After it passes, repeat the same path against sandbox secrets and real webhook delivery before production rollout.
 
 ## Dead-Letter Replay
 

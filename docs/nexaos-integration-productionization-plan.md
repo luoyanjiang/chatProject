@@ -1,0 +1,130 @@
+# NexaOS Integration Productionization Plan
+
+This plan turns the current SignalHub integration contract into a production-ready lane for AgentHub, OntoCore, Slack, Jira, and future DeliveryHub handoffs.
+
+Source of truth:
+
+- Canonical SignalHub contract: `docs/CONTRACT-SIGNALHUB.md`
+- Platform ownership boundary: `docs/nexaos-platform-boundary-and-naming.md`
+- Local operator runbook: `apps/cognitive-os/docs/production-worker-runbook.md`
+- Local smoke command: `npm run smoke:nexaos-integrations`
+
+## Current Baseline
+
+Implemented and locally tested:
+
+- `POST /api/webhooks/github` verifies GitHub HMAC signatures, maps merged PR events into high-certainty AgentHub execution triggers, and persists local runtime/audit receipts.
+- `POST /api/webhooks/jira` verifies the configured Jira shared secret, maps released issues into high-certainty AgentHub execution triggers, and falls back to the local Agent facade when AgentHub is not configured.
+- `POST /api/webhooks/agenthub` verifies AgentHub HMAC signatures, deduplicates by event id through resource mutation receipts, updates `agent_runtime_runs`, and writes channel messages for completed, failed, or `paused_for_human` executions.
+- `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` accepts `ontologyChangeTaskCreated`, writes SignalHub-local callback facts, renders channel review cards, and fans out to Slack/Jira adapters when configured.
+- `npm run smoke:nexaos-integrations` exercises the canonical local path with in-memory repositories, fake external fetches, signed webhook bodies, and no real secrets.
+
+Not yet proven:
+
+- Live AgentHub, GitHub, Jira, Slack, and OntoCore sandbox delivery.
+- Service account token exchange and rotation with counterpart systems.
+- Durable retry and dead-letter handling for every external side effect.
+- Operator visibility that lets support staff repair and replay failed AgentHub/OntoCore fan-out work without editing data manually.
+
+## P0 Live Integration Gates
+
+Before any production rollout, complete these gates in a sandbox workspace:
+
+1. Run local contract smoke:
+   `npm run smoke:nexaos-integrations`
+2. Run backend with sandbox secrets and Postgres resource repository.
+3. Deliver a GitHub merged PR webhook with `X-Hub-Signature-256` and confirm one AgentHub execution request.
+4. Deliver a Jira released issue webhook with the configured shared secret and confirm one AgentHub execution request.
+5. Deliver an AgentHub `execution.status_changed` webhook for `completed`, `failed`, and `paused_for_human`.
+6. Deliver an OntoCore `ontologyChangeTaskCreated` callback and confirm one SignalHub review card plus Slack/Jira fan-out receipts.
+7. Replay the same webhook ids and confirm idempotency, not duplicate external actions.
+8. Capture `/api/workspaces/:workspaceId/worker-health`, `/metrics`, persisted receipts, and audit export as evidence.
+
+## AgentHub Outbound Execution
+
+Goal: move AgentHub outbound calls from "request path can call external runtime" to durable, replayable work.
+
+Required behavior:
+
+- Create a deterministic idempotency key from `workspaceId`, `channelId`, `sourceEvent.sourceSystem`, `sourceEvent.sourceId`, and `certaintyLevel`.
+- Persist an `agent_runtime_runs` row before calling AgentHub, with status `queued`, `inputRefs`, `requestedBy`, source refs, and expected `channelId`.
+- Queue the outbound execution through the existing workflow outbox or an equivalent runtime outbox rather than introducing a second unrelated queue.
+- On success, store `agenthub-execution:{executionId}` in `inputRefs`, persist the external receipt, and keep reply routing dependent on AgentHub webhook delivery.
+- On failure, record retry count, last error, next retry time, and whether the failure is retryable.
+- Move repeated failures to dead-letter with an operator-facing remediation reason.
+- Expose operator visibility through worker health, metrics, audit export, and a replay action that preserves idempotency.
+
+Acceptance:
+
+- A transient AgentHub `503` retries without duplicate channel messages.
+- A permanent AgentHub `401` enters dead-letter with clear repair guidance.
+- Replaying after fixing credentials creates at most one external AgentHub execution for a given idempotency key.
+- `paused_for_human` webhook events leave a human confirmation card and a blocked runtime run, not a completed local truth.
+
+## OntoCore Callback Fan-Out
+
+Goal: make OntoCore callback handling append-only inside SignalHub and make Slack/Jira side effects retryable.
+
+Required behavior:
+
+- Keep OntoCore semantic truth outside SignalHub. Store only callback receipt, evidence refs, review card projection, fan-out status, and audit facts.
+- Use callback id as the primary idempotency key and derive child idempotency keys for Slack and Jira fan-out targets.
+- Write the SignalHub channel review card before external fan-out so users can still review when Slack/Jira are unavailable.
+- Queue Slack and Jira fan-out through existing connector/outbox machinery where possible.
+- Persist per-target receipts with `accepted`, `rejected`, `retrying`, `dead_letter`, and `needs_changes` states.
+- Retry transient Slack/Jira failures with bounded backoff.
+- Dead-letter permanent failures with operator guidance for missing Slack channel, Jira project key, auth, field map, or permission problems.
+- Surface fan-out status in the operator view and audit export.
+
+Acceptance:
+
+- Duplicate `ontologyChangeTaskCreated` callbacks replay as idempotent receipts.
+- Slack success and Jira failure are visible as separate per-target outcomes.
+- Jira field-map errors are repairable and replayable without creating duplicate review cards.
+- SignalHub never promotes the callback into canonical ontology, Decision, or action permission truth.
+
+## HITL Passback
+
+Goal: complete the user confirmation loop for AgentHub `paused_for_human`.
+
+Required behavior:
+
+- Implement a SignalHub command endpoint that accepts a human decision for an AgentHub execution action.
+- Verify channel membership/RBAC before accepting a decision.
+- Forward approved or rejected human input to AgentHub using the agreed HITL endpoint.
+- Persist a local audit event and external receipt.
+- Keep the AgentHub run blocked until AgentHub confirms continuation or completion through webhook.
+
+Acceptance:
+
+- A user without channel permission cannot approve a paused AgentHub action.
+- A duplicate approval returns the existing receipt.
+- AgentHub remains the runtime owner; SignalHub only records the user-facing passback and receipt.
+
+## Operator Visibility
+
+Add or verify the following signals before production:
+
+- Metrics: AgentHub outbound queued, retrying, dead-letter, succeeded, failed.
+- Metrics: OntoCore callback received, replayed, fan-out target status by Slack/Jira.
+- Worker health: stale leases, queue depth, due retries, dead-letter count, and last successful run timestamp.
+- Audit export filters: `agenthub`, `ontologyChangeTaskCreated`, `slack-fanout`, `jira-fanout`, and `dead-letter`.
+- Runbook actions: credential repair, field-map repair, replay, and escalation to counterpart teams.
+
+## Deployment Runbook Additions
+
+Before production, extend `apps/cognitive-os/docs/production-worker-runbook.md` with:
+
+- Required sandbox smoke evidence.
+- Real secret names for AgentHub, OntoCore, GitHub, Jira, and Slack.
+- Queue worker ownership for AgentHub outbound and OntoCore fan-out.
+- Replay commands and expected audit events.
+- Rollback rule: disable external fan-out first, keep SignalHub callback intake online, and do not delete accepted callback receipts.
+
+## Sequencing
+
+1. P0: keep the local smoke lane green and run sandbox delivery with real secrets.
+2. P1: move AgentHub outbound execution into durable outbox and add retry/dead-letter behavior.
+3. P1: move Slack/Jira fan-out into durable per-target receipts and replay.
+4. P1: implement HITL passback endpoint and permission checks.
+5. P2: add dashboards, alert rules, and deployment rollback drills.

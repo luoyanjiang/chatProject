@@ -66,4 +66,29 @@ describe('production contract artifacts manifest', () => {
       expect(() => readJson(artifact.path)).not.toThrow();
     }
   });
+
+  it('keeps the SignalHub NexaOS contract aligned with implemented webhook endpoints', () => {
+    const contract = readFileSync(new URL('../../../docs/CONTRACT-SIGNALHUB.md', import.meta.url), 'utf8');
+
+    expect(contract).toContain('Canonical service endpoints');
+    expect(contract).toContain('**Endpoint**: `POST /api/webhooks/agenthub`');
+    expect(contract).toContain('**Endpoint**: `POST /api/webhooks/github`');
+    expect(contract).toContain('**Endpoint**: `POST /api/webhooks/jira`');
+    expect(contract).not.toContain('P0 TODO — endpoint does not yet exist');
+    expect(contract).not.toContain('### 2.1 AgentHub Webhook Receiver (TODO)');
+  });
+
+  it('documents the NexaOS integration productionization backlog and runbook gates', () => {
+    const contract = readFileSync(new URL('../../../docs/CONTRACT-SIGNALHUB.md', import.meta.url), 'utf8');
+    const plan = readFileSync(new URL('../../../docs/nexaos-integration-productionization-plan.md', import.meta.url), 'utf8');
+
+    expect(contract).toContain('docs/nexaos-integration-productionization-plan.md');
+    expect(plan).toContain('AgentHub Outbound Execution');
+    expect(plan).toContain('OntoCore Callback Fan-Out');
+    expect(plan).toContain('idempotency');
+    expect(plan).toContain('retry');
+    expect(plan).toContain('dead-letter');
+    expect(plan).toContain('operator visibility');
+    expect(plan).toContain('sandbox smoke');
+  });
 });

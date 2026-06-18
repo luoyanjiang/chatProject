@@ -2,7 +2,7 @@
 
 **System**: SignalHub (communication & signal layer; repo: `chatproject`)
 **Version**: v0.2.0-draft · 2026-06-18
-**Branch**: claude/nexaos-integration-contracts-c32tth
+**Branch**: main
 **Counterparts**: AgentHub (`CONTRACT-AGENTHUB.md`), OntoCore (`CONTRACT-ONTOS.md`)
 
 > **Naming note**: "Cognitive OS" is the legacy name for SignalHub. Code paths retain `cognitive-os` segments until a planned migration. This contract uses the official name `SignalHub` throughout.
@@ -46,10 +46,21 @@ SignalHub currently maintains `managed_agents`, `agent_skills`, `agent_memories`
 
 Base URL: `http://{SIGNALHUB_HOST}:4180`
 
-### 2.1 AgentHub Webhook Receiver (TODO)
+### Canonical service endpoints
+
+The canonical SignalHub integration surface is implemented by the backend service and exposed in the generated API contract at `GET /api/contracts/cognitive-os`:
+
+- `POST /api/webhooks/agenthub`
+- `POST /api/webhooks/github`
+- `POST /api/webhooks/jira`
+- `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback`
+
+`server/nodeServer.ts` also intercepts `/api/webhooks/nexaos/github`, `/api/webhooks/nexaos/jira`, and `/api/webhooks/nexaos/ontocore` as Node-layer compatibility routes for edge-style deployments. New counterpart integrations should use the canonical service endpoints above unless an ingress layer explicitly requires the compatibility prefix.
+
+### 2.1 AgentHub Webhook Receiver
 
 **Endpoint**: `POST /api/webhooks/agenthub`  
-**Status**: **P0 TODO — endpoint does not yet exist**  
+**Status**: Implemented in `server/backendService.ts`; covered by `server/backendService.test.ts` and the local NexaOS smoke lane.
 **Source**: AgentHub (`SIGNALHUB_WEBHOOK_URL=http://localhost:3000/api/webhooks/agenthub`)
 
 Verification:
@@ -168,7 +179,7 @@ SignalHub is the **single ingestion point** for external strong-certainty events
 
 **Endpoint**: `POST /api/webhooks/github`  
 **Auth**: `X-Hub-Signature-256: sha256=<hex(HMAC-SHA256(GITHUB_WEBHOOK_SECRET, body))>`  
-**Status**: P0 TODO
+**Status**: Implemented in `server/backendService.ts`; covered by webhook routing tests and the local NexaOS smoke lane.
 
 Handled event types:
 
@@ -184,7 +195,7 @@ On receipt: SignalHub constructs `sourceEvent` and triggers AgentHub execution o
 
 **Endpoint**: `POST /api/webhooks/jira`  
 **Auth**: Jira webhook shared secret (`X-Jira-Signature` or IP allowlist)  
-**Status**: P0 TODO
+**Status**: Implemented in `server/backendService.ts`; covered by webhook routing tests and the local NexaOS smoke lane.
 
 Handled Jira events:
 
@@ -286,13 +297,13 @@ See `CONTRACT-ONTOS.md §2.3`.
 
 **Target**: Slack Web API `chat.postMessage`  
 **Auth**: `SLACK_BOT_TOKEN`  
-**Status**: P0 TODO — triggered on `ontologyChangeTaskCreated` and `evolution.signal`
+**Status**: Reference adapter path implemented for `ontologyChangeTaskCreated`; sandbox credential verification still required before production rollout.
 
 ### 3.5 Jira — Create Issue (fan-out)
 
 **Target**: Jira REST API `POST /rest/api/3/issue`  
 **Auth**: `JIRA_API_TOKEN` + `JIRA_USER_EMAIL`  
-**Status**: P0 TODO — triggered on `ontologyChangeTaskCreated`
+**Status**: Reference adapter path implemented for `ontologyChangeTaskCreated`; sandbox credential verification still required before production rollout.
 
 ---
 
@@ -444,19 +455,21 @@ GitHub   SignalHub         AgentHub        OntoCore     Slack / Jira
 
 ## §8 · SignalHub TODO List
 
-### P0 — Required before any real integration
+### P0 — Remaining before live integration
+
+Productionization backlog and runbook gates are tracked in `docs/nexaos-integration-productionization-plan.md`.
 
 | # | Item | Owner |
 |---|---|---|
-| S-1 | Implement `POST /api/webhooks/agenthub` with HMAC verification and idempotency | SignalHub team |
+| S-1 | Run `POST /api/webhooks/agenthub` with real AgentHub sandbox delivery and shared HMAC secret | SignalHub + AgentHub |
 | S-2 | Replace local Agent facade with real calls to `POST {AGENTHUB_URL}/api/executions` | SignalHub team |
 | S-3 | Define `workspaceId` ↔ `orgId` mapping rule (1:1 or 1:many) | Cross-team |
-| S-4 | Implement `channelId` passback and verify end-to-end reply routing | SignalHub team |
+| S-4 | Verify `channelId` passback and end-to-end reply routing against AgentHub sandbox | SignalHub + AgentHub |
 | S-5 | Exchange and configure `SIGNALHUB_WEBHOOK_SECRET` with AgentHub | SignalHub + AgentHub |
-| S-6 | Implement `POST /api/webhooks/github` with `X-Hub-Signature-256` verification | SignalHub team |
-| S-7 | Implement `POST /api/webhooks/jira` with shared secret verification | SignalHub team |
-| S-8 | Implement `ontologyChangeTaskCreated` fan-out: Slack message + Jira issue creation | SignalHub team |
-| S-9 | Implement `certaintyLevel` + `sourceEvent` construction from GitHub/Jira webhook payloads | SignalHub team |
+| S-6 | Validate `POST /api/webhooks/github` against GitHub sandbox delivery and HMAC signature | SignalHub team |
+| S-7 | Validate `POST /api/webhooks/jira` against Jira sandbox webhook delivery and shared secret | SignalHub team |
+| S-8 | Validate `ontologyChangeTaskCreated` Slack/Jira fan-out against sandbox credentials | SignalHub team |
+| S-9 | Confirm `certaintyLevel` + `sourceEvent` mapping with counterpart teams and live samples | SignalHub team |
 
 ### P1 — Required before production readiness
 

@@ -20,8 +20,9 @@
     "worker:outbox:postgres:loop": "tsx server/postgresWorkflowOutboxWorkerLoop.ts",
     "worker:connector:postgres": "tsx server/postgresConnectorWorker.ts",
     "worker:connector:postgres:loop": "tsx server/postgresConnectorWorkerLoop.ts",
+    "smoke:nexaos-integrations": "tsx server/nexaosIntegrationSmoke.ts",
     "build": "tsc -b && vite build",
-    "test": "vitest run --no-file-parallelism",
+    "test": "VITE_COGNITIVE_OS_API_BASE_URL= vitest run --no-file-parallelism",
     "lint": "eslint .",
     "preview": "vite preview"
   },

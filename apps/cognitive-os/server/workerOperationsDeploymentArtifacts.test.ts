@@ -26,10 +26,13 @@ describe('worker operations deployment artifacts', () => {
     expect(packageJson.scripts['worker:outbox:postgres:loop']).toBe('tsx server/postgresWorkflowOutboxWorkerLoop.ts');
     expect(packageJson.scripts['worker:connector:postgres:loop']).toBe('tsx server/postgresConnectorWorkerLoop.ts');
     expect(packageJson.scripts['db:release']).toBe('tsx server/postgresReleaseNodeService.ts');
+    expect(packageJson.scripts.test).toBe('VITE_COGNITIVE_OS_API_BASE_URL= vitest run --no-file-parallelism');
+    expect(packageJson.scripts['smoke:nexaos-integrations']).toBe('tsx server/nexaosIntegrationSmoke.ts');
     expect(runbook).toContain('GET /api/workspaces/:workspaceId/worker-health');
     expect(runbook).toContain('npm run db:release');
     expect(runbook).toContain('npm run worker:outbox:postgres:loop');
     expect(runbook).toContain('npm run worker:connector:postgres:loop');
+    expect(runbook).toContain('npm run smoke:nexaos-integrations');
     expect(runbook).toContain('POST /api/workflow-outbox/:itemId/retry');
     expect(runbook).toContain('workflow_outbox.item_replayed');
     expect(runbook).toContain('POST /api/connector-jobs/:jobId/retry');
