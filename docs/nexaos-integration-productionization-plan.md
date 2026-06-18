@@ -44,6 +44,19 @@ Before any production rollout, complete these gates in a sandbox workspace:
 
 Goal: move AgentHub outbound calls from "request path can call external runtime" to durable, replayable work.
 
+Current implementation progress:
+
+- GitHub and Jira strong-certainty triggers derive a deterministic AgentHub idempotency key from `workspaceId`, `channelId`, `sourceEvent.sourceSystem`, `sourceEvent.sourceId`, and `certaintyLevel`.
+- SignalHub persists a queued `agent_runtime_runs` row and `workflow_outbox_items` row before calling `POST {AGENTHUB_URL}/api/executions`.
+- SignalHub sends the same idempotency key in the outbound `Idempotency-Key` header.
+- Successful AgentHub acceptance stores the returned `executionId` in the run `inputRefs`, marks the AgentHub outbox item `succeeded`, and keeps final reply routing dependent on AgentHub webhook delivery.
+- Retryable HTTP/network failures mark the outbox item `failed` with `nextAttemptAt` and keep the local run queued with error metadata.
+- Permanent authorization-style failures mark the outbox item `dead_letter` and the local run `failed`.
+
+Remaining gap:
+
+- The existing workflow outbox worker can replay and dead-letter items, but it does not yet independently execute `targetSystem: "agenthub"` items. The current request path performs the first dispatch after writing the durable outbox row; the next increment should move repeat dispatch into the worker/replay path.
+
 Required behavior:
 
 - Create a deterministic idempotency key from `workspaceId`, `channelId`, `sourceEvent.sourceSystem`, `sourceEvent.sourceId`, and `certaintyLevel`.

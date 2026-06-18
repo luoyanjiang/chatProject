@@ -8949,11 +8949,14 @@ describe('cognitive os backend service', () => {
       }),
     );
     const payload = await readJson<{
+      agentRun: { inputRefs: string[]; status: string };
       mode: string;
+      outboxItem: { id: string; idempotencyKey: string; status: string; targetSystem: string };
       receipt: { status: string };
       trigger: { certaintyLevel: string; sourceEvent: { type: string } };
     }>(response);
     const runs = await resourceRepository.list('ws-github-trigger', 'agent_runtime_runs');
+    const outboxItems = await resourceRepository.list('ws-github-trigger', 'workflow_outbox_items');
 
     expect(response.status).toBe(200);
     expect(payload.mode).toBe('agenthub');
@@ -8980,11 +8983,182 @@ describe('cognitive os backend service', () => {
       }),
     ]);
     expect(requests[0]?.headers.get('authorization')).toBe('Bearer agenthub-jwt');
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(
+      'agenthub-execution:ws-github-trigger:channel-sales:github:pr-123:high',
+    );
+    expect(payload.outboxItem).toMatchObject({
+      idempotencyKey: 'agenthub-execution:ws-github-trigger:channel-sales:github:pr-123:high',
+      status: 'succeeded',
+      targetSystem: 'agenthub',
+    });
     expect(runs[0]).toMatchObject({
       status: 'queued',
       channelId: 'channel-sales',
     });
     expect(runs[0]?.inputRefs).toEqual(expect.arrayContaining(['agenthub-execution:exec-agenthub-123']));
+    expect(outboxItems[0]).toMatchObject({
+      id: payload.outboxItem.id,
+      status: 'succeeded',
+      targetSystem: 'agenthub',
+    });
+  });
+
+  it('persists retryable AgentHub outbound failures without completing the local run', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:30:00.000Z');
+    const requests: Array<{ headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-github-agenthub-retry': snapshot,
+      },
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-github-agenthub-retry', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ error: 'temporarily unavailable' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 503,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => '2026-06-18T09:30:00.000Z',
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/webhooks/github', {
+        channelId: 'channel-sales',
+        workspaceId: 'ws-github-agenthub-retry',
+        payload: {
+          action: 'closed',
+          pull_request: {
+            merged: true,
+            number: 503,
+            title: 'Retry AgentHub execution',
+          },
+          repository: {
+            full_name: 'acme/signalhub',
+          },
+        },
+      }, {
+        headers: {
+          'x-github-delivery': 'delivery-503',
+          'x-github-event': 'pull_request',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      agentRun: { error?: string; inputRefs: string[]; status: string };
+      outboxItem: { attempts: number; nextAttemptAt?: string; status: string };
+      retryable: boolean;
+    }>(response);
+    const runs = await resourceRepository.list('ws-github-agenthub-retry', 'agent_runtime_runs');
+    const outboxItems = await resourceRepository.list('ws-github-agenthub-retry', 'workflow_outbox_items');
+
+    expect(response.status).toBe(502);
+    expect(payload.retryable).toBe(true);
+    expect(payload.agentRun).toMatchObject({
+      error: 'AgentHub execution request failed with HTTP 503.',
+      status: 'queued',
+    });
+    expect(payload.agentRun.inputRefs).toEqual(expect.arrayContaining(['agenthub-http-status:503', 'agenthub-retryable:true']));
+    expect(payload.outboxItem).toMatchObject({
+      attempts: 1,
+      nextAttemptAt: '2026-06-18T09:35:00.000Z',
+      status: 'failed',
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(
+      'agenthub-execution:ws-github-agenthub-retry:channel-sales:github:pr-503:high',
+    );
+    expect(runs[0]).toMatchObject(payload.agentRun);
+    expect(outboxItems[0]).toMatchObject(payload.outboxItem);
+  });
+
+  it('dead-letters permanent AgentHub outbound authorization failures', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:30:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-github-agenthub-dead-letter': snapshot,
+      },
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-github-agenthub-dead-letter', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async () =>
+          new Response(JSON.stringify({ error: 'unauthorized' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 401,
+          }),
+        serviceJwt: 'expired-agenthub-jwt',
+      },
+      now: () => '2026-06-18T09:30:00.000Z',
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/webhooks/github', {
+        channelId: 'channel-sales',
+        workspaceId: 'ws-github-agenthub-dead-letter',
+        payload: {
+          action: 'closed',
+          pull_request: {
+            merged: true,
+            number: 401,
+            title: 'Dead-letter AgentHub execution',
+          },
+          repository: {
+            full_name: 'acme/signalhub',
+          },
+        },
+      }, {
+        headers: {
+          'x-github-delivery': 'delivery-401',
+          'x-github-event': 'pull_request',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      agentRun: { completedAt?: string; error?: string; status: string };
+      outboxItem: { attempts: number; blockedReason?: { code: string }; deadLetteredAt?: string; status: string };
+      retryable: boolean;
+    }>(response);
+    const runs = await resourceRepository.list('ws-github-agenthub-dead-letter', 'agent_runtime_runs');
+    const outboxItems = await resourceRepository.list('ws-github-agenthub-dead-letter', 'workflow_outbox_items');
+
+    expect(response.status).toBe(502);
+    expect(payload.retryable).toBe(false);
+    expect(payload.agentRun).toMatchObject({
+      completedAt: '2026-06-18T09:30:00.000Z',
+      error: 'AgentHub execution request failed with HTTP 401.',
+      status: 'failed',
+    });
+    expect(payload.outboxItem).toMatchObject({
+      attempts: 1,
+      blockedReason: { code: 'max_attempts_exceeded' },
+      deadLetteredAt: '2026-06-18T09:30:00.000Z',
+      status: 'dead_letter',
+    });
+    expect(runs[0]).toMatchObject(payload.agentRun);
+    expect(outboxItems[0]).toMatchObject(payload.outboxItem);
   });
 
   it('receives AgentHub execution webhooks and routes completed output back into the channel', async () => {

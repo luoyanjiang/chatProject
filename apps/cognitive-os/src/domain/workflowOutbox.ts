@@ -22,6 +22,7 @@ export type WorkflowOutboxKind =
 export type WorkflowOutboxStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'dead_letter';
 export type WorkflowOutboxTargetSystem =
   | 'agent-management'
+  | 'agenthub'
   | 'connector'
   | 'deliveryhub'
   | 'external-knowledge-base'
@@ -58,7 +59,8 @@ export interface WorkflowOutboxItem {
     | 'ChannelWorkflowDraft'
     | 'ChannelWorkflowRun'
     | 'GovernanceDecision'
-    | 'KnowledgeInteractionRecord';
+    | 'KnowledgeInteractionRecord'
+    | 'AgentRuntimeRun';
   targetSystem: WorkflowOutboxTargetSystem;
   status: WorkflowOutboxStatus;
   summary: string;

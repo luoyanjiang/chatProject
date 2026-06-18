@@ -352,7 +352,6 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
   const description = data?.description ?? '';
   const reviewUrl = data?.reviewUrl ?? '';
   const channelId = data?.channelId;
-  const priority = data?.priority;
 
   // Slack fan-out: post review notification to the originating channel
   if (config.slackBotToken) {

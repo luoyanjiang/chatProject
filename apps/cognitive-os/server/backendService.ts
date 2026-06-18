@@ -5551,6 +5551,7 @@ const persistNexaosIntegrationResources = async ({
   idempotencyKey,
   messages = [],
   operation,
+  outboxItems = [],
   repository,
   startedAt,
   workspaceId,
@@ -5561,6 +5562,7 @@ const persistNexaosIntegrationResources = async ({
   idempotencyKey: string;
   messages?: ChannelMessage[];
   operation: string;
+  outboxItems?: WorkflowOutboxItem[];
   repository: CognitiveOsResourceRepository;
   startedAt: string;
   workspaceId: string;
@@ -5600,6 +5602,14 @@ const persistNexaosIntegrationResources = async ({
           'channel_messages',
           message,
           message.id,
+        ),
+      ),
+      ...outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-nexaos-integration-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
         ),
       ),
       ...auditEvents.map((event) =>
@@ -8760,13 +8770,17 @@ export function createCognitiveOsBackendService(
       } as const;
     }
 
-    const idempotencySeed = uniqueStrings([
-      `channel:${trigger.channelId}`,
-      ...trigger.sourceRefs,
-      `${trigger.sourceEvent.sourceSystem}:${trigger.sourceEvent.type}:${trigger.sourceEvent.sourceId ?? 'local'}`,
-    ]).join(':');
+    const agentHubIdempotencyKey = [
+      'agenthub-execution',
+      workspaceId,
+      trigger.channelId,
+      trigger.sourceEvent.sourceSystem,
+      trigger.sourceEvent.sourceId ?? 'local',
+      trigger.certaintyLevel,
+    ].join(':');
+    const idempotencySeed = agentHubIdempotencyKey;
     const batchId = `resource-batch-external-trigger-${compactSignalHubContractId(idempotencySeed)}`;
-    const idempotencyKey = `resource-batch:external-trigger:${workspaceId}:${compactSignalHubContractId(idempotencySeed)}`;
+    const idempotencyKey = `resource-batch:external-trigger:${agentHubIdempotencyKey}`;
     const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
       resourceRepository,
       workspaceId,
@@ -8796,31 +8810,188 @@ export function createCognitiveOsBackendService(
     }
 
     const selectedAgent = selectChannelContractAgent(snapshot, channel.id);
+    const requestedAt = now();
     const executionRequest = buildAgentHubExecutionRequest({
       agentId: selectedAgent?.id ?? `external-agent-${channel.id}`,
       certaintyLevel: trigger.certaintyLevel,
       channel,
       message: trigger.message,
-      now: now(),
+      now: requestedAt,
       snapshot,
       sourceEvent: trigger.sourceEvent,
     });
 
     if (agentHubBaseUrl && agentHubServiceJwt) {
-      const response = await agentHubFetchFn(`${agentHubBaseUrl}/api/executions`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${agentHubServiceJwt}`,
-          'content-type': 'application/json',
+      const outboundIdSuffix = compactSignalHubContractId(agentHubIdempotencyKey);
+      const outboundRunId = `agent-run-agenthub-outbound-${outboundIdSuffix}`;
+      const outboundOutboxId = `outbox-agent-run-agenthub-${outboundIdSuffix}`;
+      const sourceEventRef = `source-event:${trigger.sourceEvent.sourceSystem}:${trigger.sourceEvent.type}${
+        trigger.sourceEvent.sourceId ? `:${trigger.sourceEvent.sourceId}` : ''
+      }`;
+      const queuedAgentRun: AgentRuntimeRun = {
+        id: outboundRunId,
+        taskKind: 'discussion_intervention',
+        actor: selectedAgent?.name ?? executionRequest.agentId,
+        requestedBy: fallbackActor,
+        status: 'queued',
+        startedAt: requestedAt,
+        channelId: channel.id,
+        inputRefs: uniqueStrings([
+          `agenthub-idempotency:${agentHubIdempotencyKey}`,
+          `certainty:${trigger.certaintyLevel}`,
+          sourceEventRef,
+          ...trigger.sourceRefs,
+        ]),
+        outputRefs: [`workflow-outbox:${outboundOutboxId}`],
+        outputSummary: trigger.message,
+        auditEventId: `audit-agenthub-invocation-${outboundIdSuffix}`,
+        riskLevel: trigger.certaintyLevel === 'high' ? 'L2' : trigger.certaintyLevel === 'medium' ? 'L1' : 'L0',
+        approvalStatus: 'not_required',
+      };
+      const queuedOutboxItem: WorkflowOutboxItem = {
+        attempts: 0,
+        createdAt: requestedAt,
+        id: outboundOutboxId,
+        idempotencyKey: agentHubIdempotencyKey,
+        kind: 'agent_run',
+        maxAttempts: 3,
+        nextAttemptAt: requestedAt,
+        payload: {
+          agentHubRequest: executionRequest,
+          channelId: channel.id,
+          certaintyLevel: trigger.certaintyLevel,
+          requestedBy: fallbackActor,
+          sourceEvent: trigger.sourceEvent,
+          sourceRefs: trigger.sourceRefs,
         },
-        body: JSON.stringify(executionRequest),
+        sourceId: outboundRunId,
+        sourceType: 'AgentRuntimeRun',
+        status: 'queued',
+        summary: `Queue AgentHub execution for ${channel.name}.`,
+        targetSystem: 'agenthub',
+        updatedAt: requestedAt,
+      };
+      const queuedAuditEvent: AuditEvent = {
+        id: `audit-agenthub-invocation-${outboundIdSuffix}`,
+        action: 'agent.invoked',
+        actor: fallbackActor,
+        targetId: outboundRunId,
+        targetType: 'AgentInvocation',
+        channelId: channel.id,
+        summary: `${fallbackActor} 队列化 AgentHub 执行：${channel.name}`,
+        createdAt: requestedAt,
+        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...trigger.sourceRefs]),
+        metadata: {
+          agentHubIdempotencyKey,
+          agentId: executionRequest.agentId,
+          certaintyLevel: trigger.certaintyLevel,
+          sourceEvent: trigger.sourceEvent,
+          workspaceId,
+        },
+      };
+      const queuedPersistResult = await persistNexaosIntegrationResources({
+        agentRuns: [queuedAgentRun],
+        auditEvents: [queuedAuditEvent],
+        batchId,
+        idempotencyKey,
+        operation: '队列化 AgentHub 执行',
+        outboxItems: [queuedOutboxItem],
+        repository: resourceRepository,
+        startedAt: requestedAt,
+        workspaceId,
       });
+      const runningOutboxItem = transitionWorkflowOutboxItem(queuedOutboxItem, 'start', requestedAt);
+      let response: Response;
+      try {
+        response = await agentHubFetchFn(`${agentHubBaseUrl}/api/executions`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${agentHubServiceJwt}`,
+            'content-type': 'application/json',
+            'idempotency-key': agentHubIdempotencyKey,
+          },
+          body: JSON.stringify(executionRequest),
+        });
+      } catch (error) {
+        const completedAt = now();
+        const errorMessage = error instanceof Error ? error.message : 'AgentHub execution request failed.';
+        const failedOutboxItem = transitionWorkflowOutboxItem(
+          runningOutboxItem,
+          'fail',
+          completedAt,
+          errorMessage,
+        );
+        const failedAgentRun: AgentRuntimeRun = {
+          ...queuedAgentRun,
+          error: errorMessage,
+          inputRefs: uniqueStrings([...queuedAgentRun.inputRefs, 'agenthub-network-error', 'agenthub-retryable:true']),
+          status: 'queued',
+        };
+        const failurePersistResult = await persistNexaosIntegrationResources({
+          agentRuns: [failedAgentRun],
+          auditEvents: [queuedAuditEvent],
+          batchId: `resource-batch-external-trigger-network-failure-${outboundIdSuffix}`,
+          idempotencyKey: `resource-batch:external-trigger-network-failure:${workspaceId}:${outboundOutboxId}`,
+          operation: '记录 AgentHub 执行网络失败',
+          outboxItems: [failedOutboxItem],
+          repository: resourceRepository,
+          startedAt: completedAt,
+          workspaceId,
+        });
+
+        return {
+          agentRun: failedAgentRun,
+          error: errorMessage,
+          outboxItem: failedOutboxItem,
+          receipt: failurePersistResult.receipt,
+          retryable: true,
+          queuedReceipt: queuedPersistResult.receipt,
+          workspaceId,
+        } as const;
+      }
       const payload = await readRemoteJsonBody(response);
+      const completedAt = now();
 
       if (!response.ok) {
+        const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        const errorMessage = `AgentHub execution request failed with HTTP ${response.status}.`;
+        const failedOutboxItem = transitionWorkflowOutboxItem(
+          retryable ? runningOutboxItem : { ...runningOutboxItem, maxAttempts: 1 },
+          'fail',
+          completedAt,
+          errorMessage,
+        );
+        const failedAgentRun: AgentRuntimeRun = {
+          ...queuedAgentRun,
+          ...(retryable ? {} : { completedAt }),
+          error: errorMessage,
+          inputRefs: uniqueStrings([
+            ...queuedAgentRun.inputRefs,
+            `agenthub-http-status:${response.status}`,
+            `agenthub-retryable:${retryable ? 'true' : 'false'}`,
+          ]),
+          status: retryable ? 'queued' : 'failed',
+        };
+        const failurePersistResult = await persistNexaosIntegrationResources({
+          agentRuns: [failedAgentRun],
+          auditEvents: [queuedAuditEvent],
+          batchId: `resource-batch-external-trigger-failure-${outboundIdSuffix}`,
+          idempotencyKey: `resource-batch:external-trigger-failure:${workspaceId}:${outboundOutboxId}:${response.status}`,
+          operation: retryable ? '记录 AgentHub 执行可重试失败' : '记录 AgentHub 执行死信失败',
+          outboxItems: [failedOutboxItem],
+          repository: resourceRepository,
+          startedAt: completedAt,
+          workspaceId,
+        });
+
         return {
-          error: `AgentHub execution request failed with HTTP ${response.status}.`,
+          agentRun: failedAgentRun,
+          error: errorMessage,
+          outboxItem: failedOutboxItem,
+          receipt: failurePersistResult.receipt,
           responseBody: payload,
+          retryable,
+          queuedReceipt: queuedPersistResult.receipt,
           workspaceId,
         } as const;
       }
@@ -8829,65 +9000,93 @@ export function createCognitiveOsBackendService(
         ? readOptionalString(payload.executionId) ?? readOptionalString(payload.id)
         : undefined;
       if (!executionId) {
+        const errorMessage = 'AgentHub execution response is missing executionId.';
+        const failedOutboxItem = transitionWorkflowOutboxItem(
+          { ...runningOutboxItem, maxAttempts: 1 },
+          'fail',
+          completedAt,
+          errorMessage,
+        );
+        const failedAgentRun: AgentRuntimeRun = {
+          ...queuedAgentRun,
+          completedAt,
+          error: errorMessage,
+          inputRefs: uniqueStrings([...queuedAgentRun.inputRefs, 'agenthub-retryable:false']),
+          status: 'failed',
+        };
+        const failurePersistResult = await persistNexaosIntegrationResources({
+          agentRuns: [failedAgentRun],
+          auditEvents: [queuedAuditEvent],
+          batchId: `resource-batch-external-trigger-malformed-${outboundIdSuffix}`,
+          idempotencyKey: `resource-batch:external-trigger-malformed:${workspaceId}:${outboundOutboxId}`,
+          operation: '记录 AgentHub 执行异常回执',
+          outboxItems: [failedOutboxItem],
+          repository: resourceRepository,
+          startedAt: completedAt,
+          workspaceId,
+        });
+
         return {
-          error: 'AgentHub execution response is missing executionId.',
+          agentRun: failedAgentRun,
+          error: errorMessage,
+          outboxItem: failedOutboxItem,
+          receipt: failurePersistResult.receipt,
           responseBody: payload,
+          retryable: false,
+          queuedReceipt: queuedPersistResult.receipt,
           workspaceId,
         } as const;
       }
 
-      const occurredAt = now();
+      const succeededOutboxItem = {
+        ...transitionWorkflowOutboxItem(runningOutboxItem, 'succeed', completedAt),
+        payload: {
+          ...runningOutboxItem.payload,
+          agentHubExecutionId: executionId,
+          agentHubResponse: payload,
+          responseStatus: response.status,
+        },
+      };
       const agentRun: AgentRuntimeRun = {
-        id: `agent-run-agenthub-${compactSignalHubContractId(executionId)}`,
-        taskKind: 'discussion_intervention',
-        actor: selectedAgent?.name ?? executionRequest.agentId,
-        requestedBy: fallbackActor,
+        ...queuedAgentRun,
         status: 'queued',
-        startedAt: occurredAt,
-        channelId: channel.id,
         inputRefs: buildAgentHubRunInputRefs({
           certaintyLevel: trigger.certaintyLevel,
           executionId,
           sourceEvent: trigger.sourceEvent,
           sourceRefs: trigger.sourceRefs,
         }),
-        outputRefs: [],
-        outputSummary: trigger.message,
-        auditEventId: `audit-agenthub-invocation-${compactSignalHubContractId(executionId)}`,
-        riskLevel: trigger.certaintyLevel === 'high' ? 'L2' : trigger.certaintyLevel === 'medium' ? 'L1' : 'L0',
-        approvalStatus: 'not_required',
       };
       const auditEvent: AuditEvent = {
-        id: `audit-agenthub-invocation-${compactSignalHubContractId(executionId)}`,
+        ...queuedAuditEvent,
         action: 'agent.invoked',
         actor: fallbackActor,
         targetId: executionId,
-        targetType: 'AgentInvocation',
-        channelId: channel.id,
         summary: `${fallbackActor} 触发 AgentHub 执行：${channel.name}`,
-        createdAt: occurredAt,
-        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...trigger.sourceRefs]),
         metadata: {
+          ...queuedAuditEvent.metadata,
           agentId: executionRequest.agentId,
-          certaintyLevel: trigger.certaintyLevel,
-          sourceEvent: trigger.sourceEvent,
-          workspaceId,
+          executionId,
         },
       };
       const persistResult = await persistNexaosIntegrationResources({
         agentRuns: [agentRun],
         auditEvents: [auditEvent],
-        batchId,
-        idempotencyKey,
-        operation: '触发 AgentHub 执行',
+        batchId: `resource-batch-external-trigger-success-${outboundIdSuffix}`,
+        idempotencyKey: `resource-batch:external-trigger-success:${workspaceId}:${outboundOutboxId}:${executionId}`,
+        operation: '记录 AgentHub 执行回执',
+        outboxItems: [succeededOutboxItem],
         repository: resourceRepository,
-        startedAt: occurredAt,
+        startedAt: completedAt,
         workspaceId,
       });
 
       return {
+        agentRun,
         executionId,
         mode: 'agenthub' as const,
+        outboxItem: succeededOutboxItem,
+        queuedReceipt: queuedPersistResult.receipt,
         receipt: persistResult.receipt,
         request: executionRequest,
         workspaceId,
@@ -19594,7 +19793,12 @@ export function createCognitiveOsBackendService(
           return jsonResponse(
             {
               error: dispatchResult.error,
+              ...('agentRun' in dispatchResult ? { agentRun: dispatchResult.agentRun } : {}),
+              ...('outboxItem' in dispatchResult ? { outboxItem: dispatchResult.outboxItem } : {}),
+              ...('receipt' in dispatchResult ? { receipt: dispatchResult.receipt } : {}),
               ...('responseBody' in dispatchResult ? { responseBody: dispatchResult.responseBody } : {}),
+              ...('retryable' in dispatchResult ? { retryable: dispatchResult.retryable } : {}),
+              ...('workspaceId' in dispatchResult ? { workspaceId: dispatchResult.workspaceId } : {}),
             },
             502,
           );
@@ -19662,7 +19866,12 @@ export function createCognitiveOsBackendService(
           return jsonResponse(
             {
               error: dispatchResult.error,
+              ...('agentRun' in dispatchResult ? { agentRun: dispatchResult.agentRun } : {}),
+              ...('outboxItem' in dispatchResult ? { outboxItem: dispatchResult.outboxItem } : {}),
+              ...('receipt' in dispatchResult ? { receipt: dispatchResult.receipt } : {}),
               ...('responseBody' in dispatchResult ? { responseBody: dispatchResult.responseBody } : {}),
+              ...('retryable' in dispatchResult ? { retryable: dispatchResult.retryable } : {}),
+              ...('workspaceId' in dispatchResult ? { workspaceId: dispatchResult.workspaceId } : {}),
             },
             502,
           );
