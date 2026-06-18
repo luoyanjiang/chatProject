@@ -1,7 +1,7 @@
 # CONTRACT-SIGNALHUB.md — NexaOS Integration Contract
 
 **System**: SignalHub (communication & signal layer; repo: `chatproject`)
-**Version**: v0.1.0-draft · 2026-06-18
+**Version**: v0.2.0-draft · 2026-06-18
 **Branch**: claude/nexaos-integration-contracts-c32tth
 **Counterparts**: AgentHub (`CONTRACT-AGENTHUB.md`), OntoCore (`CONTRACT-ONTOS.md`)
 
@@ -17,12 +17,14 @@
 |---|---|
 | Communication layer | Channels, threads, messages — the collaboration interface |
 | Signal discovery | Detects `@agent` mentions, semantic triggers, and routes to AgentHub |
-| Context packaging | Assembles `injectedContext` and `scopeContext` before calling AgentHub |
-| AgentHub trigger | Calls `POST /api/executions` on AgentHub (currently via local facade; to be replaced) |
-| Execution result routing | Receives `execution.status_changed` webhook from AgentHub; routes reply to originating channel |
+| Context packaging | Assembles `injectedContext`, `scopeContext`, `certaintyLevel`, `sourceEvent` before calling AgentHub |
+| AgentHub trigger | Calls `POST /api/executions` on AgentHub |
+| Execution result routing | Receives `execution.status_changed` webhook; routes reply to originating channel |
 | Knowledge gateway | Proxies workspace knowledge queries to OntoCore |
-| OntoCore callback handling | Receives `knowledge-platform-callback` events from OntoCore; surfaces to users |
-| Evolution signal ingestion | Receives `evolution.signal` from AgentHub; surfaces insights to workspace |
+| OntoCore callback handling | Receives `knowledge-platform-callback` events; surfaces to users |
+| Evolution signal ingestion | Receives `evolution.signal` from AgentHub; surfaces insights |
+| **Unified external fan-out** | **Receives OntoCore callbacks → fans out to Slack, Jira, and other external systems** |
+| **External event ingestion** | **Receives GitHub/Jira webhooks → classifies as strong-certainty signals → triggers AgentHub** |
 
 ### What SignalHub does NOT OWN
 
@@ -32,10 +34,11 @@
 | Agent execution engine and runtimes | AgentHub |
 | ScopeContext derivation | OntoCore |
 | Long-term memory (L5 company knowledge) | OntoCore |
+| Direct connections from OntoCore to Slack/Jira | SignalHub owns this routing — OntoCore only calls SignalHub |
 
 ### Temporary Local Agent Facade (to be deprecated)
 
-SignalHub currently maintains a local implementation (`managed_agents`, `agent_skills`, `agent_memories`) that substitutes for real AgentHub calls. This is a stopgap. See §8 TODO item S-2 for the migration plan.
+SignalHub currently maintains `managed_agents`, `agent_skills`, `agent_memories` as a stopgap for real AgentHub calls. See §8 TODO S-2.
 
 ---
 
@@ -47,20 +50,18 @@ Base URL: `http://{SIGNALHUB_HOST}:4180`
 
 **Endpoint**: `POST /api/webhooks/agenthub`  
 **Status**: **P0 TODO — endpoint does not yet exist**  
-**Source**: AgentHub env var `SIGNALHUB_WEBHOOK_URL=http://localhost:3000/api/webhooks/agenthub`
+**Source**: AgentHub (`SIGNALHUB_WEBHOOK_URL=http://localhost:3000/api/webhooks/agenthub`)
 
-This endpoint receives signed webhook events from AgentHub.
-
-Verification steps:
-1. Read `X-AgentHub-Signature` header: `v1=<hex>`
+Verification:
+1. Read `X-AgentHub-Signature: v1=<hex>`
 2. Compute `HMAC-SHA256(SIGNALHUB_WEBHOOK_SECRET, rawBody)`
-3. Compare hex digest in constant time; reject `401` if mismatch
-4. Check `id` field against seen-IDs store; respond `200` and skip if already processed
+3. Reject `401` if mismatch
+4. Deduplicate on `id` field
 
-#### Handled event: `execution.status_changed`
+#### Event: `execution.status_changed`
 ```json
 {
-  "id": "string (idempotency key — deduplicate on this)",
+  "id": "string (idempotency key)",
   "event": "execution.status_changed",
   "timestamp": "ISO-8601 string",
   "data": {
@@ -69,78 +70,154 @@ Verification steps:
     "orgId": "string",
     "channelId": "string | null",
     "status": "completed | failed | paused_for_human",
-    "output": {
-      "text": "string",
-      "citations": []
-    }
+    "output": { "text": "string", "citations": [] }
   }
 }
 ```
+Action: post `output.text` to `channelId`. If `paused_for_human` → render HITL approval card.
 
-Action: If `channelId` is set, post `output.text` as a message in that channel. If `status == paused_for_human`, render a HITL approval card.
-
-#### Handled event: `evolution.signal`
+#### Event: `evolution.signal`
 ```json
 {
   "id": "string (idempotency key)",
   "event": "evolution.signal",
-  "timestamp": "ISO-8601 string",
   "data": {
     "orgId": "string",
     "period": "7d",
     "insights": [
-      {
-        "theme": "string",
-        "summary": "string",
-        "executionCount": "number",
-        "importance": "number (0.0-1.0)"
-      }
+      { "theme": "string", "summary": "string", "executionCount": "number", "importance": "number" }
     ]
   }
 }
 ```
+Action: surface insights to workspace channel or admin dashboard.
 
-Action: Surface insights to relevant workspace channels or admin dashboard.
+Response for all events: `200 OK` with `{"received": true}`.
 
-Response for all webhook events: `200 OK` with `{"received": true}`.
-
-### 2.2 OntoCore Knowledge Callback (existing)
+### 2.2 OntoCore Knowledge Callback (existing + extended)
 
 **Endpoint**: `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback`  
-**Auth**: `x-cognitive-os-signature: v1=<hex(HMAC-SHA256(KNOWLEDGE_CALLBACK_SHARED_SECRET, body))>`  
-**Source**: OntoCore
+**Auth**: `x-cognitive-os-signature: v1=<hex(HMAC-SHA256(KNOWLEDGE_CALLBACK_SHARED_SECRET, body))>`
 
-Verify signature before processing. Idempotency: deduplicate on `id` field.
+Verify signature. Deduplicate on `id`.
 
-Handled event types: `ontologyConflict`, `knowledgeGapConfirmed`, `conceptCreated`, `conceptUpdated`, `memoryConsolidated`
+#### Handled event: `ontologyChangeTaskCreated` ← NEW
 
-See `CONTRACT-ONTOS.md §2.5` for full event schemas.
+```json
+{
+  "event": "ontologyChangeTaskCreated",
+  "data": {
+    "taskId": "string",
+    "title": "string",
+    "description": "string",
+    "proposedChanges": [
+      {
+        "operation": "create_concept | update_concept | merge_concepts | deprecate_concept",
+        "conceptId": "string (optional)",
+        "conceptTitle": "string",
+        "rationale": "string"
+      }
+    ],
+    "certaintyBasis": "string — e.g. 'code_merged: PR#123'",
+    "priority": "high | medium | low",
+    "reviewUrl": "string — deep link to OntoCore task UI",
+    "expiresAt": "ISO-8601 string (optional)"
+  }
+}
+```
 
-### 2.3 Knowledge Integration Query (existing)
+**SignalHub fan-out actions on this event**:
+
+| Target | Action | Note |
+|---|---|---|
+| SignalHub channel | Render review card with `[Review in OntoCore]` CTA button linking to `reviewUrl` | Always |
+| Slack | Post notification to configured workspace Slack channel | Requires Slack integration configured |
+| Jira | Create Jira issue with `title`, `description`, `reviewUrl` as external link | Requires Jira integration configured |
+
+Slack message format:
+```
+🧠 Ontology Change Proposed: <title>
+<description (truncated to 200 chars)>
+Triggered by: <certaintyBasis>
+Priority: <priority>
+👉 Review in OntoCore: <reviewUrl>
+```
+
+Jira issue fields:
+```json
+{
+  "summary": "[OntoCore] <title>",
+  "description": "<description>\n\nReview URL: <reviewUrl>\nTriggered by: <certaintyBasis>",
+  "priority": "<mapped from priority field>",
+  "labels": ["nexaos", "ontology-change"],
+  "externalLink": "<reviewUrl>"
+}
+```
+
+#### Other handled events
+- `ontologyConflict` — render conflict alert card in SignalHub
+- `knowledgeGapConfirmed` — render knowledge gap card
+- `conceptCreated` / `conceptUpdated` — silent acknowledgement (no card unless importance threshold met)
+- `memoryConsolidated` — silent acknowledgement
+
+### 2.3 External System Webhook Receivers ← NEW
+
+SignalHub is the **single ingestion point** for external strong-certainty events. These are parsed into `certaintyLevel: "high"` signals that flow to AgentHub.
+
+#### 2.3.1 GitHub Webhook Receiver
+
+**Endpoint**: `POST /api/webhooks/github`  
+**Auth**: `X-Hub-Signature-256: sha256=<hex(HMAC-SHA256(GITHUB_WEBHOOK_SECRET, body))>`  
+**Status**: P0 TODO
+
+Handled event types:
+
+| GitHub event | `action` | Mapped `sourceEvent.type` |
+|---|---|---|
+| `pull_request` | `closed` + `merged: true` | `code_merged` |
+| `release` | `published` | `requirement_released` |
+| `push` | — (to default branch) | `code_merged` |
+
+On receipt: SignalHub constructs `sourceEvent` and triggers AgentHub execution on the relevant workspace channel agent with `certaintyLevel: "high"`.
+
+#### 2.3.2 Jira Webhook Receiver
+
+**Endpoint**: `POST /api/webhooks/jira`  
+**Auth**: Jira webhook shared secret (`X-Jira-Signature` or IP allowlist)  
+**Status**: P0 TODO
+
+Handled Jira events:
+
+| Jira event | Condition | Mapped `sourceEvent.type` |
+|---|---|---|
+| `jira:issue_updated` | `status` transition to `Released` / `Done` | `requirement_released` |
+| `jira:issue_created` | issue type `Epic` or `Story` | `conversation_insight` (medium certainty) |
+
+#### 2.3.3 Generic Webhook (future)
+
+**Endpoint**: `POST /api/webhooks/:source` — extensible for Linear, Notion, etc.
+
+### 2.4 Knowledge Integration Query (existing)
 
 **Endpoint**: `POST /api/workspaces/:workspaceId/knowledge-integration/query`  
-**Auth**: JWT Bearer (workspace member)  
-**Behavior**: SignalHub proxies this to OntoCore `POST /api/integrations/knowledge/query`, enriching with workspace context
+**Auth**: JWT Bearer (workspace member)
 
 Request:
 ```json
 {
   "query": "string",
-  "filters": {
-    "domainId": "string (optional)",
-    "projectId": "string (optional)"
-  },
+  "filters": { "domainId": "string (optional)", "projectId": "string (optional)" },
   "topK": "number (optional)"
 }
 ```
 
 Response: passthrough from OntoCore, augmented with workspace metadata.
 
-### 2.4 HITL Human Input Passback (TODO)
+### 2.5 HITL Human Input Passback (TODO)
 
-**Endpoint**: `POST /api/executions/:executionId/approve` (proposed path — confirm with team)  
+**Endpoint**: `POST /api/executions/:executionId/approve`  
 **Status**: P1 TODO  
-**Behavior**: UI action that calls `POST {AGENTHUB_URL}/api/executions/:executionId/human-input` on behalf of the approving user
+**Behavior**: Calls `POST {AGENTHUB_URL}/api/executions/:executionId/human-input`
 
 ---
 
@@ -149,58 +226,73 @@ Response: passthrough from OntoCore, augmented with workspace metadata.
 ### 3.1 AgentHub — Create Execution
 
 **Endpoint**: `POST {AGENTHUB_URL}/api/executions`  
-**Auth**: `Authorization: Bearer <JWT>` (service account with `orgId` claim)  
-**Current state**: Routed through local agent facade. **P0 TODO: replace with real AgentHub call.**
+**Auth**: `Authorization: Bearer <JWT>`  
+**Current state**: Local facade. **P0 TODO: replace with real AgentHub.**
 
-SignalHub assembles `ExecutionInput` before calling:
+SignalHub assembles full `ExecutionInput` before calling:
 
 ```json
 {
-  "agentId": "string — resolved from @agent mention or AI role config",
+  "agentId": "string",
   "input": {
-    "message": "string — the triggering user message",
-    "history": "array — recent channel messages (default last 10)",
-    "attachments": "array — file attachments if any",
+    "message": "string",
+    "history": "array (last N messages, default 10)",
+    "attachments": "array",
     "injectedContext": [
-      {
-        "source": "signalhub_assets | context_fabric",
-        "sourceId": "string",
-        "title": "string",
-        "content": "string"
-      }
+      { "source": "signalhub_assets", "sourceId": "string", "title": "string", "content": "string" }
     ],
     "scopeContext": {
-      "projectId": "string (optional — fetched from OntoCore; omit if unavailable)",
+      "projectId": "string (optional)",
       "domainId": "string (optional)",
       "departmentId": "string (optional)",
       "companyId": "string (optional)"
+    },
+    "certaintyLevel": "high | medium | low",
+    "sourceEvent": {
+      "type": "code_merged | requirement_released | conversation_insight | ...",
+      "sourceSystem": "github | jira | slack | signalhub",
+      "sourceId": "string (optional)",
+      "summary": "string (optional)"
     }
   },
-  "channelId": "string — MUST be set; AgentHub echoes this in the webhook for reply routing"
+  "channelId": "string — MUST always be set"
 }
 ```
 
-Context packaging rules:
-1. `message` = the triggering user message
-2. `history` = last N messages from channel (configurable, default 10)
-3. `attachments` = files uploaded in the message
-4. `injectedContext` = relevant docs/assets from SignalHub's knowledge graph; use `source: 'signalhub_assets'`
-5. `scopeContext` = fetched from `GET {ONTOCORE_URL}/api/org/{orgId}/scope-context` (TODO; omit if unavailable)
-6. `channelId` = current channel ID — **never omit**
+**`certaintyLevel` assignment rules**:
+
+| Trigger source | `certaintyLevel` | `sourceEvent.type` |
+|---|---|---|
+| GitHub PR merged | `high` | `code_merged` |
+| GitHub release published | `high` | `requirement_released` |
+| Jira issue → Released/Done | `high` | `requirement_released` |
+| Jira Epic/Story created | `medium` | `conversation_insight` |
+| User `@agent` mention in channel | `low` | `conversation_insight` |
+| Manual document upload | `low` | `document_processed` |
 
 ### 3.2 OntoCore — Knowledge Integration Query
 
 **Endpoint**: `POST {COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL}/api/integrations/knowledge/query`  
 **Auth**: `x-cognitive-os-service-account-id` + `x-cognitive-os-service-account-token`
 
-See `CONTRACT-ONTOS.md §2.3` for full schema.
+See `CONTRACT-ONTOS.md §2.3`.
 
 ### 3.3 OntoCore — ScopeContext Resolution (TODO)
 
 **Endpoint**: `GET {ONTOCORE_URL}/api/org/{orgId}/scope-context`  
-**Status**: P0 TODO — OntoCore endpoint not yet implemented
+**Status**: P0 TODO — OntoCore endpoint not yet implemented. Omit `scopeContext` until available.
 
-Until available, SignalHub omits `scopeContext` from `ExecutionInput`. AgentHub treats `scopeContext` as optional and continues without it.
+### 3.4 Slack — Post Message (fan-out)
+
+**Target**: Slack Web API `chat.postMessage`  
+**Auth**: `SLACK_BOT_TOKEN`  
+**Status**: P0 TODO — triggered on `ontologyChangeTaskCreated` and `evolution.signal`
+
+### 3.5 Jira — Create Issue (fan-out)
+
+**Target**: Jira REST API `POST /rest/api/3/issue`  
+**Auth**: `JIRA_API_TOKEN` + `JIRA_USER_EMAIL`  
+**Status**: P0 TODO — triggered on `ontologyChangeTaskCreated`
 
 ---
 
@@ -208,19 +300,22 @@ Until available, SignalHub omits `scopeContext` from `ExecutionInput`. AgentHub 
 
 | ID / Field | SignalHub Role | Notes |
 |---|---|---|
-| `workspaceId` | SignalHub-internal identifier | Mapped to `orgId` in AgentHub/OntoCore calls; see P0 TODO S-3 |
-| `channelId` | SignalHub-internal channel ID | Passed as-is in `CreateExecutionRequest`; echoed back in AgentHub webhook |
-| `actorId` | User who triggered the agent | Becomes JWT `sub` claim in service account call to AgentHub |
-| `agentId` | AgentHub-generated UUID | Mapped from SignalHub AI role config to AgentHub `agentId` |
-| `executionId` | AgentHub-generated | Stored by SignalHub to correlate webhook events; enables HITL routing |
-| `orgId` | OntoCore/AgentHub identifier | Treated as `workspaceId` until mapping is formally defined |
+| `workspaceId` | SignalHub-internal | Maps to `orgId`; see P0 TODO S-3 |
+| `channelId` | SignalHub-internal | Passed in `CreateExecutionRequest`; echoed in AgentHub webhook for reply routing |
+| `actorId` | User who triggered | Becomes JWT `sub` in service account call |
+| `agentId` | AgentHub UUID | Mapped from AI role config to `agentId` |
+| `executionId` | AgentHub-generated | Stored to correlate webhook events; enables HITL routing |
+| `certaintyLevel` | SignalHub assigns | Derived from trigger source (see §3.1 table); preserved through AgentHub to OntoCore |
+| `sourceEvent` | SignalHub constructs | Built from webhook payload (GitHub/Jira); preserved through AgentHub to OntoCore |
+| `taskId` | OntoCore-generated | Received in `ontologyChangeTaskCreated` callback; used to create Jira issue and Slack message |
 
 ### Context Packaging Invariants
 
-- `channelId` MUST be set in every `CreateExecutionRequest` — AgentHub routes the reply using it
-- `scopeContext` is optional — omit if OntoCore scope-context API is unavailable
-- SignalHub-originated context items use `source: 'signalhub_assets'`
-- OntoCore-originated context items use `source: 'ontocore'` with `sourceId` = OntoCore `conceptId`
+- `channelId` MUST be set in every `CreateExecutionRequest`
+- `certaintyLevel` MUST be set when trigger is a GitHub/Jira webhook event
+- `injectedContext` from SignalHub uses `source: 'signalhub_assets'`
+- `injectedContext` from OntoCore uses `source: 'ontocore'` with `sourceId` = OntoCore `conceptId`
+- `scopeContext` is optional; omit if OntoCore scope API unavailable
 
 ---
 
@@ -228,70 +323,111 @@ Until available, SignalHub omits `scopeContext` from `ExecutionInput`. AgentHub 
 
 | Direction | Mechanism | Env Var |
 |---|---|---|
-| SignalHub → AgentHub | JWT Bearer (service account) | `AGENTHUB_SERVICE_JWT` (TODO — to be added) |
+| SignalHub → AgentHub | JWT Bearer (service account) | `AGENTHUB_SERVICE_JWT` (TODO) |
 | AgentHub → SignalHub (webhook) | HMAC-SHA256 verify | `SIGNALHUB_WEBHOOK_SECRET` |
 | SignalHub → OntoCore (query) | Service account headers | `COGNITIVE_OS_SERVICE_ACCOUNT_ID`, `COGNITIVE_OS_SERVICE_ACCOUNT_TOKEN` |
 | OntoCore → SignalHub (callback) | HMAC-SHA256 verify | `KNOWLEDGE_CALLBACK_SHARED_SECRET` |
-| Users → SignalHub | JWT Bearer (user session) | Managed by SignalHub auth stack |
-| Enterprise RBAC | Service account ID header | `x-cognitive-os-service-account-id` |
+| GitHub → SignalHub (webhook) | HMAC-SHA256 verify | `GITHUB_WEBHOOK_SECRET` |
+| Jira → SignalHub (webhook) | Shared secret / IP allowlist | `JIRA_WEBHOOK_SECRET` |
+| SignalHub → Slack (fan-out) | Slack Bot Token | `SLACK_BOT_TOKEN` |
+| SignalHub → Jira (fan-out) | API Token | `JIRA_API_TOKEN`, `JIRA_USER_EMAIL` |
+| Users → SignalHub | JWT Bearer (user session) | Managed by SignalHub auth |
 
 ---
 
 ## §6 · End-to-End Sequences
 
-### Sequence A: @Agent Mention → Execution → Reply
+### Sequence A: Channel @Agent → Execution → Reply
 
 ```
-User      SignalHub                   OntoCore           AgentHub
-  |           |                          |                   |
-  | @agent    |                          |                   |
-  |---------->|                          |                   |
-  |           | GET /api/org/{orgId}/    |                   |
-  |           |   scope-context (TODO)  |                   |
-  |           |------------------------->|                   |
-  |           | {scopeContext}           |                   |
-  |           |<-------------------------|                   |
-  |           |                                              |
-  |           | POST /api/executions                         |
-  |           | {agentId, input, channelId}                  |
-  |           |--------------------------------------------->|
-  |           | 201 {executionId}                            |
-  |           |<---------------------------------------------|
-  |           |                                              |
-  |           |  [AgentHub runs, calls OntoCore /query]      |
-  |           |                                              |
-  |           | POST /api/webhooks/agenthub (TODO)           |
-  |           | execution.status_changed                     |
-  |           | X-AgentHub-Signature                         |
-  |           |<---------------------------------------------|
-  |           |                          |                   |
-  | reply     |                          |                   |
-  |<----------|                          |                   |
+User    SignalHub        OntoCore    AgentHub
+ |
+ | @agent
+ |------->
+ |        | GET scope-context (TODO)
+ |        |---------->
+ |        | {scopeContext}
+ |        |<----------
+ |        |
+ |        | POST /api/executions
+ |        | {certaintyLevel: "low",
+ |        |  sourceEvent: {conversation_insight}}
+ |        |---------------------------->
+ |        | 201 {executionId}
+ |        |<----------------------------
+ |        |                   [runs, queries OntoCore]
+ |        |
+ |        | POST /api/webhooks/agenthub
+ |        | execution.status_changed
+ |        |<----------------------------
+ | reply  |
+ |<-------|
 ```
 
-### Sequence B: Knowledge Query → OntoCore Callback
+### Sequence B: OntoCore Knowledge Query → Callback
 
 ```
-User      SignalHub                   OntoCore
-  |           |                          |
-  | knowledge |                          |
-  | query     |                          |
-  |---------->|                          |
-  |           | POST /api/integrations/  |
-  |           |   knowledge/query        |
-  |           |------------------------->|
-  |           | {results, interactionId} |
-  |           |<-------------------------|
-  | results   |                          |
-  |<----------|    [async — OntoCore detects knowledge gap]
-  |           |                          |
-  |           | POST .../knowledge-      |
-  |           |   platform-callback      |
-  |           | {event:                  |
-  |           |  "knowledgeGapConfirmed"} |
-  |           |<-------------------------|
-  | gap alert |                          |
-  |<----------|                          |
+User    SignalHub        OntoCore
+ |
+ | query
+ |------->
+ |        | POST /api/integrations/knowledge/query
+ |        |---------->
+ |        | {results, interactionId}
+ |        |<----------
+ | results|
+ |<-------|
+ |        |  [async — gap detected]
+ |        | POST .../knowledge-platform-callback
+ |        | {event: "knowledgeGapConfirmed"}
+ |        |<----------
+ | alert  |
+ |<-------|
+```
+
+### Sequence C: 强确定性飞轮 — GitHub PR → 本体变更 → Slack/Jira 通知
+
+```
+GitHub   SignalHub         AgentHub        OntoCore     Slack / Jira
+  |
+  | POST /api/webhooks/github
+  | {pull_request: merged}
+  |---------->
+  |           | [parse webhook]
+  |           | [certaintyLevel = "high"]
+  |           | [sourceEvent = {code_merged, github, PR#123}]
+  |           |
+  |           | POST /api/executions
+  |           | {certaintyLevel: "high",
+  |           |  sourceEvent: {code_merged},
+  |           |  channelId: "ch-xxx"}
+  |           |--------------->
+  |           | 201 {executionId}
+  |           |<---------------
+  |           |                | [Agent runs]
+  |           |                | [extracts insight]
+  |           |                |
+  |           |                | POST /memory
+  |           |                | {certaintyLevel: "high",
+  |           |                |  sourceEvent: {code_merged}}
+  |           |                |--------------->
+  |           |                | {ok, conceptId}
+  |           |                |<---------------
+  |           |                | [certainty routing]
+  |           |                | → create OntologyChangeTask
+  |           |                |
+  |           | POST .../knowledge-platform-callback
+  |           | {event: "ontologyChangeTaskCreated",
+  |           |  taskId, title, reviewUrl,
+  |           |  certaintyBasis: "code_merged: PR#123"}
+  |           |<-------------------------------
+  |           |
+  |           |-------> Slack: post notification
+  |           |-------> Jira: create issue + reviewUrl
+  |           | [render review card in channel]
+  |           |
+  |     人工点击 reviewUrl → OntoCore UI
+  |     编辑 / 提交 / 审核 OntologyChangeTask
 ```
 
 ---
@@ -300,10 +436,9 @@ User      SignalHub                   OntoCore
 
 | Field | Value |
 |---|---|
-| Contract version | v0.1.0-draft |
-| SignalHub API version | v1 (implied by existing route structure) |
-| Legacy name | "Cognitive OS" — code paths retain `cognitive-os` segments until planned migration |
-| Breaking change policy | Increment contract minor version; notify counterpart teams ≥2 weeks before |
+| Contract version | v0.2.0-draft |
+| Legacy name | "Cognitive OS" — code paths retain `cognitive-os` until planned migration |
+| Breaking change policy | Notify counterpart teams ≥2 weeks before |
 
 ---
 
@@ -313,25 +448,31 @@ User      SignalHub                   OntoCore
 
 | # | Item | Owner |
 |---|---|---|
-| S-1 | Implement `POST /api/webhooks/agenthub` with HMAC-SHA256 verification and idempotency deduplication | SignalHub team |
-| S-2 | Replace local Agent facade (`managed_agents`, `agent_skills`, `agent_memories`) with real calls to `POST {AGENTHUB_URL}/api/executions` | SignalHub team |
-| S-3 | Define and document `workspaceId` ↔ `orgId` mapping rule (1:1 or 1:many); implement mapping logic | Cross-team |
-| S-4 | Implement `channelId` passback in execution requests and verify reply routing works end-to-end via webhook | SignalHub team |
-| S-5 | Exchange and configure `SIGNALHUB_WEBHOOK_SECRET` with AgentHub team (shared HMAC secret) | SignalHub + AgentHub |
+| S-1 | Implement `POST /api/webhooks/agenthub` with HMAC verification and idempotency | SignalHub team |
+| S-2 | Replace local Agent facade with real calls to `POST {AGENTHUB_URL}/api/executions` | SignalHub team |
+| S-3 | Define `workspaceId` ↔ `orgId` mapping rule (1:1 or 1:many) | Cross-team |
+| S-4 | Implement `channelId` passback and verify end-to-end reply routing | SignalHub team |
+| S-5 | Exchange and configure `SIGNALHUB_WEBHOOK_SECRET` with AgentHub | SignalHub + AgentHub |
+| S-6 | Implement `POST /api/webhooks/github` with `X-Hub-Signature-256` verification | SignalHub team |
+| S-7 | Implement `POST /api/webhooks/jira` with shared secret verification | SignalHub team |
+| S-8 | Implement `ontologyChangeTaskCreated` fan-out: Slack message + Jira issue creation | SignalHub team |
+| S-9 | Implement `certaintyLevel` + `sourceEvent` construction from GitHub/Jira webhook payloads | SignalHub team |
 
 ### P1 — Required before production readiness
 
 | # | Item | Owner |
 |---|---|---|
-| S-6 | Implement HITL approval card UI triggered by `status == paused_for_human` webhook event | SignalHub team |
-| S-7 | Implement `POST /api/executions/:executionId/approve` that calls AgentHub HITL endpoint | SignalHub team |
-| S-8 | Implement ScopeContext pre-fetch from OntoCore before each AgentHub execution call (once `GET /api/org/{orgId}/scope-context` is available) | SignalHub team |
-| S-9 | Implement `evolution.signal` ingestion and surface insights in workspace (notification, dashboard, or channel post) | SignalHub team |
-| S-10 | Plan and execute code path migration from `cognitive-os` → `signalhub` naming convention | SignalHub team |
+| S-10 | HITL approval card UI on `paused_for_human` webhook event | SignalHub team |
+| S-11 | Implement `POST /api/executions/:executionId/approve` → AgentHub HITL endpoint | SignalHub team |
+| S-12 | ScopeContext pre-fetch from OntoCore before each AgentHub call | SignalHub team |
+| S-13 | `evolution.signal` ingestion and workspace surface | SignalHub team |
+| S-14 | Per-workspace Slack channel and Jira project configuration for fan-out routing | SignalHub team |
+| S-15 | Plan `cognitive-os` → `signalhub` code path migration | SignalHub team |
 
 ### P2 — Nice to have
 
 | # | Item | Owner |
 |---|---|---|
-| S-11 | Add streaming support for long-running executions (progressive output via SSE or WebSocket) | SignalHub team |
-| S-12 | Add execution status polling fallback for cases where webhook delivery fails | SignalHub team |
+| S-16 | Streaming execution output via SSE or WebSocket | SignalHub team |
+| S-17 | `POST /api/webhooks/:source` generic extensible webhook receiver | SignalHub team |
+| S-18 | Execution status polling fallback if webhook delivery fails | SignalHub team |
