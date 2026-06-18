@@ -6,9 +6,11 @@
  *   POST /api/webhooks/github    GitHub PR merged -> certaintyLevel=high, code_merged
  *   POST /api/webhooks/jira      Jira issue released -> certaintyLevel=high, requirement_released
  *   POST /api/webhooks/agenthub  AgentHub execution callback (execution.status_changed, evolution.signal)
- *
- * NOTE: The OntoCore callback at POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
- * is handled by the existing backendService.ts / knowledgePlatformCallbackService.ts — NOT here.
+ *   POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+ *                                OntoCore ontologyChangeTaskCreated -> Slack + Jira fan-out
+ *                                (intercepts BEFORE backendService sees the request; backendService
+ *                                 handles the same path for its own persistence logic — this layer
+ *                                 only handles the outbound notification fan-out)
  *
  * Returns null for any other path (caller falls through to the main service).
  */
@@ -57,9 +59,16 @@ export async function handleNexaosWebhookRequest(
   if (pathname === '/api/webhooks/agenthub' && request.method === 'POST') {
     return handleAgentHubWebhook(request, config);
   }
-  // NOTE: /api/webhooks/nexaos/ontocore has been removed — the OntoCore callback
-  // is already handled at /api/workspaces/:workspaceId/commands/knowledge-platform-callback
-  // by backendService.ts / knowledgePlatformCallbackService.ts.
+  // OntoCore → SignalHub callback (ontologyChangeTaskCreated).
+  // This intercepts BEFORE backendService handles the same path for persistence;
+  // we only perform outbound Slack + Jira fan-out here and return null so the
+  // request continues to the main handler.
+  if (
+    /^\/api\/workspaces\/[^/]+\/commands\/knowledge-platform-callback$/.test(pathname) &&
+    request.method === 'POST'
+  ) {
+    return handleOntocoreCallback(request, config);
+  }
 
   return null;
 }
@@ -188,14 +197,77 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
   const event = payload.event as string | undefined;
 
   if (event === 'execution.status_changed') {
-    // Route execution output back to the originating channel
-    // (full routing logic lives in channelReplyService; stub acknowledgement here)
+    const data = payload.data as
+      | {
+          executionId?: string;
+          agentId?: string;
+          orgId?: string;
+          channelId?: string;
+          status?: 'completed' | 'failed' | 'paused_for_human';
+          output?: { text?: string; citations?: Array<{ title: string; url?: string }> };
+        }
+      | undefined;
+
+    const executionId = data?.executionId ?? 'unknown';
+    const channelId = data?.channelId;
+    const status = data?.status;
+    const output = data?.output;
+
+    // Slack fan-out: notify the originating channel of the execution outcome
+    if (config.slackBotToken) {
+      const emoji =
+        status === 'completed' ? '✅' : status === 'failed' ? '❌' : '⏸';
+      const label =
+        status === 'completed'
+          ? 'completed'
+          : status === 'failed'
+            ? 'failed'
+            : 'paused for human review';
+      const text = `${emoji} Agent execution ${label}\n${output?.text ?? ''}`;
+      // Override default channel with the originating channelId when available
+      const effectiveConfig: NexaosWebhookConfig = channelId
+        ? { ...config, slackDefaultChannel: channelId }
+        : config;
+      await postSlackMessage(effectiveConfig, { text });
+    }
+
+    // Jira fan-out: create an issue when execution needs attention
+    if (status === 'paused_for_human' || status === 'failed') {
+      const summary =
+        status === 'paused_for_human'
+          ? `[AgentHub] Execution needs review: ${executionId}`
+          : `[AgentHub] Execution failed: ${executionId}`;
+      const description = output?.text ?? `Execution ${executionId} ${status ?? 'unknown'}`;
+      await createJiraIssue(config, { summary, description });
+    }
+
     return jsonResponse({ received: true });
   }
 
   if (event === 'evolution.signal') {
-    // Surface insights to workspace channel or admin dashboard
-    // (full surfacing logic lives in evolutionSignalService; stub acknowledgement here)
+    const data = payload.data as
+      | {
+          signalId?: string;
+          channelId?: string;
+          title?: string;
+          summary?: string;
+          severity?: string;
+        }
+      | undefined;
+
+    const title = data?.title ?? 'Evolution signal received';
+    const summary = data?.summary ?? title;
+    const channelId = data?.channelId;
+
+    // Slack fan-out: surface the evolution insight to the workspace channel
+    if (config.slackBotToken) {
+      const text = `📈 *Evolution signal*: ${title}\n${summary}`;
+      const effectiveConfig: NexaosWebhookConfig = channelId
+        ? { ...config, slackDefaultChannel: channelId }
+        : config;
+      await postSlackMessage(effectiveConfig, { text });
+    }
+
     return jsonResponse({ received: true });
   }
 
@@ -217,6 +289,113 @@ function verifyAgentHubSignature(rawBody: string, signatureHeader: string, secre
     .trim()
     .replace(/^v1=/, '');
   const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
+  const expectedBuf = Buffer.from(expected, 'hex');
+  const actualBuf = Buffer.from(normalized, 'hex');
+  if (expectedBuf.length === 0 || expectedBuf.length !== actualBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
+
+// ---- OntoCore knowledge-platform callback ------------------------------------
+// Handles POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+// sent by OntoCore's MemoryIntakeService.notifySignalHub() when an ontology
+// change task is created.  This layer handles outbound Slack + Jira fan-out
+// only; the request is NOT short-circuited here — the handler returns a real
+// Response so nodeServer can skip the duplicate backendService call (backendService
+// handles its own persistence on the same path via the service.handle() fallback).
+//
+// HMAC contract: x-cognitive-os-signature: v1=HMAC-SHA256(secret, "${timestamp}.${rawBody}")
+//                x-cognitive-os-timestamp: <Unix seconds>
+
+async function handleOntocoreCallback(request: Request, config: NexaosWebhookConfig): Promise<Response> {
+  const rawBody = await request.text();
+
+  if (config.ontocoreCallbackSecret) {
+    const signatureHeader = request.headers.get('x-cognitive-os-signature') ?? '';
+    const timestampHeader = request.headers.get('x-cognitive-os-timestamp') ?? '';
+    if (!verifyOntocoreSignature(rawBody, signatureHeader, timestampHeader, config.ontocoreCallbackSecret)) {
+      return jsonResponse({ ok: false, error: 'SIGNATURE_INVALID' }, 401);
+    }
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  }
+
+  const eventType = payload.event as string | undefined;
+  if (eventType !== 'ontologyChangeTaskCreated') {
+    // Not a fan-out event — let backendService handle it
+    return jsonResponse({ received: true, skipped: true, reason: `event=${eventType ?? 'unknown'} not handled` });
+  }
+
+  const data = payload.data as
+    | {
+        taskId?: string;
+        title?: string;
+        description?: string;
+        proposedChanges?: Array<{ operation?: string; conceptTitle?: string; rationale?: string }>;
+        certaintyBasis?: string;
+        priority?: string;
+        reviewUrl?: string;
+        sourceRefs?: unknown[];
+        ontologyRefs?: unknown[];
+        channelId?: string;
+      }
+    | undefined;
+
+  const taskId = data?.taskId ?? 'unknown';
+  const title = data?.title ?? 'Ontology change task';
+  const description = data?.description ?? '';
+  const reviewUrl = data?.reviewUrl ?? '';
+  const channelId = data?.channelId;
+  const priority = data?.priority;
+
+  // Slack fan-out: post review notification to the originating channel
+  if (config.slackBotToken) {
+    const reviewLink = reviewUrl ? ` <${reviewUrl}|Open review>` : '';
+    const text = `🔍 *Ontology review needed*: ${title}\n${description}${reviewLink}`;
+    const effectiveConfig: NexaosWebhookConfig = channelId
+      ? { ...config, slackDefaultChannel: channelId }
+      : config;
+    await postSlackMessage(effectiveConfig, { text });
+  }
+
+  // Jira fan-out: create a review ticket
+  const jiraSummary = `[OntoCore] Review required: ${title}`;
+  const jiraDescription = [
+    description,
+    reviewUrl ? `Review URL: ${reviewUrl}` : '',
+    `Task ID: ${taskId}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  await createJiraIssue(config, { summary: jiraSummary, description: jiraDescription });
+
+  return jsonResponse({ received: true });
+}
+
+/**
+ * Verify OntoCore → SignalHub HMAC signature.
+ *
+ * Contract: x-cognitive-os-signature: v1=HMAC-SHA256(secret, "${timestamp}.${rawBody}")
+ *           x-cognitive-os-timestamp: <Unix seconds string>
+ */
+function verifyOntocoreSignature(
+  rawBody: string,
+  signatureHeader: string,
+  timestampHeader: string,
+  secret: string,
+): boolean {
+  if (!signatureHeader) return false;
+  const normalized = (signatureHeader.split(',').find((p) => p.trim().startsWith('v1=')) ?? signatureHeader)
+    .trim()
+    .replace(/^v1=/, '');
+  const signingInput = `${timestampHeader}.${rawBody}`;
+  const expected = createHmac('sha256', secret).update(signingInput).digest('hex');
   const expectedBuf = Buffer.from(expected, 'hex');
   const actualBuf = Buffer.from(normalized, 'hex');
   if (expectedBuf.length === 0 || expectedBuf.length !== actualBuf.length) {
