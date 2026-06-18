@@ -13,6 +13,7 @@ import { createPgMigrationClient, type PostgresMigrationNodeClient } from './pos
 import { PostgresResourceRepository } from './postgresResourceRepository';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
+import { handleNexaosWebhookRequest, type NexaosWebhookConfig } from './nexaosWebhooks';
 
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
@@ -54,6 +55,18 @@ export interface CognitiveOsNodeServerOptions {
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
   resourceRepository?: CognitiveOsResourceRepository;
   resourceRepositoryMode?: CognitiveOsNodeResourceRepositoryMode;
+  /** NexaOS: GitHub webhook secret for X-Hub-Signature-256 verification */
+  githubWebhookSecret?: string;
+  /** NexaOS: OntoCore callback HMAC secret (x-cognitive-os-signature) */
+  ontocoreCallbackSecret?: string;
+  /** NexaOS: Slack bot token for ontologyChangeTaskCreated fan-out */
+  slackBotToken?: string;
+  /** NexaOS: Slack channel for ontology review notifications */
+  slackDefaultChannel?: string;
+  /** NexaOS: AgentHub HMAC secret for forwarding high-certainty signals */
+  agentHubWebhookSecret?: string;
+  /** NexaOS: AgentHub API base URL for forwarding signals */
+  agentHubApiUrl?: string;
 }
 
 export interface CognitiveOsServerRuntime {
@@ -279,6 +292,25 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     now,
     resourceRepository,
   });
+
+  const nexaosWebhookConfig: NexaosWebhookConfig = {
+    githubWebhookSecret: options.githubWebhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET,
+    ontocoreCallbackSecret:
+      options.ontocoreCallbackSecret ??
+      process.env.ONTOCORE_CALLBACK_SECRET ??
+      knowledgeCallbackSharedSecret,
+    slackBotToken: options.slackBotToken ?? process.env.SLACK_BOT_TOKEN,
+    slackDefaultChannel: options.slackDefaultChannel ?? process.env.SLACK_DEFAULT_CHANNEL ?? '#nexaos-ontology',
+    agentHubWebhookSecret: options.agentHubWebhookSecret ?? process.env.AGENTHUB_WEBHOOK_SECRET,
+    agentHubApiUrl: options.agentHubApiUrl ?? process.env.AGENTHUB_API_URL,
+    jiraConnector: {
+      baseUrl: jiraConnector.baseUrl,
+      email: jiraConnector.email,
+      apiToken: jiraConnector.apiToken,
+      projectKey: jiraConnector.projectKey,
+    },
+  };
+
   const workerIntervalMs =
     options.workerIntervalMs ?? Number(process.env.BACKEND_WORKER_INTERVAL_MS ?? 0);
   let workerCyclePromise: Promise<unknown> | undefined;
@@ -312,6 +344,17 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       headers: incoming.headers as HeadersInit,
       body: requestBody,
     });
+
+    const webhookResponse = await handleNexaosWebhookRequest(request.clone(), nexaosWebhookConfig);
+    if (webhookResponse) {
+      outgoing.statusCode = webhookResponse.status;
+      webhookResponse.headers.forEach((value, key) => {
+        outgoing.setHeader(key, value);
+      });
+      outgoing.end(Buffer.from(await webhookResponse.arrayBuffer()));
+      return;
+    }
+
     const response = await service.handle(request);
 
     outgoing.statusCode = response.status;
