@@ -16,8 +16,10 @@ import {
   createActionApprovalOutboxItem,
   createAgentRunOutboxItem,
   createProjectHandoffOutboxItem,
+  type WorkflowOutboxItem,
   transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
+import type { AgentRuntimeRun } from '../src/domain/types';
 import { applyResearchPlaybookTaskActionQueue } from '../src/domain/workflowCommands';
 import {
   MemoryResourceDatabaseAdapter,
@@ -250,6 +252,263 @@ describe('backend automation worker', () => {
       id: result.id,
       triggeredBy: 'automation-worker',
       outboxProcessedCount: 1,
+    });
+  });
+
+  it('dispatches replayed AgentHub outbox items through the backend worker', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-06-18T10:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:00:00.000Z');
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const agentRun: AgentRuntimeRun = {
+      id: 'agent-run-agenthub-outbound-replay',
+      actor: 'Market Analyst',
+      approvalStatus: 'not_required',
+      channelId: 'channel-sales',
+      inputRefs: [
+        'agenthub-idempotency:agenthub-execution:ws-agenthub-worker:channel-sales:github:pr-777:high',
+        'certainty:high',
+        'source-event:github:code_merged:pr-777',
+      ],
+      outputRefs: ['workflow-outbox:outbox-agent-run-agenthub-replay'],
+      outputSummary: 'Re-run AgentHub after a transient outage.',
+      requestedBy: 'github-webhook',
+      riskLevel: 'L2',
+      startedAt: '2026-06-18T09:55:00.000Z',
+      status: 'queued',
+      taskKind: 'discussion_intervention',
+    };
+    const failedOutboxItem: WorkflowOutboxItem = {
+      attempts: 1,
+      createdAt: '2026-06-18T09:55:00.000Z',
+      id: 'outbox-agent-run-agenthub-replay',
+      idempotencyKey: 'agenthub-execution:ws-agenthub-worker:channel-sales:github:pr-777:high',
+      kind: 'agent_run',
+      lastErrorMessage: 'AgentHub execution request failed with HTTP 503.',
+      maxAttempts: 3,
+      nextAttemptAt: '2026-06-18T09:59:00.000Z',
+      payload: {
+        agentHubRequest: {
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          input: {
+            attachments: [],
+            certaintyLevel: 'high',
+            history: [],
+            injectedContext: [],
+            message: 'Re-run AgentHub after a transient outage.',
+            sourceEvent: {
+              sourceId: 'pr-777',
+              sourceSystem: 'github',
+              type: 'code_merged',
+            },
+          },
+        },
+      },
+      sourceId: agentRun.id,
+      sourceType: 'AgentRuntimeRun',
+      status: 'failed',
+      summary: 'Queue AgentHub execution for Sales Signals.',
+      targetSystem: 'agenthub',
+      updatedAt: '2026-06-18T09:55:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-worker': snapshot,
+      },
+      now: () => now,
+    });
+    const adapter = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await adapter.seedWorkspace('ws-agenthub-worker', snapshot);
+    const resourceRepository = new SnapshotSeededResourceDatabaseRepository({
+      adapter,
+      store,
+    });
+    await resourceRepository.upsert('ws-agenthub-worker', 'agent_runtime_runs', agentRun);
+    await resourceRepository.upsert('ws-agenthub-worker', 'workflow_outbox_items', failedOutboxItem);
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-worker-replay-777' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'fixed-agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+      triggeredBy: 'agenthub-outbox-worker',
+      workspaceIds: ['ws-agenthub-worker'],
+    });
+    const outboxItems = await resourceRepository.list('ws-agenthub-worker', 'workflow_outbox_items');
+    const runs = await resourceRepository.list('ws-agenthub-worker', 'agent_runtime_runs');
+    const workerRuns = await resourceRepository.list('ws-agenthub-worker', 'workflow_outbox_worker_runs');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(requests).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          channelId: 'channel-sales',
+          input: expect.objectContaining({
+            sourceEvent: expect.objectContaining({
+              sourceId: 'pr-777',
+              sourceSystem: 'github',
+            }),
+          }),
+        }),
+        url: 'https://agenthub.example.com/api/executions',
+      }),
+    ]);
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer fixed-agenthub-jwt');
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(failedOutboxItem.idempotencyKey);
+    expect(outboxItems[0]).toMatchObject({
+      attempts: 1,
+      id: failedOutboxItem.id,
+      payload: {
+        agentHubExecutionId: 'exec-worker-replay-777',
+        responseStatus: 201,
+      },
+      status: 'succeeded',
+      targetSystem: 'agenthub',
+    });
+    expect(runs[0]).toMatchObject({
+      id: agentRun.id,
+      inputRefs: expect.arrayContaining(['agenthub-execution:exec-worker-replay-777']),
+      status: 'queued',
+    });
+    expect(workerRuns[0]).toMatchObject({
+      processedCount: 1,
+      succeededCount: 1,
+      triggeredBy: 'agenthub-outbox-worker',
+    });
+  });
+
+  it('dead-letters permanent AgentHub worker dispatch failures with operator guidance', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-06-18T10:10:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:00:00.000Z');
+    const agentRun: AgentRuntimeRun = {
+      id: 'agent-run-agenthub-outbound-401',
+      actor: 'Market Analyst',
+      approvalStatus: 'not_required',
+      channelId: 'channel-sales',
+      inputRefs: [
+        'agenthub-idempotency:agenthub-execution:ws-agenthub-worker-401:channel-sales:github:pr-401:high',
+        'certainty:high',
+        'source-event:github:code_merged:pr-401',
+      ],
+      outputRefs: ['workflow-outbox:outbox-agent-run-agenthub-401'],
+      outputSummary: 'AgentHub dispatch should dead-letter.',
+      requestedBy: 'github-webhook',
+      riskLevel: 'L2',
+      startedAt: '2026-06-18T10:09:00.000Z',
+      status: 'queued',
+      taskKind: 'discussion_intervention',
+    };
+    const queuedOutboxItem: WorkflowOutboxItem = {
+      attempts: 0,
+      createdAt: '2026-06-18T10:09:00.000Z',
+      id: 'outbox-agent-run-agenthub-401',
+      idempotencyKey: 'agenthub-execution:ws-agenthub-worker-401:channel-sales:github:pr-401:high',
+      kind: 'agent_run',
+      maxAttempts: 3,
+      nextAttemptAt: '2026-06-18T10:09:00.000Z',
+      payload: {
+        agentHubRequest: {
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          input: {
+            attachments: [],
+            certaintyLevel: 'high',
+            history: [],
+            injectedContext: [],
+            message: 'AgentHub dispatch should dead-letter.',
+            sourceEvent: {
+              sourceId: 'pr-401',
+              sourceSystem: 'github',
+              type: 'code_merged',
+            },
+          },
+        },
+      },
+      sourceId: agentRun.id,
+      sourceType: 'AgentRuntimeRun',
+      status: 'queued',
+      summary: 'Queue AgentHub execution for Sales Signals.',
+      targetSystem: 'agenthub',
+      updatedAt: '2026-06-18T10:09:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-worker-401': snapshot,
+      },
+      now: () => now,
+    });
+    const adapter = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await adapter.seedWorkspace('ws-agenthub-worker-401', snapshot);
+    const resourceRepository = new SnapshotSeededResourceDatabaseRepository({
+      adapter,
+      store,
+    });
+    await resourceRepository.upsert('ws-agenthub-worker-401', 'agent_runtime_runs', agentRun);
+    await resourceRepository.upsert('ws-agenthub-worker-401', 'workflow_outbox_items', queuedOutboxItem);
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async () =>
+          new Response(JSON.stringify({ error: 'unauthorized' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 401,
+          }),
+        serviceJwt: 'expired-agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+      triggeredBy: 'agenthub-outbox-worker',
+      workspaceIds: ['ws-agenthub-worker-401'],
+    });
+    const outboxItems = await resourceRepository.list('ws-agenthub-worker-401', 'workflow_outbox_items');
+    const runs = await resourceRepository.list('ws-agenthub-worker-401', 'agent_runtime_runs');
+    const workerRuns = await resourceRepository.list('ws-agenthub-worker-401', 'workflow_outbox_worker_runs');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(outboxItems[0]).toMatchObject({
+      attempts: 1,
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        operatorAction: 'Repair AgentHub credentials or permissions, then replay this outbox item.',
+      },
+      deadLetteredAt: now,
+      lastErrorMessage: 'AgentHub execution request failed with HTTP 401.',
+      status: 'dead_letter',
+    });
+    expect(runs[0]).toMatchObject({
+      completedAt: now,
+      error: 'AgentHub execution request failed with HTTP 401.',
+      inputRefs: expect.arrayContaining(['agenthub-http-status:401', 'agenthub-retryable:false']),
+      status: 'failed',
+    });
+    expect(workerRuns[0]).toMatchObject({
+      deadLetterCount: 1,
+      failedCount: 1,
+      status: 'completed_with_errors',
+      triggeredBy: 'agenthub-outbox-worker',
     });
   });
 

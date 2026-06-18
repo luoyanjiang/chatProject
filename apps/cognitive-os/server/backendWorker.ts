@@ -2,6 +2,8 @@ import {
   runWorkflowOutboxWorkerBatch,
   transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
+  type WorkflowOutboxWorkerBatchResult,
+  type WorkflowOutboxWorkerOutcome,
 } from '../src/domain/workflowOutbox';
 import { hydrateSnapshotWithBackendResources } from '../src/domain/backendResourceHydration';
 import {
@@ -52,6 +54,11 @@ import type { WorkspaceStore } from './workspaceStore';
 export interface CognitiveOsBackendWorkerCycleOptions {
   store: WorkspaceStore;
   resourceRepository?: CognitiveOsResourceRepository;
+  agentHub?: {
+    baseUrl?: string;
+    serviceJwt?: string;
+    fetchFn?: typeof fetch;
+  };
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
@@ -84,6 +91,305 @@ const payloadStringArray = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const readRemoteJsonBody = async (response: Response) => {
+  try {
+    return await response.json() as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+interface AgentHubOutboxDispatchResult {
+  agentRunId: string;
+  blockedReason?: WorkflowOutboxItem['blockedReason'];
+  errorMessage?: string;
+  executionId?: string;
+  forceDeadLetter?: boolean;
+  itemId: string;
+  outcome: WorkflowOutboxWorkerOutcome;
+  responseBody?: unknown;
+  responseStatus?: number;
+  retryable?: boolean;
+}
+
+const isAgentHubOutboxItem = (item: WorkflowOutboxItem) =>
+  item.kind === 'agent_run' && item.targetSystem === 'agenthub' && item.sourceType === 'AgentRuntimeRun';
+
+const dispatchAgentHubOutboxItems = async ({
+  items,
+  options,
+}: {
+  items: WorkflowOutboxItem[];
+  options: CognitiveOsBackendWorkerCycleOptions;
+}): Promise<AgentHubOutboxDispatchResult[]> => {
+  const dispatchedIdempotencyKeys = new Set<string>();
+  const agentHubItems = items.filter((item) => {
+    if (item.status !== 'queued' || !isAgentHubOutboxItem(item) || dispatchedIdempotencyKeys.has(item.idempotencyKey)) {
+      return false;
+    }
+
+    dispatchedIdempotencyKeys.add(item.idempotencyKey);
+    return true;
+  });
+  if (agentHubItems.length === 0) {
+    return [];
+  }
+
+  const baseUrl = options.agentHub?.baseUrl?.trim().replace(/\/+$/, '');
+  const serviceJwt = options.agentHub?.serviceJwt?.trim();
+  const fetchFn = options.agentHub?.fetchFn ?? fetch;
+
+  if (!baseUrl || !serviceJwt) {
+    return agentHubItems.map((item) => ({
+      agentRunId: item.sourceId,
+      blockedReason: {
+        code: 'external_dependency',
+        message: 'AgentHub worker dispatch requires AGENTHUB_URL and AGENTHUB_SERVICE_JWT.',
+        operatorAction: 'Configure AgentHub service URL and JWT, then replay this outbox item.',
+      },
+      errorMessage: 'AgentHub worker dispatch is not configured.',
+      itemId: item.id,
+      outcome: 'block',
+    }));
+  }
+
+  const results: AgentHubOutboxDispatchResult[] = [];
+
+  for (const item of agentHubItems) {
+    const requestBody = item.payload.agentHubRequest;
+    if (!isRecord(requestBody)) {
+      results.push({
+        agentRunId: item.sourceId,
+        blockedReason: {
+          code: 'external_dependency',
+          message: 'AgentHub outbox item is missing a serialized execution request.',
+          operatorAction: 'Replay the originating webhook or repair the outbox payload before retrying.',
+        },
+        errorMessage: 'AgentHub outbox item is missing agentHubRequest payload.',
+        forceDeadLetter: true,
+        itemId: item.id,
+        outcome: 'fail',
+        retryable: false,
+      });
+      continue;
+    }
+
+    try {
+      const response = await fetchFn(`${baseUrl}/api/executions`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${serviceJwt}`,
+          'content-type': 'application/json',
+          'idempotency-key': item.idempotencyKey,
+        },
+        body: JSON.stringify(requestBody),
+      });
+      const responseBody = await readRemoteJsonBody(response);
+
+      if (!response.ok) {
+        const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        results.push({
+          agentRunId: item.sourceId,
+          blockedReason: retryable
+            ? undefined
+            : {
+                code: 'max_attempts_exceeded',
+                message: `AgentHub execution request failed with HTTP ${response.status}.`,
+                operatorAction: 'Repair AgentHub credentials or permissions, then replay this outbox item.',
+              },
+          errorMessage: `AgentHub execution request failed with HTTP ${response.status}.`,
+          forceDeadLetter: !retryable,
+          itemId: item.id,
+          outcome: 'fail',
+          responseBody,
+          responseStatus: response.status,
+          retryable,
+        });
+        continue;
+      }
+
+      const executionId = isRecord(responseBody)
+        ? payloadString(responseBody.executionId) ?? payloadString(responseBody.id)
+        : undefined;
+      if (!executionId) {
+        results.push({
+          agentRunId: item.sourceId,
+          blockedReason: {
+            code: 'external_dependency',
+            message: 'AgentHub execution response is missing executionId.',
+            operatorAction: 'Confirm AgentHub implements the CreateExecution contract, then replay this outbox item.',
+          },
+          errorMessage: 'AgentHub execution response is missing executionId.',
+          forceDeadLetter: true,
+          itemId: item.id,
+          outcome: 'fail',
+          responseBody,
+          responseStatus: response.status,
+          retryable: false,
+        });
+        continue;
+      }
+
+      results.push({
+        agentRunId: item.sourceId,
+        executionId,
+        itemId: item.id,
+        outcome: 'success',
+        responseBody,
+        responseStatus: response.status,
+      });
+    } catch (error) {
+      results.push({
+        agentRunId: item.sourceId,
+        errorMessage: error instanceof Error ? error.message : 'AgentHub execution request failed.',
+        itemId: item.id,
+        outcome: 'fail',
+        retryable: true,
+      });
+    }
+  }
+
+  return results;
+};
+
+const prepareAgentHubOutboxItemsForWorker = (
+  items: WorkflowOutboxItem[],
+  dispatchResults: AgentHubOutboxDispatchResult[],
+) => {
+  const byItemId = new Map(dispatchResults.map((result) => [result.itemId, result]));
+
+  return items.map((item) => {
+    const result = byItemId.get(item.id);
+    if (!result?.forceDeadLetter) {
+      return item;
+    }
+
+    return {
+      ...item,
+      maxAttempts: item.attempts + 1,
+    };
+  });
+};
+
+const mergeAgentHubDispatchResultsIntoOutboxResult = (
+  result: WorkflowOutboxWorkerBatchResult,
+  dispatchResults: AgentHubOutboxDispatchResult[],
+): WorkflowOutboxWorkerBatchResult => {
+  if (dispatchResults.length === 0) {
+    return result;
+  }
+
+  const byItemId = new Map(dispatchResults.map((item) => [item.itemId, item]));
+  const nextItems = result.items.map((item) => {
+    const dispatch = byItemId.get(item.id);
+    if (!dispatch) {
+      return item;
+    }
+
+    return {
+      ...item,
+      ...(dispatch.errorMessage ? { lastErrorMessage: dispatch.errorMessage } : {}),
+      ...(dispatch.blockedReason ? { blockedReason: dispatch.blockedReason } : {}),
+      payload: {
+        ...item.payload,
+        ...(dispatch.executionId ? { agentHubExecutionId: dispatch.executionId } : {}),
+        ...(dispatch.responseBody !== undefined ? { agentHubResponse: dispatch.responseBody } : {}),
+        ...(dispatch.responseStatus !== undefined ? { responseStatus: dispatch.responseStatus } : {}),
+        ...(dispatch.retryable !== undefined ? { retryable: dispatch.retryable } : {}),
+      },
+    };
+  });
+  const nextItemResults = result.run.itemResults.map((itemResult) => {
+    const dispatch = byItemId.get(itemResult.outboxItemId);
+    if (!dispatch) {
+      return itemResult;
+    }
+
+    return {
+      ...itemResult,
+      ...(dispatch.errorMessage ? { errorMessage: dispatch.errorMessage } : {}),
+      ...(dispatch.blockedReason?.code ? { reasonCode: dispatch.blockedReason.code } : {}),
+    };
+  });
+
+  return {
+    ...result,
+    items: nextItems,
+    summary: result.summary,
+    run: {
+      ...result.run,
+      itemResults: nextItemResults,
+      auditTrail: result.run.auditTrail.map((entry) => {
+        if (!entry.outboxItemId) {
+          return entry;
+        }
+
+        const dispatch = byItemId.get(entry.outboxItemId);
+        if (!dispatch?.errorMessage || entry.eventType === 'batch_started' || entry.eventType === 'batch_completed') {
+          return entry;
+        }
+
+        return {
+          ...entry,
+          message: dispatch.errorMessage,
+        };
+      }),
+    },
+  };
+};
+
+const applyAgentHubOutboxDispatchSideEffects = ({
+  dispatchResults,
+  now,
+  snapshot,
+}: {
+  dispatchResults: AgentHubOutboxDispatchResult[];
+  now: string;
+  snapshot: CognitiveOsSnapshot;
+}): CognitiveOsSnapshot => {
+  if (dispatchResults.length === 0) {
+    return snapshot;
+  }
+
+  const dispatchByRunId = new Map(dispatchResults.map((result) => [result.agentRunId, result]));
+  const agentRuntimeRuns = snapshot.agentRuntimeRuns.map((run) => {
+    const dispatch = dispatchByRunId.get(run.id);
+    if (!dispatch) {
+      return run;
+    }
+
+    if (dispatch.executionId) {
+      return {
+        ...run,
+        error: undefined,
+        inputRefs: uniqueStrings([...run.inputRefs, `agenthub-execution:${dispatch.executionId}`]),
+        status: 'queued' as const,
+      };
+    }
+
+    return {
+      ...run,
+      ...(dispatch.forceDeadLetter ? { completedAt: now } : {}),
+      ...(dispatch.errorMessage ? { error: dispatch.errorMessage } : {}),
+      inputRefs: uniqueStrings([
+        ...run.inputRefs,
+        ...(dispatch.responseStatus !== undefined ? [`agenthub-http-status:${dispatch.responseStatus}`] : []),
+        ...(dispatch.retryable !== undefined ? [`agenthub-retryable:${dispatch.retryable ? 'true' : 'false'}`] : []),
+        ...(dispatch.retryable === true && dispatch.responseStatus === undefined ? ['agenthub-network-error'] : []),
+      ]),
+      status: dispatch.outcome === 'block' ? ('blocked' as const) : dispatch.forceDeadLetter ? ('failed' as const) : ('queued' as const),
+    };
+  });
+
+  return {
+    ...snapshot,
+    agentRuntimeRuns,
+  };
+};
 
 const boundedConfidence = (sourceRefs: string[], acceptanceCriteria: string[]) =>
   Math.min(0.92, Math.max(0.48, 0.56 + sourceRefs.length * 0.035 + acceptanceCriteria.length * 0.025));
@@ -616,19 +922,40 @@ export async function runCognitiveOsBackendWorkerCycle(
     let connectorFailedCount = 0;
 
     if (hasDueWorkflowOutboxItems(snapshot.workflowOutboxItems, now)) {
-      const outboxResult = runWorkflowOutboxWorkerBatch(prepareWorkflowOutboxItemsForRun(snapshot.workflowOutboxItems, now), {
-        now,
-        triggeredBy,
+      const preparedOutboxItems = prepareWorkflowOutboxItemsForRun(snapshot.workflowOutboxItems, now);
+      const agentHubDispatchResults = await dispatchAgentHubOutboxItems({
+        items: preparedOutboxItems,
+        options,
       });
-      outboxProcessedCount = outboxResult.processedCount;
-      snapshot = applyAgentRunOutboxSideEffects({
+      const agentHubOutcomesByIdempotencyKey = Object.fromEntries(
+        agentHubDispatchResults.map((result) => {
+          const item = preparedOutboxItems.find((candidate) => candidate.id === result.itemId);
+
+          return [item?.idempotencyKey ?? result.itemId, result.outcome];
+        }),
+      );
+      const outboxResult = mergeAgentHubDispatchResultsIntoOutboxResult(
+        runWorkflowOutboxWorkerBatch(prepareAgentHubOutboxItemsForWorker(preparedOutboxItems, agentHubDispatchResults), {
+          now,
+          ...(agentHubDispatchResults.length > 0 ? { outcomesByIdempotencyKey: agentHubOutcomesByIdempotencyKey } : {}),
+          triggeredBy,
+        }),
+        agentHubDispatchResults,
+      );
+      const snapshotWithAgentHubDispatch = applyAgentHubOutboxDispatchSideEffects({
+        dispatchResults: agentHubDispatchResults,
         now,
-        outboxResult,
         snapshot: {
           ...snapshot,
           workflowOutboxItems: outboxResult.items,
           workflowOutboxWorkerRuns: [outboxResult.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
         },
+      });
+      outboxProcessedCount = outboxResult.processedCount;
+      snapshot = applyAgentRunOutboxSideEffects({
+        now,
+        outboxResult,
+        snapshot: snapshotWithAgentHubDispatch,
         triggeredBy,
       });
     }

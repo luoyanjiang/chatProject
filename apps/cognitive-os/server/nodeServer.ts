@@ -393,6 +393,10 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workerCyclePromise = runCognitiveOsBackendWorkerCycle({
       store,
       resourceRepository,
+      agentHub: {
+        baseUrl: agentHub.baseUrl,
+        serviceJwt: agentHub.serviceJwt,
+      },
       genericConnector,
       jiraConnector,
       planeConnector,

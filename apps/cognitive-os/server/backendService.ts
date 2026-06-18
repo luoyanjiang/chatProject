@@ -22020,6 +22020,11 @@ export function createCognitiveOsBackendService(
           await runCognitiveOsBackendWorkerCycle({
             store,
             resourceRepository,
+            agentHub: {
+              baseUrl: agentHubBaseUrl,
+              fetchFn: agentHubFetchFn,
+              serviceJwt: agentHubServiceJwt,
+            },
             genericConnector: options.genericConnector,
             jiraConnector: options.jiraConnector,
             planeConnector: options.planeConnector,
