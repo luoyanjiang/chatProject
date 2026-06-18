@@ -198,8 +198,6 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
   // NOTE: AgentHub's `id` field is content-derived (SHA256 prefix), not randomUUID.
   // Temporal retries will re-deliver the same `id`. Dedup by `id` before processing.
   // TODO: persist seen `id`s in Redis/DB for production dedup. Currently accepts duplicates.
-  const eventId = body.id
-
   const event = body.event as string | undefined;
 
   if (event === 'execution.status_changed') {
@@ -368,7 +366,6 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
   const description = data?.description ?? '';
   const reviewUrl = data?.reviewUrl ?? '';
   const channelId = data?.channelId;
-  const priority = data?.priority;
 
   // Slack fan-out: post review notification to the originating channel
   if (config.slackBotToken) {
