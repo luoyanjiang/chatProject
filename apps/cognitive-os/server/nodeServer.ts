@@ -62,12 +62,8 @@ export interface CognitiveOsNodeServerOptions {
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
   resourceRepository?: CognitiveOsResourceRepository;
   resourceRepositoryMode?: CognitiveOsNodeResourceRepositoryMode;
-  /** NexaOS: GitHub webhook secret for X-Hub-Signature-256 verification */
-  githubWebhookSecret?: string;
   /** NexaOS: OntoCore callback HMAC secret (x-cognitive-os-signature) */
   ontocoreCallbackSecret?: string;
-  /** NexaOS: Slack bot token for ontologyChangeTaskCreated fan-out */
-  slackBotToken?: string;
   /** NexaOS: Slack channel for ontology review notifications */
   slackDefaultChannel?: string;
   /** NexaOS: AgentHub HMAC secret for forwarding high-certainty signals */
