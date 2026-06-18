@@ -66,4 +66,52 @@ describe('ChannelMessageBubble', () => {
       summary: '补充预算委员会反证来源',
     });
   });
+
+  it('renders semantic workflow actions as compact human-in-the-loop and external review CTAs', async () => {
+    const message: ChannelMessage = {
+      id: 'message-agenthub-paused',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: 'AgentHub 执行已暂停，等待人工确认。',
+      createdAt: '2026-06-18T09:45:00.000Z',
+      kind: 'message',
+      workflowActions: [
+        {
+          description: 'AgentHub 执行已暂停，需要在 AgentHub 或对应治理流中完成人工确认。',
+          kind: 'human_input',
+          label: '人工确认',
+          statusLabel: '等待人工确认',
+          value: 'exec-agenthub-789',
+          variant: 'primary',
+        },
+        {
+          description: '打开 OntoCore 审阅本体变更任务。',
+          href: 'https://ontocore.example.com/tasks/ontology-task-pr-123',
+          kind: 'external_link',
+          label: 'Review in OntoCore',
+          value: 'ontology-task-pr-123',
+          variant: 'primary',
+        },
+      ],
+    };
+
+    render(<ChannelMessageBubble message={message} onOpenSummary={vi.fn()} />);
+    const messageArticle = screen.getByRole('article', {
+      name: '频道消息：AgentHub 执行已暂停，等待人工确认。',
+    });
+
+    expect(within(messageArticle).getByText('等待人工确认')).toBeTruthy();
+    expect(within(messageArticle).getByText('AgentHub 执行已暂停，需要在 AgentHub 或对应治理流中完成人工确认。')).toBeTruthy();
+
+    const reviewLink = within(messageArticle).getByRole('link', { name: '打开Review in OntoCore' }) as HTMLAnchorElement;
+    expect(reviewLink.getAttribute('href')).toBe('https://ontocore.example.com/tasks/ontology-task-pr-123');
+    expect(reviewLink.getAttribute('target')).toBe('_blank');
+    expect(reviewLink.getAttribute('title')).toBe('打开 OntoCore 审阅本体变更任务。');
+
+    await userEvent.click(within(messageArticle).getByRole('button', { name: '人工确认' }));
+    expect(within(messageArticle).getByText('此动作需要在 AgentHub 或对应治理流中确认')).toBeTruthy();
+  });
 });

@@ -59,6 +59,7 @@ import {
   knowledgeCallbackSignatureHeader,
   knowledgeCallbackTimestampHeader,
 } from './knowledgeCallbackSecurity';
+import { createRawWebhookSignature } from './rawWebhookSecurity';
 import { buildEnvSecretResolver } from './secretResolver';
 import {
   SnapshotResourceRepository,
@@ -8878,6 +8879,327 @@ describe('cognitive os backend service', () => {
     expect(rejected.status).toBe(401);
     expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
     expect(accepted.status).toBe(200);
+  });
+
+  it('receives GitHub merge webhooks, verifies signatures, and triggers AgentHub executions', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:30:00.000Z');
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-github-trigger': snapshot,
+      },
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-github-trigger', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-123' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      githubWebhookSecret: 'github-secret',
+      now: () => '2026-06-18T09:30:00.000Z',
+      resourceRepository,
+      store,
+    });
+    const body = JSON.stringify({
+      channelId: 'channel-sales',
+      workspaceId: 'ws-github-trigger',
+      payload: {
+        action: 'closed',
+        pull_request: {
+          merged: true,
+          number: 123,
+          title: 'ROI evidence chain uplift',
+        },
+        repository: {
+          full_name: 'acme/signalhub',
+        },
+      },
+    });
+
+    const response = await service.handle(
+      new Request('http://localhost/api/webhooks/github', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-github-delivery': 'delivery-123',
+          'x-github-event': 'pull_request',
+          'x-hub-signature-256': createRawWebhookSignature({
+            body,
+            prefix: 'sha256=',
+            secret: 'github-secret',
+          }),
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      mode: string;
+      receipt: { status: string };
+      trigger: { certaintyLevel: string; sourceEvent: { type: string } };
+    }>(response);
+    const runs = await resourceRepository.list('ws-github-trigger', 'agent_runtime_runs');
+
+    expect(response.status).toBe(200);
+    expect(payload.mode).toBe('agenthub');
+    expect(payload.trigger).toMatchObject({
+      certaintyLevel: 'high',
+      sourceEvent: {
+        type: 'code_merged',
+      },
+    });
+    expect(requests).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          channelId: 'channel-sales',
+          input: expect.objectContaining({
+            certaintyLevel: 'high',
+            sourceEvent: expect.objectContaining({
+              sourceSystem: 'github',
+              type: 'code_merged',
+            }),
+          }),
+        }),
+        headers: expect.any(Headers),
+        url: 'https://agenthub.example.com/api/executions',
+      }),
+    ]);
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer agenthub-jwt');
+    expect(runs[0]).toMatchObject({
+      status: 'queued',
+      channelId: 'channel-sales',
+    });
+    expect(runs[0]?.inputRefs).toEqual(expect.arrayContaining(['agenthub-execution:exec-agenthub-123']));
+  });
+
+  it('receives AgentHub execution webhooks and routes completed output back into the channel', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:40:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-webhook': snapshot,
+      },
+      now: () => '2026-06-18T09:40:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-webhook', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        webhookSecret: 'agenthub-secret',
+      },
+      now: () => '2026-06-18T09:40:00.000Z',
+      resourceRepository,
+      store,
+    });
+    const body = JSON.stringify({
+      data: {
+        agentId: 'agent-roi',
+        channelId: 'channel-sales',
+        executionId: 'exec-agenthub-456',
+        orgId: 'ws-agenthub-webhook',
+        output: {
+          citations: ['github:pull_request:123'],
+          text: '请把 ROI 证据链补齐到预算审批文档，并补一条反证样本。',
+        },
+        status: 'completed',
+      },
+      event: 'execution.status_changed',
+      id: 'evt-agenthub-456',
+      timestamp: '2026-06-18T09:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      new Request('http://localhost/api/webhooks/agenthub', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agenthub-signature': createRawWebhookSignature({
+            body,
+            prefix: 'v1=',
+            secret: 'agenthub-secret',
+          }),
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      receipt: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      status: string;
+    }>(response);
+    const messages = await resourceRepository.list('ws-agenthub-webhook', 'channel_messages');
+    const runs = await resourceRepository.list('ws-agenthub-webhook', 'agent_runtime_runs');
+
+    expect(response.status).toBe(200);
+    expect(payload.status).toBe('completed');
+    expect(messages.find((message) => message.id === 'message-agenthub-evt-agenthub-456')).toMatchObject({
+      channelId: 'channel-sales',
+      content: expect.stringContaining('ROI 证据链'),
+    });
+    expect(runs.find((run) => run.id === 'agent-run-agenthub-exec-agenthub-456')).toMatchObject({
+      status: 'succeeded',
+      channelId: 'channel-sales',
+    });
+  });
+
+  it('receives AgentHub paused webhooks and exposes a human confirmation channel action', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:45:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-paused': snapshot,
+      },
+      now: () => '2026-06-18T09:45:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:45:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-paused', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        webhookSecret: 'agenthub-secret',
+      },
+      now: () => '2026-06-18T09:45:00.000Z',
+      resourceRepository,
+      store,
+    });
+    const body = JSON.stringify({
+      data: {
+        agentId: 'agent-roi',
+        channelId: 'channel-sales',
+        executionId: 'exec-agenthub-789',
+        orgId: 'ws-agenthub-paused',
+        output: {
+          citations: ['jira:issue:ROI-42'],
+          text: '需要销售负责人确认是否把 ROI 证据链写入预算审批文档。',
+        },
+        status: 'paused_for_human',
+      },
+      event: 'execution.status_changed',
+      id: 'evt-agenthub-paused',
+      timestamp: '2026-06-18T09:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      new Request('http://localhost/api/webhooks/agenthub', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agenthub-signature': createRawWebhookSignature({
+            body,
+            prefix: 'v1=',
+            secret: 'agenthub-secret',
+          }),
+        },
+        body,
+      }),
+    );
+    const messages = await resourceRepository.list('ws-agenthub-paused', 'channel_messages');
+    const runs = await resourceRepository.list('ws-agenthub-paused', 'agent_runtime_runs');
+
+    expect(response.status).toBe(200);
+    expect(messages.find((message) => message.id === 'message-agenthub-evt-agenthub-paused')).toMatchObject({
+      channelId: 'channel-sales',
+      content: expect.stringContaining('等待人工确认'),
+      workflowActions: [
+        {
+          description: 'AgentHub 执行已暂停，需要在 AgentHub 或对应治理流中完成人工确认。',
+          kind: 'human_input',
+          label: '人工确认',
+          statusLabel: '等待人工确认',
+          value: 'exec-agenthub-789',
+          variant: 'primary',
+        },
+      ],
+    });
+    expect(runs.find((run) => run.id === 'agent-run-agenthub-exec-agenthub-789')).toMatchObject({
+      approvalStatus: 'pending',
+      channelId: 'channel-sales',
+      status: 'blocked',
+    });
+  });
+
+  it('receives Jira webhooks and falls back to the local agent facade when AgentHub is not configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:50:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-trigger': snapshot,
+      },
+      now: () => '2026-06-18T09:50:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T09:50:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-jira-trigger', snapshot);
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        webhookSecret: 'jira-secret',
+      },
+      now: () => '2026-06-18T09:50:00.000Z',
+      resourceRepository,
+      store,
+    });
+    const body = JSON.stringify({
+      channelId: 'channel-sales',
+      workspaceId: 'ws-jira-trigger',
+      payload: {
+        issue: {
+          fields: {
+            issuetype: {
+              name: 'Story',
+            },
+            summary: '预算审批链路补齐 ROI 证据要求',
+          },
+          key: 'ROI-42',
+        },
+        webhookEvent: 'jira:issue_created',
+      },
+    });
+
+    const response = await service.handle(
+      new Request('http://localhost/api/webhooks/jira', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-jira-signature': createRawWebhookSignature({
+            body,
+            secret: 'jira-secret',
+          }),
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      createdMessages?: Array<{ channelId: string }>;
+      mode: string;
+    }>(response);
+    const runs = await resourceRepository.list('ws-jira-trigger', 'agent_runtime_runs');
+
+    expect(response.status).toBe(200);
+    expect(payload.mode).toBe('local_fallback');
+    expect(payload.createdMessages?.[0]).toMatchObject({
+      channelId: 'channel-sales',
+    });
+    expect(runs[0]).toMatchObject({
+      status: 'succeeded',
+      channelId: 'channel-sales',
+    });
+    expect(runs[0]?.inputRefs).toEqual(expect.arrayContaining(['certainty:medium', 'jira:issue:ROI-42']));
   });
 
   it('records Jira status polling runs as connector sync audit events', async () => {
@@ -19811,6 +20133,137 @@ describe('cognitive os backend service', () => {
       signalType: 'reuse_pattern',
       recommendedAction: 'observe',
     });
+  });
+
+  it('accepts ontologyChangeTaskCreated callback envelopes and fans out to Slack and Jira', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T10:10:00.000Z');
+    const slackRequests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const jiraRequests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-ontology-change': snapshot,
+      },
+      now: () => '2026-06-18T10:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-06-18T10:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-ontology-change', snapshot);
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://jira.example.com',
+        email: 'robot@example.com',
+        fetchFn: async (input, init) => {
+          jiraRequests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ id: '10000', key: 'ONTO-1' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        projectKey: 'ONTO',
+      },
+      now: () => '2026-06-18T10:10:00.000Z',
+      resourceRepository,
+      slackFanout: {
+        botToken: 'slack-token',
+        channelId: 'C123',
+        fetchFn: async (input, init) => {
+          slackRequests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ ok: true, ts: '1718705400.000100' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 200,
+          });
+        },
+      },
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-ontology-change/commands/knowledge-platform-callback', {
+        actor: 'Knowledge OS',
+        data: {
+          certaintyBasis: 'code_merged: PR#123',
+          channelId: 'channel-sales',
+          description: '上线后的需求和代码变更确认 ROI 证据链需要补充到预算审批概念。',
+          ontologyRefs: ['ontology:budget-approval', 'ontology:roi-proof'],
+          priority: 'high',
+          proposedChanges: [
+            {
+              conceptTitle: 'ROI 证据链',
+              operation: 'update_concept',
+              rationale: '把已上线的强确定性知识沉淀回本体。',
+            },
+          ],
+          reviewUrl: 'https://ontocore.example.com/tasks/ontology-task-pr-123',
+          sourceRefs: ['github:pull_request:123', 'jira:issue:ROI-42'],
+          taskId: 'ontology-task-pr-123',
+          title: '预算审批概念需要补充 ROI 证据链语义',
+        },
+        event: 'ontologyChangeTaskCreated',
+      }),
+    );
+    const payload = await readJson<{
+      fanout?: {
+        jira?: { ok?: boolean };
+        slack?: { ok?: boolean };
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const messages = await resourceRepository.list('ws-ontology-change', 'channel_messages');
+
+    expect(response.status).toBe(200);
+    expect(payload.fanout?.slack).toMatchObject({ ok: true });
+    expect(payload.fanout?.jira).toMatchObject({ ok: true });
+    expect(payload.snapshot.channelMessages[0]).toMatchObject({
+      channelId: 'channel-sales',
+      content: expect.stringContaining('Ontology Change Proposed'),
+      kind: 'ai_insight',
+    });
+    expect(messages.find((message) => message.id === 'message-knowledge-callback-callback-ontology-task-pr-123')).toMatchObject({
+      channelId: 'channel-sales',
+      workflowActions: [
+        {
+          description: '打开 OntoCore 审阅本体变更任务。',
+          href: 'https://ontocore.example.com/tasks/ontology-task-pr-123',
+          kind: 'external_link',
+          label: 'Review in OntoCore',
+          value: 'ontology-task-pr-123',
+          variant: 'primary',
+        },
+      ],
+    });
+    expect(slackRequests).toEqual([
+      expect.objectContaining({
+        body: {
+          channel: 'C123',
+          text: expect.stringContaining('Review in OntoCore'),
+        },
+        url: 'https://slack.com/api/chat.postMessage',
+      }),
+    ]);
+    expect(jiraRequests).toEqual([
+      expect.objectContaining({
+        body: {
+          fields: expect.objectContaining({
+            project: { key: 'ONTO' },
+            summary: '[OntoCore] 预算审批概念需要补充 ROI 证据链语义',
+          }),
+        },
+        url: 'https://jira.example.com/rest/api/3/issue',
+      }),
+    ]);
   });
 
   it('requires a valid knowledge platform callback signature when a shared secret is configured', async () => {

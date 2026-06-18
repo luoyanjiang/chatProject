@@ -17,9 +17,12 @@ import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from '.
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
 export interface CognitiveOsNodeServerOptions {
+  agentHubServiceJwt?: string;
+  agentHubUrl?: string;
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  githubWebhookSecret?: string;
   connectPostgresClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
   databaseUrl?: string;
   enterpriseAccess?: CognitiveOsBackendServiceOptions['enterpriseAccess'];
@@ -32,6 +35,7 @@ export interface CognitiveOsNodeServerOptions {
   jiraEmail?: string;
   jiraPersonalAccessToken?: string;
   jiraProjectKey?: string;
+  jiraWebhookSecret?: string;
   knowledgeCallbackSharedSecret?: string;
   knowledgeIntegrationBaseUrl?: string;
   knowledgeIntegrationUserId?: string;
@@ -44,6 +48,9 @@ export interface CognitiveOsNodeServerOptions {
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
   projectManagementCallbackSharedSecret?: string;
+  signalHubWebhookSecret?: string;
+  slackBotToken?: string;
+  slackChannelId?: string;
   now?: () => string;
   store?: WorkspaceStore;
   workerIntervalMs?: number;
@@ -203,9 +210,20 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     email: options.jiraEmail ?? process.env.JIRA_EMAIL,
     personalAccessToken: options.jiraPersonalAccessToken ?? process.env.JIRA_PERSONAL_ACCESS_TOKEN,
     projectKey: options.jiraProjectKey ?? process.env.JIRA_PROJECT_KEY,
+    webhookSecret: options.jiraWebhookSecret ?? process.env.JIRA_WEBHOOK_SECRET,
+  };
+  const agentHub = {
+    baseUrl: options.agentHubUrl ?? process.env.AGENTHUB_URL,
+    serviceJwt: options.agentHubServiceJwt ?? process.env.AGENTHUB_SERVICE_JWT,
+    webhookSecret: options.signalHubWebhookSecret ?? process.env.SIGNALHUB_WEBHOOK_SECRET,
+  };
+  const slackFanout = {
+    botToken: options.slackBotToken ?? process.env.SLACK_BOT_TOKEN,
+    channelId: options.slackChannelId ?? process.env.SLACK_CHANNEL_ID,
   };
   const knowledgeCallbackSharedSecret =
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
+  const githubWebhookSecret = options.githubWebhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET;
   const knowledgeIntegrationBaseUrl =
     options.knowledgeIntegrationBaseUrl ??
     process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL ??
@@ -267,15 +285,18 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
           })
         : undefined);
   const service = createCognitiveOsBackendService({
+    agentHub,
     store,
     genericConnector,
     enterpriseAccess,
+    githubWebhookSecret,
     jiraConnector,
     knowledgeCallbackSharedSecret,
     knowledgeIntegration,
     openAiDocumentAgent,
     planeConnector,
     projectManagementCallbackSharedSecret,
+    slackFanout,
     now,
     resourceRepository,
   });

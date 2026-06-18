@@ -200,6 +200,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
       {
         group: 'agent-runtime',
         endpoints: [
+          { method: 'POST', path: '/api/webhooks/agenthub', summary: 'Receive AgentHub execution status and evolution webhooks with HMAC verification and idempotent channel routing.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-runtime/run', summary: 'Run a deterministic agent runtime task.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-chatgpt/document-draft', summary: 'Generate channel document content through the ChatGPT document role agent proxy.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_model_providers', summary: 'List AI model provider catalog rows.' },
@@ -232,6 +233,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         endpoints: [
           { method: 'POST', path: '/api/connectors/plane/validate', summary: 'Validate Plane live connector configuration.' },
           { method: 'POST', path: '/api/connectors/jira/validate', summary: 'Validate Jira Cloud or Data Center connector configuration.' },
+          { method: 'POST', path: '/api/webhooks/github', summary: 'Receive strong-certainty GitHub events and trigger AgentHub or the local agent facade on the routed SignalHub channel.' },
+          { method: 'POST', path: '/api/webhooks/jira', summary: 'Receive strong-certainty Jira events and trigger AgentHub or the local agent facade on the routed SignalHub channel.' },
           { method: 'POST', path: '/api/connectors/generic/projects', summary: 'Submit a direct generic project handoff and return a request-identity-stamped receipt.' },
           { method: 'POST', path: '/api/connectors/plane/projects', summary: 'Submit a direct Plane project handoff and return a request-identity-stamped receipt.' },
           { method: 'POST', path: '/api/connectors/jira/projects', summary: 'Create Jira Epic and child issue hierarchy with a request-identity-stamped receipt.' },

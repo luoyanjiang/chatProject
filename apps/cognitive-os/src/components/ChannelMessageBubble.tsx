@@ -6,7 +6,9 @@ import {
 } from 'react';
 import {
   Bookmark,
+  CirclePause,
   Clock3,
+  ExternalLink,
   MessageSquareText,
   MoreHorizontal,
   SmilePlus,
@@ -22,7 +24,7 @@ import {
   sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
-import type { ChannelMember, ChannelMessage } from '../domain/types';
+import type { ChannelMember, ChannelMessage, ChannelWorkflowStepButton } from '../domain/types';
 
 const channelMessageReactionOptions = [
   { aliases: ['like', 'thumbs up'], category: '常用', emoji: '👍', key: 'like', label: '赞' },
@@ -91,6 +93,23 @@ function renderChannelMessageContent(content: string, mentionedMembers: ChannelM
     );
   });
 }
+
+const getWorkflowActionHref = (action: ChannelWorkflowStepButton) => {
+  const candidate = (action.href ?? (action.kind === 'external_link' ? action.value : '')).trim();
+
+  if (!candidate) {
+    return undefined;
+  }
+
+  return /^https?:\/\//i.test(candidate) || candidate.startsWith('/') ? candidate : undefined;
+};
+
+const getWorkflowActionClassName = (action: ChannelWorkflowStepButton) =>
+  [
+    'message-workflow-action',
+    `message-workflow-action-${action.kind ?? 'workflow_action'}`,
+    `message-workflow-action-${action.variant ?? 'secondary'}`,
+  ].join(' ');
 
 export function ChannelMessageBubble({
   isLinkCopied = false,
@@ -204,6 +223,8 @@ export function ChannelMessageBubble({
       count: reaction.userIds.length,
     }));
   const canSaveEdit = editDraftText.trim().length > 0 && normalizedEditDraft !== normalizedMessageContent;
+  const workflowActions = message.workflowActions ?? [];
+  const humanWorkflowAction = workflowActions.find((action) => action.kind === 'human_input');
   const hasThread = typeof threadFollowerCount === 'number';
   const hasSecondaryActions =
     Boolean(onCopyLink) ||
@@ -809,13 +830,59 @@ export function ChannelMessageBubble({
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
         )}
-        {message.workflowActions && message.workflowActions.length > 0 && (
+        {workflowActions.length > 0 && (
           <div className="message-workflow-actions" role="group" aria-label="工作流消息动作">
-            {message.workflowActions.map((action) => (
-              <button key={`${action.label}-${action.value}`} type="button">
-                {action.label}
-              </button>
-            ))}
+            {humanWorkflowAction && (
+              <div className="message-workflow-hitl-status" role="status">
+                <CirclePause aria-hidden="true" size={14} />
+                <span>
+                  <strong>{humanWorkflowAction.statusLabel ?? '等待人工确认'}</strong>
+                  <small>{humanWorkflowAction.description ?? '这个 AgentHub 执行需要人工确认后继续。'}</small>
+                </span>
+              </div>
+            )}
+            <div className="message-workflow-action-list">
+              {workflowActions.map((action) => {
+                const href = getWorkflowActionHref(action);
+                const title = action.description ?? (href ? `打开：${action.label}` : action.label);
+
+                if (href) {
+                  return (
+                    <a
+                      aria-label={`打开${action.label}`}
+                      className={getWorkflowActionClassName(action)}
+                      href={href}
+                      key={`${action.label}-${action.value}`}
+                      rel="noreferrer"
+                      target={href.startsWith('/') ? undefined : '_blank'}
+                      title={title}
+                    >
+                      <span>{action.label}</span>
+                      <ExternalLink aria-hidden="true" size={13} />
+                    </a>
+                  );
+                }
+
+                return (
+                  <button
+                    aria-label={action.label}
+                    className={getWorkflowActionClassName(action)}
+                    key={`${action.label}-${action.value}`}
+                    onClick={() =>
+                      setSlackToolbarStatus(
+                        action.kind === 'human_input'
+                          ? '此动作需要在 AgentHub 或对应治理流中确认'
+                          : `已选择动作：${action.label}`,
+                      )
+                    }
+                    title={title}
+                    type="button"
+                  >
+                    <span>{action.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
         {message.attachments && message.attachments.length > 0 && (

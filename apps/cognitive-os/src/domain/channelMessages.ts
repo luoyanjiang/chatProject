@@ -121,8 +121,13 @@ export function createBackendChannelMessage({
   const normalizedSourceRefs = uniqueStrings(sourceRefs?.map((ref) => ref.trim()) ?? []);
   const normalizedWorkflowActions = (workflowActions ?? [])
     .map((action) => ({
+      ...(action.description?.trim() ? { description: action.description.trim() } : {}),
+      ...(action.href?.trim() ? { href: action.href.trim() } : {}),
+      ...(action.kind ? { kind: action.kind } : {}),
       label: action.label.trim(),
+      ...(action.statusLabel?.trim() ? { statusLabel: action.statusLabel.trim() } : {}),
       value: action.value.trim(),
+      ...(action.variant ? { variant: action.variant } : {}),
     }))
     .filter((action) => action.label && action.value);
   const auditMetadata = {
