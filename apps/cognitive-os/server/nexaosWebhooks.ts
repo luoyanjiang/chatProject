@@ -21,6 +21,7 @@ export interface NexaosWebhookConfig {
   ontocoreCallbackSecret?: string;
   slackBotToken?: string;
   slackDefaultChannel?: string;
+  slackWebhookUrl?: string;
   agentHubWebhookSecret?: string;
   agentHubApiUrl?: string;
   agentHubServiceJwt?: string;
@@ -187,23 +188,28 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
     }
   }
 
-  let payload: Record<string, unknown>;
+  let body: Record<string, unknown>;
   try {
-    payload = JSON.parse(rawBody) as Record<string, unknown>;
+    body = JSON.parse(rawBody) as Record<string, unknown>;
   } catch {
     return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
   }
 
-  const event = payload.event as string | undefined;
+  // NOTE: AgentHub's `id` field is content-derived (SHA256 prefix), not randomUUID.
+  // Temporal retries will re-deliver the same `id`. Dedup by `id` before processing.
+  // TODO: persist seen `id`s in Redis/DB for production dedup. Currently accepts duplicates.
+  const eventId = body.id
+
+  const event = body.event as string | undefined;
 
   if (event === 'execution.status_changed') {
-    const data = payload.data as
+    const data = body.data as
       | {
           executionId?: string;
           agentId?: string;
           orgId?: string;
           channelId?: string;
-          status?: 'completed' | 'failed' | 'paused_for_human';
+          status?: 'completed' | 'failed' | 'paused_for_human' | 'cancelled';
           output?: { text?: string; citations?: Array<{ title: string; url?: string }> };
         }
       | undefined;
@@ -241,11 +247,21 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
       await createJiraIssue(config, { summary, description });
     }
 
+    // cancelled: brief Slack notification, no Jira ticket
+    if (status === 'cancelled') {
+      if (config.slackWebhookUrl) {
+        await postSlackMessage({ ...config }, {
+          text: `🚫 Agent execution cancelled: ${executionId}`,
+        })
+      }
+      return new Response(JSON.stringify({ received: true }), { status: 200 })
+    }
+
     return jsonResponse({ received: true });
   }
 
   if (event === 'evolution.signal') {
-    const data = payload.data as
+    const data = body.data as
       | {
           signalId?: string;
           channelId?: string;
@@ -352,6 +368,7 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
   const description = data?.description ?? '';
   const reviewUrl = data?.reviewUrl ?? '';
   const channelId = data?.channelId;
+  const priority = data?.priority;
 
   // Slack fan-out: post review notification to the originating channel
   if (config.slackBotToken) {
