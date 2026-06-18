@@ -1,11 +1,14 @@
 /**
  * NexaOS Webhook Router.
  *
- * Intercepts three incoming webhook paths before the main CognitiveOs service handler:
+ * Intercepts four incoming webhook paths before the main CognitiveOs service handler:
  *
- *   POST /api/webhooks/nexaos/github    GitHub PR merged -> certaintyLevel=high, code_merged
- *   POST /api/webhooks/nexaos/jira      Jira issue released -> certaintyLevel=high, requirement_released
- *   POST /api/webhooks/nexaos/ontocore  OntoCore ontologyChangeTaskCreated -> Slack + Jira fan-out
+ *   POST /api/webhooks/github    GitHub PR merged -> certaintyLevel=high, code_merged
+ *   POST /api/webhooks/jira      Jira issue released -> certaintyLevel=high, requirement_released
+ *   POST /api/webhooks/agenthub  AgentHub execution callback (execution.status_changed, evolution.signal)
+ *
+ * NOTE: The OntoCore callback at POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+ * is handled by the existing backendService.ts / knowledgePlatformCallbackService.ts — NOT here.
  *
  * Returns null for any other path (caller falls through to the main service).
  */
@@ -18,6 +21,8 @@ export interface NexaosWebhookConfig {
   slackDefaultChannel?: string;
   agentHubWebhookSecret?: string;
   agentHubApiUrl?: string;
+  agentHubServiceJwt?: string;
+  agentHubAgentId?: string;
   jiraConnector?: {
     baseUrl?: string;
     email?: string;
@@ -39,15 +44,22 @@ export async function handleNexaosWebhookRequest(
 ): Promise<Response | null> {
   const { pathname } = new URL(request.url);
 
-  if (pathname === '/api/webhooks/nexaos/github' && request.method === 'POST') {
+  // M-1: Canonical path is /api/webhooks/github (not /api/webhooks/nexaos/github)
+  if (pathname === '/api/webhooks/github' && request.method === 'POST') {
     return handleGithubWebhook(request, config);
   }
-  if (pathname === '/api/webhooks/nexaos/jira' && request.method === 'POST') {
+  // M-2: Canonical path is /api/webhooks/jira (not /api/webhooks/nexaos/jira)
+  if (pathname === '/api/webhooks/jira' && request.method === 'POST') {
     return handleJiraWebhook(request, config);
   }
-  if (pathname === '/api/webhooks/nexaos/ontocore' && request.method === 'POST') {
-    return handleOntocoreCallback(request, config);
+  // AgentHub → SignalHub callback (execution.status_changed, evolution.signal)
+  // M-4: HMAC verification uses rawBody only (no timestamp component)
+  if (pathname === '/api/webhooks/agenthub' && request.method === 'POST') {
+    return handleAgentHubWebhook(request, config);
   }
+  // NOTE: /api/webhooks/nexaos/ontocore has been removed — the OntoCore callback
+  // is already handled at /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+  // by backendService.ts / knowledgePlatformCallbackService.ts.
 
   return null;
 }
@@ -153,17 +165,16 @@ async function handleJiraWebhook(request: Request, config: NexaosWebhookConfig):
   return jsonResponse({ ok: true, event: 'requirement_released', certaintyLevel: 'high' });
 }
 
-// ---- OntoCore ontologyChangeTaskCreated fan-out --------------------------------
+// ---- AgentHub webhook receiver (execution.status_changed, evolution.signal) --
+// M-4: HMAC verification uses rawBody only — no timestamp component.
 
-async function handleOntocoreCallback(request: Request, config: NexaosWebhookConfig): Promise<Response> {
+async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConfig): Promise<Response> {
   const rawBody = await request.text();
-  const signatureHeader = request.headers.get('x-cognitive-os-signature');
-  const timestamp = request.headers.get('x-cognitive-os-timestamp') ?? '';
 
-  if (config.ontocoreCallbackSecret?.trim()) {
-    const result = verifyCognitiveOsSignature(rawBody, signatureHeader, timestamp, config.ontocoreCallbackSecret);
-    if (!result.ok) {
-      return jsonResponse({ ok: false, error: result.errorCode }, 401);
+  if (config.agentHubWebhookSecret) {
+    const signatureHeader = request.headers.get('x-agenthub-signature') ?? '';
+    if (!verifyAgentHubSignature(rawBody, signatureHeader, config.agentHubWebhookSecret)) {
+      return jsonResponse({ ok: false, error: 'SIGNATURE_INVALID' }, 401);
     }
   }
 
@@ -175,53 +186,43 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
   }
 
   const event = payload.event as string | undefined;
-  if (event !== 'ontologyChangeTaskCreated') {
-    return jsonResponse({ ok: true, skipped: true, reason: `event=${event ?? 'unknown'} not handled` });
+
+  if (event === 'execution.status_changed') {
+    // Route execution output back to the originating channel
+    // (full routing logic lives in channelReplyService; stub acknowledgement here)
+    return jsonResponse({ received: true });
   }
 
-  const taskId = payload.taskId as string | undefined;
-  const title = payload.title as string | undefined;
-  const reviewUrl = payload.reviewUrl as string | undefined;
-  const certaintyBasis = payload.certaintyBasis as string | undefined;
+  if (event === 'evolution.signal') {
+    // Surface insights to workspace channel or admin dashboard
+    // (full surfacing logic lives in evolutionSignalService; stub acknowledgement here)
+    return jsonResponse({ received: true });
+  }
 
-  const fanOutResults = await Promise.allSettled([
-    postSlackMessage(config, {
-      text: `*Ontology Change Review Required*\n*Task:* ${title ?? taskId ?? 'unknown'}\n*Basis:* ${certaintyBasis ?? 'n/a'}\n*Review:* ${reviewUrl ?? '(no URL)'}`,
-    }),
-    createJiraIssue(config, {
-      summary: `[OntoCore] ${title ?? 'Ontology change review required'}`,
-      description: `Task ID: ${taskId ?? 'n/a'}\nCertainty basis: ${certaintyBasis ?? 'n/a'}\nReview URL: ${reviewUrl ?? 'n/a'}`,
-    }),
-  ]);
-
-  const results = fanOutResults.map((r, i) => ({
-    target: i === 0 ? 'slack' : 'jira',
-    status: r.status,
-    ...(r.status === 'rejected' ? { reason: String(r.reason) } : {}),
-  }));
-
-  return jsonResponse({ ok: true, event: 'ontologyChangeTaskCreated', fanOut: results });
+  // Unknown event — acknowledge to prevent AgentHub retry storms
+  return jsonResponse({ received: true, skipped: true, reason: `event=${event ?? 'unknown'} not handled` });
 }
 
-function verifyCognitiveOsSignature(
-  body: string,
-  signatureHeader: string | null,
-  timestamp: string,
-  secret: string,
-): { ok: boolean; errorCode?: string } {
-  if (!signatureHeader || !timestamp) {
-    return { ok: false, errorCode: 'SIGNATURE_MISSING' };
-  }
+/**
+ * Verify AgentHub → SignalHub webhook signature.
+ *
+ * Contract (CONTRACT-SIGNALHUB.md §2.1):
+ *   Header: x-agenthub-signature: v1=<HMAC_SHA256(secret, rawBody)>
+ *   HMAC input: rawBody only — no timestamp, no "${ts}.${body}" pattern.
+ */
+function verifyAgentHubSignature(rawBody: string, signatureHeader: string, secret: string): boolean {
+  if (!signatureHeader) return false;
+  // Accept "v1=<hex>" format
   const normalized = (signatureHeader.split(',').find((p) => p.trim().startsWith('v1=')) ?? signatureHeader)
     .trim()
     .replace(/^v1=/, '');
-  const expected = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+  const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
   const expectedBuf = Buffer.from(expected, 'hex');
   const actualBuf = Buffer.from(normalized, 'hex');
   if (expectedBuf.length === 0 || expectedBuf.length !== actualBuf.length) {
-    return { ok: false, errorCode: 'SIGNATURE_INVALID' };
+    return false;
   }
-  return timingSafeEqual(expectedBuf, actualBuf) ? { ok: true } : { ok: false, errorCode: 'SIGNATURE_INVALID' };
+  return timingSafeEqual(expectedBuf, actualBuf);
 }
 
 // ---- Fan-out helpers ----------------------------------------------------------
@@ -270,21 +271,51 @@ async function createJiraIssue(
   if (!res.ok) throw new Error(`Jira create issue error: ${res.status}`);
 }
 
+/**
+ * Forward a strong-certainty signal to AgentHub by triggering an execution.
+ *
+ * M-3: Correct outbound call is POST {AGENTHUB_URL}/api/executions with
+ * Authorization: Bearer <AGENTHUB_SERVICE_JWT>.
+ *
+ * Previously this incorrectly called POST {agentHubApiUrl}/api/webhooks/signalhub
+ * (wrong direction — that would be SignalHub calling a webhook on itself).
+ */
 async function forwardToAgentHub(
   config: NexaosWebhookConfig,
   signal: { certaintyLevel: string; sourceEvent: Record<string, unknown> },
 ): Promise<void> {
   if (!config.agentHubApiUrl) return;
   const fetchFn = config.fetchFn ?? fetch;
-  const body = JSON.stringify(signal);
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (config.agentHubWebhookSecret) {
-    const ts = new Date().toISOString();
-    const sig = createHmac('sha256', config.agentHubWebhookSecret).update(`${ts}.${body}`).digest('hex');
-    headers['x-agenthub-signature'] = `v1=${sig}`;
-    headers['x-agenthub-timestamp'] = ts;
+
+  const { sourceEvent } = signal;
+  const channelId = (sourceEvent.sourceId as string | undefined) ?? 'default';
+
+  const body = JSON.stringify({
+    agentId: config.agentHubAgentId,
+    channelId,
+    input: {
+      message: (sourceEvent.summary as string | undefined) ?? 'Incoming external event',
+      certaintyLevel: signal.certaintyLevel,
+      sourceEvent: {
+        type: sourceEvent.type,
+        sourceSystem: sourceEvent.sourceSystem,
+        sourceId: sourceEvent.sourceId,
+        summary: sourceEvent.summary,
+      },
+    },
+  });
+
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+  };
+
+  // Auth: Bearer JWT for SignalHub → AgentHub service-to-service calls
+  const serviceJwt = config.agentHubServiceJwt ?? process.env['AGENTHUB_SERVICE_JWT'];
+  if (serviceJwt) {
+    headers['authorization'] = `Bearer ${serviceJwt}`;
   }
-  await fetchFn(`${config.agentHubApiUrl}/api/webhooks/signalhub`, {
+
+  await fetchFn(`${config.agentHubApiUrl}/api/executions`, {
     method: 'POST',
     headers,
     body,
