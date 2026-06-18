@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -12,6 +12,23 @@ const jsonResponse = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
     status,
   });
+
+async function openChannelOverviewRail() {
+  const existingRail = screen.queryByRole('complementary', { name: '频道上下文' });
+  if (existingRail) {
+    await userEvent.click(within(existingRail).getByRole('button', { name: '概览' }));
+    return existingRail;
+  }
+
+  const toggleButtons = await screen.findAllByRole('button', { name: /打开频道侧栏|收起频道侧栏/ });
+  const openButton =
+    toggleButtons.find((button) => button.getAttribute('aria-label')?.includes('打开')) ?? toggleButtons[0];
+  await userEvent.click(openButton);
+
+  const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+  await userEvent.click(within(rightRail).getByRole('button', { name: '概览' }));
+  return rightRail;
+}
 
 describe('App backend Daily Diff generation', () => {
   beforeEach(() => {
@@ -88,7 +105,8 @@ describe('App backend Daily Diff generation', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /生成 Daily Diff/ }));
+    const rightRail = await openChannelOverviewRail();
+    await userEvent.click(await within(rightRail).findByRole('button', { name: /生成 Daily Diff/ }));
 
     await waitFor(() => {
       expect(
@@ -104,6 +122,6 @@ describe('App backend Daily Diff generation', () => {
     ).toMatchObject({
       actorId: 'member-sales-owner',
     });
-    expect(await screen.findByText('中型客户转化讨论判断更新')).toBeTruthy();
+    expect(await within(rightRail).findByText('中型客户转化讨论判断更新')).toBeTruthy();
   });
 });

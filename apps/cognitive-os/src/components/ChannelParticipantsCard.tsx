@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bot,
   ChevronDown,
   ChevronRight,
   Copy,
   MessageCircle,
+  MoreHorizontal,
   Phone,
   RotateCcw,
   Search,
@@ -105,6 +106,7 @@ export function ChannelParticipantsCard({
   const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
   const [slackProfileMemberId, setSlackProfileMemberId] = useState<string | undefined>();
   const [slackProfileStatus, setSlackProfileStatus] = useState('');
+  const [memberActionMenuMemberId, setMemberActionMenuMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const memberRosterSummary = summarizeChannelMemberRoster(participants);
@@ -113,6 +115,24 @@ export function ChannelParticipantsCard({
   const pendingExternalGuestCount = participants.filter(
     (member) => member.externalOrgRef && member.invitationStatus === 'pending',
   ).length;
+
+  useEffect(() => {
+    if (!memberActionMenuMemberId || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.member-action-menu-shell')) {
+        return;
+      }
+
+      setMemberActionMenuMemberId(undefined);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [memberActionMenuMemberId]);
 
   const handleMemberAction = async (
     memberId: string,
@@ -149,6 +169,7 @@ export function ChannelParticipantsCard({
     setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setAiRoleEditorMemberId(undefined);
     setSlackProfileMemberId(undefined);
+    setMemberActionMenuMemberId(undefined);
     setRoleDraft(member.role);
     setMemberActionError(undefined);
   };
@@ -158,6 +179,7 @@ export function ChannelParticipantsCard({
     setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setRoleEditorMemberId(undefined);
     setSlackProfileMemberId(undefined);
+    setMemberActionMenuMemberId(undefined);
     setAiRoleDraft(member.role);
     setAiModeDraft(member.aiMode ?? channelAiMode);
     setMemberActionError(undefined);
@@ -168,6 +190,7 @@ export function ChannelParticipantsCard({
     setSlackProfileMemberId((current) => (current === member.id ? undefined : member.id));
     setRoleEditorMemberId(undefined);
     setAiRoleEditorMemberId(undefined);
+    setMemberActionMenuMemberId(undefined);
     setMemberActionError(undefined);
     setSlackProfileStatus('');
   };
@@ -228,6 +251,7 @@ export function ChannelParticipantsCard({
       setRoleEditorMemberId(undefined);
       setAiRoleEditorMemberId(undefined);
       setSlackProfileMemberId(undefined);
+      setMemberActionMenuMemberId(undefined);
       setMemberActionError(undefined);
       setSlackProfileStatus('');
     }
@@ -364,41 +388,64 @@ export function ChannelParticipantsCard({
                       <ShieldCheck size={13} aria-hidden="true" />
                       权限
                     </button>
-                    {roleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
-                      <button
-                        className="member-control-button"
-                        disabled={Boolean(memberActionTargetId)}
-                        onClick={() => openRoleEditor(member)}
-                        title="调整频道角色"
-                        type="button"
-                      >
-                        <ShieldCheck size={13} aria-hidden="true" />
-                        角色
-                      </button>
-                    ) : null}
-                    {aiRoleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
-                      <button
-                        className="member-control-button"
-                        disabled={Boolean(memberActionTargetId)}
-                        onClick={() => openAiRoleEditor(member)}
-                        title="调整 AI 角色和参与模式"
-                        type="button"
-                      >
-                        <Bot size={13} aria-hidden="true" />
-                        AI 设置
-                      </button>
-                    ) : null}
-                    {canShowActiveMemberControls(member) ? (
-                      <button
-                        className="member-control-button danger"
-                        disabled={Boolean(memberActionTargetId)}
-                        onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
-                        title="移出频道"
-                        type="button"
-                      >
-                        <X size={13} aria-hidden="true" />
-                        移出
-                      </button>
+                    {roleEditorModel.canEdit || aiRoleEditorModel.canEdit || canShowActiveMemberControls(member) ? (
+                      <div className="member-action-menu-shell">
+                        <button
+                          aria-label="更多成员操作"
+                          aria-expanded={memberActionMenuMemberId === member.id}
+                          aria-haspopup="menu"
+                          className="member-control-button"
+                          onClick={() =>
+                            setMemberActionMenuMemberId((current) => (current === member.id ? undefined : member.id))
+                          }
+                          title="更多成员操作"
+                          type="button"
+                        >
+                          <MoreHorizontal size={13} aria-hidden="true" />
+                          更多
+                        </button>
+                        {memberActionMenuMemberId === member.id ? (
+                          <div className="member-action-menu" role="menu" aria-label={`${member.name} 更多成员操作`}>
+                            {roleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
+                              <button
+                                disabled={Boolean(memberActionTargetId)}
+                                onClick={() => openRoleEditor(member)}
+                                role="menuitem"
+                                type="button"
+                              >
+                                <ShieldCheck size={13} aria-hidden="true" />
+                                角色
+                              </button>
+                            ) : null}
+                            {aiRoleEditorModel.canEdit && canShowActiveMemberControls(member) ? (
+                              <button
+                                disabled={Boolean(memberActionTargetId)}
+                                onClick={() => openAiRoleEditor(member)}
+                                role="menuitem"
+                                type="button"
+                              >
+                                <Bot size={13} aria-hidden="true" />
+                                AI 设置
+                              </button>
+                            ) : null}
+                            {canShowActiveMemberControls(member) ? (
+                              <button
+                                className="danger"
+                                disabled={Boolean(memberActionTargetId)}
+                                onClick={() => {
+                                  setMemberActionMenuMemberId(undefined);
+                                  void handleMemberAction(member.id, () => onRemoveMember(member.id));
+                                }}
+                                role="menuitem"
+                                type="button"
+                              >
+                                <X size={13} aria-hidden="true" />
+                                移出频道
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                   {slackProfileMemberId === member.id && (

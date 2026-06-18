@@ -51,6 +51,7 @@ describe('ChannelCanvasAgentChatPanel', () => {
     const outputCard = screen.getByRole('article', { name: 'Agent 输出：产品经理 Agent 产出' });
     expect(within(outputCard).getByText('产品经理 Agent')).toBeTruthy();
     expect(within(outputCard).getByText('已写入文档：从产品经理视角补齐预算委员会复述材料。')).toBeTruthy();
+    await userEvent.click(within(outputCard).getByRole('button', { name: '查看 Agent 上下文与来源' }));
     expect(within(outputCard).getByText('文档：Idea 验证文档')).toBeTruthy();
     expect(within(outputCard).getByText('canvas-block:canvas-block-agent-output-1')).toBeTruthy();
     expect(within(outputCard).getByText('已人工确认')).toBeTruthy();

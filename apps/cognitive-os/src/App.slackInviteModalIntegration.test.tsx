@@ -49,6 +49,7 @@ describe('App Slack invite modal integration', () => {
     await userEvent.click(within(inviteDialog).getByRole('button', { name: /发送邀请/ }));
 
     expect(screen.queryByRole('dialog', { name: '邀请成员' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /打开频道侧栏|收起频道侧栏/ }));
     const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
     await userEvent.click(within(rightRail).getByRole('button', { name: '成员' }));
     const participantPanel = (await screen.findByRole('heading', { name: '参与人' })).closest('section');

@@ -1,6 +1,7 @@
 import type { AuditExportFilters } from '../components/settingsModel';
 import { filterAuditEventsForExport } from '../components/settingsModel';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
+import { trimTrailingSlash } from '../domain/backendApiPaths';
 import type { AuditEvent } from '../domain/types';
 
 interface CreateAuditExportActionsOptions {
@@ -16,10 +17,10 @@ export function createAuditExportActions({
 }: CreateAuditExportActionsOptions) {
   const handleAuditExport = (filters: AuditExportFilters = {}) => {
     if (apiMode.mode === 'backend') {
+      const backendBaseUrl = trimTrailingSlash(apiMode.backendBaseUrl);
       const endpoint = new URL(
-        `${apiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
-          apiMode.workspaceId,
-        )}/audit/export`,
+        `/api/workspaces/${encodeURIComponent(apiMode.workspaceId)}/audit/export`,
+        `${backendBaseUrl || window.location.origin}/`,
       );
 
       if (filters.actor?.trim()) {

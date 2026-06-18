@@ -113,12 +113,14 @@ export function ChannelDiscussionGroupCards({
           <h3>本频道讨论群</h3>
           <span>{groups.length}</span>
           <button
-            className="ghost-action compact-action discussion-group-inline-action"
+            aria-label="新建讨论群"
+            className="discussion-group-inline-action"
             onClick={() => setIsCreateModalOpen(true)}
+            title="新建讨论群"
             type="button"
           >
             <Plus size={13} aria-hidden="true" />
-            新建讨论群
+            <span className="sr-only">新建讨论群</span>
           </button>
         </div>
         <div className="discussion-group-list">
@@ -143,32 +145,37 @@ export function ChannelDiscussionGroupCards({
           <h3>讨论群 AI 协作</h3>
           <span>{aiRoleKeys.length + 1}</span>
           <button
-            className="ghost-action compact-action discussion-group-inline-action"
+            aria-label="拉入角色 AI"
+            className="discussion-group-inline-action"
             onClick={() => setIsInviteModalOpen(true)}
+            title="拉入角色 AI"
             type="button"
           >
             <UserPlus size={13} aria-hidden="true" />
-            拉入角色 AI
+            <span className="sr-only">拉入角色 AI</span>
           </button>
         </div>
-        <div className="discussion-group-ai-current">
-          <span>当前讨论群</span>
-          <strong>{activeGroup?.label ?? '默认讨论群'}</strong>
-        </div>
-        <div className="discussion-group-ai-list" aria-label="讨论群内 AI">
-          <span className="discussion-group-ai-chip default-ai">
-            <Bot size={13} aria-hidden="true" />
-            通用 AI
-          </span>
-          {aiRoleKeys.map((roleKey) => {
-            const profile = channelCanvasRoleAgentProfiles[roleKey];
-            return (
-              <span className="discussion-group-ai-chip" key={roleKey}>
-                <Bot size={13} aria-hidden="true" />
-                {profile.label}
-              </span>
-            );
-          })}
+        <div className="discussion-group-ai-summary">
+          <div className="discussion-group-ai-current">
+            <span>当前讨论群</span>
+            <strong>{activeGroup?.label ?? '默认讨论群'}</strong>
+          </div>
+          <div className="discussion-group-ai-list" aria-label="讨论群内 AI">
+            <span className="discussion-group-ai-inline-label">已加入 AI</span>
+            <span className="discussion-group-ai-chip default-ai">
+              <Bot size={13} aria-hidden="true" />
+              通用 AI
+            </span>
+            {aiRoleKeys.map((roleKey) => {
+              const profile = channelCanvasRoleAgentProfiles[roleKey];
+              return (
+                <span className="discussion-group-ai-chip" key={roleKey}>
+                  <Bot size={13} aria-hidden="true" />
+                  {profile.label}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </section>
       <section className="channel-card discussion-group-conversation-card" aria-label="讨论群消息">

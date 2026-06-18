@@ -1,4 +1,5 @@
-import { ArrowUpDown, ChevronDown, Gauge, Plus, Search, X } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpDown, ChevronDown, ExternalLink, Gauge, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
 
 import type { ChannelList } from '../domain/types';
 import { Badge } from './commonUi';
@@ -39,6 +40,7 @@ export function ChannelListHeaderToolbar({
   filterableFields,
   isListLibraryOpen,
   isListFilterOpen,
+  isListDirectoryOpen,
   isListSearchOpen,
   isListSortOpen,
   isListViewMenuOpen,
@@ -58,13 +60,16 @@ export function ChannelListHeaderToolbar({
   onClearSort,
   onCloseList,
   onCreateList,
+  onOpenListInNewPage,
   onOpenList,
+  onReorderOpenLists,
   onSelectList,
   onSelectListViewFilter,
   onSearchQueryChange,
   onSetFieldFilter,
   onToggleListLibrary,
   onToggleListFilter,
+  onToggleListDirectory,
   onToggleListSearch,
   onToggleListSort,
   onToggleListViewMenu,
@@ -85,6 +90,7 @@ export function ChannelListHeaderToolbar({
   filterableFields: ChannelList['fields'];
   isListLibraryOpen: boolean;
   isListFilterOpen: boolean;
+  isListDirectoryOpen: boolean;
   isListSearchOpen: boolean;
   isListSortOpen: boolean;
   isListViewMenuOpen: boolean;
@@ -104,18 +110,24 @@ export function ChannelListHeaderToolbar({
   onClearSort: () => void;
   onCloseList: (listId: string) => void;
   onCreateList: () => void;
+  onOpenListInNewPage: (listId: string) => void;
   onOpenList: (listId: string) => void;
+  onReorderOpenLists: (sourceListId: string, targetListId: string) => void;
   onSelectList: (listId: string) => void;
   onSelectListViewFilter: (filter: ChannelListViewFilter) => void;
   onSearchQueryChange: (query: string) => void;
   onSetFieldFilter: (fieldId: string, value: string) => void;
   onToggleListLibrary: () => void;
   onToggleListFilter: () => void;
+  onToggleListDirectory: () => void;
   onToggleListSearch: () => void;
   onToggleListSort: () => void;
   onToggleListViewMenu: () => void;
   onUpdateTitle: (title: string) => void;
 }) {
+  const [draggedListId, setDraggedListId] = useState<string | null>(null);
+  const [dropTargetListId, setDropTargetListId] = useState<string | null>(null);
+
   return (
     <>
       <div className="slack-list-title-header">
@@ -142,42 +154,97 @@ export function ChannelListHeaderToolbar({
       </div>
 
       <div className="slack-list-tabs-row">
-        <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
-          {openLists.map((list) => {
-            const listTitle = list.title.trim() || '未命名表格';
+        <div className="slack-list-tabs-shell">
+          <button
+            aria-label={isListDirectoryOpen ? '隐藏目录' : '显示目录'}
+            aria-pressed={isListDirectoryOpen}
+            className={`slack-artifact-directory-toggle${isListDirectoryOpen ? ' active' : ''}`}
+            onClick={onToggleListDirectory}
+            title={isListDirectoryOpen ? '隐藏目录' : '显示目录'}
+            type="button"
+          >
+            {isListDirectoryOpen ? <PanelLeftClose size={14} aria-hidden="true" /> : <PanelLeftOpen size={14} aria-hidden="true" />}
+            <span>目录</span>
+          </button>
+          <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
+            {openLists.map((list) => {
+              const listTitle = list.title.trim() || '未命名表格';
+              const isActive = list.id === activeList.id;
+              const isDropTarget = dropTargetListId === list.id && draggedListId !== list.id;
 
-            return (
-              <div
-                aria-label={listTitle}
-                aria-selected={list.id === activeList.id}
-                className={list.id === activeList.id ? 'active' : undefined}
-                key={list.id}
-                onClick={() => onSelectList(list.id)}
-                role="tab"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    onSelectList(list.id);
-                  }
-                }}
-              >
-                {listTitle}
-                <span>{listItemCountsById.get(list.id) ?? 0}</span>
-                <button
-                  aria-label={`关闭 List：${listTitle}`}
-                  className="slack-artifact-tab-close"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onCloseList(list.id);
-                  }}
-                  type="button"
-                >
-                  <X aria-hidden="true" size={12} />
-                </button>
-              </div>
-            );
-          })}
+              return (
+                <div className={`slack-artifact-tab-chip${isActive ? ' active' : ''}${isDropTarget ? ' drag-target' : ''}`} key={list.id}>
+                  <button
+                    aria-label={listTitle}
+                    aria-selected={isActive}
+                    className="slack-artifact-tab-button"
+                    draggable
+                    onClick={() => onSelectList(list.id)}
+                    onDragEnd={() => {
+                      setDraggedListId(null);
+                      setDropTargetListId(null);
+                    }}
+                    onDragOver={(event) => {
+                      if (!draggedListId || draggedListId === list.id) {
+                        return;
+                      }
+
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                      setDropTargetListId(list.id);
+                    }}
+                    onDragStart={(event) => {
+                      setDraggedListId(list.id);
+                      setDropTargetListId(list.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', list.id);
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const sourceListId = event.dataTransfer.getData('text/plain') || draggedListId;
+                      if (sourceListId && sourceListId !== list.id) {
+                        onReorderOpenLists(sourceListId, list.id);
+                      }
+                      setDraggedListId(null);
+                      setDropTargetListId(null);
+                    }}
+                    role="tab"
+                    title="拖拽调整标签页顺序"
+                    type="button"
+                  >
+                    <span className="slack-artifact-tab-title">{listTitle}</span>
+                    <span className="slack-artifact-tab-count">{listItemCountsById.get(list.id) ?? 0}</span>
+                  </button>
+                  <span className="slack-artifact-tab-actions">
+                    <button
+                      aria-label={`在新页面打开 List：${listTitle}`}
+                      className="slack-artifact-tab-action"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenListInNewPage(list.id);
+                      }}
+                      title="在新页面打开"
+                      type="button"
+                    >
+                      <ExternalLink aria-hidden="true" size={12} />
+                    </button>
+                    <button
+                      aria-label={`关闭 List：${listTitle}`}
+                      className="slack-artifact-tab-action close"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onCloseList(list.id);
+                      }}
+                      title="关闭"
+                      type="button"
+                    >
+                      <X aria-hidden="true" size={12} />
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
         <div className="slack-list-tab-actions">
           <div className="slack-list-library-shell">

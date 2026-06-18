@@ -7,7 +7,6 @@ export function ChannelCanvasDocumentToolbar({
   onCreateDocument,
   onExportDocument,
   onMaximizeDocument,
-  onOpenDirectory,
   onOpenDirectoryManager,
   onOpenPermissions,
   onOpenVersionHistory,
@@ -20,7 +19,6 @@ export function ChannelCanvasDocumentToolbar({
   onCreateDocument: () => void;
   onExportDocument: (format: ChannelCanvasExportFormat) => void;
   onMaximizeDocument: () => void;
-  onOpenDirectory: () => void;
   onOpenDirectoryManager: () => void;
   onOpenPermissions: () => void;
   onOpenVersionHistory: () => void;
@@ -33,9 +31,6 @@ export function ChannelCanvasDocumentToolbar({
       <button className="secondary-action compact-action" onClick={onCreateDocument} type="button">
         <Plus size={14} aria-hidden="true" />
         新建文档
-      </button>
-      <button className="ghost-action compact-action" onClick={onOpenDirectory} type="button">
-        打开目录
       </button>
       <button className="secondary-action compact-action" onClick={onMaximizeDocument} type="button">
         最大化文档

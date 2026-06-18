@@ -211,14 +211,26 @@ async function writeMessageToDocument(messageBubble: HTMLElement) {
 }
 
 async function selectChannelSidePanel(modeLabel: string) {
+  const sidePanelToggle = screen.getByRole('button', { name: /打开频道侧栏|收起频道侧栏/ });
+  if (sidePanelToggle.getAttribute('aria-label')?.includes('打开')) {
+    await userEvent.click(sidePanelToggle);
+  }
   const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
   await userEvent.click(within(rightRail).getByRole('button', { name: modeLabel }));
   return rightRail;
 }
 
+async function openDocumentDiscussionPanel(canvasRegion?: HTMLElement) {
+  const resolvedCanvasRegion = canvasRegion ?? (await screen.findByRole('region', { name: '频道文档' }));
+  const canvasAction = within(resolvedCanvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
+  await userEvent.click(within(canvasAction).getByRole('button', { name: /打开文档讨论|收起文档讨论/ }));
+  return within(resolvedCanvasRegion).findByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+}
+
 describe('App channel collaboration suite', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', '');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite');
     window.localStorage.clear();
   });
@@ -539,6 +551,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(folderDialog).getByRole('button', { name: '创建文件夹' }));
     expect(await within(filesDirectory).findByRole('tab', { name: /预算材料/ })).toBeTruthy();
 
+    await userEvent.click(screen.getByRole('button', { name: '返回讨论' }));
     await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
     const workflowMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(workflowMenu).getByRole('menuitem', { name: '添加工作流程' }));
@@ -1143,7 +1156,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '频道' }));
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
     const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
     expect(within(agentMenu).getByRole('menuitem', { name: '预算分析 Agent' })).toBeTruthy();
@@ -1228,8 +1241,7 @@ describe('App channel collaboration suite', () => {
     await renderChannelSuiteApp();
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
 
-    const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
-    expect(within(rightRail).getByRole('button', { name: '讨论群' })).toBeTruthy();
+    const rightRail = await selectChannelSidePanel('讨论群');
     const discussionGroups = within(rightRail).getByRole('region', { name: '本频道讨论群' });
     expect(within(discussionGroups).getByRole('button', { name: '预算审批叙事' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: '客户样本' })).toBeTruthy();
@@ -1320,8 +1332,8 @@ describe('App channel collaboration suite', () => {
 
     await renderChannelSuiteApp({ contextSignals });
 
-    expect(screen.getByRole('button', { name: /频道上下文/ })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /频道上下文/ }));
+    expect(screen.getByRole('button', { name: /打开频道侧栏|收起频道侧栏/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /打开频道侧栏|收起频道侧栏/ }));
 
     const contextPanel = await screen.findByRole('region', { name: '频道上下文' });
     expect(within(contextPanel).getByText('支付重构')).toBeTruthy();
@@ -1372,7 +1384,7 @@ describe('App channel collaboration suite', () => {
 
     await renderChannelSuiteApp({ contextSignals, contextSnapshots });
 
-    await userEvent.click(screen.getByRole('button', { name: /频道上下文/ }));
+    await userEvent.click(screen.getByRole('button', { name: /打开频道侧栏|收起频道侧栏/ }));
     const contextPanel = await screen.findByRole('region', { name: '频道上下文' });
     await userEvent.click(within(contextPanel).getByRole('button', { name: '注入给 Agent' }));
 
@@ -1380,6 +1392,7 @@ describe('App channel collaboration suite', () => {
       name: 'Agent 输出：支付重构上下文快照分析',
     });
     expect(within(agentOutput).getByText('Context Analyst Agent')).toBeTruthy();
+    await userEvent.click(within(agentOutput).getByRole('button', { name: '查看 Agent 上下文与来源' }));
     expect(within(agentOutput).getByText('context-snapshot:context-snapshot-payment')).toBeTruthy();
     expect(within(agentOutput).getByText('jira:PAY-100')).toBeTruthy();
 
@@ -1504,8 +1517,10 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
-    const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(screen.queryByRole('navigation', { name: '频道文档目录' })).toBeNull();
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '显示目录' }));
+    const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
     expect(within(directory).getByText('本频道目录')).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '频道文档' })).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '验证档案' })).toBeTruthy();
@@ -1539,6 +1554,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '显示目录' }));
     const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
@@ -1628,6 +1644,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Lists/ }));
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(screen.queryByRole('navigation', { name: '频道 List 目录' })).toBeNull();
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '显示目录' }));
     const directory = await screen.findByRole('navigation', { name: '频道 List 目录' });
 
     expect(within(directory).getByText('本频道目录')).toBeTruthy();
@@ -1654,6 +1672,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Lists/ }));
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '显示目录' }));
     const directory = await screen.findByRole('navigation', { name: '频道 List 目录' });
 
     await userEvent.click(within(listsRegion).getByRole('button', { name: 'List 更多操作' }));
@@ -1809,7 +1828,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
     expect(within(documentDiscussion).getAllByText('通用 AI').length).toBeGreaterThan(0);
     expect(within(documentDiscussion).getByText('围绕当前文档讨论、分工和协作。')).toBeTruthy();
 
@@ -1840,7 +1859,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
 
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
     const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
@@ -1857,7 +1876,12 @@ describe('App channel collaboration suite', () => {
 
     const documentArticle = within(canvasRegion).getByRole('article', { name: 'Idea 验证文档 文档' });
     expect(await within(documentArticle).findByDisplayValue('架构师 Agent 讨论产出')).toBeTruthy();
-    expect(await within(documentArticle).findByText(/请基于当前文档补充系统边界和依赖风险/)).toBeTruthy();
+    const appendedBlock = await within(documentArticle).findByRole('group', {
+      name: '文档块：架构师 Agent 讨论产出',
+    });
+    expect(
+      within(appendedBlock).getByRole('textbox', { name: '编辑块：架构师 Agent 讨论产出' }).textContent,
+    ).toMatch(/请基于当前文档补充系统边界和依赖风险/);
     expect(within(documentDiscussion).getByText('已写入文档')).toBeTruthy();
   });
 
@@ -1867,7 +1891,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
 
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
     const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
@@ -2115,7 +2139,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
-    await userEvent.click(within(canvasAction).getByRole('button', { name: '分享' }));
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '分享文档' }));
     const documentGovernance = await within(canvasRegion).findByRole('region', { name: '文档共享治理' });
     expect(within(documentGovernance).getByText('外部协作频道')).toBeTruthy();
     expect(within(documentGovernance).getByText('customer:acme')).toBeTruthy();
@@ -2218,7 +2242,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
 
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
     const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
@@ -2245,7 +2269,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
     const reloadedCanvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const reloadedDiscussion = within(reloadedCanvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const reloadedDiscussion = await openDocumentDiscussionPanel(reloadedCanvasRegion);
     const reloadedDiscussionParticipants = within(reloadedDiscussion).getByLabelText('文档讨论参与者');
 
     expect(within(reloadedDiscussionParticipants).getByText('架构师 Agent')).toBeTruthy();
@@ -5008,7 +5032,7 @@ describe('App channel collaboration suite', () => {
     expect(assumptionBlock.querySelector('.slack-canvas-annotation-mark')).toBeTruthy();
 
     const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
-    await userEvent.click(within(canvasAction).getByRole('button', { name: '评论' }));
+    await userEvent.click(within(canvasAction).getByRole('button', { name: /打开文档评论|收起文档评论/ }));
     const documentComments = await within(canvasRegion).findByRole('region', { name: 'Idea 验证文档 文档评论' });
     expect(within(documentComments).getByText('需要补充预算委员会证据')).toBeTruthy();
     const documentCommentInput = within(documentComments).getByRole('textbox', { name: '文档评论输入' });
@@ -6275,7 +6299,7 @@ describe('App channel collaboration suite', () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
-    const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+    const rightRail = await selectChannelSidePanel('讨论群');
     const sidePanelBody = rightRail.querySelector('.channel-side-panel-body') as HTMLDivElement | null;
 
     if (!sidePanelBody) {

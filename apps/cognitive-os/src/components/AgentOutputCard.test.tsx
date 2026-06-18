@@ -71,6 +71,7 @@ describe('AgentOutputCard', () => {
     expect(within(card).getByText('市场分析 Agent')).toBeTruthy();
     expect(within(card).getByText('ROI 证明链路判断')).toBeTruthy();
     expect(within(card).getByText('预算审批阻塞更接近 ROI 证明不足，而不是价格异议。')).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: '查看 Agent 上下文与来源' }));
     expect(within(card).getByText('频道消息 3 条')).toBeTruthy();
     expect(within(card).getByText('长期记忆 1 条')).toBeTruthy();
     expect(within(card).getByText('skill:roi-evidence')).toBeTruthy();

@@ -1,21 +1,38 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildChannelArtifactPageHash } from './components/channelArtifactPageModel';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+
+const createDragDataTransfer = () => {
+  const data = new Map<string, string>();
+
+  return {
+    dropEffect: 'move',
+    effectAllowed: 'move',
+    getData: (type: string) => data.get(type) ?? '',
+    setData: (type: string, value: string) => {
+      data.set(type, value);
+    },
+  };
+};
 
 describe('App Slack canvas and list integration', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-canvas-list-integration');
     window.localStorage.clear();
+    window.history.replaceState(null, '', '/');
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    window.history.replaceState(null, '', '/');
   });
 
   it('opens Slack-style canvas share, comment dock, and more actions without replacing document editing', async () => {
@@ -37,13 +54,13 @@ describe('App Slack canvas and list integration', () => {
     render(<App />);
 
     const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
-    await userEvent.click(within(canvasAction).getByRole('button', { name: '分享' }));
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '分享文档' }));
     const shareDialog = await screen.findByRole('dialog', { name: '分享文档' });
     expect(within(shareDialog).getByText(/不改变 OntoCore 或 DeliveryHub 权威状态/)).toBeTruthy();
     await userEvent.click(within(shareDialog).getByRole('button', { name: '复制文档链接' }));
     expect(await within(canvasAction).findByText('已复制文档链接')).toBeTruthy();
 
-    await userEvent.click(within(canvasAction).getByRole('button', { name: '评论' }));
+    await userEvent.click(within(canvasAction).getByRole('button', { name: /打开文档评论|收起文档评论/ }));
     const commentDock = await screen.findByRole('complementary', { name: 'Slack 式文档评论抽屉' });
     fireEvent.change(within(commentDock).getByLabelText('文档评论输入'), {
       target: { value: 'Slack 评论抽屉保持在文档旁边' },
@@ -78,7 +95,7 @@ describe('App Slack canvas and list integration', () => {
     const listAction = await screen.findByRole('region', { name: 'Slack 式 List 操作' });
     await userEvent.click(within(listAction).getByRole('button', { name: '字段配置' }));
     const configPanel = await screen.findByRole('complementary', { name: 'Slack 式 List 配置' });
-    expect(within(configPanel).getByText('List 设置')).toBeTruthy();
+    expect(within(configPanel).getByText('List 辅助栏')).toBeTruthy();
     expect(within(configPanel).getByText('字段')).toBeTruthy();
 
     await userEvent.click(within(listAction).getByRole('button', { name: '搜索行' }));
@@ -87,5 +104,170 @@ describe('App Slack canvas and list integration', () => {
     const editButtons = within(configPanel).getAllByRole('button', { name: '编辑' });
     await userEvent.click(editButtons[0]);
     expect(await screen.findByLabelText(/编辑列：/)).toBeTruthy();
+  }, 10000);
+
+  it('opens document and List tabs in a new page and restores the correct artifact from hash', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:45:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+    const targetList = snapshot.channelLists.find(
+      (list) => list.channelId === 'channel-sales' && list.title === '决策记录表',
+    );
+
+    if (!targetCanvas || !targetList) {
+      throw new Error('Expected target canvas and list in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const { default: App } = await import('./App');
+
+    const canvasRender = render(<App />);
+    const canvasRegion = await within(canvasRender.container).findByRole('region', { name: '频道文档' });
+    await userEvent.click(
+      within(canvasRegion).getByRole('button', { name: `在新页面打开文档：${targetCanvas.title}` }),
+    );
+
+    expect(openSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(
+        buildChannelArtifactPageHash({
+          artifactId: targetCanvas.id,
+          channelId: 'channel-sales',
+          kind: 'canvas',
+        }),
+      ),
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    canvasRender.unmount();
+    cleanup();
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'lists',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+
+    const listRender = render(<App />);
+    const listsRegion = await within(listRender.container).findByRole('region', { name: '频道 Lists' });
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '打开 List' }));
+    await userEvent.click(within(listsRegion).getByRole('menuitem', { name: '决策记录表' }));
+    await userEvent.click(
+      within(listsRegion).getByRole('button', { name: `在新页面打开 List：${targetList.title}` }),
+    );
+
+    expect(openSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(
+        buildChannelArtifactPageHash({
+          artifactId: targetList.id,
+          channelId: 'channel-sales',
+          kind: 'list',
+        }),
+      ),
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    listRender.unmount();
+    cleanup();
+    window.history.replaceState(
+      null,
+      '',
+      buildChannelArtifactPageHash({
+        artifactId: targetList.id,
+        channelId: 'channel-sales',
+        kind: 'list',
+      }),
+    );
+
+    const restoredRender = render(<App />);
+    const restoredListsRegion = await within(restoredRender.container).findByRole('region', { name: '频道 Lists' });
+    expect((within(restoredListsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement).value).toBe(
+      '决策记录表',
+    );
+  }, 10000);
+
+  it('supports drag reordering for open document and List tabs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    const canvasRender = render(<App />);
+    const canvasRegion = await within(canvasRender.container).findByRole('region', { name: '频道文档' });
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
+
+    const newDocumentTab = within(canvasRegion).getByRole('tab', { name: '未命名文档' });
+    const existingDocumentTab = within(canvasRegion).getByRole('tab', { name: 'Idea 验证文档' });
+    const documentDrag = createDragDataTransfer();
+
+    fireEvent.dragStart(newDocumentTab, { dataTransfer: documentDrag });
+    fireEvent.dragOver(existingDocumentTab, { dataTransfer: documentDrag });
+    fireEvent.drop(existingDocumentTab, { dataTransfer: documentDrag });
+    fireEvent.dragEnd(newDocumentTab, { dataTransfer: documentDrag });
+
+    expect(within(canvasRegion).getAllByRole('tab')[0].getAttribute('aria-label')).toBe('未命名文档');
+
+    canvasRender.unmount();
+    cleanup();
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'lists',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+
+    const listRender = render(<App />);
+    const listsRegion = await within(listRender.container).findByRole('region', { name: '频道 Lists' });
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '打开 List' }));
+    await userEvent.click(within(listsRegion).getByRole('menuitem', { name: '决策记录表' }));
+
+    const decisionListTab = within(listsRegion).getByRole('tab', { name: '决策记录表' });
+    const taskListTab = within(listsRegion).getByRole('tab', { name: '项目任务表' });
+    const listDrag = createDragDataTransfer();
+
+    fireEvent.dragStart(decisionListTab, { dataTransfer: listDrag });
+    fireEvent.dragOver(taskListTab, { dataTransfer: listDrag });
+    fireEvent.drop(taskListTab, { dataTransfer: listDrag });
+    fireEvent.dragEnd(decisionListTab, { dataTransfer: listDrag });
+
+    expect(within(listsRegion).getAllByRole('tab')[0].getAttribute('aria-label')).toBe('决策记录表');
   }, 10000);
 });

@@ -80,6 +80,8 @@ describe('App Slack files directory integration', () => {
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
     expect(within(filesDirectory).getByRole('tab', { name: /文件与链接/ })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '频道上下文' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '频道讨论' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：roi-proof.png' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：Slack shared source map' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('button', { name: /查看文件：.*文档/ })).toBeTruthy();
@@ -94,7 +96,7 @@ describe('App Slack files directory integration', () => {
     expect(await within(filesDirectory).findByText(/已定位来源：消息/)).toBeTruthy();
 
     await userEvent.clear(within(filesDirectory).getByRole('textbox', { name: '搜索频道文件' }));
-    await userEvent.click(within(filesDirectory).getByRole('button', { name: '筛选' }));
+    await userEvent.click(screen.getByRole('button', { name: /打开文件筛选|收起文件筛选/ }));
     const typeFilters = within(filesDirectory).getByRole('group', { name: '文件类型筛选' });
     await userEvent.click(within(typeFilters).getByRole('button', { name: /链接/ }));
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：Slack shared source map' })).toBeTruthy();

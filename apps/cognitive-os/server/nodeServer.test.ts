@@ -117,6 +117,48 @@ class RecordingPostgresNodeClient implements PostgresMigrationNodeClient {
 }
 
 describe('cognitive os node server', () => {
+  it('binds to the configured host for LAN or production ingress', async () => {
+    vi.stubEnv('HOST', '0.0.0.0');
+
+    const runtime = await startCognitiveOsServer({
+      port: 0,
+      store: new MemoryWorkspaceStore(),
+    });
+    runtimes.push(runtime);
+
+    const address = runtime.server.address();
+
+    expect(runtime.host).toBe('0.0.0.0');
+    expect(address && typeof address !== 'string' ? address.address : undefined).toBe('0.0.0.0');
+  });
+
+  it('applies configured CORS origins at the node server boundary', async () => {
+    vi.stubEnv('COGNITIVE_OS_ALLOWED_ORIGINS', 'http://192.168.1.8:5173,https://signalhub.example.com');
+
+    const runtime = await startCognitiveOsServer({
+      host: '127.0.0.1',
+      port: 0,
+      store: new MemoryWorkspaceStore(),
+    });
+    runtimes.push(runtime);
+
+    const baseUrl = `http://127.0.0.1:${runtime.port}`;
+    const allowed = await fetch(`${baseUrl}/api/health`, {
+      headers: {
+        Origin: 'http://192.168.1.8:5173',
+      },
+    });
+    const blocked = await fetch(`${baseUrl}/api/health`, {
+      headers: {
+        Origin: 'http://10.0.0.21:5173',
+      },
+    });
+
+    expect(allowed.headers.get('access-control-allow-origin')).toBe('http://192.168.1.8:5173');
+    expect(allowed.headers.get('vary')).toContain('Origin');
+    expect(blocked.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
   it('can run the backend worker on an interval', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];

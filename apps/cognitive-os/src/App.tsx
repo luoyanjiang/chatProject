@@ -16,6 +16,7 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
+import { parseChannelArtifactPageHash } from './components/channelArtifactPageModel';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
 import {
   createEmptySlackWorkspaceHistory,
@@ -27,6 +28,7 @@ import { resolvePrimaryWorkspaceFromView } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
@@ -40,10 +42,13 @@ function App() {
     auditEvents,
     channelTreeExpansion,
     selectedChannelId,
+    setActiveChannelTab,
+    setActiveView,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
+    setSelectedChannelId,
   } = snapshotState;
 
   const models = useAppWorkspaceModels(snapshotState);
@@ -146,6 +151,45 @@ function App() {
   };
 
   useEffect(() => {
+    const applyArtifactHash = () => {
+      if (typeof window === 'undefined') {
+        return;
+      }
+
+      const request = parseChannelArtifactPageHash(window.location.hash);
+      if (!request) {
+        return;
+      }
+
+      setActiveChannelToolDraft(undefined);
+      setSelectedChannelId(request.channelId);
+      setActiveView('channels');
+      setActiveChannelTab(request.tab);
+
+      if (request.kind === 'canvas') {
+        setPendingChannelCanvasFocusCanvasId(request.artifactId);
+        setPendingChannelListFocusListId(undefined);
+      } else {
+        setPendingChannelCanvasFocusCanvasId(undefined);
+        setPendingChannelListFocusListId(request.artifactId);
+      }
+
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    };
+
+    applyArtifactHash();
+    window.addEventListener('hashchange', applyArtifactHash);
+
+    return () => window.removeEventListener('hashchange', applyArtifactHash);
+  }, [
+    setActiveChannelTab,
+    setActiveView,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusListId,
+    setSelectedChannelId,
+  ]);
+
+  useEffect(() => {
     setWorkspaceHistory((current) => {
       const isRestoring = isRestoringWorkspaceHistoryRef.current;
       isRestoringWorkspaceHistoryRef.current = false;
@@ -237,18 +281,27 @@ function App() {
     : activePrimaryWorkspace === 'channels' && !isChannelManagementView
       ? 'workspace channel-workspace-page'
       : 'workspace';
+  const appShellClassName = [
+    'app-shell',
+    isStandaloneChannelToolWorkspace ? 'standalone-workspace-shell' : undefined,
+    !isStandaloneChannelToolWorkspace && isSidebarCollapsed ? 'sidebar-collapsed' : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <div className={isStandaloneChannelToolWorkspace ? 'app-shell standalone-workspace-shell' : 'app-shell'}>
+    <div className={appShellClassName}>
       {!isStandaloneChannelToolWorkspace && (
         <AppSidebar
           activePrimaryWorkspace={activePrimaryWorkspace}
           channelNavigationGroup={channelNavigationGroup}
           channelNavigationTree={channelNavigationTree}
           channelTreeExpansion={channelTreeExpansion}
+          isCollapsed={isSidebarCollapsed}
           selectedChannelId={selectedChannelId}
           onChannelSelect={handleChannelSelect}
           onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
+          onCollapseToggle={() => setIsSidebarCollapsed((current) => !current)}
           onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
           onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
         />

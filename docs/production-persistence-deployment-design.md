@@ -91,6 +91,18 @@ object-storage
 observability-stack
 ```
 
+推荐入口保持同源：
+
+- `web` 负责静态前端资源。
+- `/api` 由 Nginx、Caddy 或云负载均衡反向代理到 `api`。
+- `api` 容器内使用 `HOST=0.0.0.0` 监听。
+- 只有在前后端不得不拆域时，才启用 `COGNITIVE_OS_ALLOWED_ORIGINS=https://signalhub.example.com` 这种明确白名单。
+
+参考样例：
+
+- Nginx reverse proxy: `apps/cognitive-os/ops/nginx.signalhub.conf.example`
+- Compose service env: `apps/cognitive-os/ops/docker-compose.production.yml`
+
 ## 6. 告警
 
 - readiness 中关键配置从 `configured/ready` 变为 `not_configured`

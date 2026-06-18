@@ -32,10 +32,18 @@ npm run backend
 http://127.0.0.1:4180
 ```
 
+如果需要让局域网设备或反向代理访问，设置：
+
+```text
+HOST=0.0.0.0
+```
+
 可选环境变量：
 
 ```text
+HOST=0.0.0.0
 PORT=4180
+COGNITIVE_OS_ALLOWED_ORIGINS=https://signalhub.example.com
 WORKSPACE_STORE_FILE=.cognitive-os/workspaces.json
 GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
 GENERIC_PM_CONNECTOR_TOKEN=optional-token
@@ -103,15 +111,15 @@ npm run worker:outbox:postgres
 
 Postgres worker claim 会在 `workflow_outbox_items` 的 JSON 载荷中写入 `claimedBy`、`claimedAt` 和 `leaseExpiresAt`，并用 `FOR UPDATE SKIP LOCKED` 防止并发 worker 重复认领。同一租户/工作区内，`queued`、到期 `failed`、以及 `leaseExpiresAt <= now` 的过期 `running` item 都可以被认领；这避免 worker 崩溃后 running item 永久卡住。
 
-前端默认仍使用 localStorage mock。要让前端走本机后端，在启动 Vite 时设置：
+前端默认仍使用 localStorage mock。要让前端走本机或生产后端，推荐优先使用同源 `/api` 入口，在启动 Vite 时设置：
 
 ```bash
-VITE_COGNITIVE_OS_API_BASE_URL=http://127.0.0.1:4180 \
+VITE_COGNITIVE_OS_API_BASE_URL=/ \
 VITE_COGNITIVE_OS_WORKSPACE_ID=default \
 npm run dev
 ```
 
-`VITE_COGNITIVE_OS_API_BASE_URL` 为空时，前端自动回到本地 mock 模式。
+Vite 会把 `/api` 代理到 `COGNITIVE_OS_PROXY_TARGET`，默认指向 `http://127.0.0.1:4180`。正式环境建议继续保持前后端同源，把 `/api` 交给 Nginx、Caddy 或云 LB 反代到 Node backend；只有在前后端必须拆域时，才设置 `COGNITIVE_OS_ALLOWED_ORIGINS` 为明确白名单，而不是 `*`。
 
 ## 服务模块
 

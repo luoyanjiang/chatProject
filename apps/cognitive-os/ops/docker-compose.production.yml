@@ -5,7 +5,9 @@ services:
     env_file:
       - ../.env.production
     environment:
+      HOST: ${HOST:-0.0.0.0}
       NODE_ENV: production
+      COGNITIVE_OS_ALLOWED_ORIGINS: ${COGNITIVE_OS_ALLOWED_ORIGINS:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://cognitive_os:cognitive_os@postgres:5432/cognitive_os}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     ports:

@@ -9,6 +9,8 @@ import {
   Hash,
   MoreHorizontal,
   MoveRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightOpen,
   PencilLine,
   Rows3,
@@ -145,9 +147,11 @@ export function AppSidebar({
   channelNavigationGroup,
   channelNavigationTree,
   channelTreeExpansion,
+  isCollapsed,
   selectedChannelId,
   onChannelSelect,
   onChannelTreeBranchToggle,
+  onCollapseToggle,
   onOpenChannelManagement,
   onPrimaryWorkspaceSelect,
 }: {
@@ -155,9 +159,11 @@ export function AppSidebar({
   channelNavigationGroup: ChannelNavigationGroupKey;
   channelNavigationTree: ChannelNavigationTree;
   channelTreeExpansion: ChannelTreeExpansionState;
+  isCollapsed: boolean;
   selectedChannelId: string;
   onChannelSelect: (channelId: string) => void;
   onChannelTreeBranchToggle: (group: CollapsibleChannelNavigationGroupKey) => void;
+  onCollapseToggle: () => void;
   onOpenChannelManagement: () => void;
   onPrimaryWorkspaceSelect: (workspace: PrimaryWorkspaceKey) => void;
 }) {
@@ -333,185 +339,210 @@ export function AppSidebar({
           +
         </button>
       </aside>
-      <aside className="sidebar" aria-label="主导航">
-        <div className="brand">
-          <div className="brand-mark">
-            <BrainCircuit size={22} aria-hidden="true" />
-          </div>
-          <div>
-            <strong>SignalHub</strong>
-            <span>NexaOS · 信号到机会</span>
-          </div>
+      <aside className={isCollapsed ? 'sidebar collapsed' : 'sidebar'} aria-label="主导航">
+        <div className="sidebar-top-row">
+          {!isCollapsed ? (
+            <div className="brand">
+              <div className="brand-mark">
+                <BrainCircuit size={22} aria-hidden="true" />
+              </div>
+              <div>
+                <strong>SignalHub</strong>
+                <span>NexaOS · 信号到机会</span>
+              </div>
+            </div>
+          ) : (
+            <span className="sidebar-collapsed-label">SignalHub</span>
+          )}
+          <button
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? '展开主导航' : '收起主导航'}
+            className="sidebar-collapse-toggle"
+            onClick={() => {
+              closeSidebarMenu();
+              onCollapseToggle();
+            }}
+            title={isCollapsed ? '展开主导航' : '收起主导航'}
+            type="button"
+          >
+            {isCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+            <span className="sidebar-collapse-toggle-label">{isCollapsed ? '展开' : '收起'}</span>
+          </button>
         </div>
 
-        <section className="sidebar-section primary-nav-section" hidden>
-          <div className="section-label">主导航</div>
-          <nav className="nav-list">
-            {topPrimaryNavItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  className={activePrimaryWorkspace === item.key ? 'nav-item active' : 'nav-item'}
-                  key={item.key}
-                  onClick={() => onPrimaryWorkspaceSelect(item.key)}
-                  title={item.description}
-                  type="button"
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </section>
+        {isCollapsed ? null : (
+          <>
 
-        {activePrimaryWorkspace === 'channels' && (
-          <section className="sidebar-section channel-tree-section">
-            <div className="section-label">频道</div>
-            <nav className="channel-tree" aria-label="频道树状导航">
-              {(['domain', 'department', 'personal'] as const).map((groupKey) => {
-                const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
-                const nodes = channelNavigationTree[groupKey];
+            <section className="sidebar-section primary-nav-section" hidden>
+              <div className="section-label">主导航</div>
+              <nav className="nav-list">
+                {topPrimaryNavItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      className={activePrimaryWorkspace === item.key ? 'nav-item active' : 'nav-item'}
+                      key={item.key}
+                      onClick={() => onPrimaryWorkspaceSelect(item.key)}
+                      title={item.description}
+                      type="button"
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </section>
 
-                if (!group) {
-                  return null;
-                }
+            {activePrimaryWorkspace === 'channels' && (
+              <section className="sidebar-section channel-tree-section">
+                <div className="section-label">频道</div>
+                <nav className="channel-tree" aria-label="频道树状导航">
+                  {(['domain', 'department', 'personal'] as const).map((groupKey) => {
+                    const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
+                    const nodes = channelNavigationTree[groupKey];
 
-                const Icon = channelNavigationIconByKey[group.key];
-                const isExpanded = channelTreeExpansion[groupKey];
-                const openGroupMenu = () =>
-                  setSidebarMenu({
-                    groupKey,
-                    isExpanded,
-                    title: group.label,
-                    type: 'group',
-                  });
+                    if (!group) {
+                      return null;
+                    }
 
-                return (
-                  <div className="channel-tree-group" key={group.key}>
-                    <div className="channel-tree-row branch">
-                      <button
-                        aria-expanded={isExpanded}
-                        className={
-                          channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
-                        }
-                        onClick={() => onChannelTreeBranchToggle(groupKey)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          openGroupMenu();
-                        }}
-                        title={group.description}
-                        type="button"
-                      >
-                        <ChevronDown
-                          className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
-                          size={14}
-                          aria-hidden="true"
-                        />
-                        <Icon size={15} aria-hidden="true" />
-                        <span>{group.label}</span>
-                      </button>
-                      <button
-                        aria-label={`${groupKey === 'domain' ? '领域' : groupKey === 'department' ? '部门' : '个人'}分组更多操作`}
-                        className="channel-tree-more-button"
-                        onClick={openGroupMenu}
-                        title={`${group.label}更多操作`}
-                        type="button"
-                      >
-                        <MoreHorizontal size={14} aria-hidden="true" />
+                    const Icon = channelNavigationIconByKey[group.key];
+                    const isExpanded = channelTreeExpansion[groupKey];
+                    const openGroupMenu = () =>
+                      setSidebarMenu({
+                        groupKey,
+                        isExpanded,
+                        title: group.label,
+                        type: 'group',
+                      });
+
+                    return (
+                      <div className="channel-tree-group" key={group.key}>
+                        <div className="channel-tree-row branch">
+                          <button
+                            aria-expanded={isExpanded}
+                            className={
+                              channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
+                            }
+                            onClick={() => onChannelTreeBranchToggle(groupKey)}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              openGroupMenu();
+                            }}
+                            title={group.description}
+                            type="button"
+                          >
+                            <ChevronDown
+                              className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
+                              size={14}
+                              aria-hidden="true"
+                            />
+                            <Icon size={15} aria-hidden="true" />
+                            <span>{group.label}</span>
+                          </button>
+                          <button
+                            aria-label={`${groupKey === 'domain' ? '领域' : groupKey === 'department' ? '部门' : '个人'}分组更多操作`}
+                            className="channel-tree-more-button"
+                            onClick={openGroupMenu}
+                            title={`${group.label}更多操作`}
+                            type="button"
+                          >
+                            <MoreHorizontal size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                        {isExpanded && (
+                          <div className="channel-tree-children">
+                            {nodes.map((node) => (
+                              <ChannelNavigationTreeNode
+                                key={node.id}
+                                node={node}
+                                selectedChannelId={selectedChannelId}
+                                onChannelSelect={onChannelSelect}
+                                onOpenSidebarMenu={setSidebarMenu}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className="channel-tree-row branch">
+                    <button
+                      className={
+                        channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'
+                      }
+                      onClick={onOpenChannelManagement}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setSidebarMenu({
+                          title: '频道管理',
+                          type: 'management',
+                        });
+                      }}
+                      type="button"
+                    >
+                      <Cog size={15} aria-hidden="true" />
+                      <span>频道管理</span>
+                    </button>
+                    <button
+                      aria-label="频道管理更多操作"
+                      className="channel-tree-more-button"
+                      onClick={() =>
+                        setSidebarMenu({
+                          title: '频道管理',
+                          type: 'management',
+                        })
+                      }
+                      title="频道管理更多操作"
+                      type="button"
+                    >
+                      <MoreHorizontal size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </nav>
+                {sidebarMenu && (
+                  <section className="sidebar-slack-menu" aria-label="Slack 式侧栏菜单">
+                    <div className="sidebar-slack-menu-heading">
+                      <span>
+                        <strong>{sidebarMenu.title}</strong>
+                        <small>{sidebarMenuKindLabel}</small>
+                      </span>
+                      <button aria-label="关闭侧栏菜单" className="icon-button" onClick={closeSidebarMenu} type="button">
+                        <X size={14} aria-hidden="true" />
                       </button>
                     </div>
-                    {isExpanded && (
-                      <div className="channel-tree-children">
-                        {nodes.map((node) => (
-                          <ChannelNavigationTreeNode
-                            key={node.id}
-                            node={node}
-                            selectedChannelId={selectedChannelId}
-                            onChannelSelect={onChannelSelect}
-                            onOpenSidebarMenu={setSidebarMenu}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              <div className="channel-tree-row branch">
-                <button
-                  className={
-                    channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'
-                  }
-                  onClick={onOpenChannelManagement}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    setSidebarMenu({
-                      title: '频道管理',
-                      type: 'management',
-                    });
-                  }}
-                  type="button"
-                >
-                  <Cog size={15} aria-hidden="true" />
-                  <span>频道管理</span>
-                </button>
-                <button
-                  aria-label="频道管理更多操作"
-                  className="channel-tree-more-button"
-                  onClick={() =>
-                    setSidebarMenu({
-                      title: '频道管理',
-                      type: 'management',
-                    })
-                  }
-                  title="频道管理更多操作"
-                  type="button"
-                >
-                  <MoreHorizontal size={14} aria-hidden="true" />
-                </button>
-              </div>
-            </nav>
-            {sidebarMenu && (
-              <section className="sidebar-slack-menu" aria-label="Slack 式侧栏菜单">
-                <div className="sidebar-slack-menu-heading">
-                  <span>
-                    <strong>{sidebarMenu.title}</strong>
-                    <small>{sidebarMenuKindLabel}</small>
-                  </span>
-                  <button aria-label="关闭侧栏菜单" className="icon-button" onClick={closeSidebarMenu} type="button">
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="sidebar-slack-menu-list" role="menu">
-                  {getSidebarMenuActions().map(renderSidebarAction)}
-                </div>
+                    <div className="sidebar-slack-menu-list" role="menu">
+                      {getSidebarMenuActions().map(renderSidebarAction)}
+                    </div>
+                  </section>
+                )}
+                {sidebarMenuStatus && (
+                  <p className="sidebar-slack-menu-status" role="status" aria-label="侧栏操作状态">
+                    {sidebarMenuStatus}
+                  </p>
+                )}
               </section>
             )}
-            {sidebarMenuStatus && (
-              <p className="sidebar-slack-menu-status" role="status" aria-label="侧栏操作状态">
-                {sidebarMenuStatus}
-              </p>
-            )}
-          </section>
-        )}
-        {settingsNavItem &&
-          (() => {
-            const SettingsIcon = settingsNavItem.icon;
+            {settingsNavItem &&
+              (() => {
+                const SettingsIcon = settingsNavItem.icon;
 
-            return (
-              <section className="sidebar-section sidebar-bottom" hidden>
-                <button
-                  className={activePrimaryWorkspace === 'settings' ? 'nav-item active' : 'nav-item'}
-                  onClick={() => onPrimaryWorkspaceSelect('settings')}
-                  title={settingsNavItem.description}
-                  type="button"
-                >
-                  <SettingsIcon size={18} aria-hidden="true" />
-                  <span>{settingsNavItem.label}</span>
-                </button>
-              </section>
-            );
-          })()}
+                return (
+                  <section className="sidebar-section sidebar-bottom" hidden>
+                    <button
+                      className={activePrimaryWorkspace === 'settings' ? 'nav-item active' : 'nav-item'}
+                      onClick={() => onPrimaryWorkspaceSelect('settings')}
+                      title={settingsNavItem.description}
+                      type="button"
+                    >
+                      <SettingsIcon size={18} aria-hidden="true" />
+                      <span>{settingsNavItem.label}</span>
+                    </button>
+                  </section>
+                );
+              })()}
+          </>
+        )}
       </aside>
     </>
   );

@@ -1,11 +1,33 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import type { ActionItem, CognitiveDiff } from './domain/types';
+
+async function openChannelOverviewRail() {
+  const openButtons = screen.queryAllByRole('button', { name: '打开频道侧栏' });
+  if (openButtons.length > 0) {
+    await userEvent.click(openButtons[0]);
+  } else if (!screen.queryByRole('complementary', { name: '频道上下文' })) {
+    const toggleButtons = await screen.findAllByRole('button', { name: /打开频道侧栏|收起频道侧栏/ });
+    await userEvent.click(toggleButtons[0]);
+  }
+
+  const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+  await userEvent.click(within(rightRail).getByRole('button', { name: '概览' }));
+  return rightRail;
+}
+
+async function findOverviewActionPanel() {
+  const rightRail = await openChannelOverviewRail();
+  const heading = await within(rightRail).findByRole('heading', { name: '行动建议' });
+  const panel = heading.closest('section');
+  expect(panel).toBeTruthy();
+  return panel as HTMLElement;
+}
 
 describe('App Daily Diff action promotion', () => {
   beforeEach(() => {
@@ -17,14 +39,16 @@ describe('App Daily Diff action promotion', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    cleanup();
   });
 
   it('promotes a channel Daily Diff suggestion into the channel action queue', async () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /生成 Daily Diff/ }));
-    const promoteButtons = await screen.findAllByRole('button', { name: /转入行动队列/ });
+    const rightRail = await openChannelOverviewRail();
+    await userEvent.click(await within(rightRail).findByRole('button', { name: /生成 Daily Diff/ }));
+    const promoteButtons = await within(rightRail).findAllByRole('button', { name: /转入行动队列/ });
     await userEvent.click(promoteButtons[0]);
 
     expect(await screen.findByRole('heading', { name: '行动建议' })).toBeTruthy();
@@ -61,8 +85,9 @@ describe('App Daily Diff action promotion', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await screen.findByText('预算委员会阻塞信号显著升温');
-    const promoteButtons = await screen.findAllByRole('button', { name: /转入行动队列/ });
+    const rightRail = await openChannelOverviewRail();
+    expect(await within(rightRail).findByText('预算委员会阻塞信号显著升温', { selector: 'h3' })).toBeTruthy();
+    const promoteButtons = await within(rightRail).findAllByRole('button', { name: /转入行动队列/ });
     await userEvent.click(promoteButtons[0]);
 
     await waitFor(() => {
@@ -109,7 +134,7 @@ describe('App Daily Diff action promotion', () => {
         uiState: {
           ...snapshot.uiState,
           activeChannelSmartLink: 'actions',
-          activeView: 'actions',
+          activeView: 'channels',
           selectedChannelId: 'channel-sales',
         },
       }),
@@ -117,8 +142,11 @@ describe('App Daily Diff action promotion', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await screen.findByText(`确认 Daily Diff：${diff.title}`);
-    await userEvent.click(await screen.findByRole('button', { name: /转为 Idea/ }));
+    const actionQueuePanel = await findOverviewActionPanel();
+    expect(
+      await within(actionQueuePanel).findByText(`确认 Daily Diff：${diff.title}`, { selector: 'strong' }),
+    ).toBeTruthy();
+    await userEvent.click(await within(actionQueuePanel).findByRole('button', { name: /转为 Idea/ }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -175,7 +203,7 @@ describe('App Daily Diff action promotion', () => {
         uiState: {
           ...snapshot.uiState,
           activeChannelSmartLink: 'actions',
-          activeView: 'actions',
+          activeView: 'channels',
           selectedChannelId: 'channel-sales',
         },
       }),
@@ -183,9 +211,19 @@ describe('App Daily Diff action promotion', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-
-    expect(await screen.findByText('来源：验证实验 · 行业化 ROI 证明材料')).toBeTruthy();
-    expect(screen.getByText('idea:idea-roi · validation-dossier:validation-dossier-idea-roi')).toBeTruthy();
-    expect(screen.getByText('validation-experiment:experiment-validation-dossier-idea-roi-1')).toBeTruthy();
+    const actionQueuePanel = await findOverviewActionPanel();
+    const actionTitle = await within(actionQueuePanel).findByText(action.title, { selector: 'strong' });
+    const actionRow = actionTitle.closest('.smart-mini-row');
+    expect(actionRow).toBeTruthy();
+    expect(
+      within(actionRow as HTMLElement).getByText('来源：验证实验 · 行业化 ROI 证明材料', { selector: 'small' }),
+    ).toBeTruthy();
+    expect(
+      within(actionRow as HTMLElement).getByText('idea:idea-roi · validation-dossier:validation-dossier-idea-roi', {
+        selector: 'small',
+      }),
+    ).toBeTruthy();
+    const trace = within(actionRow as HTMLElement).getByLabelText('完整来源引用');
+    expect(within(trace).getByText('validation-experiment:experiment-validation-dossier-idea-roi-1')).toBeTruthy();
   });
 });

@@ -71,6 +71,7 @@ describe('App Slack channel more menu integration', () => {
     expect(await screen.findByRole('region', { name: 'Slack 式文件目录' })).toBeTruthy();
     expect(await screen.findByText('已打开频道文件目录。')).toBeTruthy();
 
+    await userEvent.click(screen.getByRole('button', { name: '返回讨论' }));
     await userEvent.click(screen.getByRole('button', { name: '更多频道操作' }));
     moreMenu = await screen.findByRole('menu', { name: 'Slack 式频道更多操作' });
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: /离开频道/ }));

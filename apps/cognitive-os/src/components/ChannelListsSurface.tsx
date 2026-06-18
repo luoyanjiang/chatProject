@@ -32,6 +32,7 @@ import { ChannelListDialogs } from './ChannelListDialogs';
 import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
 import { ChannelListTable } from './ChannelListTable';
 import { ChannelListVersionHistoryDialog } from './ChannelListVersionHistoryDialog';
+import { buildChannelArtifactPageUrl } from './channelArtifactPageModel';
 import { downloadChannelListExport } from './channelListExportModel';
 import {
   getChannelListDirectoryEntries,
@@ -120,7 +121,7 @@ export function ChannelListsSurface({
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
   const [isListSortOpen, setIsListSortOpen] = useState(false);
   const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
-  const [isListDirectoryOpen, setIsListDirectoryOpen] = useState(true);
+  const [isListDirectoryOpen, setIsListDirectoryOpen] = useState(false);
   const [isListDirectoryManagerOpen, setIsListDirectoryManagerOpen] = useState(false);
   const [isListMoreOpen, setIsListMoreOpen] = useState(false);
   const [listSidePanelMode, setListSidePanelMode] = useState<ListSidePanelMode | null>(null);
@@ -236,6 +237,7 @@ export function ChannelListsSurface({
   const activeListPathSegments = activeList ? [...getChannelListDirectoryPath(activeList), activeListTitle] : [];
   const listDirectoryEntries = useMemo(() => getChannelListDirectoryEntries(workspace.lists), [workspace.lists]);
   const isSlackListConfigOpen = listSidePanelMode === 'config';
+  const isSlackListSidePanelOpen = listSidePanelMode !== null;
   const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
     ? focusItemId
     : (pendingFocusItemId ?? focusItemId);
@@ -715,6 +717,46 @@ export function ChannelListsSurface({
     setDeleteItemCandidate(undefined);
   };
 
+  const handleReorderOpenLists = (sourceListId: string, targetListId: string) => {
+    if (sourceListId === targetListId) {
+      return;
+    }
+
+    setOpenListIds((current) => {
+      const validListIds = current.filter((listId) => workspace.lists.some((list) => list.id === listId));
+      if (activeList?.id && !validListIds.includes(activeList.id)) {
+        validListIds.push(activeList.id);
+      }
+
+      const sourceIndex = validListIds.indexOf(sourceListId);
+      const targetIndex = validListIds.indexOf(targetListId);
+      if (sourceIndex < 0 || targetIndex < 0) {
+        return current;
+      }
+
+      const nextListIds = [...validListIds];
+      const [movedListId] = nextListIds.splice(sourceIndex, 1);
+      nextListIds.splice(targetIndex, 0, movedListId);
+      return nextListIds;
+    });
+  };
+
+  const handleOpenListInNewPage = (listId: string) => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    window.open(
+      buildChannelArtifactPageUrl({
+        artifactId: listId,
+        channelId: workspace.channel.id,
+        kind: 'list',
+      }),
+      '_blank',
+      'noopener,noreferrer',
+    );
+  };
+
   const handleEditColumnTypeChange = (type: ChannelListFieldType) => {
     setEditColumnType(type);
     setEditColumnError(undefined);
@@ -816,6 +858,7 @@ export function ChannelListsSurface({
                     filterableFields={filterableFields}
                     isListLibraryOpen={isListLibraryOpen}
                     isListFilterOpen={isListFilterOpen}
+                    isListDirectoryOpen={isListDirectoryOpen}
                     isListSearchOpen={isListSearchOpen}
                     isListSortOpen={isListSortOpen}
                     isListViewMenuOpen={isListViewMenuOpen}
@@ -837,13 +880,16 @@ export function ChannelListsSurface({
                     onClearSort={() => setListSort(undefined)}
                     onCloseList={handleCloseList}
                     onCreateList={handleCreateList}
+                    onOpenListInNewPage={handleOpenListInNewPage}
                     onOpenList={handleSelectList}
+                    onReorderOpenLists={handleReorderOpenLists}
                     onSearchQueryChange={setListSearchQuery}
                     onSelectList={handleSelectList}
                     onSelectListViewFilter={handleSelectListViewFilter}
                     onSetFieldFilter={handleSetFieldFilter}
                     onToggleListLibrary={handleToggleListLibrary}
                     onToggleListFilter={handleToggleListFilter}
+                    onToggleListDirectory={() => setIsListDirectoryOpen((current) => !current)}
                     onToggleListSearch={handleToggleListSearch}
                     onToggleListSort={handleToggleListSort}
                     onToggleListViewMenu={handleToggleListViewMenu}
@@ -872,10 +918,6 @@ export function ChannelListsSurface({
                       <button onClick={handleOpenSlackListSearch} type="button">
                         <Search size={15} aria-hidden="true" />
                         搜索行
-                      </button>
-                      <button onClick={() => setIsListDirectoryOpen((current) => !current)} type="button">
-                        <FolderInput size={15} aria-hidden="true" />
-                        打开目录
                       </button>
                       <button onClick={handleToggleColumnForm} type="button">
                         <Columns3 size={15} aria-hidden="true" />
@@ -936,7 +978,7 @@ export function ChannelListsSurface({
                   </section>
 
                   <div
-                    className={`slack-list-editing-area${listSidePanelMode ? ' with-slack-config' : ''}`}
+                    className={`slack-list-editing-area${isSlackListSidePanelOpen ? ' with-slack-config' : ''}`}
                     role="region"
                     aria-label="List 编辑区"
                   >
@@ -971,9 +1013,23 @@ export function ChannelListsSurface({
                 />
                     {listSidePanelMode ? (
                       <aside
-                        className="slack-list-config-panel"
+                        className="slack-list-config-panel floating"
                         aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}
                       >
+                        <div className="slack-floating-panel-header">
+                          <div>
+                            <span>List 辅助栏</span>
+                            <strong>{listSidePanelMode === 'config' ? '字段与视图' : '权限'}</strong>
+                          </div>
+                          <button
+                            aria-label="关闭 List 辅助栏"
+                            className="icon-button"
+                            onClick={() => setListSidePanelMode(null)}
+                            type="button"
+                          >
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        </div>
                         <div className="slack-list-side-panel-tabs" role="tablist" aria-label="List 辅助栏模式">
                           <button
                             aria-selected={listSidePanelMode === 'config'}
@@ -996,15 +1052,6 @@ export function ChannelListsSurface({
                         </div>
                         {listSidePanelMode === 'config' ? (
                           <>
-                            <div className="slack-list-config-header">
-                              <div>
-                                <span>List 设置</span>
-                                <strong>{activeListTitle}</strong>
-                              </div>
-                              <button aria-label="关闭 List 配置" onClick={() => setListSidePanelMode(null)} type="button">
-                                <X size={15} aria-hidden="true" />
-                              </button>
-                            </div>
                             <div className="slack-list-config-stats" aria-label="List 当前状态">
                               <span>{visibleListRows.length} 可见行</span>
                               <span>{activeListFilterCount} 个筛选</span>

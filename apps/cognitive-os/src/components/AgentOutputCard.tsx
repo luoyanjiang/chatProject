@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, CheckCircle2, MessageSquarePlus, MoreHorizontal, Sparkles, ThumbsUp } from 'lucide-react';
+import { Bot, CheckCircle2, ChevronDown, ChevronRight, MessageSquarePlus, MoreHorizontal, Sparkles, ThumbsUp } from 'lucide-react';
 
 import type {
   AgentOutputAdoptionStatus,
@@ -111,12 +111,17 @@ export function AgentOutputCard({
 }) {
   const isCompactPresentation = presentation === 'compact';
   const [improvementSummary, setImprovementSummary] = useState('');
-  const [isDetailsOpen, setIsDetailsOpen] = useState(!isCompactPresentation);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(!isCompactPresentation);
   const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
   const canSubmitImprovement = improvementSummary.trim().length > 0;
   const compactVisibleActions = isCompactPresentation ? actionSuggestions.slice(0, 2) : actionSuggestions;
   const compactOverflowActions = isCompactPresentation ? actionSuggestions.slice(2) : [];
+  const detailSummaryItems = [
+    `上下文 ${contextUsed.length}`,
+    `来源 ${sourceRefs.length}`,
+    `能力 ${agent.capabilities.length}`,
+  ];
 
   const submitImprovement = () => {
     const summary = improvementSummary.trim();
@@ -160,6 +165,28 @@ export function AgentOutputCard({
         <h3>{output.title}</h3>
         <p>{output.content}</p>
       </section>
+
+      {!isCompactPresentation && (
+        <section className="agent-output-card-section agent-output-summary-section" aria-label="Agent 详情摘要">
+          <div className="agent-output-summary-strip">
+            <div className="agent-output-summary-pills" aria-label="Agent 详情摘要标签">
+              {detailSummaryItems.map((item) => (
+                <span key={item}>{item}</span>
+              ))}
+            </div>
+            <button
+              aria-expanded={isDetailsOpen}
+              aria-label={isDetailsOpen ? '收起 Agent 上下文与来源' : '查看 Agent 上下文与来源'}
+              className="ghost-action compact-action agent-output-summary-toggle"
+              onClick={() => setIsDetailsOpen((current) => !current)}
+              type="button"
+            >
+              {isDetailsOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              {isDetailsOpen ? '收起详情' : '查看详情'}
+            </button>
+          </div>
+        </section>
+      )}
 
       <section
         className={

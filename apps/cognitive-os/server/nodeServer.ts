@@ -17,6 +17,7 @@ import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from '.
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
 export interface CognitiveOsNodeServerOptions {
+  host?: string;
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
@@ -57,6 +58,7 @@ export interface CognitiveOsNodeServerOptions {
 }
 
 export interface CognitiveOsServerRuntime {
+  host: string;
   port: number;
   server: ReturnType<typeof createServer>;
   close: () => Promise<void>;
@@ -174,10 +176,61 @@ const loadCognitiveOsLocalEnv = () => {
   }
 };
 
+const parseAllowedOrigins = (value?: string) => {
+  const normalized = value?.trim();
+
+  if (!normalized) {
+    return undefined;
+  }
+
+  if (normalized === '*') {
+    return ['*'];
+  }
+
+  return normalized
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const appendVaryHeader = (value: string | null, token: string) => {
+  if (!value?.trim()) {
+    return token;
+  }
+
+  const parts = value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  return parts.includes(token) ? parts.join(', ') : [...parts, token].join(', ');
+};
+
+const applyConfiguredCorsHeaders = (
+  headers: Headers,
+  requestOrigin: string | undefined,
+  allowedOrigins?: string[],
+) => {
+  if (!allowedOrigins?.length || allowedOrigins.includes('*')) {
+    return;
+  }
+
+  headers.set('vary', appendVaryHeader(headers.get('vary'), 'Origin'));
+
+  if (requestOrigin && allowedOrigins.includes(requestOrigin)) {
+    headers.set('access-control-allow-origin', requestOrigin);
+    return;
+  }
+
+  headers.delete('access-control-allow-origin');
+};
+
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   loadCognitiveOsLocalEnv();
 
+  const host = options.host ?? process.env.HOST ?? process.env.COGNITIVE_OS_HOST ?? '127.0.0.1';
   const port = options.port ?? Number(process.env.PORT ?? 4180);
+  const allowedOrigins = parseAllowedOrigins(process.env.COGNITIVE_OS_ALLOWED_ORIGINS);
   const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
   const store: WorkspaceStore = options.store ?? (workspaceStoreFile
     ? new FileWorkspaceStore({ filePath: workspaceStoreFile })
@@ -307,22 +360,29 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const server = createServer(async (incoming, outgoing) => {
     const body = await readRequestBody(incoming);
     const requestBody = body.length > 0 ? new Uint8Array(body) : undefined;
-    const request = new Request(`http://${incoming.headers.host ?? `127.0.0.1:${port}`}${incoming.url ?? '/'}`, {
+    const request = new Request(`http://${incoming.headers.host ?? `${host}:${port}`}${incoming.url ?? '/'}`, {
       method: incoming.method,
       headers: incoming.headers as HeadersInit,
       body: requestBody,
     });
     const response = await service.handle(request);
+    const responseHeaders = new Headers(response.headers);
+
+    applyConfiguredCorsHeaders(
+      responseHeaders,
+      typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined,
+      allowedOrigins,
+    );
 
     outgoing.statusCode = response.status;
-    response.headers.forEach((value, key) => {
+    responseHeaders.forEach((value, key) => {
       outgoing.setHeader(key, value);
     });
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(port, '127.0.0.1', resolve);
+    server.listen(port, host, resolve);
   });
   const address = server.address();
   const listeningPort = address && typeof address !== 'string' ? address.port : port;
@@ -333,6 +393,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   }
 
   return {
+    host,
     port: listeningPort,
     server,
     close: async () => {
@@ -358,5 +419,5 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const runtime = await startCognitiveOsServer();
-  console.log(`Cognitive OS backend listening on http://127.0.0.1:${runtime.port}`);
+  console.log(`Cognitive OS backend listening on http://${runtime.host}:${runtime.port}`);
 }

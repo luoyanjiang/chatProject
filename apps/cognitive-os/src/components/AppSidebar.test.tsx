@@ -29,9 +29,11 @@ describe('AppSidebar', () => {
           ],
         }}
         channelTreeExpansion={{ department: true, domain: true, personal: true }}
+        isCollapsed={false}
         selectedChannelId="channel-sales"
         onChannelSelect={vi.fn()}
         onChannelTreeBranchToggle={vi.fn()}
+        onCollapseToggle={vi.fn()}
         onOpenChannelManagement={vi.fn()}
         onPrimaryWorkspaceSelect={vi.fn()}
       />,
@@ -42,5 +44,34 @@ describe('AppSidebar', () => {
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
     expect(within(channelTree).getAllByRole('button', { name: '个人频道' }).length).toBeGreaterThanOrEqual(2);
     expect(within(channelTree).getByLabelText('B2C业务 未读 2 条线程').textContent).toBe('2');
+  });
+
+  it('shows a visible expand affordance when the sidebar is collapsed', () => {
+    render(
+      <AppSidebar
+        activePrimaryWorkspace="channels"
+        channelNavigationGroup="domain"
+        channelNavigationTree={{
+          department: [],
+          domain: [],
+          personal: [],
+        }}
+        channelTreeExpansion={{ department: true, domain: true, personal: true }}
+        isCollapsed
+        selectedChannelId="channel-sales"
+        onChannelSelect={vi.fn()}
+        onChannelTreeBranchToggle={vi.fn()}
+        onCollapseToggle={vi.fn()}
+        onOpenChannelManagement={vi.fn()}
+        onPrimaryWorkspaceSelect={vi.fn()}
+      />,
+    );
+
+    const sidebar = screen.getAllByRole('complementary', { name: '主导航' }).at(-1);
+    if (!sidebar) {
+      throw new Error('Expected collapsed sidebar to be rendered');
+    }
+    expect(within(sidebar).getByText('SignalHub')).toBeTruthy();
+    expect(within(sidebar).getByRole('button', { name: '展开主导航' }).textContent).toContain('展开');
   });
 });
