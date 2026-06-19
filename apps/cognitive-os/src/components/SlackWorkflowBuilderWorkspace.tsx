@@ -939,6 +939,13 @@ export function SlackWorkflowBuilderWorkspace({
       : statusFilteredWorkflowRuns.filter(
           (run) => getWorkflowDraftSourceTrace(getWorkflowDraftForRun(run)).kind === workflowActivitySourceFilter,
         );
+  const isWorkflowActivityFilterActive = workflowActivityFilter !== 'all' || workflowActivitySourceFilter !== 'all';
+  const selectedWorkflowActivitySourceFilterLabel =
+    workflowActivitySourceFilters.find((filter) => filter.id === workflowActivitySourceFilter)?.label ?? '全部来源';
+  const workflowActivityFilterSummaryParts = [
+    ...(workflowActivityFilter !== 'all' ? [workflowRunStatusLabels[workflowActivityFilter]] : []),
+    ...(workflowActivitySourceFilter !== 'all' ? [selectedWorkflowActivitySourceFilterLabel] : []),
+  ];
   const selectedWorkflowActivityRun =
     filteredWorkflowRuns.find((run) => run.id === selectedWorkflowActivityRunId) ?? filteredWorkflowRuns[0];
   const selectedWorkflowFormRun = workflowRuns.find((run) => run.id === selectedWorkflowFormRunId);
@@ -2332,6 +2339,13 @@ export function SlackWorkflowBuilderWorkspace({
       .catch(() => setWorkflowBuilderSaveStatus('链接启动失败，请稍后重试'));
   };
 
+  const resetWorkflowActivityFilters = () => {
+    setWorkflowActivityFilter('all');
+    setWorkflowActivitySourceFilter('all');
+    setSelectedWorkflowActivityRunId(null);
+    setWorkflowActivitySourceRefsExpanded(false);
+  };
+
   const handleRetryWorkflowRun = (runId: string) => {
     setWorkflowActivityStatus('正在重试失败运行...');
     Promise.resolve(onRetryRun?.(runId))
@@ -2749,6 +2763,16 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
             ))}
           </div>
+          {isWorkflowActivityFilterActive ? (
+            <div className="slack-workflow-activity-filter-summary" role="status" aria-label="活动筛选摘要">
+              <span>
+                {`筛选中：${workflowActivityFilterSummaryParts.join(' · ')}，${filteredWorkflowRuns.length}/${workflowRuns.length} 条`}
+              </span>
+              <button className="ghost-action compact-action" onClick={resetWorkflowActivityFilters} type="button">
+                清空活动筛选
+              </button>
+            </div>
+          ) : null}
           <div className="slack-workflow-operator-split">
             <div className="slack-workflow-activity-list">
               {filteredWorkflowRuns.length > 0 ? (
@@ -2807,8 +2831,17 @@ export function SlackWorkflowBuilderWorkspace({
               ) : (
                 <div className="slack-workflow-activity-empty">
                   <History size={18} aria-hidden="true" />
-                  <strong>暂无匹配的活动记录</strong>
-                  <span>运行或重试工作流程后，会在这里看到状态、错误和审计线索。</span>
+                  <strong>{isWorkflowActivityFilterActive ? '当前筛选没有匹配记录' : '暂无匹配的活动记录'}</strong>
+                  <span>
+                    {isWorkflowActivityFilterActive
+                      ? '清空筛选后可查看全部运行记录。'
+                      : '运行或重试工作流程后，会在这里看到状态、错误和审计线索。'}
+                  </span>
+                  {isWorkflowActivityFilterActive ? (
+                    <button className="ghost-action compact-action" onClick={resetWorkflowActivityFilters} type="button">
+                      清空活动筛选
+                    </button>
+                  ) : null}
                 </div>
               )}
             </div>
