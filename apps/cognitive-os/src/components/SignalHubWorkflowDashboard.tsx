@@ -38,6 +38,7 @@ type WorkflowDashboardStatusFilter =
   | 'failed'
   | 'pending_approval'
   | 'waiting_external_receipt';
+type WorkflowDashboardVisibilityFilter = 'all' | 'channel' | 'private' | 'workspace';
 
 type WorkflowDashboardCandidate = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
@@ -88,6 +89,12 @@ const dashboardStatusFilters: Array<{ label: string; value: WorkflowDashboardSta
   { label: dashboardStatusLabels.pending_approval, value: 'pending_approval' },
   { label: dashboardStatusLabels.failed, value: 'failed' },
   { label: dashboardStatusLabels.waiting_external_receipt, value: 'waiting_external_receipt' },
+];
+const dashboardVisibilityFilters: Array<{ label: string; value: WorkflowDashboardVisibilityFilter }> = [
+  { label: '全部可见范围', value: 'all' },
+  { label: '个人私有', value: 'private' },
+  { label: '频道内', value: 'channel' },
+  { label: '工作区公开', value: 'workspace' },
 ];
 
 const dashboardApprovalStatusLabels: Record<NonNullable<ChannelWorkflowDraft['approval']>['status'], string> = {
@@ -168,6 +175,9 @@ const getWaitingRunForDraft = (
   outboxItems: WorkflowOutboxItem[],
 ) => runs.find((run) => run.draftId === draft.id && isRunWaitingForExternalReceipt(run, outboxItems));
 
+const getDraftVisibilityForDashboard = (draft: ChannelWorkflowDraft): WorkflowDashboardVisibilityFilter =>
+  draft.scope?.visibility ?? 'channel';
+
 const getPromptExcerpt = (prompt: string) => (prompt.length > 72 ? `${prompt.slice(0, 72)}...` : prompt);
 
 const getWorkflowApprovalOwnerLabel = (draft: ChannelWorkflowDraft, channelMembers: ChannelMember[]) => {
@@ -213,6 +223,7 @@ export function SignalHubWorkflowDashboard({
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [triggerFilter, setTriggerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<WorkflowDashboardStatusFilter>('all');
+  const [visibilityFilter, setVisibilityFilter] = useState<WorkflowDashboardVisibilityFilter>('all');
   const [actionStatus, setActionStatus] = useState('');
   const [disabledDraftIds, setDisabledDraftIds] = useState<Set<string>>(() => new Set());
   const [disablingDraftId, setDisablingDraftId] = useState<string | null>(null);
@@ -284,6 +295,8 @@ export function SignalHubWorkflowDashboard({
         const effectiveDraftStatus = locallyDisabled ? 'disabled' : draft.status;
         const matchesOwner = ownerFilter === 'all' || draft.actorId === ownerFilter;
         const matchesTrigger = triggerFilter === 'all' || draft.trigger === triggerFilter;
+        const matchesVisibility =
+          visibilityFilter === 'all' || getDraftVisibilityForDashboard(draft) === visibilityFilter;
         const matchesStatus =
           statusFilter === 'all' ||
           (statusFilter === 'failed' && Boolean(failedRun)) ||
@@ -291,9 +304,18 @@ export function SignalHubWorkflowDashboard({
           (statusFilter === 'waiting_external_receipt' && Boolean(waitingRun)) ||
           effectiveDraftStatus === statusFilter;
 
-        return matchesOwner && matchesTrigger && matchesStatus;
+        return matchesOwner && matchesTrigger && matchesStatus && matchesVisibility;
       }),
-    [disabledDraftIds, ownerFilter, statusFilter, triggerFilter, workflowDrafts, workflowOutboxItems, workflowRuns],
+    [
+      disabledDraftIds,
+      ownerFilter,
+      statusFilter,
+      triggerFilter,
+      visibilityFilter,
+      workflowDrafts,
+      workflowOutboxItems,
+      workflowRuns,
+    ],
   );
   const recentRuns = useMemo(
     () => [...workflowRuns].sort((left, right) => right.startedAt.localeCompare(left.startedAt)).slice(0, 5),
@@ -740,6 +762,20 @@ export function SignalHubWorkflowDashboard({
               ))}
             </select>
           </label>
+          <label className="slack-workflow-form-field">
+            <span>可见范围</span>
+            <select
+              aria-label="可见范围"
+              onChange={(event) => setVisibilityFilter(event.target.value as WorkflowDashboardVisibilityFilter)}
+              value={visibilityFilter}
+            >
+              {dashboardVisibilityFilters.map((filter) => (
+                <option key={filter.value} value={filter.value}>
+                  {filter.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <section className="slack-workflow-operator-queue" aria-label="Workflow 运营队列">
           <button
@@ -890,7 +926,7 @@ export function SignalHubWorkflowDashboard({
                   <div className="slack-workflow-activity-empty">
                     <LayoutDashboard size={18} aria-hidden="true" />
                     <strong>暂无匹配的工作流</strong>
-                    <span>调整负责人、触发器或状态筛选。</span>
+                    <span>调整负责人、触发器、状态或可见范围筛选。</span>
                   </div>
                 )}
               </div>
