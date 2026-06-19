@@ -11473,6 +11473,59 @@
   color: #be123c;
 }
 
+.slack-canvas-block-operation-more {
+  position: relative;
+  display: inline-flex;
+}
+
+.slack-canvas-block-operation-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 5px);
+  left: 0;
+  display: grid;
+  gap: 3px;
+  width: 172px;
+  padding: 6px;
+  border: 1px solid #d6e5de;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
+}
+
+.slack-canvas-block-operation-menu button {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.slack-canvas-block-operation-menu button[aria-current='true'] {
+  color: #611f69;
+  background: #f7f0fa;
+}
+
+.slack-canvas-block-operation-menu-section {
+  display: grid;
+  gap: 2px;
+  padding-top: 4px;
+  border-top: 1px solid #edf2f7;
+}
+
+.slack-canvas-block-operation-menu-section > span {
+  padding: 2px 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 850;
+}
+
 .slack-canvas-block-content {
   position: relative;
   z-index: 1;

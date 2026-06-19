@@ -60,17 +60,29 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(shareDialog).getByRole('button', { name: '复制文档链接' }));
     expect(await within(canvasAction).findByText('已复制文档链接')).toBeTruthy();
 
-    await userEvent.click(within(canvasAction).getByRole('button', { name: /打开文档评论|收起文档评论/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const validationBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(validationBlock);
+    await userEvent.click(within(validationBlock).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '复制块链接' }));
+    expect(await within(canvasAction).findByText('已复制块链接')).toBeTruthy();
+    await userEvent.click(within(validationBlock).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '决策' }));
+    expect(await within(canvasAction).findByText('已转为决策')).toBeTruthy();
+    await userEvent.click(within(validationBlock).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '评论' }));
     const commentDock = await screen.findByRole('complementary', { name: 'Slack 式文档评论抽屉' });
+    expect(await within(commentDock).findByText('块评论：验证假设')).toBeTruthy();
     fireEvent.change(within(commentDock).getByLabelText('文档评论输入'), {
       target: { value: 'Slack 评论抽屉保持在文档旁边' },
     });
     await userEvent.click(within(commentDock).getByRole('button', { name: '发表评论' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
-    await userEvent.type(within(commentDock).getByLabelText('回复评论：Slack 评论抽屉保持在文档旁边'), '收到，补一个例子');
-    await userEvent.click(within(commentDock).getByRole('button', { name: '回复' }));
+    const documentCommentArticle = within(commentDock).getByText('Slack 评论抽屉保持在文档旁边').closest('article') as HTMLElement;
+    await userEvent.type(within(documentCommentArticle).getByLabelText('回复评论：Slack 评论抽屉保持在文档旁边'), '收到，补一个例子');
+    await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '回复' }));
     expect(await within(commentDock).findByText('收到，补一个例子')).toBeTruthy();
-    await userEvent.click(within(commentDock).getByRole('button', { name: '解决' }));
+    await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '解决' }));
     await userEvent.click(within(commentDock).getByRole('tab', { name: '已解决 1' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
 

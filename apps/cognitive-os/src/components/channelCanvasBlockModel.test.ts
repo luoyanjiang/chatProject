@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  channelCanvasBlockTransformOptions,
   channelCanvasSlashCommandOptions,
+  getChannelCanvasBlockKindLabel,
   getChannelCanvasListRefId,
   isChannelCanvasListBlock,
   isChannelCanvasMediaBlock,
@@ -39,6 +41,13 @@ describe('channel canvas block model', () => {
       '邀请 Agent',
     ]);
     expect(channelCanvasSlashCommandOptions.find((option) => option.label === '表格')?.defaultBody).toContain('| --- |');
+  });
+
+  it('provides compact block transform labels for the operation menu', () => {
+    expect(channelCanvasBlockTransformOptions.map((option) => option.label)).toEqual(['文本', '证据', '假设', '决策', '实验']);
+    expect(getChannelCanvasBlockKindLabel('decision')).toBe('决策');
+    expect(getChannelCanvasBlockKindLabel('image')).toBe('图片');
+    expect(getChannelCanvasBlockKindLabel('package_ref')).toBe('交接包');
   });
 
   it('serializes and reads list refs', () => {

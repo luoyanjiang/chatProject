@@ -222,6 +222,22 @@ export function ChannelCanvasSurface({
     setSlackCanvasStatus(`已写入 ${evidenceGapTargetList.title}`);
     return true;
   };
+  const handleAddBlockOperationComment = (comment: Parameters<typeof handleAddCanvasComment>[0]) => {
+    const createdComment = handleAddCanvasComment(comment);
+    if (createdComment) {
+      setCanvasSidePanelMode('comments');
+      setSlackCanvasStatus('已为文档块添加评论');
+    }
+    return createdComment;
+  };
+  const handleCopyBlockLink = (block: ChannelCanvasBlock) => {
+    const blockLink =
+      typeof window === 'undefined'
+        ? `#channel-canvas-block=${block.id}`
+        : `${window.location.origin}${window.location.pathname}${window.location.search}#channel-canvas-block=${block.id}`;
+    void navigator.clipboard?.writeText(blockLink).catch(() => undefined);
+    setSlackCanvasStatus('已复制块链接');
+  };
   const {
     deleteBlockCandidate,
     handleBlockShortcutKeyDown,
@@ -231,8 +247,11 @@ export function ChannelCanvasSurface({
   } = useChannelCanvasBlockOperations({
     activeCanvas,
     activeCanvasBlocks,
+    onAddComment: handleAddBlockOperationComment,
+    onCopyBlockLink: handleCopyBlockLink,
     onCreateBlock,
     onDeleteBlock,
+    onStatusChange: setSlackCanvasStatus,
     onUpdateBlock,
     selectSingleBlock,
     selectedBlockId,

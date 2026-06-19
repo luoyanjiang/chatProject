@@ -12,6 +12,31 @@ export type ChannelCanvasSlashCommandOption = {
   roleAgentKey?: ChannelCanvasRoleAgentKey;
 };
 
+export type ChannelCanvasBlockTransformOption = {
+  kind: ChannelCanvasBlock['kind'];
+  label: string;
+};
+
+export const channelCanvasBlockTransformOptions: ChannelCanvasBlockTransformOption[] = [
+  { kind: 'note', label: '文本' },
+  { kind: 'evidence', label: '证据' },
+  { kind: 'assumption', label: '假设' },
+  { kind: 'decision', label: '决策' },
+  { kind: 'experiment', label: '实验' },
+];
+
+export const getChannelCanvasBlockKindLabel = (kind: ChannelCanvasBlock['kind']) =>
+  channelCanvasBlockTransformOptions.find((option) => option.kind === kind)?.label ??
+  (kind === 'image'
+    ? '图片'
+    : kind === 'attachment'
+      ? '附件'
+      : kind === 'list_ref'
+        ? 'List'
+        : kind === 'package_ref'
+          ? '交接包'
+          : '块');
+
 export const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
   { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },

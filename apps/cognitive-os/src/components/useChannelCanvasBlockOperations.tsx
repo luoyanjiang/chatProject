@@ -2,7 +2,11 @@ import { useState, type Dispatch, type KeyboardEvent, type SetStateAction } from
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import type { ChannelCanvasBlockLineSelectionSegment } from './ChannelCanvasBlockLineSelectionOverlay';
-import { getChannelCanvasBlockInsertionOrdersBelow } from './channelCanvasBlockModel';
+import type { ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
+import {
+  getChannelCanvasBlockInsertionOrdersBelow,
+  getChannelCanvasBlockKindLabel,
+} from './channelCanvasBlockModel';
 import type { ChannelCanvasBlockPatch } from './channelWorkArtifactTypes';
 
 type ChannelCanvasBlockClipboard = {
@@ -13,8 +17,11 @@ type ChannelCanvasBlockClipboard = {
 type UseChannelCanvasBlockOperationsOptions = {
   activeCanvas?: ChannelCanvas;
   activeCanvasBlocks: ChannelCanvasBlock[];
+  onAddComment: (comment: ChannelCanvasCommentInput) => unknown;
+  onCopyBlockLink: (block: ChannelCanvasBlock) => void;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
+  onStatusChange?: (message: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   selectSingleBlock: (blockId?: string) => void;
   selectedBlockId?: string;
@@ -26,8 +33,11 @@ type UseChannelCanvasBlockOperationsOptions = {
 export function useChannelCanvasBlockOperations({
   activeCanvas,
   activeCanvasBlocks,
+  onAddComment,
+  onCopyBlockLink,
   onCreateBlock,
   onDeleteBlock,
+  onStatusChange = () => undefined,
   onUpdateBlock,
   selectSingleBlock,
   selectedBlockId,
@@ -111,6 +121,29 @@ export function useChannelCanvasBlockOperations({
     }
   };
 
+  const handleAddBlockComment = (block: ChannelCanvasBlock, blockTitle: string) => {
+    onAddComment({
+      anchorText: blockTitle,
+      blockId: block.id,
+      scope: 'annotation',
+      text: `块评论：${blockTitle}`,
+    });
+  };
+
+  const handleTransformBlocks = (operationBlocks: ChannelCanvasBlock[], kind: ChannelCanvasBlock['kind']) => {
+    operationBlocks.forEach((operationBlock) => {
+      if (operationBlock.kind !== kind) {
+        onUpdateBlock(operationBlock.id, { kind });
+      }
+    });
+    setSelectedBlockIds(operationBlocks.map((operationBlock) => operationBlock.id));
+    onStatusChange(
+      operationBlocks.length > 1
+        ? `已将 ${operationBlocks.length} 个块转为${getChannelCanvasBlockKindLabel(kind)}`
+        : `已转为${getChannelCanvasBlockKindLabel(kind)}`,
+    );
+  };
+
   const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
@@ -151,10 +184,13 @@ export function useChannelCanvasBlockOperations({
         blockTitle={blockTitle}
         clipboardBlocks={blockClipboard?.blocks}
         operationBlocks={operationBlocks}
+        onAddComment={() => handleAddBlockComment(block, blockTitle)}
         onCopy={() => handleCopyBlocks(operationBlocks)}
+        onCopyLink={() => onCopyBlockLink(block)}
         onCut={() => handleCutBlocks(operationBlocks)}
         onDelete={() => setDeleteBlockCandidate(operationBlocks)}
         onPaste={() => handlePasteBlockBelow(block)}
+        onTransform={(kind) => handleTransformBlocks(operationBlocks, kind)}
       />
     );
   };
