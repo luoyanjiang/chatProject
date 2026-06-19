@@ -19805,11 +19805,21 @@ meter {
   background: #ffffff;
 }
 
-.worker-attention-row div {
+.worker-attention-row-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.worker-attention-row-title {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.worker-attention-detail-action {
+  flex: 0 0 auto;
 }
 
 .worker-attention-row strong,
@@ -19829,6 +19839,67 @@ meter {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.worker-attention-detail-drawer {
+  width: min(420px, calc(100vw - 24px));
+}
+
+.worker-attention-detail-drawer .rail-section p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.worker-attention-detail-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.worker-attention-detail-tabs button {
+  min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.worker-attention-detail-tabs button.active,
+.worker-attention-detail-tabs button:hover,
+.worker-attention-detail-tabs button:focus-visible {
+  background: #ffffff;
+  color: var(--text-strong);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.worker-attention-remediation-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.worker-attention-remediation-list li {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .package-summary div,
@@ -20610,6 +20681,21 @@ meter {
 
 .approval-detail-drawer {
   width: min(440px, calc(100vw - 24px));
+}
+
+.ai-event-drawer.worker-attention-detail-drawer {
+  right: max(0px, calc(100vw - 100dvw));
+  width: min(420px, calc(100dvw - 24px));
+}
+
+@media (max-width: 640px) {
+  .ai-event-drawer.worker-attention-detail-drawer {
+    left: 70px;
+    right: auto;
+    width: calc(100dvw - 70px);
+    max-width: calc(100dvw - 70px);
+    padding: 16px;
+  }
 }
 
 .approval-reject-field {

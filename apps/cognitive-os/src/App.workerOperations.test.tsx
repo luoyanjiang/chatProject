@@ -342,6 +342,17 @@ describe('App worker operations panel', () => {
     expect(within(workerAttentionQueue).getByText('Outbox Worker')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 0 · 死信 1 · 到期重试 0')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('检查 worker 心跳和 lease；死信项先在 Outbox 面板重放或标记。')).toBeTruthy();
+    await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Outbox Worker 异常详情' }));
+    const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
+    expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Outbox Worker' })).toBeTruthy();
+    const staleWorkerLabel = within(workerAttentionDrawer).getByText('过期 Worker');
+    expect(staleWorkerLabel.nextElementSibling?.textContent).toBe('1');
+    const latestHeartbeatLabel = within(workerAttentionDrawer).getByText('最新心跳');
+    expect(latestHeartbeatLabel.nextElementSibling?.textContent).toBe('2026-05-24T07:40:00.000Z');
+    await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByText('先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。')).toBeTruthy();
+    await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '关闭 Worker 异常详情' }));
+    expect(screen.queryByRole('dialog', { name: 'Worker 异常详情' })).toBeNull();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 
@@ -563,6 +574,15 @@ describe('App worker operations panel', () => {
     expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 1 · 死信 0 · 重试安排 1')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('确认连接器权限、字段映射和目标系统回执后再重放。')).toBeTruthy();
+    await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
+    const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
+    expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Connector Worker' })).toBeTruthy();
+    const failedRunLabel = within(workerAttentionDrawer).getByText('异常批次');
+    expect(failedRunLabel.nextElementSibling?.textContent).toBe('1');
+    const queueDepthLabel = within(workerAttentionDrawer).getByText('队列深度');
+    expect(queueDepthLabel.nextElementSibling?.textContent).toBe('0');
+    await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByText('确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。')).toBeTruthy();
   });
 
   it('shows Jira polling run health in project status operations', async () => {
