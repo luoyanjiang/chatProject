@@ -15,6 +15,10 @@
  * Returns null for any other path (caller falls through to the main service).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  initWebhookIdempotencyStore,
+  type WebhookIdempotencyStore,
+} from './webhookIdempotency';
 
 export interface NexaosWebhookConfig {
   githubWebhookSecret?: string;
@@ -33,6 +37,7 @@ export interface NexaosWebhookConfig {
     projectKey?: string;
   };
   fetchFn?: typeof fetch;
+  webhookIdempotencyStore?: WebhookIdempotencyStore;
 }
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -40,6 +45,12 @@ const jsonResponse = (body: unknown, status = 200): Response =>
     status,
     headers: { 'content-type': 'application/json' },
   });
+
+let defaultWebhookIdempotencyStorePromise: Promise<WebhookIdempotencyStore> | undefined;
+
+const resolveWebhookIdempotencyStore = (config: NexaosWebhookConfig) =>
+  config.webhookIdempotencyStore ??
+  (defaultWebhookIdempotencyStorePromise ??= initWebhookIdempotencyStore());
 
 export async function handleNexaosWebhookRequest(
   request: Request,
@@ -197,7 +208,15 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
 
   // NOTE: AgentHub's `id` field is content-derived (SHA256 prefix), not randomUUID.
   // Temporal retries will re-deliver the same `id`. Dedup by `id` before processing.
-  // TODO: persist seen `id`s in Redis/DB for production dedup. Currently accepts duplicates.
+  const webhookId = typeof body.id === 'string' && body.id.trim().length > 0 ? body.id.trim() : undefined;
+  if (webhookId) {
+    const idempotencyStore = await resolveWebhookIdempotencyStore(config);
+    const isNew = await idempotencyStore.markIfAbsent(webhookId);
+    if (!isNew) {
+      return jsonResponse({ ok: true, deduplicated: true });
+    }
+  }
+
   const event = body.event as string | undefined;
 
   if (event === 'execution.status_changed') {
