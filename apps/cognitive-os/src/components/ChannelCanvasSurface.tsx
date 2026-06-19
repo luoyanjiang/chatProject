@@ -36,6 +36,7 @@ import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmat
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
+import type { ChannelCanvasEvidenceExcerpt } from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
@@ -162,6 +163,20 @@ export function ChannelCanvasSurface({
     activeCanvas,
     onUpdateCanvas,
   });
+  const handleCreateEvidenceExcerptAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
+    const sourceSummary = excerpt.sourceRefs.slice(0, 2).join('、') || '待补来源';
+    const comment = handleAddCanvasComment({
+      anchorText: excerpt.text,
+      scope: 'annotation',
+      text: `证据摘录待复核：${excerpt.label}；来源 ${sourceSummary}`,
+    });
+    if (comment) {
+      setSlackCanvasStatus('已将摘录加入文档批注');
+      return true;
+    }
+
+    return false;
+  };
   const {
     deleteBlockCandidate,
     handleBlockShortcutKeyDown,
@@ -830,6 +845,7 @@ export function ChannelCanvasSurface({
                         blocks={activeCanvasBlocks}
                         canvas={activeCanvas}
                         messages={workspace.messages}
+                        onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
                       />
                     ) : null}
                     {canvasSidePanelMode === 'sharing' ? (

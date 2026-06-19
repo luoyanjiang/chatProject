@@ -3,6 +3,7 @@ import { AlertCircle, FileSearch, MessageSquareQuote, NotebookTabs } from 'lucid
 import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessage } from '../domain/types';
 import {
   buildChannelCanvasEvidenceWorkbenchModel,
+  type ChannelCanvasEvidenceExcerpt,
   type ChannelCanvasEvidenceWorkbenchModel,
 } from './channelCanvasEvidenceWorkbenchModel';
 
@@ -37,16 +38,30 @@ export function ChannelCanvasEvidenceWorkbench({
   blocks,
   canvas,
   messages,
+  onCreateAnnotation,
 }: {
   blocks: ChannelCanvasBlock[];
   canvas: ChannelCanvas;
   messages: ChannelMessage[];
+  onCreateAnnotation?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
 }) {
   const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
+  const [annotatedExcerptId, setAnnotatedExcerptId] = useState<string>();
   const model = useMemo(
     () => buildChannelCanvasEvidenceWorkbenchModel({ blocks, canvas, messages }),
     [blocks, canvas, messages],
   );
+
+  const handleCreateAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
+    if (!onCreateAnnotation) {
+      return;
+    }
+
+    const created = onCreateAnnotation(excerpt);
+    if (created !== false) {
+      setAnnotatedExcerptId(excerpt.id);
+    }
+  };
 
   return (
     <section aria-label={`${canvas.title} 证据工作台`} className="slack-canvas-evidence-workbench" role="region">
@@ -106,6 +121,18 @@ export function ChannelCanvasEvidenceWorkbench({
                   <strong>{excerpt.label}</strong>
                   <p>{excerpt.text}</p>
                   <small>{excerpt.sourceRefs.slice(0, 3).join(' · ') || '待补来源'}</small>
+                  {onCreateAnnotation ? (
+                    <div className="slack-canvas-evidence-card-actions">
+                      <button
+                        className="secondary-action compact-action"
+                        disabled={annotatedExcerptId === excerpt.id}
+                        onClick={() => handleCreateAnnotation(excerpt)}
+                        type="button"
+                      >
+                        {annotatedExcerptId === excerpt.id ? '已批注' : '批注'}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </article>
             ))
