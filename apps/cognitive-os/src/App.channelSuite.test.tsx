@@ -1532,6 +1532,13 @@ describe('App channel collaboration suite', () => {
     expect(within(directory).getByRole('button', { name: /Idea 验证文档/ })).toBeTruthy();
     expect(within(directory).queryByText('其他频道')).toBeNull();
 
+    const directorySearchInput = within(directory).getByRole('textbox', { name: '搜索频道文档' }) as HTMLInputElement;
+    await userEvent.type(directorySearchInput, '验证假设');
+    const searchResults = within(directory).getByRole('list', { name: '频道文档搜索结果' });
+    expect(within(searchResults).getByText('验证假设')).toBeTruthy();
+    await userEvent.click(within(searchResults).getByRole('button', { name: /Idea 验证文档/ }));
+    await waitFor(() => expect(directorySearchInput.value).toBe(''));
+
     expect(screen.getByRole('article', { name: 'Idea 验证文档 文档' })).toBeTruthy();
     expect(within(canvasRegion).getByLabelText('文档路径').textContent).toContain('频道文档');
     expect(within(canvasRegion).getByLabelText('文档路径').textContent).toContain('Idea 验证文档');
