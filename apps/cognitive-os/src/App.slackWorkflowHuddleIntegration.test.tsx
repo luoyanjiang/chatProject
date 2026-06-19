@@ -1610,6 +1610,41 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(savedWorkflows).queryByText('Webhook 客户线索')).toBeNull();
   }, 10000);
 
+  it('filters saved workflows by visibility from the workflow dashboard', async () => {
+    const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-visibility-filter');
+    const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={snapshot.channelMembers}
+        workflowDrafts={snapshot.channelWorkflowDrafts as ChannelWorkflowDraft[]}
+      />,
+    );
+
+    const dashboard = await screen.findByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('我的 B2C 消息摘要')).toBeTruthy();
+    expect(within(dashboard).getByLabelText('可见范围')).toBeTruthy();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('可见范围'), 'private');
+    expect(within(savedWorkflows).getByText('我的 B2C 消息摘要')).toBeTruthy();
+    expect(within(savedWorkflows).queryByText('每日销售摘要')).toBeNull();
+    expect(within(savedWorkflows).queryByText('Webhook 客户线索')).toBeNull();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('可见范围'), 'channel');
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
+    expect(within(savedWorkflows).queryByText('我的 B2C 消息摘要')).toBeNull();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('可见范围'), 'all');
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('我的 B2C 消息摘要')).toBeTruthy();
+  }, 10000);
+
   it('shows workflow scope governance summaries in the workflow dashboard', async () => {
     const { snapshot } = buildWorkflowDashboardFixture('ws-app-slack-workflow-dashboard-scope-summary');
     const { SignalHubWorkflowDashboard } = await import('./components/SignalHubWorkflowDashboard');
