@@ -1,6 +1,7 @@
 import {
   runWorkflowOutboxWorkerBatch,
   type WorkflowOutboxItem,
+  type WorkflowOutboxTargetSystem,
   type WorkflowOutboxWorkerBatchResult,
   type WorkflowOutboxWorkerOutcome,
   type WorkflowOutboxWorkerRun,
@@ -22,6 +23,7 @@ export interface PostgresWorkflowOutboxWorkerBatchOptions {
   now: string;
   limit: number;
   leaseSeconds?: number;
+  reservedTargetSystems?: WorkflowOutboxTargetSystem[];
   defaultOutcome?: WorkflowOutboxWorkerOutcome;
   outcomesByIdempotencyKey?: Record<string, WorkflowOutboxWorkerOutcome>;
 }
@@ -82,6 +84,8 @@ const asQueuedForExecution = (item: WorkflowOutboxItem): WorkflowOutboxItem => (
 const addSeconds = (isoString: string, seconds: number) =>
   new Date(Date.parse(isoString) + seconds * 1000).toISOString();
 
+const defaultReservedTargetSystems: WorkflowOutboxTargetSystem[] = ['agenthub'];
+
 const parsePostgresCount = (value: unknown) => {
   if (typeof value === 'number') {
     return value;
@@ -98,26 +102,35 @@ const parsePostgresCount = (value: unknown) => {
 
 const countPostgresWorkflowOutboxOpenItems = async ({
   client,
+  reservedTargetSystems = [],
   tenantId,
   workspaceId,
 }: {
   client: PostgresQueryClient;
+  reservedTargetSystems?: WorkflowOutboxTargetSystem[];
   tenantId: string;
   workspaceId: string;
 }) => {
-  const result = await client.query<{ open_count: string | number }>(
+  const result = await client.query<{ open_count: string | number; reserved_target_count?: string | number }>(
     `
-SELECT COUNT(*)::int AS open_count
+SELECT
+  COUNT(*)::int AS open_count,
+  COUNT(*) FILTER (
+    WHERE COALESCE(row_data->>'targetSystem', '') = ANY($3::text[])
+  )::int AS reserved_target_count
 FROM resource_rows
 WHERE tenant_id = $1
   AND workspace_id = $2
   AND table_name = 'workflow_outbox_items'
   AND COALESCE(row_data->>'status', '') NOT IN ('succeeded', 'dead_letter')
     `.trim(),
-    [tenantId, workspaceId],
+    [tenantId, workspaceId, reservedTargetSystems],
   );
 
-  return parsePostgresCount(result.rows[0]?.open_count);
+  return {
+    openCount: parsePostgresCount(result.rows[0]?.open_count),
+    reservedTargetCount: parsePostgresCount(result.rows[0]?.reserved_target_count),
+  };
 };
 
 export async function runPostgresWorkflowOutboxWorkerBatch({
@@ -127,17 +140,21 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
   leaseSeconds = 300,
   now,
   outcomesByIdempotencyKey,
+  reservedTargetSystems = defaultReservedTargetSystems,
   tenantId,
   workerId,
   workspaceId,
 }: PostgresWorkflowOutboxWorkerBatchOptions): Promise<WorkflowOutboxWorkerBatchResult> {
-  const queueDepthAtStart = await countPostgresWorkflowOutboxOpenItems({
+  const queueDepthAtStartCounts = await countPostgresWorkflowOutboxOpenItems({
     client,
+    reservedTargetSystems,
     tenantId,
     workspaceId,
   });
+  const queueDepthAtStart = queueDepthAtStartCounts.openCount;
   const claimedItems = await claimPostgresWorkflowOutboxItems({
     client,
+    excludedTargetSystems: reservedTargetSystems,
     leaseSeconds,
     limit,
     now,
@@ -179,17 +196,37 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
     persistedItems.push(persisted);
   }
 
-  const queueDepthAtEnd = await countPostgresWorkflowOutboxOpenItems({
+  const queueDepthAtEndCounts = await countPostgresWorkflowOutboxOpenItems({
     client,
+    reservedTargetSystems,
     tenantId,
     workspaceId,
   });
+  const queueDepthAtEnd = queueDepthAtEndCounts.openCount;
   const retryScheduledCount = persistedItems.filter(
     (item) => item.status === 'failed' && typeof item.nextAttemptAt === 'string',
   ).length;
   const deadLetterCount = persistedItems.filter((item) => item.status === 'dead_letter').length;
+  const reservedTargetCount = Math.max(
+    queueDepthAtStartCounts.reservedTargetCount,
+    queueDepthAtEndCounts.reservedTargetCount,
+  );
+  const reservedTargetAudit =
+    reservedTargetCount > 0
+      ? [
+          {
+            actor: workerId,
+            createdAt: now,
+            eventType: 'batch_completed' as const,
+            id: `${batch.run.id}-audit-${batch.run.auditTrail.length + 1}`,
+            message: `AgentHub outbox dispatch is reserved for backend worker cycle; ${reservedTargetCount} open AgentHub item(s) were left unclaimed by this standalone worker.`,
+            runId: batch.run.id,
+          },
+        ]
+      : [];
   const runWithDeploymentMetadata: WorkflowOutboxWorkerRun = {
     ...batch.run,
+    auditTrail: [...batch.run.auditTrail, ...reservedTargetAudit],
     claimedCount: claimedItems.length,
     deadLetterCount,
     heartbeatAt: now,
