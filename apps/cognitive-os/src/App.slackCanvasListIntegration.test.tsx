@@ -84,11 +84,17 @@ describe('App Slack canvas and list integration', () => {
     const reopenedEvidenceWorkbench = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });
     await userEvent.click(within(reopenedEvidenceWorkbench).getByRole('tab', { name: '待补' }));
     expect(await within(reopenedEvidenceWorkbench).findByText(/频道里有 4 条消息可引用/)).toBeTruthy();
+    await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '建 List 项' })[0]);
+    expect(await within(canvasAction).findByText('已写入 项目任务表')).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
     const moreMenu = await screen.findByRole('menu', { name: '文档 Slack 更多操作' });
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '保存版本' }));
     expect(await within(canvasAction).findByText('已保存当前版本')).toBeTruthy();
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(await within(listsRegion).findByDisplayValue(/补证据：/)).toBeTruthy();
   }, 10000);
 
   it('opens Slack-style list configuration while preserving table search and field editing', async () => {

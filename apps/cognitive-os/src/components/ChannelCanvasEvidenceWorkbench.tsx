@@ -4,6 +4,7 @@ import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessage } from '../domai
 import {
   buildChannelCanvasEvidenceWorkbenchModel,
   type ChannelCanvasEvidenceExcerpt,
+  type ChannelCanvasEvidenceGap,
   type ChannelCanvasEvidenceWorkbenchModel,
 } from './channelCanvasEvidenceWorkbenchModel';
 
@@ -36,21 +37,29 @@ function EvidenceWorkbenchStats({ model }: { model: ChannelCanvasEvidenceWorkben
 
 export function ChannelCanvasEvidenceWorkbench({
   blocks,
+  canCreateGapListItem,
   canvas,
+  gapListTargetLabel,
   messages,
   onCreateAnnotation,
+  onCreateGapListItem,
 }: {
   blocks: ChannelCanvasBlock[];
+  canCreateGapListItem?: boolean;
   canvas: ChannelCanvas;
+  gapListTargetLabel?: string;
   messages: ChannelMessage[];
   onCreateAnnotation?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
+  onCreateGapListItem?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
 }) {
   const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
   const [annotatedExcerptId, setAnnotatedExcerptId] = useState<string>();
+  const [listedGapId, setListedGapId] = useState<string>();
   const model = useMemo(
     () => buildChannelCanvasEvidenceWorkbenchModel({ blocks, canvas, messages }),
     [blocks, canvas, messages],
   );
+  const isGapListActionEnabled = Boolean(onCreateGapListItem && canCreateGapListItem !== false);
 
   const handleCreateAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
     if (!onCreateAnnotation) {
@@ -60,6 +69,17 @@ export function ChannelCanvasEvidenceWorkbench({
     const created = onCreateAnnotation(excerpt);
     if (created !== false) {
       setAnnotatedExcerptId(excerpt.id);
+    }
+  };
+
+  const handleCreateGapListItem = (gap: ChannelCanvasEvidenceGap) => {
+    if (!onCreateGapListItem || !isGapListActionEnabled) {
+      return;
+    }
+
+    const created = onCreateGapListItem(gap);
+    if (created !== false) {
+      setListedGapId(gap.id);
     }
   };
 
@@ -148,7 +168,22 @@ export function ChannelCanvasEvidenceWorkbench({
             model.gapPrompts.map((gap) => (
               <article className={`slack-canvas-evidence-gap ${gap.severity}`} key={gap.id}>
                 <AlertCircle size={14} aria-hidden="true" />
-                <span>{gap.label}</span>
+                <div>
+                  <span>{gap.label}</span>
+                  {onCreateGapListItem ? (
+                    <div className="slack-canvas-evidence-card-actions">
+                      <button
+                        className="secondary-action compact-action"
+                        disabled={!isGapListActionEnabled || listedGapId === gap.id}
+                        onClick={() => handleCreateGapListItem(gap)}
+                        title={gapListTargetLabel ? `写入 ${gapListTargetLabel}` : '先创建频道 List'}
+                        type="button"
+                      >
+                        {listedGapId === gap.id ? '已建 List 项' : isGapListActionEnabled ? '建 List 项' : '先创建频道 List'}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               </article>
             ))
           ) : (
