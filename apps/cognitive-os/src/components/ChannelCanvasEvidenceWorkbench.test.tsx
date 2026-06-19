@@ -55,6 +55,8 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
   it('groups document sources excerpts and gaps into compact notebook tabs', async () => {
     const handleCreateAnnotation = vi.fn(() => true);
     const handleCreateGapListItem = vi.fn(() => true);
+    const handleRequestExcerptAgentAnswer = vi.fn(() => true);
+    const handleRequestSourceAgentAnswer = vi.fn(() => true);
     render(
       <ChannelCanvasEvidenceWorkbench
         blocks={[evidenceBlock]}
@@ -62,12 +64,22 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
         messages={[message]}
         onCreateAnnotation={handleCreateAnnotation}
         onCreateGapListItem={handleCreateGapListItem}
+        onRequestExcerptAgentAnswer={handleRequestExcerptAgentAnswer}
+        onRequestSourceAgentAnswer={handleRequestSourceAgentAnswer}
       />,
     );
 
     const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
     expect(within(workbench).getByText('message:message-sales-1')).toBeTruthy();
     expect(within(workbench).getByText(/最近三个中型客户/)).toBeTruthy();
+    await userEvent.click(within(workbench).getAllByRole('button', { name: '问此来源' })[0]);
+    expect(handleRequestSourceAgentAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ref: 'message:message-sales-1',
+        summary: expect.stringContaining('最近三个中型客户'),
+      }),
+    );
+    expect(within(workbench).getByRole('button', { name: '已打开问答' }).getAttribute('disabled')).not.toBeNull();
 
     await userEvent.click(within(workbench).getByRole('tab', { name: '摘录' }));
     expect(await within(workbench).findByText('预算审批假设')).toBeTruthy();
@@ -80,6 +92,13 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
       }),
     );
     expect(within(workbench).getByRole('button', { name: '已批注' }).getAttribute('disabled')).not.toBeNull();
+    await userEvent.click(within(workbench).getAllByRole('button', { name: '问此摘录' })[0]);
+    expect(handleRequestExcerptAgentAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        label: '预算审批假设',
+        text: expect.stringContaining('预算委员会需要 champion'),
+      }),
+    );
 
     await userEvent.click(within(workbench).getByRole('tab', { name: '待补' }));
     expect(await within(workbench).findByText('当前证据结构可用于 AI 摘要和人工复核。')).toBeTruthy();
