@@ -22,6 +22,29 @@ export function WorkerOperationsOverviewPanel({
   operationsOverview: WorkerOperationsOverview;
   onRunBackendWorkerCycle: () => void;
 }) {
+  const workerAttentionRows = [
+    {
+      detail: '检查 worker 心跳和 lease；死信项先在 Outbox 面板重放或标记。',
+      label: 'Outbox Worker',
+      meta: `过期 ${operationsOverview.workflowWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount} · 到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`,
+      visible:
+        operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0 ||
+        operationsOverview.workflowWorkerDeployment.failedRunCount > 0 ||
+        operationsOverview.workflowWorkerDeployment.deadLetterCount > 0 ||
+        operationsOverview.workflowWorkerDeployment.retryCount > 0,
+    },
+    {
+      detail: '确认连接器权限、字段映射和目标系统回执后再重放。',
+      label: 'Connector Worker',
+      meta: `过期 ${operationsOverview.connectorWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount} · 重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`,
+      visible:
+        operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0 ||
+        operationsOverview.connectorWorkerDeployment.failedRunCount > 0 ||
+        operationsOverview.connectorWorkerDeployment.deadLetterCount > 0 ||
+        operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0,
+    },
+  ].filter((row) => row.visible);
+
   return (
     <div className="panel wide">
       <PanelHeader
@@ -47,6 +70,25 @@ export function WorkerOperationsOverviewPanel({
           <RefreshCw size={16} aria-hidden="true" />
         </button>
       </div>
+      {workerAttentionRows.length > 0 && (
+        <details className="worker-attention-queue" open>
+          <summary>
+            <span>Worker 异常队列</span>
+            <strong>{workerAttentionRows.length} 项需关注</strong>
+          </summary>
+          <div className="worker-attention-list" role="list" aria-label="Worker 异常队列">
+            {workerAttentionRows.map((row) => (
+              <article className="worker-attention-row" key={row.label} role="listitem">
+                <div>
+                  <strong>{row.label}</strong>
+                  <span>{row.meta}</span>
+                </div>
+                <p>{row.detail}</p>
+              </article>
+            ))}
+          </div>
+        </details>
+      )}
       <div className="connector-job-summary worker-summary">
         <div>
           <span>待执行</span>
