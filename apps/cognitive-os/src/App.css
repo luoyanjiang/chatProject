@@ -19943,6 +19943,65 @@ meter {
   overflow-wrap: anywhere;
 }
 
+.worker-remediation-history-fold {
+  margin-bottom: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.worker-remediation-history-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.worker-remediation-history-fold summary strong {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.worker-remediation-history-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.worker-remediation-history-list article {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.worker-remediation-history-list strong,
+.worker-remediation-history-list span,
+.worker-remediation-history-list small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.worker-remediation-history-list strong {
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.worker-remediation-history-list span,
+.worker-remediation-history-list small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
 .worker-attention-remediation-list li {
   padding: 9px 10px;
   border: 1px solid var(--border);

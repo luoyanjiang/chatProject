@@ -579,12 +579,24 @@ describe('App worker operations panel', () => {
       targetSystem: 'jira',
       updatedAt: '2026-05-24T08:21:00.000Z',
     };
+    const startedConnectorRemediationRecord: ConnectorRemediationRecord = {
+      ...connectorRemediationRecord,
+      auditEventIds: ['audit-connector-remediation-started'],
+      createdAt: '2026-05-24T08:22:00.000Z',
+      id: 'connector-remediation-jira-worker-started',
+      jobId: 'connector-job-jira-started',
+      reason: '已开始核对 Jira 字段映射',
+      replayJobStatus: undefined,
+      replayTriggered: false,
+      status: 'started',
+      updatedAt: '2026-05-24T08:23:00.000Z',
+    };
     window.localStorage.setItem(
       COGNITIVE_OS_STORAGE_KEY,
       JSON.stringify({
         ...snapshot,
         connectorWorkerRuns: [connectorWorkerRun],
-        connectorRemediationRecords: [connectorRemediationRecord],
+        connectorRemediationRecords: [connectorRemediationRecord, startedConnectorRemediationRecord],
         uiState: {
           ...snapshot.uiState,
           activeView: 'jobs',
@@ -613,12 +625,20 @@ describe('App worker operations panel', () => {
     expect(queueDepthLabel.nextElementSibling?.textContent).toBe('0');
     await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
     expect(within(workerAttentionDrawer).getByText('处置状态')).toBeTruthy();
-    expect(within(workerAttentionDrawer).getByText('处置总数').nextElementSibling?.textContent).toBe('1');
-    expect(within(workerAttentionDrawer).getByText('未解决').nextElementSibling?.textContent).toBe('0');
+    expect(within(workerAttentionDrawer).getByText('处置总数').nextElementSibling?.textContent).toBe('2');
+    expect(within(workerAttentionDrawer).getByText('未解决').nextElementSibling?.textContent).toBe('1');
     expect(within(workerAttentionDrawer).getByText('重放排队').nextElementSibling?.textContent).toBe('1');
     expect(within(workerAttentionDrawer).getByText('最近处置').nextElementSibling?.textContent).toContain(
-      'connector-job-jira-remediation · replayed',
+      'connector-job-jira-started · started',
     );
+    expect(within(workerAttentionDrawer).getByText('最近处置记录')).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByText('2 条')).toBeTruthy();
+    const remediationHistory = within(workerAttentionDrawer).getByText('最近处置记录').closest('details') as HTMLElement;
+    await userEvent.click(within(remediationHistory).getByText('最近处置记录'));
+    expect(within(remediationHistory).getByText('connector-job-jira-started · started')).toBeTruthy();
+    expect(within(remediationHistory).getByText('connector-job-jira-remediation · replayed')).toBeTruthy();
+    expect(within(remediationHistory).getAllByText('修字段映射 · 配置错误')).toHaveLength(2);
+    expect(within(remediationHistory).getByText('ops-admin · 2026-05-24T08:23:00.000Z')).toBeTruthy();
     expect(within(workerAttentionDrawer).getByText('确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。')).toBeTruthy();
     await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '定位 Connector Dead-letter 处置面板' }));
     expect((await screen.findByRole('status', { name: 'Worker 处置定位' })).textContent).toContain('已定位 Connector Dead-letter');

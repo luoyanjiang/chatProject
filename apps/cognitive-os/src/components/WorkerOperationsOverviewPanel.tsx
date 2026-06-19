@@ -44,6 +44,7 @@ export function WorkerOperationsOverviewPanel({
   const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
   const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<'evidence' | 'remediation'>('evidence');
   const latestConnectorRemediation = operationsOverview.connectorRemediationSummary.recentRecords[0];
+  const recentConnectorRemediationRecords = operationsOverview.connectorRemediationSummary.recentRecords.slice(0, 3);
   const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
       actionLabel: '定位 Workflow Outbox 处置面板',
@@ -255,6 +256,29 @@ export function WorkerOperationsOverviewPanel({
                   ))}
                 </div>
               </div>
+              {selectedWorkerAttention.kind === 'connector' && recentConnectorRemediationRecords.length > 0 && (
+                <details className="worker-remediation-history-fold">
+                  <summary>
+                    <span>最近处置记录</span>
+                    <strong>{recentConnectorRemediationRecords.length} 条</strong>
+                  </summary>
+                  <div className="worker-remediation-history-list">
+                    {recentConnectorRemediationRecords.map((record) => (
+                      <article key={record.id}>
+                        <strong>
+                          {record.jobId} · {record.status}
+                        </strong>
+                        <span>
+                          {record.remediationLabel} · {record.errorClassLabel}
+                        </span>
+                        <small>
+                          {record.actor} · {record.updatedAt}
+                        </small>
+                      </article>
+                    ))}
+                  </div>
+                </details>
+              )}
               <ul className="worker-attention-remediation-list">
                 {selectedWorkerAttention.remediationItems.map((item) => (
                   <li key={item}>{item}</li>
