@@ -15,6 +15,7 @@ import {
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type {
   ChannelCanvasBlock,
+  ChannelList,
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
@@ -36,7 +37,10 @@ import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmat
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
-import type { ChannelCanvasEvidenceExcerpt } from './channelCanvasEvidenceWorkbenchModel';
+import type {
+  ChannelCanvasEvidenceExcerpt,
+  ChannelCanvasEvidenceGap,
+} from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
@@ -89,7 +93,7 @@ export function ChannelCanvasSurface({
   onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
-  onCreateListItem: (listId: string) => string | undefined;
+  onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
@@ -149,6 +153,12 @@ export function ChannelCanvasSurface({
       activeCanvas.updatedBy ??
       activeCanvas.createdBy
     : '';
+  const evidenceGapTargetList = useMemo(
+    () =>
+      workspace.lists.find((list) => list.status === 'active' && list.kind === 'experiment_tracker') ??
+      workspace.lists.find((list) => list.status === 'active'),
+    [workspace.lists],
+  );
   const activeCanvasPathSegments = activeCanvas
     ? [...getChannelCanvasDirectoryPath(activeCanvas), activeCanvasTitle]
     : [];
@@ -176,6 +186,38 @@ export function ChannelCanvasSurface({
     }
 
     return false;
+  };
+  const buildEvidenceGapFieldValues = (list: ChannelList, title: string) =>
+    Object.fromEntries(
+      list.fields.flatMap((field) => {
+        if (['decision', 'hypothesis', 'name', 'title'].includes(field.id)) {
+          return [[field.id, title]];
+        }
+        if (field.id === 'metric') {
+          return [[field.id, '补齐可追溯来源']];
+        }
+        return [];
+      }),
+    );
+  const handleCreateEvidenceGapListItem = (gap: ChannelCanvasEvidenceGap) => {
+    if (!evidenceGapTargetList) {
+      setSlackCanvasStatus('先创建频道 List 后再生成待补项');
+      return false;
+    }
+
+    const createdItemId = onCreateListItem(evidenceGapTargetList.id, { preserveActiveTab: true });
+    if (!createdItemId) {
+      setSlackCanvasStatus('未能创建待补证据 List 项');
+      return false;
+    }
+
+    const title = `补证据：${gap.label}`;
+    onUpdateListItem(createdItemId, {
+      fieldValues: buildEvidenceGapFieldValues(evidenceGapTargetList, title),
+      title,
+    });
+    setSlackCanvasStatus(`已写入 ${evidenceGapTargetList.title}`);
+    return true;
   };
   const {
     deleteBlockCandidate,
@@ -843,9 +885,12 @@ export function ChannelCanvasSurface({
                     {canvasSidePanelMode === 'evidence' ? (
                       <ChannelCanvasEvidenceWorkbench
                         blocks={activeCanvasBlocks}
+                        canCreateGapListItem={Boolean(evidenceGapTargetList)}
                         canvas={activeCanvas}
+                        gapListTargetLabel={evidenceGapTargetList?.title}
                         messages={workspace.messages}
                         onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
+                        onCreateGapListItem={handleCreateEvidenceGapListItem}
                       />
                     ) : null}
                     {canvasSidePanelMode === 'sharing' ? (

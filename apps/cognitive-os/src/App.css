@@ -10411,6 +10411,10 @@
   background: #fffdf7;
 }
 
+.slack-canvas-evidence-gap > div {
+  min-width: 0;
+}
+
 .slack-canvas-evidence-gap.attention {
   border-color: #f2d38b;
 }

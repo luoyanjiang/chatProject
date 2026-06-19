@@ -54,12 +54,14 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
 
   it('groups document sources excerpts and gaps into compact notebook tabs', async () => {
     const handleCreateAnnotation = vi.fn(() => true);
+    const handleCreateGapListItem = vi.fn(() => true);
     render(
       <ChannelCanvasEvidenceWorkbench
         blocks={[evidenceBlock]}
         canvas={canvas}
         messages={[message]}
         onCreateAnnotation={handleCreateAnnotation}
+        onCreateGapListItem={handleCreateGapListItem}
       />,
     );
 
@@ -84,12 +86,47 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
   });
 
   it('keeps the empty state actionable without blocking document editing', async () => {
-    render(<ChannelCanvasEvidenceWorkbench blocks={[]} canvas={{ ...canvas, sourceRefs: [] }} messages={[]} />);
+    const handleCreateGapListItem = vi.fn(() => true);
+    render(
+      <ChannelCanvasEvidenceWorkbench
+        blocks={[]}
+        canCreateGapListItem={false}
+        canvas={{ ...canvas, sourceRefs: [] }}
+        messages={[]}
+        onCreateGapListItem={handleCreateGapListItem}
+      />,
+    );
 
     const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
     expect(within(workbench).getByText('暂无来源。先从消息、线程或搜索结果写入文档。')).toBeTruthy();
 
     await userEvent.click(within(workbench).getByRole('tab', { name: '待补' }));
     expect(await within(workbench).findByText('文档还没有显式来源引用，建议先从频道消息、线程或搜索结果写入。')).toBeTruthy();
+    expect(within(workbench).getAllByRole('button', { name: '先创建频道 List' })[0].getAttribute('disabled')).not.toBeNull();
+  });
+
+  it('creates List items from evidence gaps when a channel List is available', async () => {
+    const handleCreateGapListItem = vi.fn(() => true);
+    render(
+      <ChannelCanvasEvidenceWorkbench
+        blocks={[]}
+        canvas={{ ...canvas, sourceRefs: [] }}
+        gapListTargetLabel="项目任务表"
+        messages={[message]}
+        onCreateGapListItem={handleCreateGapListItem}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
+    await userEvent.click(within(workbench).getByRole('tab', { name: '待补' }));
+    await userEvent.click(within(workbench).getAllByRole('button', { name: '建 List 项' })[0]);
+
+    expect(handleCreateGapListItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'no-explicit-source',
+        severity: 'empty',
+      }),
+    );
+    expect(within(workbench).getByRole('button', { name: '已建 List 项' }).getAttribute('disabled')).not.toBeNull();
   });
 });
