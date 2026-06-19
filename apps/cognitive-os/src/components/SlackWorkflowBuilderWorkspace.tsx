@@ -57,6 +57,7 @@ const workflowBuilderTriggerOptions = [
 ];
 
 type WorkflowBuilderModal =
+  | 'template-library'
   | 'trigger-picker'
   | 'workflow-generation'
   | 'webhook-trigger'
@@ -79,6 +80,7 @@ type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
 type WorkflowBuilderHolidayCalendar = ChannelWorkflowHolidayCalendar | 'none';
+type WorkflowTemplateTab = 'recommended' | 'triggers' | 'impact';
 type WorkflowTestRunTab = 'scenario' | 'variables' | 'impact';
 type WorkflowGenerationCandidatePreview = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
@@ -126,6 +128,32 @@ interface WorkflowBuilderStepRow {
   description: string;
   icon: LucideIcon;
   label: string;
+}
+
+interface WorkflowBuilderTemplateContext {
+  channelId: string;
+  channelName: string;
+}
+
+interface WorkflowBuilderTemplateDraft {
+  schedule?: ChannelWorkflowScheduleConfig;
+  sourceRefs: string[];
+  stepDetails: ChannelWorkflowStepDetail[];
+  steps: string[];
+  title: string;
+  trigger: string;
+}
+
+interface WorkflowBuilderTemplatePreset {
+  buildDraft: (context: WorkflowBuilderTemplateContext) => WorkflowBuilderTemplateDraft;
+  category: string;
+  description: string;
+  id: string;
+  impact: string;
+  label: string;
+  riskLevel: string;
+  steps: string[];
+  trigger: string;
 }
 
 const workflowBuilderMessageVariables = [
@@ -234,6 +262,113 @@ const workflowBuilderScheduleWeekdays = [
 ] as const;
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
+
+const workflowBuilderTemplatePresets: WorkflowBuilderTemplatePreset[] = [
+  {
+    id: 'daily-channel-summary',
+    category: '频道运营',
+    label: '每日频道摘要',
+    description: '每天固定时间汇总频道高价值消息，并把摘要发回频道。',
+    trigger: '按时间表',
+    steps: ['筛选频道消息', '向频道发送消息'],
+    impact: '适合日常销售、客户成功、项目频道的低风险摘要。',
+    riskLevel: 'L1',
+    buildDraft: ({ channelId }: WorkflowBuilderTemplateContext) => ({
+      schedule: {
+        frequency: 'daily',
+        interval: 1,
+        startAt: new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`).toISOString(),
+        timezone: 'Asia/Shanghai',
+      },
+      sourceRefs: [`channel:${channelId}`, 'workflow-template:daily-channel-summary'],
+      stepDetails: [
+        {
+          config: {
+            message: '每日频道摘要：{{event.message_text}}',
+            sourceRefs: [`channel:${channelId}`],
+            variables: ['event.message_text'],
+          },
+          id: 'template-daily-channel-summary-send-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日频道摘要',
+      trigger: '按时间表',
+    }),
+  },
+  {
+    id: 'webhook-approval-intake',
+    category: '外部接入',
+    label: 'Webhook 审批入口',
+    description: '接收外部扫描器或业务系统事件，先由负责人确认，再发频道提醒。',
+    trigger: 'Webhook 传入',
+    steps: ['解析 Webhook', '负责人审批', '向频道发送消息'],
+    impact: '适合外部事件进入 SignalHub 前的人工确认场景。',
+    riskLevel: 'L2',
+    buildDraft: ({ channelId }: WorkflowBuilderTemplateContext) => ({
+      sourceRefs: [`channel:${channelId}`, 'workflow-template:webhook-approval-intake'],
+      stepDetails: [
+        {
+          config: {
+            checkpoint: {
+              checkpointReason: '确认外部事件是否可以进入频道工作流。',
+              decisionOptions: ['approved', 'needs_changes', 'rejected'],
+              requiredReviewerRole: 'channel_admin',
+            },
+            riskLevel: 'L2',
+            sourceRefs: [`channel:${channelId}`],
+          },
+          id: 'template-webhook-approval-checkpoint',
+          label: '负责人审批',
+          type: 'human_checkpoint',
+        },
+        {
+          config: {
+            message: 'Webhook 事件已确认：{{webhook.source}} · {{trigger.priority}}',
+            sourceRefs: [`channel:${channelId}`],
+            variables: ['webhook.source', 'trigger.priority'],
+          },
+          id: 'template-webhook-approval-send-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['解析 Webhook', '负责人审批', '向频道发送消息'],
+      title: 'Webhook 审批入口',
+      trigger: 'Webhook 传入',
+    }),
+  },
+  {
+    id: 'list-change-alert',
+    category: 'Lists',
+    label: 'List 变更提醒',
+    description: 'List 项更新后读取变更字段，并向频道发送紧凑提醒。',
+    trigger: 'List 项更新',
+    steps: ['读取 List 项', '向频道发送消息'],
+    impact: '适合字段状态、负责人、优先级等轻量变更提醒。',
+    riskLevel: 'L1',
+    buildDraft: ({ channelId, channelName }: WorkflowBuilderTemplateContext) => ({
+      sourceRefs: [`channel:${channelId}`, 'workflow-template:list-change-alert'],
+      stepDetails: [
+        {
+          config: {
+            message: `#${channelName} List 更新：{{event.list_item_title}} · {{event.status}}`,
+            sourceRefs: [`channel:${channelId}`],
+            variables: ['event.list_item_title', 'event.status', 'event.changed_field_ids'],
+          },
+          id: 'template-list-change-alert-send-message',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['读取 List 项', '向频道发送消息'],
+      title: 'List 变更提醒',
+      trigger: 'List 项更新',
+    }),
+  },
+];
 
 const workflowScheduleCalendarWeekdays = ['日', '一', '二', '三', '四', '五', '六'] as const;
 
@@ -687,6 +822,8 @@ export function SlackWorkflowBuilderWorkspace({
   const [selectedWorkflowActivityRunId, setSelectedWorkflowActivityRunId] = useState<string | null>(null);
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
+  const [workflowTemplateTab, setWorkflowTemplateTab] = useState<WorkflowTemplateTab>('recommended');
+  const [selectedWorkflowTemplateId, setSelectedWorkflowTemplateId] = useState(workflowBuilderTemplatePresets[0].id);
   const [workflowTestRunTab, setWorkflowTestRunTab] = useState<WorkflowTestRunTab>('scenario');
   const [workflowTestRunVariables, setWorkflowTestRunVariables] = useState<Record<string, string>>({});
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
@@ -737,6 +874,9 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowGenerationCandidate, setWorkflowGenerationCandidate] =
     useState<WorkflowGenerationCandidatePreview | null>(null);
   const [workflowGenerationStatus, setWorkflowGenerationStatus] = useState('');
+  const selectedWorkflowTemplate =
+    workflowBuilderTemplatePresets.find((template) => template.id === selectedWorkflowTemplateId) ??
+    workflowBuilderTemplatePresets[0];
   const latestWorkflowDraft = workflowDrafts[0];
   const workflowHumanMembers = activeHumanWorkflowMembers(channelMembers);
   const filteredWorkflowRuns =
@@ -1329,6 +1469,32 @@ export function SlackWorkflowBuilderWorkspace({
           ? `${sourceTitle} 已复制到构建器，可继续编辑后保存。`
           : `${sourceTitle} 已载入构建器，可继续编辑后保存。`,
     );
+    setActiveWorkflowBuilderModal(null);
+    setActiveWorkflowBuilderView('workflow');
+  };
+
+  const handleOpenWorkflowTemplateLibrary = () => {
+    setWorkflowTemplateTab('recommended');
+    setSelectedWorkflowTemplateId(selectedWorkflowTemplate.id);
+    setActiveWorkflowBuilderModal('template-library');
+  };
+
+  const handleApplyWorkflowTemplate = () => {
+    const templateDraft = selectedWorkflowTemplate.buildDraft({ channelId, channelName });
+
+    setWorkflowBuilderTitle(templateDraft.title);
+    setSelectedWorkflowBuilderTrigger(templateDraft.trigger);
+    setWorkflowBuilderSteps(templateDraft.steps);
+    setWorkflowBuilderStepDetails(templateDraft.stepDetails);
+    setWorkflowBuilderExecutionActorIds([]);
+    setWorkflowBuilderStepExecutionActorIds({});
+    setWorkflowBuilderSourceRefs(templateDraft.sourceRefs);
+    setWorkflowBuilderSourceContext(null);
+    applyWorkflowScheduleState(templateDraft.schedule);
+    setWorkflowGenerationPrompt('');
+    setWorkflowGenerationCandidate(null);
+    setWorkflowGenerationStatus('');
+    setWorkflowBuilderSaveStatus(`${selectedWorkflowTemplate.label} 已应用，可继续编辑后保存。`);
     setActiveWorkflowBuilderModal(null);
     setActiveWorkflowBuilderView('workflow');
   };
@@ -2722,6 +2888,140 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const renderWorkflowBuilderModal = () => {
+    if (activeWorkflowBuilderModal === 'template-library') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="工作流模板库"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>场景模板</span>
+                <h2>工作流模板库</h2>
+              </div>
+              <button
+                aria-label="关闭工作流模板库"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>当前上下文</span>
+                <strong>#{channelName}</strong>
+                <p>选择模板只会填充当前构建器，后续仍通过保存草稿、测试运行和发布审核推进。</p>
+                <div className="slack-workflow-variable-row">
+                  <code>template</code>
+                  <small>{selectedWorkflowTemplate.label}</small>
+                </div>
+              </section>
+              <div className="slack-workflow-tabbar" role="tablist" aria-label="模板库配置">
+                {[
+                  { id: 'recommended', label: '推荐' },
+                  { id: 'triggers', label: '触发场景' },
+                  { id: 'impact', label: '影响' },
+                ].map((tab) => (
+                  <button
+                    aria-selected={workflowTemplateTab === tab.id}
+                    className={workflowTemplateTab === tab.id ? 'active' : undefined}
+                    key={tab.id}
+                    onClick={() => setWorkflowTemplateTab(tab.id as WorkflowTemplateTab)}
+                    role="tab"
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {workflowTemplateTab === 'recommended' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>推荐模板</span>
+                  <div className="slack-workflow-picker-list" aria-label="推荐工作流模板">
+                    {workflowBuilderTemplatePresets.map((template) => (
+                      <button
+                        aria-pressed={selectedWorkflowTemplate.id === template.id}
+                        className={`slack-workflow-picker-row${
+                          selectedWorkflowTemplate.id === template.id ? ' active' : ''
+                        }`}
+                        key={template.id}
+                        onClick={() => setSelectedWorkflowTemplateId(template.id)}
+                        type="button"
+                      >
+                        <span className="slack-workflow-picker-row-icon">
+                          <FileText size={17} aria-hidden="true" />
+                        </span>
+                        <span>
+                          <strong>{template.label}</strong>
+                          <small>{template.description}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+              {workflowTemplateTab === 'triggers' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>触发场景</span>
+                  <p>{selectedWorkflowTemplate.description}</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>trigger</code>
+                    <small>{selectedWorkflowTemplate.trigger}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>category</code>
+                    <small>{selectedWorkflowTemplate.category}</small>
+                  </div>
+                  <ol className="channel-workflow-step-list">
+                    {selectedWorkflowTemplate.steps.map((step, index) => (
+                      <li key={`${selectedWorkflowTemplate.id}-${step}`}>
+                        <span>{index + 1}</span>
+                        <div className="channel-workflow-step-body">
+                          <strong>{step}</strong>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              ) : null}
+              {workflowTemplateTab === 'impact' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>影响预览</span>
+                  <p>模板只会填充构建器，不会保存或发布。</p>
+                  <p>不会调用 AgentHub、OntoCore、Slack 或 Jira live 环境。</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>risk</code>
+                    <small>{selectedWorkflowTemplate.riskLevel}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>use</code>
+                    <small>{selectedWorkflowTemplate.impact}</small>
+                  </div>
+                </section>
+              ) : null}
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                取消
+              </button>
+              <button className="primary-action compact" onClick={handleApplyWorkflowTemplate} type="button">
+                应用模板
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
     if (activeWorkflowBuilderModal === 'test-run') {
       const draft = latestWorkflowDraft;
       const testRunStatus = draft ? getWorkflowTestRunStatus(draft) : 'complete';
@@ -4548,6 +4848,14 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
             ) : (
               <>
+                <button
+                  className="ghost-action compact-action"
+                  onClick={handleOpenWorkflowTemplateLibrary}
+                  type="button"
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  模板库
+                </button>
                 <button
                   className="ghost-action compact-action"
                   onClick={() => setActiveWorkflowBuilderModal('workflow-generation')}
