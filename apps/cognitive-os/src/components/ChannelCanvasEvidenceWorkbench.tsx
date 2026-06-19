@@ -1,0 +1,134 @@
+import { useMemo, useState } from 'react';
+import { AlertCircle, FileSearch, MessageSquareQuote, NotebookTabs } from 'lucide-react';
+import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessage } from '../domain/types';
+import {
+  buildChannelCanvasEvidenceWorkbenchModel,
+  type ChannelCanvasEvidenceWorkbenchModel,
+} from './channelCanvasEvidenceWorkbenchModel';
+
+type EvidenceWorkbenchTab = 'gaps' | 'sources' | 'excerpts';
+
+const tabLabels: Record<EvidenceWorkbenchTab, string> = {
+  excerpts: '摘录',
+  gaps: '待补',
+  sources: '来源',
+};
+
+function EvidenceWorkbenchStats({ model }: { model: ChannelCanvasEvidenceWorkbenchModel }) {
+  return (
+    <div className="slack-canvas-evidence-stats" aria-label="证据覆盖">
+      <span>
+        <strong>{model.explicitSourceCount}</strong>
+        来源
+      </span>
+      <span>
+        <strong>{model.evidenceBlockCount}</strong>
+        证据块
+      </span>
+      <span>
+        <strong>{model.messageSourceCount}</strong>
+        消息引用
+      </span>
+    </div>
+  );
+}
+
+export function ChannelCanvasEvidenceWorkbench({
+  blocks,
+  canvas,
+  messages,
+}: {
+  blocks: ChannelCanvasBlock[];
+  canvas: ChannelCanvas;
+  messages: ChannelMessage[];
+}) {
+  const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
+  const model = useMemo(
+    () => buildChannelCanvasEvidenceWorkbenchModel({ blocks, canvas, messages }),
+    [blocks, canvas, messages],
+  );
+
+  return (
+    <section aria-label={`${canvas.title} 证据工作台`} className="slack-canvas-evidence-workbench" role="region">
+      <div className="slack-canvas-evidence-header">
+        <span className="slack-canvas-evidence-icon" aria-hidden="true">
+          <NotebookTabs size={15} />
+        </span>
+        <div>
+          <strong>证据工作台</strong>
+          <p>把文档、频道消息和来源引用整理成可审阅的 Notebook。</p>
+        </div>
+      </div>
+
+      <EvidenceWorkbenchStats model={model} />
+
+      <div className="slack-canvas-evidence-tabs" role="tablist" aria-label="证据工作台视图">
+        {(Object.keys(tabLabels) as EvidenceWorkbenchTab[]).map((tab) => (
+          <button
+            aria-selected={activeTab === tab}
+            className={activeTab === tab ? 'active' : undefined}
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            role="tab"
+            type="button"
+          >
+            {tabLabels[tab]}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'sources' ? (
+        <div className="slack-canvas-evidence-list" role="tabpanel">
+          {model.sourceItems.length > 0 ? (
+            model.sourceItems.map((source) => (
+              <article className="slack-canvas-evidence-source" key={source.id}>
+                <FileSearch size={14} aria-hidden="true" />
+                <div>
+                  <strong>{source.label}</strong>
+                  <span>{source.ref}</span>
+                  <p>{source.summary}</p>
+                </div>
+              </article>
+            ))
+          ) : (
+            <p className="slack-canvas-evidence-empty">暂无来源。先从消息、线程或搜索结果写入文档。</p>
+          )}
+        </div>
+      ) : null}
+
+      {activeTab === 'excerpts' ? (
+        <div className="slack-canvas-evidence-list" role="tabpanel">
+          {model.quotableExcerpts.length > 0 ? (
+            model.quotableExcerpts.map((excerpt) => (
+              <article className="slack-canvas-evidence-excerpt" key={excerpt.id}>
+                <MessageSquareQuote size={14} aria-hidden="true" />
+                <div>
+                  <strong>{excerpt.label}</strong>
+                  <p>{excerpt.text}</p>
+                  <small>{excerpt.sourceRefs.slice(0, 3).join(' · ') || '待补来源'}</small>
+                </div>
+              </article>
+            ))
+          ) : (
+            <p className="slack-canvas-evidence-empty">暂无可引用摘录。添加证据块后会出现在这里。</p>
+          )}
+        </div>
+      ) : null}
+
+      {activeTab === 'gaps' ? (
+        <div className="slack-canvas-evidence-list" role="tabpanel">
+          {model.gapPrompts.length > 0 ? (
+            model.gapPrompts.map((gap) => (
+              <article className={`slack-canvas-evidence-gap ${gap.severity}`} key={gap.id}>
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>{gap.label}</span>
+              </article>
+            ))
+          ) : (
+            <p className="slack-canvas-evidence-empty">当前证据结构可用于 AI 摘要和人工复核。</p>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
