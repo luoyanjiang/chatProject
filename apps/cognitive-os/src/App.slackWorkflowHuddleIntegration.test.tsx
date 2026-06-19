@@ -1899,8 +1899,15 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(operatorPanel).getByRole('button', { name: '查看修复建议' }));
     const remediationDialog = await screen.findByRole('dialog', { name: '工作流修复建议' });
 
-    expect(within(remediationDialog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(remediationDialog).getAllByText('Webhook 返回 500，未能写入审批队列。').length).toBeGreaterThan(0);
     expect(within(remediationDialog).getByText('workflow-run-channel-sales-daily-failed')).toBeTruthy();
+    const remediationChecklist = within(remediationDialog).getByRole('list', { name: '修复检查清单' });
+    expect(within(remediationChecklist).getByText('失败原因已定位')).toBeTruthy();
+    expect(within(remediationChecklist).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(remediationChecklist).getByText('检查外部回执与权限')).toBeTruthy();
+    expect(within(remediationChecklist).getByText('确认 connector 回执、目标系统权限和字段映射后再处理。')).toBeTruthy();
+    expect(within(remediationChecklist).getByText('从活动日志重试或继续人工处理')).toBeTruthy();
+    expect(within(remediationChecklist).getByText('活动日志保留 run id、步骤状态和可重试入口。')).toBeTruthy();
 
     await userEvent.click(within(remediationDialog).getByRole('button', { name: '打开活动日志' }));
     const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });

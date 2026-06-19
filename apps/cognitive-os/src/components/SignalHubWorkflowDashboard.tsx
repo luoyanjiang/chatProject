@@ -229,6 +229,22 @@ export function SignalHubWorkflowDashboard({
   const [disablingDraftId, setDisablingDraftId] = useState<string | null>(null);
   const [selectedDashboardItem, setSelectedDashboardItem] = useState<WorkflowDashboardSelection | null>(null);
   const [selectedFailedRun, setSelectedFailedRun] = useState<ChannelWorkflowRun | null>(null);
+  const workflowRemediationChecklist = selectedFailedRun
+    ? [
+        {
+          detail: selectedFailedRun.failureReason ?? '未记录失败原因',
+          title: '失败原因已定位',
+        },
+        {
+          detail: '确认 connector 回执、目标系统权限和字段映射后再处理。',
+          title: '检查外部回执与权限',
+        },
+        {
+          detail: '活动日志保留 run id、步骤状态和可重试入口。',
+          title: '从活动日志重试或继续人工处理',
+        },
+      ]
+    : [];
 
   const memberNamesById = useMemo(
     () => new Map(channelMembers.map((member) => [member.id, member.name])),
@@ -1058,8 +1074,15 @@ export function SignalHubWorkflowDashboard({
                 <p>{selectedFailedRun.id}</p>
               </section>
               <section className="slack-workflow-detail-card">
-                <span>建议动作</span>
-                <p>检查外部回执、确认权限和目标系统状态，再从活动日志重试或继续人工处理。</p>
+                <span>修复检查清单</span>
+                <div className="slack-workflow-remediation-list" role="list" aria-label="修复检查清单">
+                  {workflowRemediationChecklist.map((item) => (
+                    <div className="slack-workflow-remediation-item" key={item.title} role="listitem">
+                      <strong>{item.title}</strong>
+                      <p>{item.detail}</p>
+                    </div>
+                  ))}
+                </div>
               </section>
             </div>
             <footer className="slack-workflow-detail-footer">
