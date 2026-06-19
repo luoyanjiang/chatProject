@@ -1881,6 +1881,7 @@ export interface AuditEvent {
     | 'context_signal.linked'
     | 'context_snapshot.created'
     | 'agent.invoked'
+    | 'agent.human_input_submitted'
     | 'agent.output.evaluated'
     | 'agent.improvement_suggested'
     | 'agent.recommended'

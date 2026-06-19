@@ -33,6 +33,7 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/
 import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
+  AgentRuntimeRun,
   AuditEvent,
   ChannelCanvasBlock,
   ChannelDiscussion,
@@ -9306,6 +9307,236 @@ describe('cognitive os backend service', () => {
       channelId: 'channel-sales',
       status: 'blocked',
     });
+  });
+
+  it('passes AgentHub HITL approvals back without completing the local run', async () => {
+    const now = '2026-06-18T09:48:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const run: AgentRuntimeRun = {
+      id: 'agent-run-agenthub-hitl',
+      actor: 'agent-roi',
+      approvalStatus: 'pending',
+      channelId: 'channel-sales',
+      inputRefs: ['agenthub-execution:exec-agenthub-hitl'],
+      outputRefs: ['message-agenthub-paused-hitl'],
+      outputSummary: '需要销售负责人确认是否把 ROI 证据链写入预算审批文档。',
+      requestedBy: 'agenthub',
+      riskLevel: 'L2',
+      startedAt: now,
+      status: 'blocked',
+      taskKind: 'discussion_intervention',
+    };
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-hitl': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-hitl', snapshot);
+    await resourceRepository.upsert('ws-agenthub-hitl', 'agent_runtime_runs', run);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ accepted: true, status: 'queued' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 202,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-hitl/agenthub/executions/exec-agenthub-hitl/human-input', {
+        actorId: 'member-sales-owner',
+        comment: '确认写入预算审批文档。',
+        decision: 'approve',
+      }),
+    );
+    const payload = await readJson<{
+      agentHubReceipt: { responseStatus: number };
+      agentRun: AgentRuntimeRun;
+      auditEvent: AuditEvent;
+      idempotentReplay?: boolean;
+      receipt: { idempotencyKey: string; status: string };
+    }>(response);
+    const runs = await resourceRepository.list('ws-agenthub-hitl', 'agent_runtime_runs');
+    const auditEvents = await resourceRepository.list('ws-agenthub-hitl', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(requests).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          actorId: 'member-sales-owner',
+          comment: '确认写入预算审批文档。',
+          decision: 'approve',
+        }),
+        url: 'https://agenthub.example.com/api/executions/exec-agenthub-hitl/human-input',
+      }),
+    ]);
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer agenthub-jwt');
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(
+      'agenthub-hitl:ws-agenthub-hitl:exec-agenthub-hitl:member-sales-owner:approve',
+    );
+    expect(payload.agentHubReceipt).toMatchObject({ responseStatus: 202 });
+    expect(payload.agentRun).toMatchObject({
+      approvalStatus: 'approved',
+      channelId: 'channel-sales',
+      status: 'blocked',
+    });
+    expect(runs.find((candidate) => candidate.id === run.id)).toMatchObject({
+      approvalStatus: 'approved',
+      inputRefs: expect.arrayContaining(['agenthub-hitl-passback:approve']),
+      status: 'blocked',
+    });
+    expect(auditEvents.find((event) => event.id === payload.auditEvent.id)).toMatchObject({
+      action: 'agent.human_input_submitted',
+      actor: 'member-sales-owner',
+      targetId: 'exec-agenthub-hitl',
+    });
+    expect(payload.receipt).toMatchObject({
+      idempotencyKey: 'resource-batch:agenthub-hitl:ws-agenthub-hitl:exec-agenthub-hitl:member-sales-owner:approve',
+      status: 'succeeded',
+    });
+  });
+
+  it('replays duplicate AgentHub HITL approvals without calling AgentHub again', async () => {
+    const now = '2026-06-18T09:49:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const run: AgentRuntimeRun = {
+      id: 'agent-run-agenthub-hitl-replay',
+      actor: 'agent-roi',
+      approvalStatus: 'pending',
+      channelId: 'channel-sales',
+      inputRefs: ['agenthub-execution:exec-agenthub-hitl-replay'],
+      outputRefs: [],
+      requestedBy: 'agenthub',
+      riskLevel: 'L2',
+      startedAt: now,
+      status: 'blocked',
+      taskKind: 'discussion_intervention',
+    };
+    const requests: unknown[] = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-hitl-replay': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-hitl-replay', snapshot);
+    await resourceRepository.upsert('ws-agenthub-hitl-replay', 'agent_runtime_runs', run);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input) => {
+          requests.push(input);
+
+          return new Response(JSON.stringify({ accepted: true }), {
+            headers: { 'content-type': 'application/json' },
+            status: 202,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+    const requestBody = {
+      actorId: 'member-sales-owner',
+      comment: '确认继续。',
+      decision: 'approve',
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-hitl-replay/agenthub/executions/exec-agenthub-hitl-replay/human-input', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-hitl-replay/agenthub/executions/exec-agenthub-hitl-replay/human-input', requestBody),
+    );
+    const secondPayload = await readJson<{ idempotentReplay?: boolean; receipt: { replayCount?: number } }>(second);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(requests).toHaveLength(1);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.receipt.replayCount).toBe(1);
+  });
+
+  it('rejects AgentHub HITL decisions from actors outside the run channel', async () => {
+    const now = '2026-06-18T09:49:30.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const run: AgentRuntimeRun = {
+      id: 'agent-run-agenthub-hitl-denied',
+      actor: 'agent-roi',
+      approvalStatus: 'pending',
+      channelId: 'channel-sales',
+      inputRefs: ['agenthub-execution:exec-agenthub-hitl-denied'],
+      outputRefs: [],
+      requestedBy: 'agenthub',
+      riskLevel: 'L2',
+      startedAt: now,
+      status: 'blocked',
+      taskKind: 'discussion_intervention',
+    };
+    const requests: unknown[] = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-hitl-denied': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-hitl-denied', snapshot);
+    await resourceRepository.upsert('ws-agenthub-hitl-denied', 'agent_runtime_runs', run);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input) => {
+          requests.push(input);
+
+          return new Response(JSON.stringify({ accepted: true }), {
+            headers: { 'content-type': 'application/json' },
+            status: 202,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-hitl-denied/agenthub/executions/exec-agenthub-hitl-denied/human-input', {
+        actorId: 'member-not-in-sales',
+        decision: 'approve',
+      }),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('Only channel members can submit AgentHub HITL decisions.');
+    expect(requests).toHaveLength(0);
   });
 
   it('receives Jira webhooks and falls back to the local agent facade when AgentHub is not configured', async () => {

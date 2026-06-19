@@ -239,6 +239,14 @@ import {
 } from './backendConnectorJobs';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } from './agentRuntime';
+import {
+  applyAgentHubHitlPassbackToRun,
+  buildAgentHubHitlIdempotencyKey,
+  buildAgentHubHitlPassbackAuditEvent,
+  buildAgentHubHumanInputRequest,
+  parseAgentHubHitlDecisionBody,
+  type AgentHubHitlDecisionBody,
+} from './agentHubHitlPassback';
 import { buildCognitiveOsApiContract } from './apiContract';
 import { buildPostLaunchReviewBundle } from './learningLoopService';
 import {
@@ -19472,6 +19480,210 @@ export function createCognitiveOsBackendService(
             400,
           );
         }
+      }
+
+      const agentHubHitlPassbackMatch = pathname.match(/^\/api\/executions\/([^/]+)\/approve$/);
+      const workspaceAgentHubHitlPassbackMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/agenthub\/executions\/([^/]+)\/human-input$/,
+      );
+      if ((agentHubHitlPassbackMatch || workspaceAgentHubHitlPassbackMatch) && request.method === 'POST') {
+        const body = await readJsonBody<unknown>(request);
+        let hitlDecision: AgentHubHitlDecisionBody;
+
+        try {
+          hitlDecision = parseAgentHubHitlDecisionBody(body);
+        } catch (error) {
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'A valid AgentHub HITL decision body is required.' },
+            400,
+          );
+        }
+
+        const routeWorkspaceId = workspaceAgentHubHitlPassbackMatch
+          ? decodeURIComponent(workspaceAgentHubHitlPassbackMatch[1])
+          : undefined;
+        const executionId = decodeURIComponent(
+          workspaceAgentHubHitlPassbackMatch
+            ? workspaceAgentHubHitlPassbackMatch[2]
+            : agentHubHitlPassbackMatch?.[1] ?? '',
+        );
+        const workspaceId = routeWorkspaceId ?? (await resolveWorkspaceIdByAgentHubExecutionId(executionId));
+        if (!workspaceId) {
+          return jsonResponse({ error: 'Unable to resolve workspace for AgentHub execution.' }, 404);
+        }
+
+        const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
+        const existingRun = findAgentRuntimeRunByExecutionId(snapshot.agentRuntimeRuns, executionId);
+        if (!existingRun) {
+          return jsonResponse({ error: 'AgentHub execution run was not found.' }, 404);
+        }
+
+        if (!existingRun.channelId) {
+          return jsonResponse({ error: 'AgentHub HITL decisions require a channel-scoped run.' }, 400);
+        }
+
+        const channel = snapshot.channels.find((candidate) => candidate.id === existingRun.channelId);
+        if (!channel) {
+          return jsonResponse({ error: 'AgentHub HITL channel was not found.' }, 404);
+        }
+
+        const hitlIdempotencyKey = buildAgentHubHitlIdempotencyKey({
+          actorId: hitlDecision.actorId,
+          decision: hitlDecision.decision,
+          executionId,
+          workspaceId,
+        });
+        const batchId = `resource-batch-agenthub-hitl-${compactSignalHubContractId(hitlIdempotencyKey)}`;
+        const receiptIdempotencyKey = `resource-batch:${hitlIdempotencyKey}`;
+        const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+          resourceRepository,
+          workspaceId,
+          receiptIdempotencyKey,
+        );
+
+        if (existingReceipt) {
+          return jsonResponse({
+            agentRun: existingRun,
+            executionId,
+            idempotentReplay: true,
+            receipt: await recordResourceMutationReceiptReplay({
+              batchId,
+              now: now(),
+              repository: resourceRepository,
+              receipt: existingReceipt,
+              workspaceId,
+            }),
+            workspaceId,
+          });
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.decide',
+          body,
+          idempotencyKey: hitlIdempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: channel.id,
+            id: executionId,
+            type: 'approval',
+          },
+          sourceRefs: [`agenthub-execution:${executionId}`, `channel:${channel.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actorId =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : hitlDecision.actorId;
+        const actorMembership = snapshot.channelMembers.find(
+          (member) => member.channelId === channel.id && member.id === actorId && member.kind === 'human',
+        );
+        if (!options.enterpriseAccess && !actorMembership) {
+          return jsonResponse({ error: 'Only channel members can submit AgentHub HITL decisions.' }, 403);
+        }
+
+        if (existingRun.status !== 'blocked' || existingRun.approvalStatus !== 'pending') {
+          return jsonResponse({ error: 'AgentHub execution is not waiting for human input.' }, 409);
+        }
+
+        if (!agentHubBaseUrl || !agentHubServiceJwt) {
+          return jsonResponse({ error: 'AgentHub is not configured for HITL passback.' }, 503);
+        }
+
+        const submittedAt = now();
+        const hitlContext = {
+          ...hitlDecision,
+          actorId,
+          channelId: channel.id,
+          executionId,
+          submittedAt,
+          workspaceId,
+        };
+        const agentHubRequest = buildAgentHubHumanInputRequest(hitlContext);
+        let agentHubResponse: Response;
+
+        try {
+          agentHubResponse = await agentHubFetchFn(
+            `${agentHubBaseUrl}/api/executions/${encodeURIComponent(executionId)}/human-input`,
+            {
+              method: 'POST',
+              headers: {
+                authorization: `Bearer ${agentHubServiceJwt}`,
+                'content-type': 'application/json',
+                'idempotency-key': hitlIdempotencyKey,
+              },
+              body: JSON.stringify(agentHubRequest),
+            },
+          );
+        } catch (error) {
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'AgentHub HITL passback request failed.' },
+            502,
+          );
+        }
+
+        const agentHubResponseBody = await readRemoteJsonBody(agentHubResponse);
+        if (!agentHubResponse.ok) {
+          return jsonResponse(
+            {
+              error: `AgentHub HITL passback failed with HTTP ${agentHubResponse.status}.`,
+              responseBody: agentHubResponseBody,
+            },
+            502,
+          );
+        }
+
+        const nextRun = applyAgentHubHitlPassbackToRun(existingRun, hitlContext);
+        const auditEvent = buildAgentHubHitlPassbackAuditEvent(hitlContext);
+        const persistResult = await persistNexaosIntegrationResources({
+          agentRuns: [nextRun],
+          auditEvents: [auditEvent],
+          batchId,
+          idempotencyKey: receiptIdempotencyKey,
+          operation: '转发 AgentHub HITL 人工确认',
+          repository: resourceRepository,
+          startedAt: submittedAt,
+          workspaceId,
+        });
+        const updatedSnapshot =
+          persistResult.idempotentReplay
+            ? snapshot
+            : {
+                ...snapshot,
+                agentRuntimeRuns: [
+                  nextRun,
+                  ...snapshot.agentRuntimeRuns.filter((run) => run.id !== nextRun.id),
+                ],
+                auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              };
+
+        return jsonResponse({
+          agentHubReceipt: {
+            responseBody: agentHubResponseBody,
+            responseStatus: agentHubResponse.status,
+          },
+          agentRun: nextRun,
+          auditEvent,
+          decision: hitlDecision.decision,
+          idempotentReplay: persistResult.idempotentReplay || undefined,
+          receipt: persistResult.receipt,
+          snapshot: updatedSnapshot,
+          workspaceId,
+        });
       }
 
       if (pathname === '/api/webhooks/agenthub' && request.method === 'POST') {
