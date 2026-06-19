@@ -539,6 +539,54 @@ describe('App worker operations panel', () => {
     expect(screen.queryByText('connector.remediation_replayed')).toBeNull();
   });
 
+  it('shows connector remediation attention badges without worker deployment anomalies', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const connectorRemediationRecord: ConnectorRemediationRecord = {
+      actor: 'ops-admin',
+      adapterPayloadId: 'handoff-payload-jira-remediation-attention',
+      auditEventIds: ['audit-connector-remediation-attention-started'],
+      createdAt: '2026-05-24T08:20:00.000Z',
+      errorClassLabel: '配置错误',
+      errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      id: 'connector-remediation-jira-attention-started',
+      jobId: 'connector-job-jira-attention-started',
+      reason: 'Jira 字段映射交给集成管理员处理',
+      remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+      remediationKind: 'fix_configuration',
+      remediationLabel: '修字段映射',
+      status: 'started',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-24T08:21:00.000Z',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorRemediationRecords: [connectorRemediationRecord],
+        connectorWorkerRuns: [],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Worker 异常队列')).toBeTruthy();
+    const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
+    expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('未解决处置 1')).toBeTruthy();
+    expect(within(workerAttentionQueue).queryByText('重放排队 1')).toBeNull();
+    await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
+    const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
+    await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByText('处置总数').nextElementSibling?.textContent).toBe('1');
+    expect(within(workerAttentionDrawer).getByText('未解决').nextElementSibling?.textContent).toBe('1');
+    expect(within(workerAttentionDrawer).getByText('最近处置记录')).toBeTruthy();
+  });
+
   it('shows connector worker operational queue counts in operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const connectorWorkerRun: ConnectorWorkerRun = {
@@ -616,6 +664,8 @@ describe('App worker operations panel', () => {
     expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 1 · 死信 0 · 重试安排 1')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('确认连接器权限、字段映射和目标系统回执后再重放。')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('未解决处置 1')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('重放排队 1')).toBeTruthy();
     await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
     const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
     expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Connector Worker' })).toBeTruthy();
