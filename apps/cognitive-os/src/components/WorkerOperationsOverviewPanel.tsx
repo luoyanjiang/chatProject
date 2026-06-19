@@ -1,6 +1,7 @@
-import { Gauge, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Gauge, RefreshCw, X } from 'lucide-react';
 
-import { PanelHeader } from './commonUi';
+import { PanelHeader, StructuredList } from './commonUi';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
 import type { WorkerOperationsOverview, WorkflowRunOperatorAction } from '../domain/workerOperations';
 
@@ -13,6 +14,18 @@ const workflowOperatorActionLabel: Record<WorkflowRunOperatorAction, string> = {
   retry_run: '可重试',
 };
 
+type WorkerAttentionKind = 'workflow' | 'connector';
+
+interface WorkerAttentionRow {
+  detail: string;
+  evidenceItems: Array<[string, string]>;
+  kind: WorkerAttentionKind;
+  label: string;
+  meta: string;
+  remediationItems: string[];
+  visible: boolean;
+}
+
 export function WorkerOperationsOverviewPanel({
   apiMode,
   operationsOverview,
@@ -22,11 +35,28 @@ export function WorkerOperationsOverviewPanel({
   operationsOverview: WorkerOperationsOverview;
   onRunBackendWorkerCycle: () => void;
 }) {
-  const workerAttentionRows = [
+  const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
+  const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<'evidence' | 'remediation'>('evidence');
+  const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
       detail: '检查 worker 心跳和 lease；死信项先在 Outbox 面板重放或标记。',
+      evidenceItems: [
+        ['过期 Worker', String(operationsOverview.workflowWorkerDeployment.staleWorkerCount)],
+        ['异常批次', String(operationsOverview.workflowWorkerDeployment.failedRunCount)],
+        ['死信', String(operationsOverview.workflowWorkerDeployment.deadLetterCount)],
+        ['到期重试', String(operationsOverview.workflowWorkerDeployment.retryCount)],
+        ['最新心跳', operationsOverview.workflowWorkerDeployment.latestHeartbeatAt ?? '无'],
+        ['活跃 Lease', String(operationsOverview.workflowWorkerDeployment.activeLeaseCount)],
+        ['队列深度', String(operationsOverview.workflowWorkerDeployment.queueDepth)],
+      ],
+      kind: 'workflow',
       label: 'Outbox Worker',
       meta: `过期 ${operationsOverview.workflowWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount} · 到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`,
+      remediationItems: [
+        '先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。',
+        '死信项先在 Outbox 面板重放或标记，避免重复外部写入。',
+        '如果 lease 持续过期，检查 worker 心跳和部署实例数量。',
+      ],
       visible:
         operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.workflowWorkerDeployment.failedRunCount > 0 ||
@@ -35,15 +65,32 @@ export function WorkerOperationsOverviewPanel({
     },
     {
       detail: '确认连接器权限、字段映射和目标系统回执后再重放。',
+      evidenceItems: [
+        ['过期 Worker', String(operationsOverview.connectorWorkerDeployment.staleWorkerCount)],
+        ['异常批次', String(operationsOverview.connectorWorkerDeployment.failedRunCount)],
+        ['死信', String(operationsOverview.connectorWorkerDeployment.deadLetterCount)],
+        ['重试安排', String(operationsOverview.connectorWorkerDeployment.retryScheduledCount)],
+        ['最新心跳', operationsOverview.connectorWorkerDeployment.latestHeartbeatAt ?? '无'],
+        ['活跃 Lease', String(operationsOverview.connectorWorkerDeployment.activeLeaseCount)],
+        ['队列深度', String(operationsOverview.connectorWorkerDeployment.queueDepth)],
+      ],
+      kind: 'connector',
       label: 'Connector Worker',
       meta: `过期 ${operationsOverview.connectorWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount} · 重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`,
+      remediationItems: [
+        '确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。',
+        '先核对外部 receipt，避免重复创建项目或 issue。',
+        '重试安排堆积时优先查看目标系统限流和认证配置。',
+      ],
       visible:
         operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.connectorWorkerDeployment.failedRunCount > 0 ||
         operationsOverview.connectorWorkerDeployment.deadLetterCount > 0 ||
         operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0,
     },
-  ].filter((row) => row.visible);
+  ];
+  const workerAttentionRows = workerAttentionCandidates.filter((row) => row.visible);
+  const selectedWorkerAttention = workerAttentionRows.find((row) => row.kind === selectedWorkerAttentionKind);
 
   return (
     <div className="panel wide">
@@ -79,15 +126,87 @@ export function WorkerOperationsOverviewPanel({
           <div className="worker-attention-list" role="list" aria-label="Worker 异常队列">
             {workerAttentionRows.map((row) => (
               <article className="worker-attention-row" key={row.label} role="listitem">
-                <div>
-                  <strong>{row.label}</strong>
-                  <span>{row.meta}</span>
+                <div className="worker-attention-row-heading">
+                  <div className="worker-attention-row-title">
+                    <strong>{row.label}</strong>
+                    <span>{row.meta}</span>
+                  </div>
+                  <button
+                    className="secondary-action compact worker-attention-detail-action"
+                    onClick={() => {
+                      setSelectedWorkerAttentionKind(row.kind);
+                      setWorkerAttentionDetailTab('evidence');
+                    }}
+                    type="button"
+                    aria-label={`查看 ${row.label} 异常详情`}
+                  >
+                    查看详情
+                  </button>
                 </div>
                 <p>{row.detail}</p>
               </article>
             ))}
           </div>
         </details>
+      )}
+      {selectedWorkerAttention && (
+        <aside className="ai-event-drawer worker-attention-detail-drawer" aria-label="Worker 异常详情" role="dialog">
+          <div className="rail-header">
+            <div className="rail-title">
+              <Gauge size={20} aria-hidden="true" />
+              <div>
+                <strong>Worker 异常详情</strong>
+                <span>{selectedWorkerAttention.label}</span>
+              </div>
+            </div>
+            <button
+              className="icon-button"
+              onClick={() => setSelectedWorkerAttentionKind(null)}
+              type="button"
+              aria-label="关闭 Worker 异常详情"
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </div>
+
+          <section className="rail-section">
+            <h2>{selectedWorkerAttention.label}</h2>
+            <p>{selectedWorkerAttention.detail}</p>
+            <div className="worker-attention-detail-tabs" role="tablist" aria-label="Worker 异常详情视图">
+              {[
+                ['evidence', '证据'],
+                ['remediation', '处置'],
+              ].map(([tab, label]) => (
+                <button
+                  className={workerAttentionDetailTab === tab ? 'active' : undefined}
+                  key={tab}
+                  onClick={() => setWorkerAttentionDetailTab(tab as 'evidence' | 'remediation')}
+                  role="tab"
+                  type="button"
+                  aria-selected={workerAttentionDetailTab === tab}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {workerAttentionDetailTab === 'evidence' ? (
+            <section className="rail-section" role="tabpanel">
+              <h2>运行证据</h2>
+              <StructuredList items={selectedWorkerAttention.evidenceItems} />
+            </section>
+          ) : (
+            <section className="rail-section" role="tabpanel">
+              <h2>处置路径</h2>
+              <ul className="worker-attention-remediation-list">
+                {selectedWorkerAttention.remediationItems.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </aside>
       )}
       <div className="connector-job-summary worker-summary">
         <div>
