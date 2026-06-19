@@ -16,7 +16,7 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
-  initWebhookIdempotencyStore,
+  createIdempotencyStore,
   type WebhookIdempotencyStore,
 } from './webhookIdempotency';
 
@@ -46,11 +46,16 @@ const jsonResponse = (body: unknown, status = 200): Response =>
     headers: { 'content-type': 'application/json' },
   });
 
-let defaultWebhookIdempotencyStorePromise: Promise<WebhookIdempotencyStore> | undefined;
+let idempotencyStore: WebhookIdempotencyStore | undefined;
 
-const resolveWebhookIdempotencyStore = (config: NexaosWebhookConfig) =>
-  config.webhookIdempotencyStore ??
-  (defaultWebhookIdempotencyStorePromise ??= initWebhookIdempotencyStore());
+const idempotencyStoreReady = createIdempotencyStore().then((store) => {
+  idempotencyStore = store;
+
+  return store;
+});
+
+const resolveWebhookIdempotencyStore = async (config: NexaosWebhookConfig) =>
+  config.webhookIdempotencyStore ?? idempotencyStore ?? idempotencyStoreReady;
 
 export async function handleNexaosWebhookRequest(
   request: Request,
@@ -206,8 +211,6 @@ async function handleAgentHubWebhook(request: Request, config: NexaosWebhookConf
     return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
   }
 
-  // NOTE: AgentHub's `id` field is content-derived (SHA256 prefix), not randomUUID.
-  // Temporal retries will re-deliver the same `id`. Dedup by `id` before processing.
   const webhookId = typeof body.id === 'string' && body.id.trim().length > 0 ? body.id.trim() : undefined;
   if (webhookId) {
     const idempotencyStore = await resolveWebhookIdempotencyStore(config);
