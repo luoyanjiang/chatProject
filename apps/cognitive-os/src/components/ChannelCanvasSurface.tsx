@@ -167,6 +167,9 @@ export function ChannelCanvasSurface({
     activeCanvasComments,
     documentCommentDraft,
     handleAddCanvasComment,
+    handleReopenCanvasComment,
+    handleReplyCanvasComment,
+    handleResolveCanvasComment,
     handleSubmitDocumentComment,
     setDocumentCommentDraft,
   } = useChannelCanvasDocumentComments({
@@ -890,6 +893,9 @@ export function ChannelCanvasSurface({
                           comments={activeCanvasComments}
                           draft={documentCommentDraft}
                           onChangeDraft={setDocumentCommentDraft}
+                          onReopen={handleReopenCanvasComment}
+                          onReply={handleReplyCanvasComment}
+                          onResolve={handleResolveCanvasComment}
                           onSubmit={handleSubmitDocumentComment}
                         />
                       </aside>

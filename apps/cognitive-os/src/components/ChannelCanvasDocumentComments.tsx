@@ -1,39 +1,151 @@
+import { useMemo, useState } from 'react';
 import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+
+type CommentFilter = 'all' | 'open' | 'resolved';
+
+const commentFilterLabels: Record<CommentFilter, string> = {
+  all: '全部',
+  open: '未解决',
+  resolved: '已解决',
+};
 
 export function ChannelCanvasDocumentComments({
   activeCanvasTitle,
   comments,
   draft,
   onChangeDraft,
+  onReopen,
+  onReply,
+  onResolve,
   onSubmit,
 }: {
   activeCanvasTitle: string;
   comments: ChannelCanvasComment[];
   draft: string;
   onChangeDraft: (value: string) => void;
+  onReopen: (commentId: string) => boolean;
+  onReply: (commentId: string, text: string) => boolean;
+  onResolve: (commentId: string) => boolean;
   onSubmit: () => void;
 }) {
+  const [activeFilter, setActiveFilter] = useState<CommentFilter>('all');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const commentCounts = useMemo(
+    () => ({
+      all: comments.length,
+      open: comments.filter((comment) => comment.status !== 'resolved').length,
+      resolved: comments.filter((comment) => comment.status === 'resolved').length,
+    }),
+    [comments],
+  );
+  const visibleComments = comments.filter((comment) => {
+    if (activeFilter === 'open') {
+      return comment.status !== 'resolved';
+    }
+    if (activeFilter === 'resolved') {
+      return comment.status === 'resolved';
+    }
+    return true;
+  });
+  const handleReply = (commentId: string) => {
+    const text = replyDrafts[commentId] ?? '';
+    if (onReply(commentId, text)) {
+      setReplyDrafts((current) => ({ ...current, [commentId]: '' }));
+    }
+  };
+
   return (
     <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
       <div className="slack-canvas-document-comments-header">
         <strong>评论</strong>
-        <span>{comments.length} 条</span>
+        <span>未解决 {commentCounts.open} · 已解决 {commentCounts.resolved}</span>
       </div>
-      {comments.length > 0 ? (
+      <div className="slack-canvas-document-comment-tabs" role="tablist" aria-label="文档评论筛选">
+        {(Object.keys(commentFilterLabels) as CommentFilter[]).map((filter) => (
+          <button
+            aria-label={`${commentFilterLabels[filter]} ${commentCounts[filter]}`}
+            aria-selected={activeFilter === filter}
+            className={activeFilter === filter ? 'active' : undefined}
+            key={filter}
+            onClick={() => setActiveFilter(filter)}
+            role="tab"
+            type="button"
+          >
+            {commentFilterLabels[filter]}
+            <span>{commentCounts[filter]}</span>
+          </button>
+        ))}
+      </div>
+      {visibleComments.length > 0 ? (
         <div className="slack-canvas-document-comment-list">
-          {comments.map((comment) => (
-            <article className="slack-canvas-document-comment" key={comment.id}>
-              <div>
-                <strong>{comment.scope === 'annotation' ? '批注' : '评论'}</strong>
+          {visibleComments.map((comment) => (
+            <article
+              className={`slack-canvas-document-comment${comment.status === 'resolved' ? ' resolved' : ''}`}
+              key={comment.id}
+            >
+              <div className="slack-canvas-document-comment-heading">
+                <span>
+                  <strong>{comment.scope === 'annotation' ? '批注' : '评论'}</strong>
+                  <small>{comment.status === 'resolved' ? '已解决' : '未解决'}</small>
+                </span>
                 <time>{comment.createdAt.slice(0, 10)}</time>
               </div>
               {comment.anchorText ? <small>引用：{comment.anchorText}</small> : null}
               <p>{comment.text}</p>
+              {(comment.replies ?? []).length > 0 ? (
+                <div className="slack-canvas-document-comment-replies" aria-label="评论回复">
+                  {(comment.replies ?? []).map((reply) => (
+                    <div className="slack-canvas-document-comment-reply" key={reply.id}>
+                      <span>
+                        <strong>{reply.authorLabel ?? '回复'}</strong>
+                        <time>{reply.createdAt.slice(0, 10)}</time>
+                      </span>
+                      <p>{reply.text}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div className="slack-canvas-document-comment-actions">
+                {comment.status === 'resolved' ? (
+                  <button className="secondary-action compact-action" onClick={() => onReopen(comment.id)} type="button">
+                    重新打开
+                  </button>
+                ) : (
+                  <button className="secondary-action compact-action" onClick={() => onResolve(comment.id)} type="button">
+                    解决
+                  </button>
+                )}
+              </div>
+              <div className="slack-canvas-document-comment-reply-composer">
+                <input
+                  aria-label={`回复评论：${comment.text}`}
+                  onChange={(event) => setReplyDrafts((current) => ({ ...current, [comment.id]: event.target.value }))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      handleReply(comment.id);
+                    }
+                  }}
+                  placeholder="回复此评论"
+                  type="text"
+                  value={replyDrafts[comment.id] ?? ''}
+                />
+                <button
+                  className="secondary-action compact-action"
+                  disabled={(replyDrafts[comment.id] ?? '').trim().length === 0}
+                  onClick={() => handleReply(comment.id)}
+                  type="button"
+                >
+                  回复
+                </button>
+              </div>
             </article>
           ))}
         </div>
       ) : (
-        <p className="slack-canvas-document-comment-empty">暂无评论。</p>
+        <p className="slack-canvas-document-comment-empty">
+          {comments.length === 0 ? '暂无评论。' : `${commentFilterLabels[activeFilter]}里暂无评论。`}
+        </p>
       )}
       <div className="slack-canvas-document-comment-composer">
         <input

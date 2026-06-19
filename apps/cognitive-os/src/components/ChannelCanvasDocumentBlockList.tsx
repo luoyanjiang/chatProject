@@ -6,7 +6,7 @@ import type {
   Ref,
 } from 'react';
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
-import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import type { ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
 import type {
@@ -80,7 +80,7 @@ export function ChannelCanvasDocumentBlockList({
   slashCommandOptions: ChannelCanvasSlashCommandOption[];
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
-  onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onBackToBlockTypes: () => void;
   onBlockListPointerDown: (event: PointerEvent<HTMLDivElement>, variant: ChannelCanvasDocumentBlockVariant) => void;
   onChangeInlineSlashValue: (value: string) => void;

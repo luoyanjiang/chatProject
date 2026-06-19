@@ -12890,7 +12890,8 @@
 }
 
 .slack-canvas-annotation-composer input,
-.slack-canvas-document-comment-composer input {
+.slack-canvas-document-comment-composer input,
+.slack-canvas-document-comment-reply-composer input {
   min-width: 0;
   min-height: 30px;
   padding: 0 10px;
@@ -12904,7 +12905,8 @@
 }
 
 .slack-canvas-annotation-composer input:focus,
-.slack-canvas-document-comment-composer input:focus {
+.slack-canvas-document-comment-composer input:focus,
+.slack-canvas-document-comment-reply-composer input:focus {
   border-color: #b89cc8;
   box-shadow: 0 0 0 3px rgba(97, 31, 105, 0.12);
 }
@@ -12937,6 +12939,49 @@
   font-weight: 760;
 }
 
+.slack-canvas-document-comment-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid #e8e2ea;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.slack-canvas-document-comment-tabs button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+  cursor: pointer;
+}
+
+.slack-canvas-document-comment-tabs button:hover,
+.slack-canvas-document-comment-tabs button:focus-visible,
+.slack-canvas-document-comment-tabs button.active {
+  background: #ffffff;
+  color: #611f69;
+  outline: 0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.slack-canvas-document-comment-tabs button span {
+  color: inherit;
+  font-size: 11px;
+  font-weight: 850;
+}
+
 .slack-canvas-document-comment-list {
   display: grid;
   gap: 7px;
@@ -12951,11 +12996,27 @@
   background: #fbf8fc;
 }
 
-.slack-canvas-document-comment div {
+.slack-canvas-document-comment.resolved {
+  border-color: #dbe4ef;
+  background: #f8fafc;
+}
+
+.slack-canvas-document-comment-heading,
+.slack-canvas-document-comment-heading span,
+.slack-canvas-document-comment-reply span,
+.slack-canvas-document-comment-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
+}
+
+.slack-canvas-document-comment-heading {
+  justify-content: space-between;
+}
+
+.slack-canvas-document-comment-heading span {
+  min-width: 0;
+  justify-content: flex-start;
 }
 
 .slack-canvas-document-comment strong {
@@ -12976,6 +13037,36 @@
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.slack-canvas-document-comment-replies {
+  display: grid;
+  gap: 5px;
+  margin-top: 2px;
+  padding-left: 10px;
+  border-left: 2px solid #e8e2ea;
+}
+
+.slack-canvas-document-comment-reply {
+  display: grid;
+  gap: 2px;
+}
+
+.slack-canvas-document-comment-reply span {
+  justify-content: flex-start;
+}
+
+.slack-canvas-document-comment-actions {
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+
+.slack-canvas-document-comment-reply-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  margin-top: 2px;
 }
 
 .slack-canvas-document-comment-composer {

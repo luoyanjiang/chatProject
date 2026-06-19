@@ -1,5 +1,5 @@
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
-import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import { getVisibleChannelCanvasSourceRefs } from './channelCanvasDiscussionModel';
 import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
 import { ChannelCanvasMediaBlockEditor } from './ChannelCanvasMediaBlockEditor';
@@ -48,7 +48,7 @@ export function ChannelCanvasBlockContent({
   lists: ChannelList[];
   selectOnTitleFocus?: boolean;
   showRefs?: boolean;
-  onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;

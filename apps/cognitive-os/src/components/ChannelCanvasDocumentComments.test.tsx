@@ -1,0 +1,83 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
+import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+
+const comments: ChannelCanvasComment[] = [
+  {
+    createdAt: '2026-06-19T09:00:00.000Z',
+    id: 'comment-open',
+    replies: [],
+    status: 'open',
+    scope: 'document',
+    text: '这里需要补一个客户证据',
+  },
+  {
+    anchorText: 'ROI 假设',
+    createdAt: '2026-06-19T10:00:00.000Z',
+    id: 'comment-resolved',
+    replies: [
+      {
+        authorLabel: '你',
+        createdAt: '2026-06-19T10:15:00.000Z',
+        id: 'reply-1',
+        text: '已经补到证据块',
+      },
+    ],
+    resolvedAt: '2026-06-19T10:20:00.000Z',
+    status: 'resolved',
+    scope: 'annotation',
+    text: '这条 ROI 批注已处理',
+  },
+];
+
+describe('ChannelCanvasDocumentComments', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('filters comment threads and exposes reply resolve reopen actions', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={comments}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    expect(within(commentsPanel).getByRole('tab', { name: '全部 2' })).toBeTruthy();
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' })).toBeTruthy();
+    expect(within(commentsPanel).getByRole('tab', { name: '已解决 1' })).toBeTruthy();
+
+    await userEvent.click(within(commentsPanel).getByRole('tab', { name: '未解决 1' }));
+    expect(within(commentsPanel).getByText('这里需要补一个客户证据')).toBeTruthy();
+    expect(within(commentsPanel).queryByText('这条 ROI 批注已处理')).toBeNull();
+    await userEvent.type(within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据'), '我来补');
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '回复' }));
+    expect(handleReply).toHaveBeenCalledWith('comment-open', '我来补');
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '解决' }));
+    expect(handleResolve).toHaveBeenCalledWith('comment-open');
+
+    await userEvent.click(within(commentsPanel).getByRole('tab', { name: '已解决 1' }));
+    expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
+    expect(within(commentsPanel).getByText('已经补到证据块')).toBeTruthy();
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '重新打开' }));
+    expect(handleReopen).toHaveBeenCalledWith('comment-resolved');
+  });
+});

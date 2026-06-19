@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Bold, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
-import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import {
   channelCanvasTextColorOptions,
   escapeChannelCanvasRichText,
@@ -26,7 +26,7 @@ export function ChannelCanvasRichTextBlockEditor({
   block: ChannelCanvasBlock;
   blockTitle: string;
   isNativeSelectionMode?: boolean;
-  onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onExitToInsertLine?: () => void;
   onSelect?: () => void;
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
