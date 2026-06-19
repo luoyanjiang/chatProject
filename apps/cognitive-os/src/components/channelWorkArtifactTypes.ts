@@ -10,4 +10,6 @@ export type ChannelListCreateOptions = {
 export type ChannelCanvasPatch = Partial<
   Pick<ChannelCanvas, 'directoryPath' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>
 >;
-export type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'order' | 'title'>>;
+export type ChannelCanvasBlockPatch = Partial<
+  Pick<ChannelCanvasBlock, 'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'order' | 'sourceRefs' | 'title'>
+>;

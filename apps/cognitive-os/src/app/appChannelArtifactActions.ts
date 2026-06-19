@@ -428,7 +428,10 @@ export function createChannelArtifactActions({
     const persistedPatch: Partial<ChannelCanvasBlock> = {
       ...('body' in patch ? { body: patch.body ?? '' } : {}),
       ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+      ...('linkedIdeaIds' in patch ? { linkedIdeaIds: patch.linkedIdeaIds ?? [] } : {}),
+      ...('linkedSignalIds' in patch ? { linkedSignalIds: patch.linkedSignalIds ?? [] } : {}),
       ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       updatedAt: now,
     };
@@ -443,7 +446,10 @@ export function createChannelArtifactActions({
           ...block,
           ...('body' in patch ? { body: patch.body ?? '' } : {}),
           ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+          ...('linkedIdeaIds' in patch ? { linkedIdeaIds: patch.linkedIdeaIds ?? [] } : {}),
+          ...('linkedSignalIds' in patch ? { linkedSignalIds: patch.linkedSignalIds ?? [] } : {}),
           ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           updatedAt: now,
         };
