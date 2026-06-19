@@ -19892,6 +19892,13 @@ meter {
   list-style: none;
 }
 
+.worker-attention-remediation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .worker-attention-remediation-list li {
   padding: 9px 10px;
   border: 1px solid var(--border);
@@ -19899,6 +19906,25 @@ meter {
   background: #f8fafc;
   color: var(--text-strong);
   font-size: 12px;
+  line-height: 1.45;
+}
+
+.worker-remediation-target {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  outline: none;
+}
+
+.worker-remediation-focus {
+  margin: 0 0 10px;
+  padding: 9px 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 800;
   line-height: 1.45;
 }
 
