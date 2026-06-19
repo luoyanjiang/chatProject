@@ -5,6 +5,7 @@ import {
   buildChannelCanvasEvidenceWorkbenchModel,
   type ChannelCanvasEvidenceExcerpt,
   type ChannelCanvasEvidenceGap,
+  type ChannelCanvasEvidenceSource,
   type ChannelCanvasEvidenceWorkbenchModel,
 } from './channelCanvasEvidenceWorkbenchModel';
 
@@ -43,7 +44,9 @@ export function ChannelCanvasEvidenceWorkbench({
   messages,
   onCreateAnnotation,
   onCreateGapListItem,
+  onRequestExcerptAgentAnswer,
   onRequestGapAgentReview,
+  onRequestSourceAgentAnswer,
 }: {
   blocks: ChannelCanvasBlock[];
   canCreateGapListItem?: boolean;
@@ -52,10 +55,14 @@ export function ChannelCanvasEvidenceWorkbench({
   messages: ChannelMessage[];
   onCreateAnnotation?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
   onCreateGapListItem?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
+  onRequestExcerptAgentAnswer?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
   onRequestGapAgentReview?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
+  onRequestSourceAgentAnswer?: (source: ChannelCanvasEvidenceSource) => boolean | void;
 }) {
   const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
   const [annotatedExcerptId, setAnnotatedExcerptId] = useState<string>();
+  const [askedExcerptId, setAskedExcerptId] = useState<string>();
+  const [askedSourceId, setAskedSourceId] = useState<string>();
   const [listedGapId, setListedGapId] = useState<string>();
   const [reviewedGapId, setReviewedGapId] = useState<string>();
   const model = useMemo(
@@ -72,6 +79,28 @@ export function ChannelCanvasEvidenceWorkbench({
     const created = onCreateAnnotation(excerpt);
     if (created !== false) {
       setAnnotatedExcerptId(excerpt.id);
+    }
+  };
+
+  const handleRequestSourceAgentAnswer = (source: ChannelCanvasEvidenceSource) => {
+    if (!onRequestSourceAgentAnswer) {
+      return;
+    }
+
+    const created = onRequestSourceAgentAnswer(source);
+    if (created !== false) {
+      setAskedSourceId(source.id);
+    }
+  };
+
+  const handleRequestExcerptAgentAnswer = (excerpt: ChannelCanvasEvidenceExcerpt) => {
+    if (!onRequestExcerptAgentAnswer) {
+      return;
+    }
+
+    const created = onRequestExcerptAgentAnswer(excerpt);
+    if (created !== false) {
+      setAskedExcerptId(excerpt.id);
     }
   };
 
@@ -136,6 +165,18 @@ export function ChannelCanvasEvidenceWorkbench({
                   <strong>{source.label}</strong>
                   <span>{source.ref}</span>
                   <p>{source.summary}</p>
+                  {onRequestSourceAgentAnswer ? (
+                    <div className="slack-canvas-evidence-card-actions">
+                      <button
+                        className="secondary-action compact-action"
+                        disabled={askedSourceId === source.id}
+                        onClick={() => handleRequestSourceAgentAnswer(source)}
+                        type="button"
+                      >
+                        {askedSourceId === source.id ? '已打开问答' : '问此来源'}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               </article>
             ))
@@ -155,16 +196,28 @@ export function ChannelCanvasEvidenceWorkbench({
                   <strong>{excerpt.label}</strong>
                   <p>{excerpt.text}</p>
                   <small>{excerpt.sourceRefs.slice(0, 3).join(' · ') || '待补来源'}</small>
-                  {onCreateAnnotation ? (
+                  {onCreateAnnotation || onRequestExcerptAgentAnswer ? (
                     <div className="slack-canvas-evidence-card-actions">
-                      <button
-                        className="secondary-action compact-action"
-                        disabled={annotatedExcerptId === excerpt.id}
-                        onClick={() => handleCreateAnnotation(excerpt)}
-                        type="button"
-                      >
-                        {annotatedExcerptId === excerpt.id ? '已批注' : '批注'}
-                      </button>
+                      {onCreateAnnotation ? (
+                        <button
+                          className="secondary-action compact-action"
+                          disabled={annotatedExcerptId === excerpt.id}
+                          onClick={() => handleCreateAnnotation(excerpt)}
+                          type="button"
+                        >
+                          {annotatedExcerptId === excerpt.id ? '已批注' : '批注'}
+                        </button>
+                      ) : null}
+                      {onRequestExcerptAgentAnswer ? (
+                        <button
+                          className="secondary-action compact-action"
+                          disabled={askedExcerptId === excerpt.id}
+                          onClick={() => handleRequestExcerptAgentAnswer(excerpt)}
+                          type="button"
+                        >
+                          {askedExcerptId === excerpt.id ? '已打开问答' : '问此摘录'}
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
