@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gauge, RefreshCw, X } from 'lucide-react';
+import { ArrowDownToLine, Gauge, RefreshCw, X } from 'lucide-react';
 
 import { PanelHeader, StructuredList } from './commonUi';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
@@ -14,9 +14,12 @@ const workflowOperatorActionLabel: Record<WorkflowRunOperatorAction, string> = {
   retry_run: '可重试',
 };
 
-type WorkerAttentionKind = 'workflow' | 'connector';
+export type WorkerRemediationTarget = 'workflow' | 'connector';
+
+type WorkerAttentionKind = WorkerRemediationTarget;
 
 interface WorkerAttentionRow {
+  actionLabel: string;
   detail: string;
   evidenceItems: Array<[string, string]>;
   kind: WorkerAttentionKind;
@@ -29,16 +32,19 @@ interface WorkerAttentionRow {
 export function WorkerOperationsOverviewPanel({
   apiMode,
   operationsOverview,
+  onOpenRemediationTarget,
   onRunBackendWorkerCycle,
 }: {
   apiMode: CognitiveOsApiMode;
   operationsOverview: WorkerOperationsOverview;
+  onOpenRemediationTarget: (target: WorkerRemediationTarget) => void;
   onRunBackendWorkerCycle: () => void;
 }) {
   const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
   const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<'evidence' | 'remediation'>('evidence');
   const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
+      actionLabel: '定位 Workflow Outbox 处置面板',
       detail: '检查 worker 心跳和 lease；死信项先在 Outbox 面板重放或标记。',
       evidenceItems: [
         ['过期 Worker', String(operationsOverview.workflowWorkerDeployment.staleWorkerCount)],
@@ -64,6 +70,7 @@ export function WorkerOperationsOverviewPanel({
         operationsOverview.workflowWorkerDeployment.retryCount > 0,
     },
     {
+      actionLabel: '定位 Connector Dead-letter 处置面板',
       detail: '确认连接器权限、字段映射和目标系统回执后再重放。',
       evidenceItems: [
         ['过期 Worker', String(operationsOverview.connectorWorkerDeployment.staleWorkerCount)],
@@ -199,6 +206,22 @@ export function WorkerOperationsOverviewPanel({
           ) : (
             <section className="rail-section" role="tabpanel">
               <h2>处置路径</h2>
+              <div className="worker-attention-remediation-actions">
+                {selectedWorkerAttention.kind === 'workflow' && (
+                  <button className="primary-action compact" onClick={onRunBackendWorkerCycle} type="button">
+                    从详情运行 Backend Cycle
+                    <RefreshCw size={15} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  className="secondary-action compact"
+                  onClick={() => onOpenRemediationTarget(selectedWorkerAttention.kind)}
+                  type="button"
+                >
+                  {selectedWorkerAttention.actionLabel}
+                  <ArrowDownToLine size={15} aria-hidden="true" />
+                </button>
+              </div>
               <ul className="worker-attention-remediation-list">
                 {selectedWorkerAttention.remediationItems.map((item) => (
                   <li key={item}>{item}</li>

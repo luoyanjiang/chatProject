@@ -351,6 +351,10 @@ describe('App worker operations panel', () => {
     expect(latestHeartbeatLabel.nextElementSibling?.textContent).toBe('2026-05-24T07:40:00.000Z');
     await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
     expect(within(workerAttentionDrawer).getByText('先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。')).toBeTruthy();
+    await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '定位 Workflow Outbox 处置面板' }));
+    expect((await screen.findByRole('status', { name: 'Worker 处置定位' })).textContent).toContain('已定位 Workflow Outbox');
+    await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '从详情运行 Backend Cycle' }));
+    expect(screen.getByText('最近 Cycle')).toBeTruthy();
     await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '关闭 Worker 异常详情' }));
     expect(screen.queryByRole('dialog', { name: 'Worker 异常详情' })).toBeNull();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
@@ -583,6 +587,9 @@ describe('App worker operations panel', () => {
     expect(queueDepthLabel.nextElementSibling?.textContent).toBe('0');
     await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
     expect(within(workerAttentionDrawer).getByText('确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。')).toBeTruthy();
+    await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '定位 Connector Dead-letter 处置面板' }));
+    expect((await screen.findByRole('status', { name: 'Worker 处置定位' })).textContent).toContain('已定位 Connector Dead-letter');
+    expect(screen.getByRole('button', { name: '死信' }).className).toContain('active');
   });
 
   it('shows Jira polling run health in project status operations', async () => {

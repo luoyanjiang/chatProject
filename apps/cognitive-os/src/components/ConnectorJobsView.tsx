@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { AgentRuntimeRunsPanel } from './AgentRuntimeRunsPanel';
 import { BackendWorkerCyclePanel } from './BackendWorkerCyclePanel';
@@ -16,7 +16,7 @@ import { GovernanceApprovalQueuePanel } from './GovernanceApprovalQueuePanel';
 import { InnovationOperationsOverviewPanel } from './InnovationOperationsOverviewPanel';
 import { ProjectStatusCallbackPanel } from './ProjectStatusCallbackPanel';
 import { ResourceMutationAuditPanel } from './ResourceMutationAuditPanel';
-import { WorkerOperationsOverviewPanel } from './WorkerOperationsOverviewPanel';
+import { WorkerOperationsOverviewPanel, type WorkerRemediationTarget } from './WorkerOperationsOverviewPanel';
 import { WorkflowWorkerRunsPanel } from './WorkflowWorkerRunsPanel';
 import { WorkflowOutboxPanel } from './WorkflowOutboxPanel';
 import { type ConnectorJobRecord } from './connectorOperationsModel';
@@ -128,6 +128,9 @@ export function ConnectorJobsView({
 }) {
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | undefined>();
   const [approvalReviewMode, setApprovalReviewMode] = useState<'inspect' | 'reject'>('inspect');
+  const [workerRemediationFocus, setWorkerRemediationFocus] = useState<WorkerRemediationTarget | undefined>();
+  const failureRemediationTargetRef = useRef<HTMLDivElement | null>(null);
+  const workflowOutboxTargetRef = useRef<HTMLDivElement | null>(null);
   const approvalRecords = [...operationsOverview.approvalQueue, ...operationsOverview.approvalHistory];
   const selectedApproval = approvalRecords.find((approval) => approval.id === selectedApprovalId);
   const externalSourceGovernanceAuditEvents = auditEvents
@@ -156,12 +159,30 @@ export function ConnectorJobsView({
     void Promise.resolve(onDecideGovernanceApproval(approvalId, decision)).then(closeApprovalDetail);
   };
 
+  const openWorkerRemediationTarget = (target: WorkerRemediationTarget) => {
+    setWorkerRemediationFocus(target);
+    if (target === 'connector') {
+      onStatusFilterChange('dead_letter');
+    }
+  };
+
+  useEffect(() => {
+    if (!workerRemediationFocus) {
+      return;
+    }
+    const element =
+      workerRemediationFocus === 'connector' ? failureRemediationTargetRef.current : workflowOutboxTargetRef.current;
+    element?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    element?.focus?.({ preventScroll: true });
+  }, [workerRemediationFocus]);
+
   return (
     <>
     <section className="content-grid two-column">
       <WorkerOperationsOverviewPanel
         apiMode={apiMode}
         operationsOverview={operationsOverview}
+        onOpenRemediationTarget={openWorkerRemediationTarget}
         onRunBackendWorkerCycle={onRunBackendWorkerCycle}
       />
 
@@ -190,12 +211,19 @@ export function ConnectorJobsView({
 
       <ResourceMutationAuditPanel operationsOverview={operationsOverview} />
 
-      <FailureRemediationPanel
-        auditEvents={auditEvents}
-        connectorRemediationRecords={connectorRemediationRecords}
-        operationsOverview={operationsOverview}
-        onConnectorRemediationAction={onConnectorRemediationAction}
-      />
+      <div className="worker-remediation-target wide" ref={failureRemediationTargetRef} tabIndex={-1}>
+        {workerRemediationFocus === 'connector' && (
+          <p className="worker-remediation-focus" role="status" aria-label="Worker 处置定位">
+            已定位 Connector Dead-letter：先核对失败原因和外部回执，再使用下方处置或重放入口。
+          </p>
+        )}
+        <FailureRemediationPanel
+          auditEvents={auditEvents}
+          connectorRemediationRecords={connectorRemediationRecords}
+          operationsOverview={operationsOverview}
+          onConnectorRemediationAction={onConnectorRemediationAction}
+        />
+      </div>
 
       <GovernanceAuditTracePanel operationsOverview={operationsOverview} />
 
@@ -213,12 +241,19 @@ export function ConnectorJobsView({
 
       <ConnectorJobsSummaryPanel summary={summary} />
 
-      <WorkflowOutboxPanel
-        items={workflowOutboxItems}
-        summary={workflowOutboxSummary}
-        onOutboxTransition={onOutboxTransition}
-        onRunOutboxWorkerBatch={onRunOutboxWorkerBatch}
-      />
+      <div className="worker-remediation-target wide" ref={workflowOutboxTargetRef} tabIndex={-1}>
+        {workerRemediationFocus === 'workflow' && (
+          <p className="worker-remediation-focus" role="status" aria-label="Worker 处置定位">
+            已定位 Workflow Outbox：先核对死信和重试项，再运行批次或重放单项。
+          </p>
+        )}
+        <WorkflowOutboxPanel
+          items={workflowOutboxItems}
+          summary={workflowOutboxSummary}
+          onOutboxTransition={onOutboxTransition}
+          onRunOutboxWorkerBatch={onRunOutboxWorkerBatch}
+        />
+      </div>
 
       <WorkflowWorkerRunsPanel runs={workflowOutboxWorkerRuns} />
 
