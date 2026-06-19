@@ -11,6 +11,7 @@ import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
 import type {
   ActionItem,
   AuditEvent,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
@@ -350,6 +351,11 @@ describe('App worker operations panel', () => {
     const latestHeartbeatLabel = within(workerAttentionDrawer).getByText('最新心跳');
     expect(latestHeartbeatLabel.nextElementSibling?.textContent).toBe('2026-05-24T07:40:00.000Z');
     await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByText('处置状态')).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByText('Outbox 死信').nextElementSibling?.textContent).toBe('1');
+    expect(within(workerAttentionDrawer).getByText('Outbox 可重试').nextElementSibling?.textContent).toBe('0');
+    expect(within(workerAttentionDrawer).getByText('阻塞').nextElementSibling?.textContent).toBe('0');
+    expect(within(workerAttentionDrawer).getByText('最近批次').nextElementSibling?.textContent).toBe('worker-run-stale');
     expect(within(workerAttentionDrawer).getByText('先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。')).toBeTruthy();
     await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '定位 Workflow Outbox 处置面板' }));
     expect((await screen.findByRole('status', { name: 'Worker 处置定位' })).textContent).toContain('已定位 Workflow Outbox');
@@ -554,11 +560,31 @@ describe('App worker operations panel', () => {
       succeededCount: 1,
       workerId: 'connector-worker-pg',
     };
+    const connectorRemediationRecord: ConnectorRemediationRecord = {
+      actor: 'ops-admin',
+      adapterPayloadId: 'handoff-payload-jira-remediation',
+      auditEventIds: ['audit-connector-remediation-replayed'],
+      createdAt: '2026-05-24T08:20:00.000Z',
+      errorClassLabel: '配置错误',
+      errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      id: 'connector-remediation-jira-worker-drawer',
+      jobId: 'connector-job-jira-remediation',
+      reason: '字段映射修复后重放',
+      remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+      remediationKind: 'fix_configuration',
+      remediationLabel: '修字段映射',
+      replayJobStatus: 'queued',
+      replayTriggered: true,
+      status: 'replayed',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-24T08:21:00.000Z',
+    };
     window.localStorage.setItem(
       COGNITIVE_OS_STORAGE_KEY,
       JSON.stringify({
         ...snapshot,
         connectorWorkerRuns: [connectorWorkerRun],
+        connectorRemediationRecords: [connectorRemediationRecord],
         uiState: {
           ...snapshot.uiState,
           activeView: 'jobs',
@@ -586,6 +612,13 @@ describe('App worker operations panel', () => {
     const queueDepthLabel = within(workerAttentionDrawer).getByText('队列深度');
     expect(queueDepthLabel.nextElementSibling?.textContent).toBe('0');
     await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByText('处置状态')).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByText('处置总数').nextElementSibling?.textContent).toBe('1');
+    expect(within(workerAttentionDrawer).getByText('未解决').nextElementSibling?.textContent).toBe('0');
+    expect(within(workerAttentionDrawer).getByText('重放排队').nextElementSibling?.textContent).toBe('1');
+    expect(within(workerAttentionDrawer).getByText('最近处置').nextElementSibling?.textContent).toContain(
+      'connector-job-jira-remediation · replayed',
+    );
     expect(within(workerAttentionDrawer).getByText('确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。')).toBeTruthy();
     await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '定位 Connector Dead-letter 处置面板' }));
     expect((await screen.findByRole('status', { name: 'Worker 处置定位' })).textContent).toContain('已定位 Connector Dead-letter');

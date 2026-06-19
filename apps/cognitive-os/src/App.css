@@ -19899,6 +19899,50 @@ meter {
   margin-bottom: 10px;
 }
 
+.worker-remediation-status-block {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.worker-remediation-status-block > strong {
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.worker-remediation-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.worker-remediation-status-grid div {
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.worker-remediation-status-grid span,
+.worker-remediation-status-grid strong {
+  display: block;
+  min-width: 0;
+}
+
+.worker-remediation-status-grid span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.worker-remediation-status-grid strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .worker-attention-remediation-list li {
   padding: 9px 10px;
   border: 1px solid var(--border);
