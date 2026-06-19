@@ -323,6 +323,15 @@ describe('App worker operations panel', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('Connector Worker');
     expect(rows[1].textContent).toContain('Outbox Worker');
+    expect(within(rows[0]).getByText('触发原因')).toBeTruthy();
+    expect(within(rows[0]).getByText('2 项')).toBeTruthy();
+    await userEvent.click(within(rows[0]).getByText('触发原因'));
+    expect(within(rows[0]).getByText('过期 Worker 1')).toBeTruthy();
+    expect(within(rows[0]).getByText('异常批次 1')).toBeTruthy();
+    expect(within(rows[1]).getByText('触发原因')).toBeTruthy();
+    expect(within(rows[1]).getByText('1 项')).toBeTruthy();
+    await userEvent.click(within(rows[1]).getByText('触发原因'));
+    expect(within(rows[1]).getByText('到期重试 1')).toBeTruthy();
   });
 
   it('shows workflow worker deployment telemetry in operations', async () => {
@@ -635,7 +644,7 @@ describe('App worker operations panel', () => {
     expect(await screen.findByText('Worker 异常队列')).toBeTruthy();
     const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
     expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
-    expect(within(workerAttentionQueue).getByText('未解决处置 1')).toBeTruthy();
+    expect(within(workerAttentionQueue).getAllByText('未解决处置 1').length).toBeGreaterThan(0);
     expect(within(workerAttentionQueue).queryByText('重放排队 1')).toBeNull();
     await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
     const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
@@ -715,15 +724,15 @@ describe('App worker operations panel', () => {
 
     expect(await screen.findByText('Connector Worker 运行记录')).toBeTruthy();
     expect(screen.getByText('Connector 重试安排')).toBeTruthy();
-    expect(screen.getByText('重试安排 1')).toBeTruthy();
+    expect(screen.getAllByText('重试安排 1').length).toBeGreaterThan(0);
     expect(screen.getByText('队列 5 → 3')).toBeTruthy();
     expect(screen.getByText('Worker 异常队列')).toBeTruthy();
     const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
     expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 1 · 死信 0 · 重试安排 1')).toBeTruthy();
     expect(within(workerAttentionQueue).getByText('确认连接器权限、字段映射和目标系统回执后再重放。')).toBeTruthy();
-    expect(within(workerAttentionQueue).getByText('未解决处置 1')).toBeTruthy();
-    expect(within(workerAttentionQueue).getByText('重放排队 1')).toBeTruthy();
+    expect(within(workerAttentionQueue).getAllByText('未解决处置 1').length).toBeGreaterThan(0);
+    expect(within(workerAttentionQueue).getAllByText('重放排队 1').length).toBeGreaterThan(0);
     await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
     const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
     expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Connector Worker' })).toBeTruthy();

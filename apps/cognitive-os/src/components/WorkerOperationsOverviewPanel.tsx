@@ -29,6 +29,7 @@ interface WorkerAttentionRow {
   remediationItems: string[];
   remediationStatusItems: Array<[string, string]>;
   signalItems?: string[];
+  triggerItems?: string[];
   visible: boolean;
 }
 
@@ -79,6 +80,20 @@ export function WorkerOperationsOverviewPanel({
         ['阻塞', String(operationsOverview.outboxSummary.blocked)],
         ['最近批次', operationsOverview.latestOutboxRun?.id ?? '无'],
       ],
+      triggerItems: [
+        operationsOverview.workflowWorkerDeployment.deadLetterCount > 0
+          ? `死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount}`
+          : undefined,
+        operationsOverview.workflowWorkerDeployment.failedRunCount > 0
+          ? `异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount}`
+          : undefined,
+        operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0
+          ? `过期 Worker ${operationsOverview.workflowWorkerDeployment.staleWorkerCount}`
+          : undefined,
+        operationsOverview.workflowWorkerDeployment.retryCount > 0
+          ? `到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`
+          : undefined,
+      ].filter((item): item is string => Boolean(item)),
       visible:
         operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.workflowWorkerDeployment.failedRunCount > 0 ||
@@ -125,6 +140,26 @@ export function WorkerOperationsOverviewPanel({
         ],
       ],
       signalItems: [
+        operationsOverview.connectorRemediationSummary.unresolvedCount > 0
+          ? `未解决处置 ${operationsOverview.connectorRemediationSummary.unresolvedCount}`
+          : undefined,
+        operationsOverview.connectorRemediationSummary.replayQueuedCount > 0
+          ? `重放排队 ${operationsOverview.connectorRemediationSummary.replayQueuedCount}`
+          : undefined,
+      ].filter((item): item is string => Boolean(item)),
+      triggerItems: [
+        operationsOverview.connectorWorkerDeployment.deadLetterCount > 0
+          ? `死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount}`
+          : undefined,
+        operationsOverview.connectorWorkerDeployment.failedRunCount > 0
+          ? `异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount}`
+          : undefined,
+        operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0
+          ? `过期 Worker ${operationsOverview.connectorWorkerDeployment.staleWorkerCount}`
+          : undefined,
+        operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0
+          ? `重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`
+          : undefined,
         operationsOverview.connectorRemediationSummary.unresolvedCount > 0
           ? `未解决处置 ${operationsOverview.connectorRemediationSummary.unresolvedCount}`
           : undefined,
@@ -206,6 +241,19 @@ export function WorkerOperationsOverviewPanel({
                       <span key={item}>{item}</span>
                     ))}
                   </div>
+                )}
+                {row.triggerItems && row.triggerItems.length > 0 && (
+                  <details className="worker-attention-trigger-fold">
+                    <summary>
+                      <span>触发原因</span>
+                      <strong>{row.triggerItems.length} 项</strong>
+                    </summary>
+                    <div className="worker-attention-trigger-list">
+                      {row.triggerItems.map((item) => (
+                        <span key={item}>{item}</span>
+                      ))}
+                    </div>
+                  </details>
                 )}
               </article>
             ))}
