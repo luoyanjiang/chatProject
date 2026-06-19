@@ -43,6 +43,7 @@ export function ChannelCanvasEvidenceWorkbench({
   messages,
   onCreateAnnotation,
   onCreateGapListItem,
+  onRequestGapAgentReview,
 }: {
   blocks: ChannelCanvasBlock[];
   canCreateGapListItem?: boolean;
@@ -51,10 +52,12 @@ export function ChannelCanvasEvidenceWorkbench({
   messages: ChannelMessage[];
   onCreateAnnotation?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
   onCreateGapListItem?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
+  onRequestGapAgentReview?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
 }) {
   const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
   const [annotatedExcerptId, setAnnotatedExcerptId] = useState<string>();
   const [listedGapId, setListedGapId] = useState<string>();
+  const [reviewedGapId, setReviewedGapId] = useState<string>();
   const model = useMemo(
     () => buildChannelCanvasEvidenceWorkbenchModel({ blocks, canvas, messages }),
     [blocks, canvas, messages],
@@ -80,6 +83,17 @@ export function ChannelCanvasEvidenceWorkbench({
     const created = onCreateGapListItem(gap);
     if (created !== false) {
       setListedGapId(gap.id);
+    }
+  };
+
+  const handleRequestGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
+    if (!onRequestGapAgentReview) {
+      return;
+    }
+
+    const created = onRequestGapAgentReview(gap);
+    if (created !== false) {
+      setReviewedGapId(gap.id);
     }
   };
 
@@ -170,17 +184,29 @@ export function ChannelCanvasEvidenceWorkbench({
                 <AlertCircle size={14} aria-hidden="true" />
                 <div>
                   <span>{gap.label}</span>
-                  {onCreateGapListItem ? (
+                  {onCreateGapListItem || onRequestGapAgentReview ? (
                     <div className="slack-canvas-evidence-card-actions">
-                      <button
-                        className="secondary-action compact-action"
-                        disabled={!isGapListActionEnabled || listedGapId === gap.id}
-                        onClick={() => handleCreateGapListItem(gap)}
-                        title={gapListTargetLabel ? `写入 ${gapListTargetLabel}` : '先创建频道 List'}
-                        type="button"
-                      >
-                        {listedGapId === gap.id ? '已建 List 项' : isGapListActionEnabled ? '建 List 项' : '先创建频道 List'}
-                      </button>
+                      {onCreateGapListItem ? (
+                        <button
+                          className="secondary-action compact-action"
+                          disabled={!isGapListActionEnabled || listedGapId === gap.id}
+                          onClick={() => handleCreateGapListItem(gap)}
+                          title={gapListTargetLabel ? `写入 ${gapListTargetLabel}` : '先创建频道 List'}
+                          type="button"
+                        >
+                          {listedGapId === gap.id ? '已建 List 项' : isGapListActionEnabled ? '建 List 项' : '先创建频道 List'}
+                        </button>
+                      ) : null}
+                      {onRequestGapAgentReview ? (
+                        <button
+                          className="secondary-action compact-action"
+                          disabled={reviewedGapId === gap.id}
+                          onClick={() => handleRequestGapAgentReview(gap)}
+                          type="button"
+                        >
+                          {reviewedGapId === gap.id ? '已发起审阅' : '请 Agent 审阅'}
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>

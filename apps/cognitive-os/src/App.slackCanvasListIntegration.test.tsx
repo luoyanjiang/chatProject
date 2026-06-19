@@ -84,6 +84,13 @@ describe('App Slack canvas and list integration', () => {
     const reopenedEvidenceWorkbench = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });
     await userEvent.click(within(reopenedEvidenceWorkbench).getByRole('tab', { name: '待补' }));
     expect(await within(reopenedEvidenceWorkbench).findByText(/频道里有 4 条消息可引用/)).toBeTruthy();
+    await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '请 Agent 审阅' })[0]);
+    expect(await within(canvasAction).findByText('已打开数据分析师 Agent 审阅请求')).toBeTruthy();
+    const agentPanel = await screen.findByRole('region', { name: '数据分析师 Agent 对话' });
+    const agentPrompt = within(agentPanel).getByLabelText('对数据分析师 Agent 说') as HTMLTextAreaElement;
+    expect(agentPrompt.value).toContain('请从数据分析师视角审阅当前文档的证据缺口');
+    expect(agentPrompt.value).toContain('不要直接假设缺失证据已经存在');
+
     await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '建 List 项' })[0]);
     expect(await within(canvasAction).findByText('已写入 项目任务表')).toBeTruthy();
 

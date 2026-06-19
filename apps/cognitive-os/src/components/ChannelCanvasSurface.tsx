@@ -401,6 +401,7 @@ export function ChannelCanvasSurface({
     handleCloseAgentChat,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
+    handleStartAgentDocumentReview,
   } = useChannelCanvasAgentChat({
     activeCanvas,
     activeCanvasBlocks,
@@ -410,6 +411,17 @@ export function ChannelCanvasSurface({
     onUpdateBlock,
     selectSingleBlock,
   });
+  const handleRequestEvidenceGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
+    const prompt = [
+      `请从数据分析师视角审阅当前文档的证据缺口：${gap.label}`,
+      `文档：${activeCanvasTitle}`,
+      '请输出：需要补充的数据来源、可验证指标、最小实验或访谈方法，以及哪些结论应保持低置信度。',
+      '先给审阅建议，不要直接假设缺失证据已经存在。',
+    ].join('\n');
+    handleStartAgentDocumentReview('data_analyst', prompt);
+    setSlackCanvasStatus('已打开数据分析师 Agent 审阅请求');
+    return true;
+  };
   const {
     activeDocumentDiscussionActionCandidate,
     documentDiscussionAvailableAgentKeys,
@@ -891,6 +903,7 @@ export function ChannelCanvasSurface({
                         messages={workspace.messages}
                         onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
                         onCreateGapListItem={handleCreateEvidenceGapListItem}
+                        onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
                       />
                     ) : null}
                     {canvasSidePanelMode === 'sharing' ? (
