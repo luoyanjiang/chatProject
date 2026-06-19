@@ -3382,6 +3382,18 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(sourceFilter).getByRole('button', { name: 'AI 候选' })).toBeTruthy();
     expect(within(sourceFilter).getByRole('button', { name: '手工' })).toBeTruthy();
 
+    await userEvent.click(within(activityLog).getByRole('button', { name: '运行中' }));
+    await userEvent.click(within(sourceFilter).getByRole('button', { name: 'AI 候选' }));
+    const filterSummary = within(activityLog).getByRole('status', { name: '活动筛选摘要' });
+    expect(within(filterSummary).getByText('筛选中：运行中 · AI 候选，0/3 条')).toBeTruthy();
+    expect(within(activityLog).getByText('当前筛选没有匹配记录')).toBeTruthy();
+    expect(within(activityLog).getByText('清空筛选后可查看全部运行记录。')).toBeTruthy();
+    await userEvent.click(within(filterSummary).getByRole('button', { name: '清空活动筛选' }));
+    expect(within(activityLog).queryByRole('status', { name: '活动筛选摘要' })).toBeNull();
+    expect(within(activityLog).getByRole('button', { name: '查看详情 每日频道摘要' })).toBeTruthy();
+    expect(within(activityLog).getByRole('button', { name: '查看详情 AI 销售风险摘要' })).toBeTruthy();
+    expect(within(activityLog).getByRole('button', { name: '查看详情 手工线索提醒' })).toBeTruthy();
+
     await userEvent.click(within(sourceFilter).getByRole('button', { name: 'AI 候选' }));
     expect(within(activityLog).getByRole('button', { name: '查看详情 AI 销售风险摘要' })).toBeTruthy();
     expect(within(activityLog).queryByRole('button', { name: '查看详情 每日频道摘要' })).toBeNull();
