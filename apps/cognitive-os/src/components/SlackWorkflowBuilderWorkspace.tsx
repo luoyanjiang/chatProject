@@ -77,6 +77,7 @@ type WorkflowBuilderModal =
   | null;
 type WorkflowBuilderView = 'workflow' | 'activity' | 'dashboard';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
+type WorkflowActivitySourceFilter = 'all' | 'ai' | 'manual' | 'template';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
 type WorkflowBuilderHolidayCalendar = ChannelWorkflowHolidayCalendar | 'none';
@@ -382,6 +383,7 @@ const getWorkflowDraftSourceTrace = (draft?: Pick<ChannelWorkflowDraft, 'sourceR
 
     return {
       detail: template?.label ?? templateId,
+      kind: 'template' as const,
       label: '模板',
       sourceRef: templateRef,
       sourceRefs,
@@ -391,6 +393,7 @@ const getWorkflowDraftSourceTrace = (draft?: Pick<ChannelWorkflowDraft, 'sourceR
   if (generationRef) {
     return {
       detail: generationRef.replace('workflow-generation:', ''),
+      kind: 'ai' as const,
       label: 'AI 候选',
       sourceRef: generationRef,
       sourceRefs,
@@ -399,6 +402,7 @@ const getWorkflowDraftSourceTrace = (draft?: Pick<ChannelWorkflowDraft, 'sourceR
 
   return {
     detail: manualRef ?? '本地构建器',
+    kind: 'manual' as const,
     label: '手工草稿',
     sourceRef: manualRef,
     sourceRefs,
@@ -610,6 +614,12 @@ const workflowActivityFilters: WorkflowActivityFilter[] = [
   'workflow_error',
   'canceled',
   'awaiting_user_action',
+];
+const workflowActivitySourceFilters: Array<{ id: WorkflowActivitySourceFilter; label: string }> = [
+  { id: 'all', label: '全部来源' },
+  { id: 'template', label: '模板' },
+  { id: 'ai', label: 'AI 候选' },
+  { id: 'manual', label: '手工' },
 ];
 
 const workflowRunStatusLabels: Record<WorkflowActivityFilter, string> = {
@@ -853,6 +863,9 @@ export function SlackWorkflowBuilderWorkspace({
     null,
   );
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
+  const [workflowActivitySourceFilter, setWorkflowActivitySourceFilter] =
+    useState<WorkflowActivitySourceFilter>('all');
+  const [workflowActivitySourceRefsExpanded, setWorkflowActivitySourceRefsExpanded] = useState(false);
   const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
   const [selectedWorkflowActivityRunId, setSelectedWorkflowActivityRunId] = useState<string | null>(null);
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
@@ -914,18 +927,23 @@ export function SlackWorkflowBuilderWorkspace({
     workflowBuilderTemplatePresets[0];
   const latestWorkflowDraft = workflowDrafts[0];
   const workflowHumanMembers = activeHumanWorkflowMembers(channelMembers);
-  const filteredWorkflowRuns =
+  const getWorkflowDraftForRun = (run: ChannelWorkflowRun) =>
+    workflowDrafts.find((workflowDraft) => workflowDraft.id === run.draftId);
+  const statusFilteredWorkflowRuns =
     workflowActivityFilter === 'all'
       ? workflowRuns
       : workflowRuns.filter((run) => run.status === workflowActivityFilter);
+  const filteredWorkflowRuns =
+    workflowActivitySourceFilter === 'all'
+      ? statusFilteredWorkflowRuns
+      : statusFilteredWorkflowRuns.filter(
+          (run) => getWorkflowDraftSourceTrace(getWorkflowDraftForRun(run)).kind === workflowActivitySourceFilter,
+        );
   const selectedWorkflowActivityRun =
     filteredWorkflowRuns.find((run) => run.id === selectedWorkflowActivityRunId) ?? filteredWorkflowRuns[0];
   const selectedWorkflowFormRun = workflowRuns.find((run) => run.id === selectedWorkflowFormRunId);
   const selectedWorkflowCheckpointRun = workflowRuns.find((run) => run.id === selectedWorkflowCheckpointRunId);
   const selectedWorkflowEvaluationRun = workflowRuns.find((run) => run.id === selectedWorkflowEvaluationRunId);
-
-  const getWorkflowDraftForRun = (run: ChannelWorkflowRun) =>
-    workflowDrafts.find((workflowDraft) => workflowDraft.id === run.draftId);
 
   const getWorkflowAgentRunForRun = (run: ChannelWorkflowRun) =>
     agentRuntimeRuns.find((agentRun) => agentRun.inputRefs.includes(`channel-workflow-run:${run.id}`));
@@ -2704,10 +2722,30 @@ export function SlackWorkflowBuilderWorkspace({
               <button
                 className={workflowActivityFilter === filter ? 'active' : undefined}
                 key={filter}
-                onClick={() => setWorkflowActivityFilter(filter)}
+                onClick={() => {
+                  setWorkflowActivityFilter(filter);
+                  setSelectedWorkflowActivityRunId(null);
+                  setWorkflowActivitySourceRefsExpanded(false);
+                }}
                 type="button"
               >
                 {workflowRunStatusLabels[filter]}
+              </button>
+            ))}
+          </div>
+          <div className="slack-workflow-activity-toolbar" aria-label="工作流程来源筛选" role="group">
+            {workflowActivitySourceFilters.map((filter) => (
+              <button
+                className={workflowActivitySourceFilter === filter.id ? 'active' : undefined}
+                key={filter.id}
+                onClick={() => {
+                  setWorkflowActivitySourceFilter(filter.id);
+                  setSelectedWorkflowActivityRunId(null);
+                  setWorkflowActivitySourceRefsExpanded(false);
+                }}
+                type="button"
+              >
+                {filter.label}
               </button>
             ))}
           </div>
@@ -2753,7 +2791,10 @@ export function SlackWorkflowBuilderWorkspace({
                         <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
                         <button
                           className="ghost-action compact-action"
-                          onClick={() => setSelectedWorkflowActivityRunId(run.id)}
+                          onClick={() => {
+                            setSelectedWorkflowActivityRunId(run.id);
+                            setWorkflowActivitySourceRefsExpanded(false);
+                          }}
                           type="button"
                         >
                           <Search size={14} aria-hidden="true" />
@@ -2869,7 +2910,18 @@ export function SlackWorkflowBuilderWorkspace({
                           <strong>{activitySourceTrace.detail}</strong>
                           {activitySourceTrace.sourceRef ? <small>{activitySourceTrace.sourceRef}</small> : null}
                           {activitySourceTrace.sourceRefs.length > 0 ? (
-                            <small>refs {activitySourceTrace.sourceRefs.join('、')}</small>
+                            <>
+                              <button
+                                className="ghost-action compact-action"
+                                onClick={() => setWorkflowActivitySourceRefsExpanded((expanded) => !expanded)}
+                                type="button"
+                              >
+                                {workflowActivitySourceRefsExpanded ? '收起 sourceRefs' : '显示 sourceRefs'}
+                              </button>
+                              {workflowActivitySourceRefsExpanded ? (
+                                <small>refs {activitySourceTrace.sourceRefs.join('、')}</small>
+                              ) : null}
+                            </>
                           ) : null}
                         </div>
                       </div>

@@ -3376,9 +3376,26 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(activityLog).getByText('来源：AI 候选 · model-run-activity-001')).toBeTruthy();
     expect(within(activityLog).getByText('来源：手工草稿 · channel-member:member-sales-owner')).toBeTruthy();
 
+    const sourceFilter = within(activityLog).getByRole('group', { name: '工作流程来源筛选' });
+    expect(within(sourceFilter).getByRole('button', { name: '全部来源' })).toBeTruthy();
+    expect(within(sourceFilter).getByRole('button', { name: '模板' })).toBeTruthy();
+    expect(within(sourceFilter).getByRole('button', { name: 'AI 候选' })).toBeTruthy();
+    expect(within(sourceFilter).getByRole('button', { name: '手工' })).toBeTruthy();
+
+    await userEvent.click(within(sourceFilter).getByRole('button', { name: 'AI 候选' }));
+    expect(within(activityLog).getByRole('button', { name: '查看详情 AI 销售风险摘要' })).toBeTruthy();
+    expect(within(activityLog).queryByRole('button', { name: '查看详情 每日频道摘要' })).toBeNull();
+    expect(within(activityLog).queryByRole('button', { name: '查看详情 手工线索提醒' })).toBeNull();
+
+    await userEvent.click(within(sourceFilter).getByRole('button', { name: '全部来源' }));
     const operatorPanel = within(builderWorkspace).getByRole('complementary', { name: '运行详情' });
     expect(within(operatorPanel).getByRole('region', { name: '每日频道摘要 草稿来源' })).toBeTruthy();
     expect(within(operatorPanel).getByText('workflow-template:daily-channel-summary')).toBeTruthy();
+    expect(within(operatorPanel).queryByText('refs channel:channel-sales、workflow-template:daily-channel-summary')).toBeNull();
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '显示 sourceRefs' }));
+    expect(within(operatorPanel).getByText('refs channel:channel-sales、workflow-template:daily-channel-summary')).toBeTruthy();
+    await userEvent.click(within(operatorPanel).getByRole('button', { name: '收起 sourceRefs' }));
+    expect(within(operatorPanel).queryByText('refs channel:channel-sales、workflow-template:daily-channel-summary')).toBeNull();
   }, 10000);
 
   it('shows Workflow Builder activity logs and retries failed runs through the backend command boundary', async () => {
