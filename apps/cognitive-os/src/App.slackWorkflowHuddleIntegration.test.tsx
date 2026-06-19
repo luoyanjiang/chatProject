@@ -1917,6 +1917,47 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('测试运行已记录')).toBeTruthy();
   }, 10000);
 
+  it('applies a Workflow Builder template from a compact modal before saving', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-template-library');
+    const { fetchMock, requests } = buildWorkflowDashboardFixture('ws-app-slack-workflow-template-library');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '模板库' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '工作流模板库' });
+    expect(within(dialog).getByRole('tab', { name: '推荐' })).toBeTruthy();
+    expect(within(dialog).getByRole('tab', { name: '触发场景' })).toBeTruthy();
+    expect(within(dialog).getByRole('tab', { name: '影响' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /每日频道摘要/ })).toBeTruthy();
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: '触发场景' }));
+    expect(within(dialog).getByText('按时间表')).toBeTruthy();
+    expect(within(dialog).getByText('向频道发送消息')).toBeTruthy();
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: '影响' }));
+    expect(within(dialog).getByText('模板只会填充构建器，不会保存或发布。')).toBeTruthy();
+    expect(within(dialog).getByText('不会调用 AgentHub、OntoCore、Slack 或 Jira live 环境。')).toBeTruthy();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '应用模板' }));
+
+    expect((within(builderWorkspace).getByRole('textbox', { name: '工作流程名称' }) as HTMLInputElement).value).toBe(
+      '每日频道摘要',
+    );
+    expect(within(builderWorkspace).getByText('已选择触发器：按时间表')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('筛选频道消息')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('向频道发送消息')).toBeTruthy();
+    expect(within(builderWorkspace).getByText('每日频道摘要 已应用，可继续编辑后保存。')).toBeTruthy();
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/workflow-drafts'))).toBe(
+      false,
+    );
+  }, 10000);
+
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-connector-step');

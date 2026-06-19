@@ -5766,7 +5766,8 @@
 }
 
 .slack-workflow-picker-row:hover,
-.slack-workflow-picker-row:focus-visible {
+.slack-workflow-picker-row:focus-visible,
+.slack-workflow-picker-row.active {
   border-color: #bfa7ca;
   background: #fbf8fc;
   outline: none;
