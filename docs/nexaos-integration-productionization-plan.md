@@ -54,10 +54,11 @@ Current implementation progress:
 - Permanent authorization-style failures mark the outbox item `dead_letter` and the local run `failed`.
 - `POST /api/backend-worker/run-cycle` and the Node interval backend worker now dispatch queued or replayed `targetSystem: "agenthub"` outbox items, reuse the stored `Idempotency-Key`, update the AgentHub outbox payload with the external receipt, and update the linked `agent_runtime_runs` row.
 - AgentHub worker dispatch handles successful replay, retryable transient failures, missing worker configuration, malformed AgentHub responses, and permanent authorization failures with operator remediation guidance.
+- The standalone Postgres workflow outbox CLI (`npm run worker:outbox:postgres`) now excludes `targetSystem: "agenthub"` from claim and records a worker-run audit note when open AgentHub items remain. This makes AgentHub outbound dispatch explicitly backend-worker-cycle owned until a shared dispatch module is extracted.
 
 Remaining gap:
 
-- The standalone Postgres workflow outbox CLI (`npm run worker:outbox:postgres`) still performs generic workflow outbox state transitions only. The next increment should share the AgentHub dispatch path with that production worker command or route AgentHub outbox ownership explicitly through the backend worker cycle.
+- Live sandbox delivery still needs to prove backend-worker-owned AgentHub dispatch with real AgentHub credentials, retryable failures, dead-letter repair, and replay evidence. A later refactor may extract a shared AgentHub dispatch module if standalone worker ownership becomes required.
 
 Required behavior:
 

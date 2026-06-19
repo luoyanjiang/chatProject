@@ -8,7 +8,7 @@ import {
   type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
-import type { WorkflowOutboxItem } from '../src/domain/workflowOutbox';
+import type { WorkflowOutboxItem, WorkflowOutboxTargetSystem } from '../src/domain/workflowOutbox';
 import type { ProjectManagementConnectorJob } from '../src/domain/types';
 
 export interface PostgresQueryResult<Row = unknown> {
@@ -58,6 +58,7 @@ export interface PostgresResourceRepositoryOptions {
 
 export interface PostgresOutboxClaimOptions {
   client: PostgresQueryClient;
+  excludedTargetSystems?: WorkflowOutboxTargetSystem[];
   leaseSeconds?: number;
   tenantId: string;
   workspaceId: string;
@@ -1593,6 +1594,7 @@ RETURNING row_data
 
 export async function claimPostgresWorkflowOutboxItems({
   client,
+  excludedTargetSystems = [],
   leaseSeconds = workflowOutboxLeaseSeconds,
   limit,
   now,
@@ -1620,6 +1622,10 @@ WITH claimable AS (
 	        AND COALESCE(row_data->>'leaseExpiresAt', '') <= $3
 	      )
 	    )
+    AND (
+      cardinality($7::text[]) = 0
+      OR NOT (COALESCE(row_data->>'targetSystem', '') = ANY($7::text[]))
+    )
   ORDER BY updated_at ASC
   LIMIT $5
   FOR UPDATE SKIP LOCKED
@@ -1634,7 +1640,7 @@ WHERE tenant_id = $1
   AND resource_id IN (SELECT resource_id FROM claimable)
 	RETURNING row_data
 	    `.trim(),
-    [tenantId, workspaceId, now, workerId, limit, leaseExpiresAt],
+    [tenantId, workspaceId, now, workerId, limit, leaseExpiresAt, excludedTargetSystems],
   );
 
   const items = result.rows.map((row) => ({

@@ -40,6 +40,30 @@ const buildOutboxItem = (id: string, status: WorkflowOutboxItem['status'] = 'que
   updatedAt: '2026-05-25T13:00:00.000Z',
 });
 
+const buildAgentHubOutboxItem = (id: string, status: WorkflowOutboxItem['status'] = 'queued'): WorkflowOutboxItem => ({
+  id,
+  kind: 'agent_run',
+  sourceId: `agent-run-${id}`,
+  sourceType: 'AgentRuntimeRun',
+  targetSystem: 'agenthub',
+  status,
+  summary: `Queue AgentHub execution ${id}`,
+  payload: {
+    agentHubRequest: {
+      agentId: 'agent-market-analyst',
+      channelId: 'channel-sales',
+      input: {
+        message: 'Run AgentHub from outbox.',
+      },
+    },
+  },
+  idempotencyKey: `agenthub-execution:ws-prod:channel-sales:github:${id}:high`,
+  attempts: 0,
+  maxAttempts: 3,
+  createdAt: '2026-05-25T13:00:00.000Z',
+  updatedAt: '2026-05-25T13:00:00.000Z',
+});
+
 describe('Postgres workflow outbox worker', () => {
   it('claims due rows, persists successes, and stores failures through retry scheduling', async () => {
     const now = '2026-05-25T13:05:00.000Z';
@@ -173,6 +197,68 @@ describe('Postgres workflow outbox worker', () => {
           call.params[2] === 'worker-run-2026-05-25T13-05-00-000Z',
       ),
     ).toBe(true);
+  });
+
+  it('reserves AgentHub outbox items for the backend worker cycle', async () => {
+    const now = '2026-06-19T09:00:00.000Z';
+    const agentHubItem = buildAgentHubOutboxItem('agenthub-queued');
+    const genericClaim = {
+      ...buildOutboxItem('outbox-generic', 'running'),
+      claimedAt: now,
+      claimedBy: 'worker-pg',
+    };
+    const genericPersisted = {
+      ...genericClaim,
+      completedAt: now,
+      status: 'succeeded' as const,
+      updatedAt: now,
+    };
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [{ open_count: '2', reserved_target_count: '1' }],
+      [{ row_data: genericClaim }],
+      [],
+      [{ row_data: genericPersisted }],
+      [],
+      [{ open_count: '1', reserved_target_count: '1' }],
+      [],
+      [],
+    );
+
+    const result = await runPostgresWorkflowOutboxWorkerBatch({
+      client,
+      limit: 10,
+      now,
+      tenantId: 'tenant-acme',
+      workerId: 'worker-pg',
+      workspaceId: 'ws-prod',
+    });
+
+    const claimCall = client.calls.find((call) => call.sql.includes('FOR UPDATE SKIP LOCKED'));
+    const agentHubPersistCall = client.calls.find(
+      (call) => call.params[2] === 'workflow_outbox_items' && call.params[3] === agentHubItem.id,
+    );
+
+    expect(claimCall?.sql).toContain("row_data->>'targetSystem'");
+    expect(claimCall?.params).toContainEqual(['agenthub']);
+    expect(result.processedCount).toBe(1);
+    expect(result.run).toMatchObject({
+      claimedCount: 1,
+      processedCount: 1,
+      queueDepthAtEnd: 1,
+      queueDepthAtStart: 2,
+      succeededCount: 1,
+    });
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: genericClaim.id,
+        status: 'succeeded',
+      }),
+    ]);
+    expect(agentHubPersistCall).toBeUndefined();
+    expect(result.run.auditTrail.some((entry) => entry.message.includes('AgentHub outbox dispatch is reserved'))).toBe(
+      true,
+    );
   });
 
   it('runs a one-shot CLI command with env-like options and closes the Postgres client', async () => {

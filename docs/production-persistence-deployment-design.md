@@ -71,7 +71,7 @@ CREATE TABLE resource_rows (
 - Postgres outbox 持久化基线：`claimPostgresWorkflowOutboxItems()` 使用 tenant/workspace scope 和 `FOR UPDATE SKIP LOCKED` 把 due item 标记为 `running`；`markPostgresWorkflowOutboxFailure()` 原子递增 attempts，未耗尽时写入 `failed + nextAttemptAt`，耗尽时写入 `dead_letter + blockedReason=max_attempts_exceeded`；`markPostgresWorkflowOutboxDeadLetter()` 保留人工或策略触发的直接死信入口。
 - `runPostgresWorkflowOutboxWorkerBatch()` 是生产 outbox worker 的最小运行时入口：先 claim due rows，再执行 outbox batch，成功项写回 `succeeded`，失败项走 retry/dead-letter helper，并把 `WorkflowOutboxWorkerRun` 写入 `workflow_outbox_worker_runs`。
 - worker run 会持久化部署运行元数据：`workerId`、`heartbeatAt`、`leaseExpiresAt`、`queueDepthAtStart`、`queueDepthAtEnd`。运营概览据此计算最新心跳、最新 worker、队列深度、到期重试、死信数量、过期 worker 和活跃 lease；心跳超过 10 分钟未更新会被判定为 stale worker。
-- `npm run worker:outbox:postgres` 是可部署的单批次 worker 入口，读取 `DATABASE_URL`、`TENANT_ID`、`WORKSPACE_ID`、`OUTBOX_WORKER_ID`、`OUTBOX_WORKER_LIMIT`、`OUTBOX_WORKER_LEASE_SECONDS`，执行后关闭 pg client 并输出批次摘要。
+- `npm run worker:outbox:postgres` 是可部署的单批次 worker 入口，读取 `DATABASE_URL`、`TENANT_ID`、`WORKSPACE_ID`、`OUTBOX_WORKER_ID`、`OUTBOX_WORKER_LIMIT`、`OUTBOX_WORKER_LEASE_SECONDS`，执行后关闭 pg client 并输出批次摘要。该 standalone worker 默认不认领 `targetSystem: "agenthub"`；AgentHub outbound dispatch 由 backend worker cycle 负责，standalone worker run audit 会在存在 open AgentHub item 时记录保留说明。
 - connector worker：执行 Jira/Plane/Generic/Feishu/Linear adapter。
 - scanner worker：独立服务，拉取 source/job 并回写 result。
 - knowledge relay：同步 intake 和 callback。
