@@ -1,6 +1,6 @@
 # SignalHub 契约补丁交接文档
 
-> 版本：2026-06-19  
+> 版本：2026-06-19（修订 r2）
 > 适用仓库：`luoyanjiang/chatproject`  
 > 关联接口契约：`apps/cognitive-os/server/nexaosWebhooks.ts`  
 > 待落实补丁：**P-3**（AgentHub webhook id 幂等去重）
@@ -153,17 +153,27 @@ async function initIdempotencyStore(): Promise<WebhookIdempotencyStore> {
 
 ---
 
-### 对 AgentHub `id` 生成规则的理解
+### AgentHub `id` 生成规则（权威说明）
+
+> 本节已根据 AgentHub 侧 `CONTRACT-AGENTHUB.md §2.7` 及 `INTERFACE-STATUS-FOR-TRIAD.md §11` 更正。
 
 AgentHub 生成 webhook `id` 的逻辑（`apps/runtime/src/temporal/signalhub-webhook.ts`）：
 
 ```typescript
-// id = SHA256(executionId + status + timestamp_truncated_to_minute)[:16]
-// 同一分钟内同一执行的同一状态 → 相同 id
+// id = SHA256(internalEvent + JSON.stringify(payload))[:32]
+// 输入：internalEvent 类型字符串 + payload 序列化内容
+// 长度：32 个十六进制字符
+// 不含任何时间戳
 ```
 
-- **同一 Temporal Activity 重试** → 相同 `id` → SignalHub 应去重
-- **同一执行不同状态**（`running` → `completed`）→ 不同 `id` → 正常处理
+**关键性质**：`id` 不含时间戳，因此：
+
+- 同一 Temporal Activity **跨分钟边界重试** → `id` 仍相同 → 去重生效
+- 若含时间戳，重试跨过整分钟后 `id` 就会变化，去重失效 — AgentHub 的设计刻意避免了这一点
+- **同一执行不同状态**（如 `running` → `completed`）→ payload 不同 → `id` 不同 → 两次事件均正常处理
+
+错误理解（**勿参照**）：`SHA256(executionId + status + timestamp_truncated_to_minute)[:16]`  
+↑ 含时间戳、长度 16、输入字段均错误，已作废。
 
 ---
 
@@ -171,6 +181,7 @@ AgentHub 生成 webhook `id` 的逻辑（`apps/runtime/src/temporal/signalhub-we
 
 - [ ] 首次收到 `id=abc123` 的 webhook → 正常触发 Slack/Jira 扇出，响应 `{ok: true}`
 - [ ] 再次收到 `id=abc123`（Temporal 重试）→ 响应 `{ok: true, deduplicated: true}`，**不**重复触发扇出
+- [ ] 跨分钟边界的重试仍使用相同 `id`（因不含时间戳），去重不失效
 - [ ] Redis 不可用时，服务正常启动，打印降级警告，webhook 仍被处理（可能重复，业务容忍）
 - [ ] `id` 字段缺失的 webhook（理论上不应发生）→ 跳过去重检查，正常处理
 - [ ] Redis key TTL 为 24 小时，过期后相同 `id` 重新视为新事件
@@ -187,7 +198,7 @@ AgentHub 生成 webhook `id` 的逻辑（`apps/runtime/src/temporal/signalhub-we
 
 ## 与 AgentHub 侧约定
 
-- AgentHub `id` 生成规则（内容派生 SHA256 前缀）已确认，**AgentHub 侧无需改动**
+- AgentHub `id` 生成规则（内容派生 SHA256 前缀，不含时间戳，长度 32）已确认，**AgentHub 侧无需改动**
 - 若 SignalHub 团队需要 AgentHub 在 webhook body 中额外携带字段以辅助去重，
   请将需求发回给 AgentHub 负责人确认后再实施
 - **`cancelled`** 状态已在 `nexaosWebhooks.ts` 中处理（Slack 通知，不建 Jira），本补丁无需改动该逻辑
