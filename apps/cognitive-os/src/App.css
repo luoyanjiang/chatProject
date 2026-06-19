@@ -19861,6 +19861,50 @@ meter {
   overflow-wrap: anywhere;
 }
 
+.worker-attention-trigger-fold {
+  margin-top: 2px;
+  padding: 6px 7px;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  border-radius: 7px;
+  background: #fffbeb;
+}
+
+.worker-attention-trigger-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.worker-attention-trigger-fold summary strong {
+  color: #92400e;
+  font-size: 11px;
+}
+
+.worker-attention-trigger-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.worker-attention-trigger-list span {
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .worker-attention-detail-drawer {
   width: min(420px, calc(100vw - 24px));
 }
