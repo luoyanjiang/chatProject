@@ -103,13 +103,18 @@ Acceptance:
 
 Goal: complete the user confirmation loop for AgentHub `paused_for_human`.
 
+Current implementation progress:
+
+- `POST /api/executions/:executionId/approve` and `POST /api/workspaces/:workspaceId/agenthub/executions/:executionId/human-input` accept approved or rejected human input for a paused AgentHub execution.
+- SignalHub resolves the blocked `agent_runtime_runs` row, verifies channel membership or enterprise `approval.decide`, forwards the decision to `POST {AGENTHUB_URL}/api/executions/:executionId/human-input`, and persists a local audit event plus backend mutation receipt.
+- Duplicate submissions with the same actor, execution id, and decision replay the stored receipt without calling AgentHub again.
+- The local AgentHub run remains `blocked`; AgentHub remains runtime owner until it sends a continuation, completion, or failure webhook.
+
 Required behavior:
 
-- Implement a SignalHub command endpoint that accepts a human decision for an AgentHub execution action.
-- Verify channel membership/RBAC before accepting a decision.
-- Forward approved or rejected human input to AgentHub using the agreed HITL endpoint.
-- Persist a local audit event and external receipt.
-- Keep the AgentHub run blocked until AgentHub confirms continuation or completion through webhook.
+- Prove the passback flow against a live AgentHub sandbox.
+- Capture the AgentHub continuation/completion webhook after passback and verify the same local run transitions only from webhook truth.
+- Add operator-visible failed passback receipt handling if AgentHub rejects or times out.
 
 Acceptance:
 

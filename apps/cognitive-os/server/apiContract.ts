@@ -159,6 +159,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/review-knowledge-intake-sync', summary: 'Queue a review knowledge intake package as an outgoing KnowledgeInteractionRecord and knowledge sync outbox item.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/knowledge-platform-callback', summary: 'Receive knowledge platform callbacks as auditable Signals and KnowledgeInteractionRecords.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-management-status-callback', summary: 'Receive project management platform status callbacks for handoff and post-launch review readiness.' },
+          { method: 'POST', path: '/api/executions/:executionId/approve', summary: 'Forward a SignalHub human decision for a paused AgentHub execution.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agenthub/executions/:executionId/human-input', summary: 'Forward a workspace-scoped human input decision for a paused AgentHub execution.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/connector-jobs/:jobId/remediation', summary: 'Record connector remediation, resolve it without replay, or resolve and replay a failed connector job with audit history.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/threads', summary: 'Create or replay a channel thread from a root channel message.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/discussions', summary: 'Create a focused channel discussion from selected message, thread, or evidence references.' },

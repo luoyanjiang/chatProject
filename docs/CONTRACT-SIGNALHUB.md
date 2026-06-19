@@ -224,11 +224,40 @@ Request:
 
 Response: passthrough from OntoCore, augmented with workspace metadata.
 
-### 2.5 HITL Human Input Passback (TODO)
+### 2.5 HITL Human Input Passback
 
 **Endpoint**: `POST /api/executions/:executionId/approve`  
-**Status**: P1 TODO  
-**Behavior**: Calls `POST {AGENTHUB_URL}/api/executions/:executionId/human-input`
+**Workspace-scoped alias**: `POST /api/workspaces/:workspaceId/agenthub/executions/:executionId/human-input`
+**Status**: Implemented in `server/backendService.ts`; covered by `server/backendService.test.ts`.
+**Behavior**: Verifies the actor can decide in the linked SignalHub channel, calls `POST {AGENTHUB_URL}/api/executions/:executionId/human-input`, stores a SignalHub-local audit event and backend mutation receipt, and keeps the local Agent runtime run blocked until AgentHub sends a continuation/completion webhook.
+
+Request:
+```json
+{
+  "actorId": "string",
+  "decision": "approve | reject",
+  "comment": "string (optional)",
+  "input": {}
+}
+```
+
+Response:
+```json
+{
+  "agentHubReceipt": {
+    "responseStatus": 202,
+    "responseBody": {}
+  },
+  "agentRun": {
+    "status": "blocked",
+    "approvalStatus": "approved | rejected"
+  },
+  "receipt": {},
+  "workspaceId": "string"
+}
+```
+
+Duplicate submissions with the same actor, execution id, and decision return the stored receipt with `idempotentReplay: true` and do not call AgentHub again.
 
 ---
 
