@@ -40,7 +40,6 @@ import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench
 import type {
   ChannelCanvasEvidenceExcerpt,
   ChannelCanvasEvidenceGap,
-  ChannelCanvasEvidenceSource,
 } from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
@@ -412,33 +411,6 @@ export function ChannelCanvasSurface({
     onUpdateBlock,
     selectSingleBlock,
   });
-  const handleRequestEvidenceSourceAgentAnswer = (source: ChannelCanvasEvidenceSource) => {
-    const prompt = [
-      '请基于当前文档和指定来源，做一次 source-grounded Q&A 草稿。',
-      `文档：${activeCanvasTitle}`,
-      `指定来源：${source.label}（${source.ref}）`,
-      `来源摘要：${source.summary}`,
-      '我的问题：这个来源能支持文档中的哪些判断？还有哪些判断需要补证据？',
-      '请按「可确认 / 待补证据 / 低置信风险」输出；不要把指定来源之外的事实当作已验证结论。',
-    ].join('\n');
-    handleStartAgentDocumentReview('data_analyst', prompt);
-    setSlackCanvasStatus('已打开数据分析师 Source Q&A');
-    return true;
-  };
-  const handleRequestEvidenceExcerptAgentAnswer = (excerpt: ChannelCanvasEvidenceExcerpt) => {
-    const prompt = [
-      '请基于当前文档和指定摘录，做一次 source-grounded Q&A 草稿。',
-      `文档：${activeCanvasTitle}`,
-      `指定摘录：${excerpt.label}`,
-      `摘录内容：${excerpt.text}`,
-      `摘录来源：${excerpt.sourceRefs.slice(0, 4).join('、') || '待补来源'}`,
-      '我的问题：这段摘录能支持哪条结论？还缺哪些上下文或反例？',
-      '请按「可确认 / 待补证据 / 低置信风险」输出；不要补写摘录没有提供的事实。',
-    ].join('\n');
-    handleStartAgentDocumentReview('data_analyst', prompt);
-    setSlackCanvasStatus('已打开数据分析师摘录问答');
-    return true;
-  };
   const handleRequestEvidenceGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
     const prompt = [
       `请从数据分析师视角审阅当前文档的证据缺口：${gap.label}`,
@@ -931,9 +903,7 @@ export function ChannelCanvasSurface({
                         messages={workspace.messages}
                         onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
                         onCreateGapListItem={handleCreateEvidenceGapListItem}
-                        onRequestExcerptAgentAnswer={handleRequestEvidenceExcerptAgentAnswer}
                         onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
-                        onRequestSourceAgentAnswer={handleRequestEvidenceSourceAgentAnswer}
                       />
                     ) : null}
                     {canvasSidePanelMode === 'sharing' ? (
