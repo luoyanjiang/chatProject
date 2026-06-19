@@ -577,6 +577,7 @@ export function ChannelCanvasSurface({
             {isDirectoryOpen ? (
               <ChannelCanvasDocumentDirectory
                 activeCanvasId={activeCanvas?.id}
+                blocksByCanvasId={blocksByCanvasId}
                 canvases={workspace.canvases}
                 onRenameCanvas={handleRenameCanvas}
                 onRenameDirectorySegment={handleRenameDirectorySegment}

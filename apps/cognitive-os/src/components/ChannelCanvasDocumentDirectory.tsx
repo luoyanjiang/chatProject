@@ -1,17 +1,20 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen } from 'lucide-react';
-import type { ChannelCanvas } from '../domain/types';
+import { ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen, Search, X } from 'lucide-react';
+import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { buildChannelCanvasDirectoryTree, type ChannelCanvasDirectoryNode } from './channelCanvasDirectoryModel';
+import { searchChannelCanvasDocuments } from './channelCanvasDocumentSearchModel';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 
 export function ChannelCanvasDocumentDirectory({
   activeCanvasId,
+  blocksByCanvasId,
   canvases,
   onRenameCanvas,
   onRenameDirectorySegment,
   onSelectCanvas,
 }: {
   activeCanvasId?: string;
+  blocksByCanvasId: Map<string, ChannelCanvasBlock[]>;
   canvases: ChannelCanvas[];
   onRenameCanvas: (canvasId: string, title: string) => void;
   onRenameDirectorySegment: (path: string[], title: string) => void;
@@ -21,7 +24,13 @@ export function ChannelCanvasDocumentDirectory({
   const [editingFolderKey, setEditingFolderKey] = useState<string | null>(null);
   const [editingCanvasId, setEditingCanvasId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const directoryTree = useMemo(() => buildChannelCanvasDirectoryTree(canvases), [canvases]);
+  const searchResults = useMemo(
+    () => searchChannelCanvasDocuments({ blocksByCanvasId, canvases, query: searchQuery }),
+    [blocksByCanvasId, canvases, searchQuery],
+  );
+  const isSearching = searchQuery.trim().length > 0;
 
   const toggleFolder = (folderKey: string) => {
     setCollapsedFolderKeys((current) =>
@@ -158,10 +167,54 @@ export function ChannelCanvasDocumentDirectory({
         <FileText size={15} aria-hidden="true" />
         <strong>本频道目录</strong>
       </div>
+      <div className="slack-canvas-directory-search">
+        <Search size={14} aria-hidden="true" />
+        <input
+          aria-label="搜索频道文档"
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder="搜索文档或块"
+          value={searchQuery}
+        />
+        {isSearching ? (
+          <button aria-label="清空文档搜索" onClick={() => setSearchQuery('')} type="button">
+            <X size={13} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
       <div className="slack-canvas-directory-scroll">
-        <ul className="slack-canvas-directory-tree">
-          {Array.from(directoryTree.children.values()).map((node) => renderFolder(node, 0))}
-        </ul>
+        {isSearching ? (
+          <>
+            {searchResults.length > 0 ? (
+              <ul className="slack-canvas-directory-search-results" aria-label="频道文档搜索结果">
+                {searchResults.map((result) => (
+                  <li key={result.canvasId}>
+                    <button
+                      className={result.canvasId === activeCanvasId ? 'active' : undefined}
+                      onClick={() => {
+                        onSelectCanvas(result.canvasId);
+                        setSearchQuery('');
+                      }}
+                      type="button"
+                    >
+                      <span>
+                        <strong>{result.title}</strong>
+                        <small>{result.pathLabel}</small>
+                      </span>
+                      <em>{result.matchLabel}</em>
+                      <small>{result.blockCount} 块</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="slack-canvas-directory-empty">没有匹配的文档</p>
+            )}
+          </>
+        ) : (
+          <ul className="slack-canvas-directory-tree">
+            {Array.from(directoryTree.children.values()).map((node) => renderFolder(node, 0))}
+          </ul>
+        )}
       </div>
     </nav>
   );
