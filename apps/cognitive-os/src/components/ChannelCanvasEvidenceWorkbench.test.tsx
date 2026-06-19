@@ -107,6 +107,7 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
 
   it('creates List items from evidence gaps when a channel List is available', async () => {
     const handleCreateGapListItem = vi.fn(() => true);
+    const handleRequestGapAgentReview = vi.fn(() => true);
     render(
       <ChannelCanvasEvidenceWorkbench
         blocks={[]}
@@ -114,11 +115,21 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
         gapListTargetLabel="项目任务表"
         messages={[message]}
         onCreateGapListItem={handleCreateGapListItem}
+        onRequestGapAgentReview={handleRequestGapAgentReview}
       />,
     );
 
     const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
     await userEvent.click(within(workbench).getByRole('tab', { name: '待补' }));
+    await userEvent.click(within(workbench).getAllByRole('button', { name: '请 Agent 审阅' })[0]);
+    expect(handleRequestGapAgentReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'no-explicit-source',
+        severity: 'empty',
+      }),
+    );
+    expect(within(workbench).getByRole('button', { name: '已发起审阅' }).getAttribute('disabled')).not.toBeNull();
+
     await userEvent.click(within(workbench).getAllByRole('button', { name: '建 List 项' })[0]);
 
     expect(handleCreateGapListItem).toHaveBeenCalledWith(

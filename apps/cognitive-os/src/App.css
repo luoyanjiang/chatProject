@@ -10395,6 +10395,8 @@
 
 .slack-canvas-evidence-card-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-start;
   margin-top: 8px;
 }

@@ -70,6 +70,19 @@ export function useChannelCanvasAgentChat({
     });
   };
 
+  const handleStartAgentDocumentReview = (roleKey: ChannelCanvasRoleAgentKey, prompt: string) => {
+    setAgentChat({
+      isAgentPickerOpen: false,
+      isUserPickerOpen: false,
+      messages: [],
+      participantMemberIds: [],
+      participantRoleKeys: [roleKey],
+      prompt: prompt.trim(),
+      roleKey,
+      status: 'idle',
+    });
+  };
+
   const handleChangeAgentChatPrompt = (value: string) => {
     setAgentChat((current) => (current ? { ...current, message: undefined, prompt: value, status: 'idle' } : current));
   };
@@ -205,5 +218,6 @@ export function useChannelCanvasAgentChat({
     handleCloseAgentChat,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
+    handleStartAgentDocumentReview,
   };
 }
