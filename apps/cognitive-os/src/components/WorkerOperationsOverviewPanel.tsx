@@ -26,6 +26,7 @@ interface WorkerAttentionRow {
   label: string;
   meta: string;
   remediationItems: string[];
+  remediationStatusItems: Array<[string, string]>;
   visible: boolean;
 }
 
@@ -42,6 +43,7 @@ export function WorkerOperationsOverviewPanel({
 }) {
   const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
   const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<'evidence' | 'remediation'>('evidence');
+  const latestConnectorRemediation = operationsOverview.connectorRemediationSummary.recentRecords[0];
   const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
       actionLabel: '定位 Workflow Outbox 处置面板',
@@ -62,6 +64,12 @@ export function WorkerOperationsOverviewPanel({
         '先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。',
         '死信项先在 Outbox 面板重放或标记，避免重复外部写入。',
         '如果 lease 持续过期，检查 worker 心跳和部署实例数量。',
+      ],
+      remediationStatusItems: [
+        ['Outbox 死信', String(operationsOverview.outboxSummary.deadLetter)],
+        ['Outbox 可重试', String(operationsOverview.outboxSummary.retryable)],
+        ['阻塞', String(operationsOverview.outboxSummary.blocked)],
+        ['最近批次', operationsOverview.latestOutboxRun?.id ?? '无'],
       ],
       visible:
         operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0 ||
@@ -88,6 +96,17 @@ export function WorkerOperationsOverviewPanel({
         '确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。',
         '先核对外部 receipt，避免重复创建项目或 issue。',
         '重试安排堆积时优先查看目标系统限流和认证配置。',
+      ],
+      remediationStatusItems: [
+        ['处置总数', String(operationsOverview.connectorRemediationSummary.total)],
+        ['未解决', String(operationsOverview.connectorRemediationSummary.unresolvedCount)],
+        ['重放排队', String(operationsOverview.connectorRemediationSummary.replayQueuedCount)],
+        [
+          '最近处置',
+          latestConnectorRemediation
+            ? `${latestConnectorRemediation.jobId} · ${latestConnectorRemediation.status}`
+            : '无',
+        ],
       ],
       visible:
         operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0 ||
@@ -221,6 +240,20 @@ export function WorkerOperationsOverviewPanel({
                   {selectedWorkerAttention.actionLabel}
                   <ArrowDownToLine size={15} aria-hidden="true" />
                 </button>
+              </div>
+              <div
+                className="worker-remediation-status-block"
+                aria-label={`${selectedWorkerAttention.label} 处置状态`}
+              >
+                <strong>处置状态</strong>
+                <div className="worker-remediation-status-grid">
+                  {selectedWorkerAttention.remediationStatusItems.map(([label, value]) => (
+                    <div key={label}>
+                      <span>{label}</span>
+                      <strong>{value}</strong>
+                    </div>
+                  ))}
+                </div>
               </div>
               <ul className="worker-attention-remediation-list">
                 {selectedWorkerAttention.remediationItems.map((item) => (
