@@ -227,6 +227,53 @@ const buildWorkflowDashboardFixture = (workspaceId: string, selectedChannelId = 
       });
     }
 
+    if (
+      url.endsWith(`/api/workspaces/${workspaceId}/channels/channel-sales/workflow-drafts/${dailyDraft.id}/runs`) &&
+      method === 'POST'
+    ) {
+      const requestBody = body as {
+        inputVariables?: Record<string, string>;
+        status?: ChannelWorkflowRun['status'];
+      };
+      const testRun = {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-06-14T09:12:30.000Z',
+        draftId: dailyDraft.id,
+        id: 'workflow-run-channel-sales-daily-test',
+        inputVariables: requestBody.inputVariables,
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${dailyDraft.id}`],
+        startedAt: '2026-06-14T09:12:00.000Z',
+        status: requestBody.status ?? 'complete',
+        stepResults: [
+          { completedAt: '2026-06-14T09:12:05.000Z', status: 'complete', step: '筛选频道消息' },
+          { completedAt: '2026-06-14T09:12:10.000Z', status: 'complete', step: '向频道发送消息' },
+        ],
+        title: dailyDraft.title,
+        trigger: dailyDraft.trigger,
+      };
+      currentSnapshot = {
+        ...currentSnapshot,
+        channelWorkflowRuns: [testRun, ...currentSnapshot.channelWorkflowRuns],
+      };
+
+      return jsonResponse({
+        auditEvent: {
+          action: 'channel_workflow.run_recorded',
+          actor: '销售负责人',
+          createdAt: '2026-06-14T09:12:00.000Z',
+          id: 'audit-channel-workflow-test-run',
+          summary: '销售负责人记录 每日销售摘要 测试运行。',
+          targetId: testRun.id,
+          targetType: 'ChannelWorkflowRun',
+        },
+        run: testRun,
+        snapshot: currentSnapshot,
+      });
+    }
+
     if (url.endsWith('/api/health')) {
       return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
     }
@@ -1823,6 +1870,51 @@ describe('App Slack workflow builder and huddle integration', () => {
     await userEvent.click(within(remediationDialog).getByRole('button', { name: '打开活动日志' }));
     const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
     expect(within(activityLog).getAllByText('Webhook 返回 500，未能写入审批队列。').length).toBeGreaterThan(0);
+  }, 10000);
+
+  it('opens a compact Workflow Builder test-run sandbox with trigger variables before recording a run', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-test-run-sandbox');
+    const { fetchMock, requests } = buildWorkflowDashboardFixture('ws-app-slack-workflow-test-run-sandbox');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '测试运行' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '工作流测试运行' });
+    expect(within(dialog).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(dialog).getByText('触发器：按时间表')).toBeTruthy();
+    expect(within(dialog).getByRole('tab', { name: '场景' })).toBeTruthy();
+    expect(within(dialog).getByRole('tab', { name: '变量' })).toBeTruthy();
+    expect(within(dialog).getByRole('tab', { name: '影响' })).toBeTruthy();
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: '变量' }));
+    const scheduledAtInput = within(dialog).getByLabelText('scheduledAt');
+    await userEvent.clear(scheduledAtInput);
+    await userEvent.type(scheduledAtInput, '2026-06-19T09:00:00.000Z');
+
+    await userEvent.click(within(dialog).getByRole('tab', { name: '影响' }));
+    expect(within(dialog).getByText('将在 Activity log 中记录本地测试运行。')).toBeTruthy();
+    expect(within(dialog).getByText('不会调用 AgentHub、OntoCore、Slack 或 Jira live 环境。')).toBeTruthy();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '记录测试运行' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.includes('/workflow-drafts/workflow-draft-channel-sales-daily-digest/runs') &&
+            JSON.stringify(request.body).includes('"scheduledAt":"2026-06-19T09:00:00.000Z"'),
+        ),
+      ).toBe(true);
+    });
+    expect(within(builderWorkspace).getByText('测试运行已记录')).toBeTruthy();
   }, 10000);
 
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {

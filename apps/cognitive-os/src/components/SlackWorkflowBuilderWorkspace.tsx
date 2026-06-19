@@ -72,12 +72,14 @@ type WorkflowBuilderModal =
   | 'form-response'
   | 'agent-checkpoint'
   | 'agent-evaluation'
+  | 'test-run'
   | null;
 type WorkflowBuilderView = 'workflow' | 'activity' | 'dashboard';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
 type WorkflowBuilderConnectorStepType = 'jira_project_issue';
 type WorkflowBuilderHolidayCalendar = ChannelWorkflowHolidayCalendar | 'none';
+type WorkflowTestRunTab = 'scenario' | 'variables' | 'impact';
 type WorkflowGenerationCandidatePreview = WorkflowGenerationCandidate & {
   riskSummary?: WorkflowGenerationRiskSummary;
   validationIssues?: WorkflowGenerationValidationIssue[];
@@ -502,6 +504,37 @@ const workflowScopeOptions: Array<{
 const getWorkflowTestRunStatus = (draft: ChannelWorkflowDraft): ChannelWorkflowRunStatus =>
   draft.stepDetails?.some((step) => workflowRuntimeStepTypes.has(step.type)) ? 'in_progress' : 'complete';
 
+const buildWorkflowTestRunDefaultVariables = (draft: ChannelWorkflowDraft): Record<string, string> => {
+  if (draft.trigger === '按时间表') {
+    return { scheduledAt: draft.schedule?.startAt ?? new Date().toISOString() };
+  }
+
+  if (draft.trigger === 'Webhook 传入') {
+    return { 'trigger.priority': 'high', 'webhook.source': 'manual-test' };
+  }
+
+  if (draft.trigger === '消息发布') {
+    return { 'event.message_id': 'message-test-run', 'event.message_text': '测试消息' };
+  }
+
+  if (draft.trigger === 'List 项更新') {
+    return { 'event.list_item_status': 'updated', 'event.list_item_title': '测试 List 项' };
+  }
+
+  if (draft.trigger === '成员加入频道') {
+    return { 'event.member_name': '测试成员' };
+  }
+
+  if (draft.trigger === '当有人使用表情回应') {
+    return { 'event.reaction_label': 'eyes' };
+  }
+
+  return { workflow_link: 'test-run' };
+};
+
+const normalizeWorkflowTestRunVariables = (variables: Record<string, string>) =>
+  Object.fromEntries(Object.entries(variables).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+
 const isWorkflowDraftRunnable = (draft?: ChannelWorkflowDraft) =>
   draft?.status === 'published' && draft.approval?.status !== 'pending' && draft.approval?.status !== 'rejected';
 
@@ -576,7 +609,11 @@ interface SlackWorkflowBuilderWorkspaceProps {
       recommendation?: string;
     },
   ) => Promise<void> | void;
-  onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
+  onRecordRun?: (
+    draftId: string,
+    status?: ChannelWorkflowRunStatus,
+    inputVariables?: Record<string, string>,
+  ) => Promise<void> | void;
   onGenerateWorkflowCandidate?: (input: {
     prompt: string;
     sourceRefs: string[];
@@ -650,6 +687,8 @@ export function SlackWorkflowBuilderWorkspace({
   const [selectedWorkflowActivityRunId, setSelectedWorkflowActivityRunId] = useState<string | null>(null);
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
+  const [workflowTestRunTab, setWorkflowTestRunTab] = useState<WorkflowTestRunTab>('scenario');
+  const [workflowTestRunVariables, setWorkflowTestRunVariables] = useState<Record<string, string>>({});
   const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
   const [workflowScheduleCalendarMonth, setWorkflowScheduleCalendarMonth] = useState('');
   const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
@@ -2028,15 +2067,37 @@ export function SlackWorkflowBuilderWorkspace({
     applyWorkflowBuilderSource(workflowGenerationCandidate, 'edit');
   };
 
+  const handleOpenWorkflowTestRun = () => {
+    if (!latestWorkflowDraft) {
+      setWorkflowActivityStatus('请先保存工作流程草稿');
+      return;
+    }
+
+    setWorkflowTestRunTab('scenario');
+    setWorkflowTestRunVariables(buildWorkflowTestRunDefaultVariables(latestWorkflowDraft));
+    setActiveWorkflowBuilderModal('test-run');
+  };
+
   const handleRecordWorkflowRun = () => {
     if (!latestWorkflowDraft) {
       setWorkflowActivityStatus('请先保存工作流程草稿');
       return;
     }
 
+    const inputVariables = normalizeWorkflowTestRunVariables(workflowTestRunVariables);
+
     setWorkflowActivityStatus('正在记录测试运行...');
-    Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, getWorkflowTestRunStatus(latestWorkflowDraft)))
-      .then(() => setWorkflowActivityStatus('测试运行已记录'))
+    Promise.resolve(
+      onRecordRun?.(
+        latestWorkflowDraft.id,
+        getWorkflowTestRunStatus(latestWorkflowDraft),
+        Object.keys(inputVariables).length > 0 ? inputVariables : undefined,
+      ),
+    )
+      .then(() => {
+        setActiveWorkflowBuilderModal(null);
+        setWorkflowActivityStatus('测试运行已记录');
+      })
       .catch(() => setWorkflowActivityStatus('测试运行记录失败，请稍后重试'));
   };
 
@@ -2661,6 +2722,141 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const renderWorkflowBuilderModal = () => {
+    if (activeWorkflowBuilderModal === 'test-run') {
+      const draft = latestWorkflowDraft;
+      const testRunStatus = draft ? getWorkflowTestRunStatus(draft) : 'complete';
+      const testRunVariables = Object.entries(workflowTestRunVariables);
+      const hasExternalActionStep = Boolean(
+        draft?.stepDetails?.some((step) => step.type === 'external_action_request'),
+      );
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="工作流测试运行"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>测试沙盒</span>
+                <h2>工作流测试运行</h2>
+              </div>
+              <button
+                aria-label="关闭工作流测试运行"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>当前草稿</span>
+                <strong>{draft?.title ?? '未保存工作流程'}</strong>
+                <p>触发器：{draft?.trigger ?? '未选择'}</p>
+                <div className="slack-workflow-variable-row">
+                  <code>status</code>
+                  <small>{workflowRunStatusLabels[testRunStatus]}</small>
+                </div>
+              </section>
+              <div className="slack-workflow-tabbar" role="tablist" aria-label="测试运行配置">
+                {[
+                  { id: 'scenario', label: '场景' },
+                  { id: 'variables', label: '变量' },
+                  { id: 'impact', label: '影响' },
+                ].map((tab) => (
+                  <button
+                    aria-selected={workflowTestRunTab === tab.id}
+                    className={workflowTestRunTab === tab.id ? 'active' : undefined}
+                    key={tab.id}
+                    onClick={() => setWorkflowTestRunTab(tab.id as WorkflowTestRunTab)}
+                    role="tab"
+                    type="button"
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {workflowTestRunTab === 'scenario' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>场景触发</span>
+                  <p>使用当前已保存草稿记录一次本地测试运行，验证触发变量、条件分支和 Activity 展示。</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>draft</code>
+                    <small>{draft?.id ?? 'not-saved'}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>trigger</code>
+                    <small>{draft?.trigger ?? selectedWorkflowBuilderTrigger}</small>
+                  </div>
+                </section>
+              ) : null}
+              {workflowTestRunTab === 'variables' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>触发变量</span>
+                  <p>只发送非空变量；可用变量会进入后续消息模板、条件分支和跳转判断。</p>
+                  <div className="slack-workflow-schedule-grid">
+                    {testRunVariables.map(([key, value]) => (
+                      <label key={key}>
+                        <span>{key}</span>
+                        <input
+                          aria-label={key}
+                          onChange={(event) =>
+                            setWorkflowTestRunVariables((variables) => ({
+                              ...variables,
+                              [key]: event.target.value,
+                            }))
+                          }
+                          type="text"
+                          value={value}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+              {workflowTestRunTab === 'impact' ? (
+                <section className="slack-workflow-detail-card">
+                  <span>影响预览</span>
+                  <p>将在 Activity log 中记录本地测试运行。</p>
+                  <p>不会调用 AgentHub、OntoCore、Slack 或 Jira live 环境。</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>steps</code>
+                    <small>{draft?.steps.length ?? 0} 个步骤</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>external</code>
+                    <small>{hasExternalActionStep ? '外部动作会等待本地回执' : '无外部动作步骤'}</small>
+                  </div>
+                </section>
+              ) : null}
+              {workflowActivityStatus ? <p className="channel-tool-draft-status">{workflowActivityStatus}</p> : null}
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="primary-action compact"
+                disabled={!draft}
+                onClick={handleRecordWorkflowRun}
+                type="button"
+              >
+                记录测试运行
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
     if (activeWorkflowBuilderModal === 'trigger-picker') {
       return (
         <div className="slack-workflow-modal-backdrop" role="presentation">
@@ -4337,7 +4533,7 @@ export function SlackWorkflowBuilderWorkspace({
           </div>
           <div className="slack-workflow-builder-actions">
             {activeWorkflowBuilderView === 'activity' ? (
-              <button className="ghost-action compact-action" onClick={handleRecordWorkflowRun} type="button">
+              <button className="ghost-action compact-action" onClick={handleOpenWorkflowTestRun} type="button">
                 <PlayCircle size={14} aria-hidden="true" />
                 测试运行
               </button>

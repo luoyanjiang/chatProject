@@ -243,9 +243,14 @@ export function AppChannelsRoute({
       : undefined;
   const handleRecordWorkflowRun =
     commandApi && workflowDraftActor
-      ? async (draftId: string, status: ChannelWorkflowRunStatus = 'complete') => {
+      ? async (
+          draftId: string,
+          status: ChannelWorkflowRunStatus = 'complete',
+          inputVariables?: Record<string, string>,
+        ) => {
           const response = await commandApi.recordChannelWorkflowRun(channelWorkspace.channel.id, draftId, {
             actorId: workflowDraftActor.id,
+            ...(inputVariables ? { inputVariables } : {}),
             status,
           });
           snapshotState.applySnapshotToState(response.snapshot);

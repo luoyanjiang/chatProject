@@ -743,6 +743,11 @@ describe('App channel collaboration suite', () => {
     const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
     await userEvent.click(within(workflowBuilder).getByRole('button', { name: '活动日志' }));
     await userEvent.click(within(workflowBuilder).getByRole('button', { name: '测试运行' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: '工作流测试运行' })).getByRole('button', {
+        name: '记录测试运行',
+      }),
+    );
 
     await waitFor(() => {
       expect(
