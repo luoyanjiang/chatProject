@@ -2490,8 +2490,36 @@ export function SlackWorkflowBuilderWorkspace({
   const workflowPublishWarningCandidateValidationIssues = workflowPublishCandidateValidationIssues.filter(
     (issue) => issue.severity !== 'error',
   );
+  const workflowPublishTemplateSourceRef = workflowBuilderSourceRefs.find((sourceRef) =>
+    sourceRef.startsWith('workflow-template:'),
+  );
+  const workflowPublishTemplate =
+    workflowBuilderTemplatePresets.find(
+      (template) => workflowPublishTemplateSourceRef === `workflow-template:${template.id}`,
+    ) ?? undefined;
+  const handleOpenWorkflowTemplateImpactReview = () => {
+    if (workflowPublishTemplate) {
+      setSelectedWorkflowTemplateId(workflowPublishTemplate.id);
+    }
+    setWorkflowTemplateTab('impact');
+    setActiveWorkflowBuilderModal('template-library');
+  };
   const workflowPublishFirstUnresolvedJumpTarget = workflowPublishUnresolvedJumpTargets[0];
   const workflowPublishChecklistItems: WorkflowPublishChecklistItem[] = [
+    ...(workflowPublishTemplate
+      ? [
+          createWorkflowPublishChecklistItem({
+            actionLabel: '查看模板影响',
+            detail: `${workflowPublishTemplate.label} · ${workflowPublishTemplate.trigger} · ${workflowPublishTemplate.steps.length} 个步骤`,
+            id: 'template-publish-assumptions',
+            onAction: handleOpenWorkflowTemplateImpactReview,
+            reviewer: `确认：${workflowPublishJumpRouteRiskApprovalLabel}`,
+            severity: 'attention',
+            status: '需要确认模板假设',
+            title: '模板发布确认',
+          }),
+        ]
+      : []),
     ...(workflowPublishBlockingCandidateValidationIssues.length > 0 ||
     workflowPublishWarningCandidateValidationIssues.length > 0
       ? [
@@ -3905,8 +3933,26 @@ export function SlackWorkflowBuilderWorkspace({
                       ) : null}
                     </div>
                   ))}
-                  </section>
-                ) : null}
+                </section>
+              ) : null}
+              {workflowPublishTemplate ? (
+                <section className="slack-workflow-detail-card">
+                  <span>模板来源</span>
+                  <strong>{workflowPublishTemplate.label}</strong>
+                  <p>{workflowPublishTemplate.impact}</p>
+                  <div className="slack-workflow-variable-row">
+                    <code>sourceRef</code>
+                    <small>{workflowPublishTemplateSourceRef}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <code>template</code>
+                    <small>
+                      {workflowPublishTemplate.trigger} · {workflowPublishTemplate.steps.length} 个步骤 ·{' '}
+                      {workflowPublishTemplate.riskLevel}
+                    </small>
+                  </div>
+                </section>
+              ) : null}
               {workflowPublishCandidateSourceContext ? (
                 <section className="slack-workflow-detail-card">
                   <span>候选上下文</span>

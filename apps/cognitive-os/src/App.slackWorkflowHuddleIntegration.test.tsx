@@ -1958,6 +1958,45 @@ describe('App Slack workflow builder and huddle integration', () => {
     );
   }, 10000);
 
+  it('surfaces template assumptions in publish readiness before saving', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-template-readiness');
+    const { fetchMock, requests } = buildWorkflowDashboardFixture('ws-app-slack-workflow-template-readiness');
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '模板库' }));
+    const templateDialog = await screen.findByRole('dialog', { name: '工作流模板库' });
+    await userEvent.click(within(templateDialog).getByRole('button', { name: '应用模板' }));
+
+    const readinessPanel = within(builderWorkspace).getByRole('region', { name: '工作流发布准备' });
+    expect(within(readinessPanel).getByText('还需确认 1 个发布点')).toBeTruthy();
+    expect(within(readinessPanel).getByText('模板发布确认')).toBeTruthy();
+    expect(within(readinessPanel).getByText('每日频道摘要 · 按时间表 · 2 个步骤')).toBeTruthy();
+
+    await userEvent.click(within(readinessPanel).getByRole('button', { name: '查看模板影响' }));
+    const impactDialog = await screen.findByRole('dialog', { name: '工作流模板库' });
+    expect(within(impactDialog).getByRole('tab', { name: '影响' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(impactDialog).getByText('不会调用 AgentHub、OntoCore、Slack 或 Jira live 环境。')).toBeTruthy();
+    await userEvent.click(within(impactDialog).getByLabelText('关闭工作流模板库'));
+
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    expect(within(publishModal).getByText('模板来源')).toBeTruthy();
+    expect(within(publishModal).getByText('每日频道摘要')).toBeTruthy();
+    expect(within(publishModal).getByText('workflow-template:daily-channel-summary')).toBeTruthy();
+    expect((within(publishModal).getByRole('button', { name: '提交发布审核' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(requests.some((request) => request.method === 'POST' && request.url.endsWith('/workflow-drafts'))).toBe(
+      false,
+    );
+  }, 10000);
+
   it('saves Workflow Builder connector steps through the backend draft boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-connector-step');
