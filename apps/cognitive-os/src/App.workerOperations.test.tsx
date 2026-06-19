@@ -328,10 +328,19 @@ describe('App worker operations panel', () => {
     await userEvent.click(within(rows[0]).getByText('触发原因'));
     expect(within(rows[0]).getByText('过期 Worker 1')).toBeTruthy();
     expect(within(rows[0]).getByText('异常批次 1')).toBeTruthy();
+    await userEvent.click(within(rows[0]).getByRole('button', { name: '异常批次 1' }));
+    let workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
+    expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Connector Worker' })).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByRole('tab', { name: '证据' }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(within(workerAttentionDrawer).getByRole('button', { name: '关闭 Worker 异常详情' }));
     expect(within(rows[1]).getByText('触发原因')).toBeTruthy();
     expect(within(rows[1]).getByText('1 项')).toBeTruthy();
     await userEvent.click(within(rows[1]).getByText('触发原因'));
     expect(within(rows[1]).getByText('到期重试 1')).toBeTruthy();
+    await userEvent.click(within(rows[1]).getByRole('button', { name: '到期重试 1' }));
+    workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
+    expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Outbox Worker' })).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('shows workflow worker deployment telemetry in operations', async () => {
@@ -646,9 +655,13 @@ describe('App worker operations panel', () => {
     expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
     expect(within(workerAttentionQueue).getAllByText('未解决处置 1').length).toBeGreaterThan(0);
     expect(within(workerAttentionQueue).queryByText('重放排队 1')).toBeNull();
-    await userEvent.click(within(workerAttentionQueue).getByRole('button', { name: '查看 Connector Worker 异常详情' }));
+    const connectorAttentionRow = within(workerAttentionQueue).getByText('Connector Worker').closest('article') as HTMLElement;
+    const connectorTriggerFold = within(connectorAttentionRow).getByText('触发原因').closest('details') as HTMLElement;
+    await userEvent.click(within(connectorTriggerFold).getByText('触发原因'));
+    await userEvent.click(within(connectorTriggerFold).getByRole('button', { name: '未解决处置 1' }));
     const workerAttentionDrawer = await screen.findByRole('dialog', { name: 'Worker 异常详情' });
-    await userEvent.click(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }));
+    expect(within(workerAttentionDrawer).getByRole('heading', { name: 'Connector Worker' })).toBeTruthy();
+    expect(within(workerAttentionDrawer).getByRole('tab', { name: '处置' }).getAttribute('aria-selected')).toBe('true');
     expect(within(workerAttentionDrawer).getByText('处置总数').nextElementSibling?.textContent).toBe('1');
     expect(within(workerAttentionDrawer).getByText('未解决').nextElementSibling?.textContent).toBe('1');
     expect(within(workerAttentionDrawer).getByText('最近处置记录')).toBeTruthy();

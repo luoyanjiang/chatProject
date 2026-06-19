@@ -17,6 +17,12 @@ const workflowOperatorActionLabel: Record<WorkflowRunOperatorAction, string> = {
 export type WorkerRemediationTarget = 'workflow' | 'connector';
 
 type WorkerAttentionKind = WorkerRemediationTarget;
+type WorkerAttentionDetailTab = 'evidence' | 'remediation';
+
+interface WorkerAttentionTriggerItem {
+  label: string;
+  targetTab: WorkerAttentionDetailTab;
+}
 
 interface WorkerAttentionRow {
   actionLabel: string;
@@ -29,7 +35,7 @@ interface WorkerAttentionRow {
   remediationItems: string[];
   remediationStatusItems: Array<[string, string]>;
   signalItems?: string[];
-  triggerItems?: string[];
+  triggerItems?: WorkerAttentionTriggerItem[];
   visible: boolean;
 }
 
@@ -45,7 +51,7 @@ export function WorkerOperationsOverviewPanel({
   onRunBackendWorkerCycle: () => void;
 }) {
   const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
-  const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<'evidence' | 'remediation'>('evidence');
+  const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<WorkerAttentionDetailTab>('evidence');
   const latestConnectorRemediation = operationsOverview.connectorRemediationSummary.recentRecords[0];
   const recentConnectorRemediationRecords = operationsOverview.connectorRemediationSummary.recentRecords.slice(0, 3);
   const workerAttentionCandidates: WorkerAttentionRow[] = [
@@ -82,18 +88,30 @@ export function WorkerOperationsOverviewPanel({
       ],
       triggerItems: [
         operationsOverview.workflowWorkerDeployment.deadLetterCount > 0
-          ? `死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount}`
+          ? {
+              label: `死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
         operationsOverview.workflowWorkerDeployment.failedRunCount > 0
-          ? `异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount}`
+          ? {
+              label: `异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount}`,
+              targetTab: 'evidence',
+            }
           : undefined,
         operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0
-          ? `过期 Worker ${operationsOverview.workflowWorkerDeployment.staleWorkerCount}`
+          ? {
+              label: `过期 Worker ${operationsOverview.workflowWorkerDeployment.staleWorkerCount}`,
+              targetTab: 'evidence',
+            }
           : undefined,
         operationsOverview.workflowWorkerDeployment.retryCount > 0
-          ? `到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`
+          ? {
+              label: `到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
-      ].filter((item): item is string => Boolean(item)),
+      ].filter((item): item is WorkerAttentionTriggerItem => Boolean(item)),
       visible:
         operationsOverview.workflowWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.workflowWorkerDeployment.failedRunCount > 0 ||
@@ -149,24 +167,42 @@ export function WorkerOperationsOverviewPanel({
       ].filter((item): item is string => Boolean(item)),
       triggerItems: [
         operationsOverview.connectorWorkerDeployment.deadLetterCount > 0
-          ? `死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount}`
+          ? {
+              label: `死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
         operationsOverview.connectorWorkerDeployment.failedRunCount > 0
-          ? `异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount}`
+          ? {
+              label: `异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount}`,
+              targetTab: 'evidence',
+            }
           : undefined,
         operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0
-          ? `过期 Worker ${operationsOverview.connectorWorkerDeployment.staleWorkerCount}`
+          ? {
+              label: `过期 Worker ${operationsOverview.connectorWorkerDeployment.staleWorkerCount}`,
+              targetTab: 'evidence',
+            }
           : undefined,
         operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0
-          ? `重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`
+          ? {
+              label: `重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
         operationsOverview.connectorRemediationSummary.unresolvedCount > 0
-          ? `未解决处置 ${operationsOverview.connectorRemediationSummary.unresolvedCount}`
+          ? {
+              label: `未解决处置 ${operationsOverview.connectorRemediationSummary.unresolvedCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
         operationsOverview.connectorRemediationSummary.replayQueuedCount > 0
-          ? `重放排队 ${operationsOverview.connectorRemediationSummary.replayQueuedCount}`
+          ? {
+              label: `重放排队 ${operationsOverview.connectorRemediationSummary.replayQueuedCount}`,
+              targetTab: 'remediation',
+            }
           : undefined,
-      ].filter((item): item is string => Boolean(item)),
+      ].filter((item): item is WorkerAttentionTriggerItem => Boolean(item)),
       visible:
         operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.connectorWorkerDeployment.failedRunCount > 0 ||
@@ -250,7 +286,16 @@ export function WorkerOperationsOverviewPanel({
                     </summary>
                     <div className="worker-attention-trigger-list">
                       {row.triggerItems.map((item) => (
-                        <span key={item}>{item}</span>
+                        <button
+                          key={item.label}
+                          onClick={() => {
+                            setSelectedWorkerAttentionKind(row.kind);
+                            setWorkerAttentionDetailTab(item.targetTab);
+                          }}
+                          type="button"
+                        >
+                          {item.label}
+                        </button>
                       ))}
                     </div>
                   </details>
@@ -291,7 +336,7 @@ export function WorkerOperationsOverviewPanel({
                 <button
                   className={workerAttentionDetailTab === tab ? 'active' : undefined}
                   key={tab}
-                  onClick={() => setWorkerAttentionDetailTab(tab as 'evidence' | 'remediation')}
+                  onClick={() => setWorkerAttentionDetailTab(tab as WorkerAttentionDetailTab)}
                   role="tab"
                   type="button"
                   aria-selected={workerAttentionDetailTab === tab}
