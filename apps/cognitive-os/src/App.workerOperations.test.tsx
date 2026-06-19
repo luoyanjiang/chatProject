@@ -17,7 +17,12 @@ import type {
   ProjectManagementConnectorRequest,
 } from './domain/types';
 import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
-import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
+import {
+  createActionApprovalOutboxItem,
+  transitionWorkflowOutboxItem,
+  type WorkflowOutboxItem,
+  type WorkflowOutboxWorkerRun,
+} from './domain/workflowOutbox';
 
 describe('App worker operations panel', () => {
   beforeEach(() => {
@@ -265,6 +270,59 @@ describe('App worker operations panel', () => {
       });
       expect(savedAgentRun?.blockedReason).toBeUndefined();
     });
+  });
+
+  it('orders worker attention rows by criticality', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const failedOutbox = transitionWorkflowOutboxItem(
+      createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-24T07:53:00.000Z'),
+      'fail',
+      '2026-05-24T07:54:00.000Z',
+      'temporary connector handoff delay',
+    );
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-critical-order',
+      blockedCount: 0,
+      claimedCount: 1,
+      completedAt: '2026-05-24T08:00:00.000Z',
+      deadLetterCount: 0,
+      failedCount: 1,
+      heartbeatAt: '2026-05-24T08:00:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-24T08:05:00.000Z',
+      processedCount: 1,
+      queueDepthAtEnd: 0,
+      queueDepthAtStart: 1,
+      retryScheduledCount: 0,
+      startedAt: '2026-05-24T07:59:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 0,
+      workerId: 'connector-worker-critical-order',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorWorkerRuns: [connectorWorkerRun],
+        workflowOutboxItems: [failedOutbox],
+        workflowOutboxWorkerRuns: [],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Worker 异常队列')).toBeTruthy();
+    const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
+    const rows = within(workerAttentionQueue).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('Connector Worker');
+    expect(rows[1].textContent).toContain('Outbox Worker');
   });
 
   it('shows workflow worker deployment telemetry in operations', async () => {

@@ -25,6 +25,7 @@ interface WorkerAttentionRow {
   kind: WorkerAttentionKind;
   label: string;
   meta: string;
+  priority: number;
   remediationItems: string[];
   remediationStatusItems: Array<[string, string]>;
   signalItems?: string[];
@@ -62,6 +63,11 @@ export function WorkerOperationsOverviewPanel({
       kind: 'workflow',
       label: 'Outbox Worker',
       meta: `过期 ${operationsOverview.workflowWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.workflowWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.workflowWorkerDeployment.deadLetterCount} · 到期重试 ${operationsOverview.workflowWorkerDeployment.retryCount}`,
+      priority:
+        operationsOverview.workflowWorkerDeployment.deadLetterCount * 100 +
+        operationsOverview.workflowWorkerDeployment.failedRunCount * 80 +
+        operationsOverview.workflowWorkerDeployment.staleWorkerCount * 60 +
+        operationsOverview.workflowWorkerDeployment.retryCount * 10,
       remediationItems: [
         '先检查 worker 进程和 Redis/Postgres 连接，再运行 Backend Cycle。',
         '死信项先在 Outbox 面板重放或标记，避免重复外部写入。',
@@ -94,6 +100,14 @@ export function WorkerOperationsOverviewPanel({
       kind: 'connector',
       label: 'Connector Worker',
       meta: `过期 ${operationsOverview.connectorWorkerDeployment.staleWorkerCount} · 异常批次 ${operationsOverview.connectorWorkerDeployment.failedRunCount} · 死信 ${operationsOverview.connectorWorkerDeployment.deadLetterCount} · 重试安排 ${operationsOverview.connectorWorkerDeployment.retryScheduledCount}`,
+      priority:
+        operationsOverview.connectorWorkerDeployment.deadLetterCount * 100 +
+        operationsOverview.connectorWorkerDeployment.failedRunCount * 80 +
+        operationsOverview.connectorWorkerDeployment.staleWorkerCount * 60 +
+        operationsOverview.connectorRemediationSummary.unresolvedCount * 50 +
+        operationsOverview.connectorRemediationSummary.replayQueuedCount * 20 +
+        operationsOverview.connectorWorkerDeployment.retryScheduledCount * 10 +
+        operationsOverview.connectorWorkerDeployment.retryCount * 10,
       remediationItems: [
         '确认连接器配置、字段映射和目标系统权限，再从 Connector Jobs 面板重放。',
         '先核对外部 receipt，避免重复创建项目或 issue。',
@@ -127,7 +141,11 @@ export function WorkerOperationsOverviewPanel({
         operationsOverview.connectorRemediationSummary.replayQueuedCount > 0,
     },
   ];
-  const workerAttentionRows = workerAttentionCandidates.filter((row) => row.visible);
+  const workerAttentionRows = workerAttentionCandidates
+    .map((row, index) => ({ index, row }))
+    .filter(({ row }) => row.visible)
+    .sort((left, right) => right.row.priority - left.row.priority || left.index - right.index)
+    .map(({ row }) => row);
   const selectedWorkerAttention = workerAttentionRows.find((row) => row.kind === selectedWorkerAttentionKind);
 
   return (
