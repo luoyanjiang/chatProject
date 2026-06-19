@@ -23,6 +23,7 @@ import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistory
 import { ChannelCanvasDirectoryManagerDialog } from './ChannelCanvasDirectoryManagerDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
+import { ChannelCanvasDocumentOutlineMenu } from './ChannelCanvasDocumentOutlineMenu';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import {
@@ -50,6 +51,7 @@ import {
   getChannelCanvasDirectoryEntries,
   getChannelCanvasDirectoryPath,
 } from './channelCanvasDirectoryModel';
+import { buildChannelCanvasDocumentOutlineItems } from './channelCanvasDocumentOutlineModel';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
@@ -115,6 +117,7 @@ export function ChannelCanvasSurface({
   const workspaceActorId = workspace.admins[0]?.id ?? workspace.participants[0]?.id ?? workspace.aiParticipants[0]?.id;
   const [isSlackShareOpen, setIsSlackShareOpen] = useState(false);
   const [isSlackMoreOpen, setIsSlackMoreOpen] = useState(false);
+  const [isCanvasOutlineOpen, setIsCanvasOutlineOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode | null>(null);
   const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
@@ -163,6 +166,10 @@ export function ChannelCanvasSurface({
   const activeCanvasPathSegments = activeCanvas
     ? [...getChannelCanvasDirectoryPath(activeCanvas), activeCanvasTitle]
     : [];
+  const activeCanvasOutlineItems = useMemo(
+    () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
+    [activeCanvasBlocks],
+  );
   const isCanvasSidePanelOpen = canvasSidePanelMode !== null;
   const {
     activeCanvasComments,
@@ -238,6 +245,23 @@ export function ChannelCanvasSurface({
         : `${window.location.origin}${window.location.pathname}${window.location.search}#channel-canvas-block=${block.id}`;
     void navigator.clipboard?.writeText(blockLink).catch(() => undefined);
     setSlackCanvasStatus('已复制块链接');
+  };
+  const handleSelectCanvasOutlineBlock = (blockId: string) => {
+    selectSingleBlock(blockId);
+    setIsCanvasOutlineOpen(false);
+    setSlackCanvasStatus('已定位文档块');
+
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      const targetBlockElement = Array.from(document.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).find(
+        (element) => element.dataset.canvasBlockId === blockId,
+      );
+      targetBlockElement?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      targetBlockElement?.focus?.({ preventScroll: true });
+    });
   };
   const {
     deleteBlockCandidate,
@@ -521,21 +545,25 @@ export function ChannelCanvasSurface({
   const handleSlackCopyShareLink = () => {
     setSlackCanvasStatus('已复制文档链接');
     setIsSlackShareOpen(false);
+    setIsCanvasOutlineOpen(false);
   };
   const handleSlackSaveVersion = () => {
     handleSaveCurrentVersion();
     setSlackCanvasStatus('已保存当前版本');
     setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
   };
   const handleSlackExport = () => {
     handleExportDocument('pdf');
     setSlackCanvasStatus('已生成 PDF 导出记录');
     setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
   };
   const handleToggleCanvasSidePanel = (mode: CanvasSidePanelMode) => {
     setCanvasSidePanelMode((current) => (current === mode ? null : mode));
     setIsSlackShareOpen(false);
     setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
   };
 
   return (
@@ -605,6 +633,18 @@ export function ChannelCanvasSurface({
                       <span>{activeCanvasBlocks.length} 个块 · {activeCanvasComments.length} 条评论</span>
                     </div>
                     <div className="slack-canvas-action-buttons">
+                      <ChannelCanvasDocumentOutlineMenu
+                        activeBlockId={selectedBlockId}
+                        isOpen={isCanvasOutlineOpen}
+                        items={activeCanvasOutlineItems}
+                        onClose={() => setIsCanvasOutlineOpen(false)}
+                        onSelectItem={handleSelectCanvasOutlineBlock}
+                        onToggle={() => {
+                          setIsCanvasOutlineOpen((current) => !current);
+                          setIsSlackShareOpen(false);
+                          setIsSlackMoreOpen(false);
+                        }}
+                      />
                       <span className="slack-canvas-action-shell">
                         <button
                           aria-label="分享文档"
@@ -614,6 +654,7 @@ export function ChannelCanvasSurface({
                             setCanvasSidePanelMode('sharing');
                             setIsSlackShareOpen((current) => !current);
                             setIsSlackMoreOpen(false);
+                            setIsCanvasOutlineOpen(false);
                           }}
                           title="分享文档"
                           type="button"
@@ -682,6 +723,7 @@ export function ChannelCanvasSurface({
                           onClick={() => {
                             setIsSlackMoreOpen((current) => !current);
                             setIsSlackShareOpen(false);
+                            setIsCanvasOutlineOpen(false);
                           }}
                           type="button"
                         >

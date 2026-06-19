@@ -61,6 +61,12 @@ describe('App Slack canvas and list integration', () => {
     expect(await within(canvasAction).findByText('已复制文档链接')).toBeTruthy();
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '打开文档目录' }));
+    const outlineMenu = await screen.findByRole('menu', { name: '文档目录' });
+    expect(within(outlineMenu).getByRole('menuitem', { name: /验证假设/ })).toBeTruthy();
+    await userEvent.click(within(outlineMenu).getByRole('menuitem', { name: /实验闭环/ }));
+    expect(await within(canvasAction).findByText('已定位文档块')).toBeTruthy();
+
     const validationBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
     await userEvent.click(validationBlock);
     await userEvent.click(within(validationBlock).getByRole('button', { name: '打开块更多操作：验证假设' }));
