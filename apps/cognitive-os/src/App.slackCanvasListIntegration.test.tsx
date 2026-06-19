@@ -73,6 +73,18 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: '评论' }));
     const commentDock = await screen.findByRole('complementary', { name: 'Slack 式文档评论抽屉' });
     expect(await within(commentDock).findByText('块评论：验证假设')).toBeTruthy();
+
+    const validationBlockForMoveDown = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(validationBlockForMoveDown);
+    await userEvent.click(within(validationBlockForMoveDown).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '下移' }));
+    expect(await within(canvasAction).findByText('已下移块')).toBeTruthy();
+    const validationBlockForMoveUp = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(validationBlockForMoveUp);
+    await userEvent.click(within(validationBlockForMoveUp).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '上移' }));
+    expect(await within(canvasAction).findByText('已上移块')).toBeTruthy();
+
     fireEvent.change(within(commentDock).getByLabelText('文档评论输入'), {
       target: { value: 'Slack 评论抽屉保持在文档旁边' },
     });
@@ -112,6 +124,18 @@ describe('App Slack canvas and list integration', () => {
 
     await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '建 List 项' })[0]);
     expect(await within(canvasAction).findByText('已写入 项目任务表')).toBeTruthy();
+
+    const validationBlockBeforeDelete = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(validationBlockBeforeDelete);
+    await userEvent.click(within(validationBlockBeforeDelete).getByRole('button', { name: '删除块：验证假设' }));
+    const deleteBlockDialog = await screen.findByRole('dialog', { name: '确认删除块：验证假设' });
+    await userEvent.click(within(deleteBlockDialog).getByRole('button', { name: '确认删除' }));
+    const restoreBar = await screen.findByRole('region', { name: '最近删除的文档块' });
+    expect(within(restoreBar).getByText('已删除 “验证假设”块')).toBeTruthy();
+    expect(within(canvasRegion).queryByRole('group', { name: '文档块：验证假设' })).toBeNull();
+    await userEvent.click(within(restoreBar).getByRole('button', { name: '恢复' }));
+    expect(await within(canvasAction).findByText('已恢复块')).toBeTruthy();
+    expect(await within(canvasRegion).findByRole('group', { name: '文档块：验证假设' })).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
     const moreMenu = await screen.findByRole('menu', { name: '文档 Slack 更多操作' });

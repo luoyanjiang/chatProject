@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clipboard, Copy, Link2, MessageSquareText, MoreVertical, Scissors, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Clipboard, Copy, Link2, MessageSquareText, MoreVertical, Scissors, Trash2 } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import {
   channelCanvasBlockTransformOptions,
@@ -10,22 +10,30 @@ export function ChannelCanvasBlockOperationToolbar({
   blockTitle,
   clipboardBlocks,
   operationBlocks,
+  canMoveDown,
+  canMoveUp,
   onAddComment,
   onCopy,
   onCopyLink,
   onCut,
   onDelete,
+  onMoveDown,
+  onMoveUp,
   onPaste,
   onTransform,
 }: {
   blockTitle: string;
   clipboardBlocks?: ChannelCanvasBlock[];
   operationBlocks: ChannelCanvasBlock[];
+  canMoveDown: boolean;
+  canMoveUp: boolean;
   onAddComment: () => void;
   onCopy: () => void;
   onCopyLink: () => void;
   onCut: () => void;
   onDelete: () => void;
+  onMoveDown: () => void;
+  onMoveUp: () => void;
   onPaste: () => void;
   onTransform: (kind: ChannelCanvasBlock['kind']) => void;
 }) {
@@ -83,6 +91,26 @@ export function ChannelCanvasBlockOperationToolbar({
         </button>
         {isMoreMenuOpen ? (
           <div className="slack-canvas-block-operation-menu" role="menu" aria-label={`${operationTargetLabel}更多操作`}>
+            <button
+              disabled={!isSingleBlockOperation || !canMoveUp}
+              onClick={() => handleMoreAction(onMoveUp)}
+              role="menuitem"
+              title={canMoveUp ? '上移块' : '已经是第一个块'}
+              type="button"
+            >
+              <ArrowUp size={14} aria-hidden="true" />
+              上移
+            </button>
+            <button
+              disabled={!isSingleBlockOperation || !canMoveDown}
+              onClick={() => handleMoreAction(onMoveDown)}
+              role="menuitem"
+              title={canMoveDown ? '下移块' : '已经是最后一个块'}
+              type="button"
+            >
+              <ArrowDown size={14} aria-hidden="true" />
+              下移
+            </button>
             <button
               disabled={!isSingleBlockOperation}
               onClick={() => handleMoreAction(onCopyLink)}

@@ -14,6 +14,19 @@ type ChannelCanvasBlockClipboard = {
   operation: 'copy' | 'cut';
 };
 
+const sortChannelCanvasBlocksByOrder = (blocks: ChannelCanvasBlock[]) =>
+  [...blocks].sort((first, second) => first.order - second.order);
+
+const createRestorableBlockPatch = (block: ChannelCanvasBlock): ChannelCanvasBlockPatch => ({
+  body: block.body,
+  kind: block.kind,
+  linkedIdeaIds: block.linkedIdeaIds,
+  linkedSignalIds: block.linkedSignalIds,
+  order: block.order,
+  sourceRefs: block.sourceRefs,
+  title: block.title,
+});
+
 type UseChannelCanvasBlockOperationsOptions = {
   activeCanvas?: ChannelCanvas;
   activeCanvasBlocks: ChannelCanvasBlock[];
@@ -47,11 +60,24 @@ export function useChannelCanvasBlockOperations({
 }: UseChannelCanvasBlockOperationsOptions) {
   const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
+  const [recentlyDeletedBlocks, setRecentlyDeletedBlocks] = useState<ChannelCanvasBlock[] | undefined>();
+  const sortedActiveCanvasBlocks = sortChannelCanvasBlocksByOrder(activeCanvasBlocks);
   const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
     const selectedBlockIdSet = new Set(selectedBlockIds);
     const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
 
     return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
+  };
+
+  const getAdjacentBlock = (block: ChannelCanvasBlock, direction: 'down' | 'up') => {
+    const blockIndex = sortedActiveCanvasBlocks.findIndex((candidate) => candidate.id === block.id);
+    if (blockIndex < 0) {
+      return undefined;
+    }
+
+    return direction === 'up'
+      ? sortedActiveCanvasBlocks[blockIndex - 1]
+      : sortedActiveCanvasBlocks[blockIndex + 1];
   };
 
   const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) =>
@@ -107,10 +133,8 @@ export function useChannelCanvasBlockOperations({
       }
 
       onUpdateBlock(pastedBlockId, {
-        body: clipboardBlock.body,
-        kind: clipboardBlock.kind,
+        ...createRestorableBlockPatch(clipboardBlock),
         order: insertionOrders[index],
-        title: clipboardBlock.title,
       });
       pastedBlockIds.push(pastedBlockId);
     });
@@ -173,22 +197,39 @@ export function useChannelCanvasBlockOperations({
     }
   };
 
+  const handleMoveBlock = (block: ChannelCanvasBlock, direction: 'down' | 'up') => {
+    const adjacentBlock = getAdjacentBlock(block, direction);
+    if (!adjacentBlock) {
+      return;
+    }
+
+    onUpdateBlock(block.id, { order: adjacentBlock.order });
+    onUpdateBlock(adjacentBlock.id, { order: block.order });
+    selectSingleBlock(block.id);
+    onStatusChange(direction === 'up' ? '已上移块' : '已下移块');
+  };
+
   const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
     if (block.id !== selectedBlockId) {
       return null;
     }
 
     const operationBlocks = getSelectedOperationBlocks(block);
+    const isSingleBlockOperation = operationBlocks.length === 1;
     return (
       <ChannelCanvasBlockOperationToolbar
         blockTitle={blockTitle}
         clipboardBlocks={blockClipboard?.blocks}
+        canMoveDown={isSingleBlockOperation && Boolean(getAdjacentBlock(block, 'down'))}
+        canMoveUp={isSingleBlockOperation && Boolean(getAdjacentBlock(block, 'up'))}
         operationBlocks={operationBlocks}
         onAddComment={() => handleAddBlockComment(block, blockTitle)}
         onCopy={() => handleCopyBlocks(operationBlocks)}
         onCopyLink={() => onCopyBlockLink(block)}
         onCut={() => handleCutBlocks(operationBlocks)}
         onDelete={() => setDeleteBlockCandidate(operationBlocks)}
+        onMoveDown={() => handleMoveBlock(block, 'down')}
+        onMoveUp={() => handleMoveBlock(block, 'up')}
         onPaste={() => handlePasteBlockBelow(block)}
         onTransform={(kind) => handleTransformBlocks(operationBlocks, kind)}
       />
@@ -197,10 +238,41 @@ export function useChannelCanvasBlockOperations({
 
   const handleDeleteBlocks = (blockIds: string[]) => {
     const deletedBlockIds = new Set(blockIds);
+    const deletedBlocks = sortedActiveCanvasBlocks.filter((block) => deletedBlockIds.has(block.id));
     blockIds.forEach((blockId) => onDeleteBlock(blockId));
     setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
     setBlockLineSelectionSegments((current) => current.filter((segment) => !deletedBlockIds.has(segment.blockId)));
+    if (deletedBlocks.length > 0) {
+      setRecentlyDeletedBlocks(deletedBlocks);
+      onStatusChange(deletedBlocks.length > 1 ? `已删除 ${deletedBlocks.length} 个块` : '已删除块');
+    }
     setDeleteBlockCandidate(undefined);
+  };
+
+  const handleRestoreDeletedBlocks = () => {
+    if (!activeCanvas || !recentlyDeletedBlocks || recentlyDeletedBlocks.length === 0) {
+      return;
+    }
+
+    const restoredBlockIds: string[] = [];
+    sortChannelCanvasBlocksByOrder(recentlyDeletedBlocks).forEach((deletedBlock) => {
+      const restoredBlockId = onCreateBlock(activeCanvas.id, deletedBlock.kind);
+      if (!restoredBlockId) {
+        return;
+      }
+
+      onUpdateBlock(restoredBlockId, createRestorableBlockPatch(deletedBlock));
+      restoredBlockIds.push(restoredBlockId);
+    });
+
+    if (restoredBlockIds.length === 0) {
+      return;
+    }
+
+    setBlockLineSelectionSegments([]);
+    setSelectedBlockIds(restoredBlockIds);
+    setRecentlyDeletedBlocks(undefined);
+    onStatusChange(restoredBlockIds.length > 1 ? `已恢复 ${restoredBlockIds.length} 个块` : '已恢复块');
   };
 
   return {
@@ -208,6 +280,9 @@ export function useChannelCanvasBlockOperations({
     handleBlockShortcutKeyDown,
     handleCancelDeleteBlocks: () => setDeleteBlockCandidate(undefined),
     handleDeleteBlocks,
+    handleDismissDeletedBlocks: () => setRecentlyDeletedBlocks(undefined),
+    handleRestoreDeletedBlocks,
+    recentlyDeletedBlocks,
     renderBlockOperationToolbar,
   };
 }

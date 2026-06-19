@@ -35,34 +35,52 @@ describe('ChannelCanvasBlockOperationToolbar', () => {
     const handleCopyLink = vi.fn();
     const handleCut = vi.fn();
     const handleDelete = vi.fn();
+    const handleMoveDown = vi.fn();
+    const handleMoveUp = vi.fn();
     const handlePaste = vi.fn();
     const handleTransform = vi.fn();
 
     render(
       <ChannelCanvasBlockOperationToolbar
         blockTitle="验证假设"
+        canMoveDown={true}
+        canMoveUp={true}
         operationBlocks={[createBlock()]}
         onAddComment={handleAddComment}
         onCopy={handleCopy}
         onCopyLink={handleCopyLink}
         onCut={handleCut}
         onDelete={handleDelete}
+        onMoveDown={handleMoveDown}
+        onMoveUp={handleMoveUp}
         onPaste={handlePaste}
         onTransform={handleTransform}
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: '打开块更多操作：验证假设' }));
-    const menu = screen.getByRole('menu', { name: '验证假设 块更多操作' });
+    const openMenu = async () => {
+      await userEvent.click(screen.getByRole('button', { name: '打开块更多操作：验证假设' }));
+      return screen.getByRole('menu', { name: '验证假设 块更多操作' });
+    };
+
+    let menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '上移' }));
+    expect(handleMoveUp).toHaveBeenCalledTimes(1);
+
+    menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '下移' }));
+    expect(handleMoveDown).toHaveBeenCalledTimes(1);
+
+    menu = await openMenu();
     await userEvent.click(within(menu).getByRole('menuitem', { name: '复制块链接' }));
     expect(handleCopyLink).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(screen.getByRole('button', { name: '打开块更多操作：验证假设' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: '评论' }));
+    menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '评论' }));
     expect(handleAddComment).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(screen.getByRole('button', { name: '打开块更多操作：验证假设' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: '决策' }));
+    menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '决策' }));
     expect(handleTransform).toHaveBeenCalledWith('decision');
   });
 
@@ -70,12 +88,16 @@ describe('ChannelCanvasBlockOperationToolbar', () => {
     render(
       <ChannelCanvasBlockOperationToolbar
         blockTitle="验证假设"
+        canMoveDown={false}
+        canMoveUp={false}
         operationBlocks={[createBlock(), createBlock({ id: 'block-sales-2', order: 2, title: '实验计划' })]}
         onAddComment={vi.fn()}
         onCopy={vi.fn()}
         onCopyLink={vi.fn()}
         onCut={vi.fn()}
         onDelete={vi.fn()}
+        onMoveDown={vi.fn()}
+        onMoveUp={vi.fn()}
         onPaste={vi.fn()}
         onTransform={vi.fn()}
       />,
@@ -83,6 +105,8 @@ describe('ChannelCanvasBlockOperationToolbar', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '打开选中 2 个块的更多操作' }));
     const menu = screen.getByRole('menu', { name: '2 个块更多操作' });
+    expect(within(menu).getByRole('menuitem', { name: '上移' }).getAttribute('disabled')).not.toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: '下移' }).getAttribute('disabled')).not.toBeNull();
     expect(within(menu).getByRole('menuitem', { name: '复制块链接' }).getAttribute('disabled')).not.toBeNull();
     expect(within(menu).getByRole('menuitem', { name: '评论' }).getAttribute('disabled')).not.toBeNull();
   });

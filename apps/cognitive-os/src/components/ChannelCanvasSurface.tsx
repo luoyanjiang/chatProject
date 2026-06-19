@@ -34,6 +34,7 @@ import {
 import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
+import { ChannelCanvasDeletedBlockRestoreBar } from './ChannelCanvasDeletedBlockRestoreBar';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
@@ -243,6 +244,9 @@ export function ChannelCanvasSurface({
     handleBlockShortcutKeyDown,
     handleCancelDeleteBlocks,
     handleDeleteBlocks,
+    handleDismissDeletedBlocks,
+    handleRestoreDeletedBlocks,
+    recentlyDeletedBlocks,
     renderBlockOperationToolbar,
   } = useChannelCanvasBlockOperations({
     activeCanvas,
@@ -736,6 +740,13 @@ export function ChannelCanvasSurface({
                     </div>
                     {slackCanvasStatus && <span className="slack-canvas-action-status">{slackCanvasStatus}</span>}
                   </section>
+                  {recentlyDeletedBlocks && recentlyDeletedBlocks.length > 0 ? (
+                    <ChannelCanvasDeletedBlockRestoreBar
+                      blocks={recentlyDeletedBlocks}
+                      onDismiss={handleDismissDeletedBlocks}
+                      onRestore={handleRestoreDeletedBlocks}
+                    />
+                  ) : null}
                   <ChannelCanvasDocumentArticle
                     blockCount={activeCanvasBlocks.length}
                     canvas={activeCanvas}
@@ -982,6 +993,13 @@ export function ChannelCanvasSurface({
               useCanvasStatusTone={false}
               onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
             />
+            {recentlyDeletedBlocks && recentlyDeletedBlocks.length > 0 ? (
+              <ChannelCanvasDeletedBlockRestoreBar
+                blocks={recentlyDeletedBlocks}
+                onDismiss={handleDismissDeletedBlocks}
+                onRestore={handleRestoreDeletedBlocks}
+              />
+            ) : null}
             <ChannelCanvasDocumentBlockList
               blocks={activeCanvasBlocks}
               canvasId={activeCanvas.id}
