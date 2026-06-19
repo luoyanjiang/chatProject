@@ -337,6 +337,11 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('过期 Worker')).toBeTruthy();
     expect(screen.getByText('队列 4 → 3')).toBeTruthy();
     expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
+    expect(screen.getByText('Worker 异常队列')).toBeTruthy();
+    const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
+    expect(within(workerAttentionQueue).getByText('Outbox Worker')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 0 · 死信 1 · 到期重试 0')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('检查 worker 心跳和 lease；死信项先在 Outbox 面板重放或标记。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 
@@ -553,6 +558,11 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('Connector 重试安排')).toBeTruthy();
     expect(screen.getByText('重试安排 1')).toBeTruthy();
     expect(screen.getByText('队列 5 → 3')).toBeTruthy();
+    expect(screen.getByText('Worker 异常队列')).toBeTruthy();
+    const workerAttentionQueue = screen.getByRole('list', { name: 'Worker 异常队列' });
+    expect(within(workerAttentionQueue).getByText('Connector Worker')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('过期 1 · 异常批次 1 · 死信 0 · 重试安排 1')).toBeTruthy();
+    expect(within(workerAttentionQueue).getByText('确认连接器权限、字段映射和目标系统回执后再重放。')).toBeTruthy();
   });
 
   it('shows Jira polling run health in project status operations', async () => {

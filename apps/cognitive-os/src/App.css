@@ -19765,6 +19765,72 @@ meter {
   background: #fef2f2;
 }
 
+.worker-attention-queue {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+}
+
+.worker-attention-queue summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.worker-attention-queue summary strong {
+  color: #92400e;
+  font-size: 12px;
+}
+
+.worker-attention-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.worker-attention-row {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.worker-attention-row div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.worker-attention-row strong,
+.worker-attention-row span,
+.worker-attention-row p {
+  min-width: 0;
+}
+
+.worker-attention-row strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.worker-attention-row span,
+.worker-attention-row p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .package-summary div,
 .research-summary div,
 .knowledge-gateway-summary div {
