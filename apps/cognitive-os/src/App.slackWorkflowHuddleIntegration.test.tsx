@@ -3279,6 +3279,108 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
   }, 10000);
 
+  it('shows Workflow Builder activity source traces for template AI and manual drafts', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-19T09:00:00.000Z');
+    const { SlackWorkflowBuilderWorkspace } = await import('./components/SlackWorkflowBuilderWorkspace');
+    const templateDraft: ChannelWorkflowDraft = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-19T08:00:00.000Z',
+      id: 'workflow-draft-template-source',
+      sourceRefs: ['channel:channel-sales', 'workflow-template:daily-channel-summary'],
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日频道摘要',
+      trigger: '按时间表',
+      updatedAt: '2026-06-19T08:10:00.000Z',
+    };
+    const aiDraft = {
+      ...templateDraft,
+      id: 'workflow-draft-ai-source',
+      sourceRefs: ['channel:channel-sales', 'workflow-generation:model-run-activity-001'],
+      title: 'AI 销售风险摘要',
+    };
+    const manualDraft = {
+      ...templateDraft,
+      id: 'workflow-draft-manual-source',
+      sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+      title: '手工线索提醒',
+      trigger: 'Webhook 传入',
+    };
+    const workflowRuns: ChannelWorkflowRun[] = [
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-06-19T09:01:00.000Z',
+        draftId: templateDraft.id,
+        id: 'workflow-run-template-source',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${templateDraft.id}`],
+        startedAt: '2026-06-19T09:00:00.000Z',
+        status: 'complete',
+        stepResults: [{ completedAt: '2026-06-19T09:01:00.000Z', status: 'complete', step: '向频道发送消息' }],
+        title: templateDraft.title,
+        trigger: templateDraft.trigger,
+      },
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-06-19T09:03:00.000Z',
+        draftId: aiDraft.id,
+        id: 'workflow-run-ai-source',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${aiDraft.id}`],
+        startedAt: '2026-06-19T09:02:00.000Z',
+        status: 'complete',
+        stepResults: [{ completedAt: '2026-06-19T09:03:00.000Z', status: 'complete', step: '向频道发送消息' }],
+        title: aiDraft.title,
+        trigger: aiDraft.trigger,
+      },
+      {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        completedAt: '2026-06-19T09:05:00.000Z',
+        draftId: manualDraft.id,
+        id: 'workflow-run-manual-source',
+        retryAvailable: false,
+        retryCount: 0,
+        sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${manualDraft.id}`],
+        startedAt: '2026-06-19T09:04:00.000Z',
+        status: 'complete',
+        stepResults: [{ completedAt: '2026-06-19T09:05:00.000Z', status: 'complete', step: '写入审批队列' }],
+        title: manualDraft.title,
+        trigger: manualDraft.trigger,
+      },
+    ];
+
+    render(
+      <SlackWorkflowBuilderWorkspace
+        activeCanvasCount={1}
+        activeListCount={1}
+        channelId="channel-sales"
+        channelMembers={snapshot.channelMembers}
+        channelName="B2C"
+        currentActorId="member-sales-owner"
+        workflowDrafts={[templateDraft, aiDraft, manualDraft]}
+        workflowRuns={workflowRuns}
+      />,
+    );
+
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByText('来源：模板 · 每日频道摘要')).toBeTruthy();
+    expect(within(activityLog).getByText('来源：AI 候选 · model-run-activity-001')).toBeTruthy();
+    expect(within(activityLog).getByText('来源：手工草稿 · channel-member:member-sales-owner')).toBeTruthy();
+
+    const operatorPanel = within(builderWorkspace).getByRole('complementary', { name: '运行详情' });
+    expect(within(operatorPanel).getByRole('region', { name: '每日频道摘要 草稿来源' })).toBeTruthy();
+    expect(within(operatorPanel).getByText('workflow-template:daily-channel-summary')).toBeTruthy();
+  }, 10000);
+
   it('shows Workflow Builder activity logs and retries failed runs through the backend command boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-activity');
