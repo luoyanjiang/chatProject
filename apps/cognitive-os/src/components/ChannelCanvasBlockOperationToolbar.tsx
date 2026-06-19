@@ -1,23 +1,35 @@
-import { Clipboard, Copy, Scissors, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Clipboard, Copy, Link2, MessageSquareText, MoreVertical, Scissors, Trash2 } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
+import {
+  channelCanvasBlockTransformOptions,
+  getChannelCanvasBlockKindLabel,
+} from './channelCanvasBlockModel';
 
 export function ChannelCanvasBlockOperationToolbar({
   blockTitle,
   clipboardBlocks,
   operationBlocks,
+  onAddComment,
   onCopy,
+  onCopyLink,
   onCut,
   onDelete,
   onPaste,
+  onTransform,
 }: {
   blockTitle: string;
   clipboardBlocks?: ChannelCanvasBlock[];
   operationBlocks: ChannelCanvasBlock[];
+  onAddComment: () => void;
   onCopy: () => void;
+  onCopyLink: () => void;
   onCut: () => void;
   onDelete: () => void;
   onPaste: () => void;
+  onTransform: (kind: ChannelCanvasBlock['kind']) => void;
 }) {
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const operationBlockCount = operationBlocks.length;
   const operationTargetLabel = operationBlockCount > 1 ? `${operationBlockCount} 个块` : `${blockTitle} 块`;
   const pasteBlockCount = clipboardBlocks?.length ?? 0;
@@ -25,6 +37,12 @@ export function ChannelCanvasBlockOperationToolbar({
     pasteBlockCount > 1
       ? `${pasteBlockCount} 个块`
       : clipboardBlocks?.[0]?.title.trim() || '无标题块';
+  const isSingleBlockOperation = operationBlockCount === 1;
+  const activeKind = operationBlocks[0]?.kind;
+  const handleMoreAction = (action: () => void) => {
+    action();
+    setIsMoreMenuOpen(false);
+  };
 
   return (
     <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
@@ -53,6 +71,56 @@ export function ChannelCanvasBlockOperationToolbar({
       >
         <Clipboard size={14} aria-hidden="true" />
       </button>
+      <span className="slack-canvas-block-operation-more">
+        <button
+          aria-expanded={isMoreMenuOpen}
+          aria-label={operationBlockCount > 1 ? `打开选中 ${operationBlockCount} 个块的更多操作` : `打开块更多操作：${blockTitle}`}
+          onClick={() => setIsMoreMenuOpen((current) => !current)}
+          title="更多块操作"
+          type="button"
+        >
+          <MoreVertical size={14} aria-hidden="true" />
+        </button>
+        {isMoreMenuOpen ? (
+          <div className="slack-canvas-block-operation-menu" role="menu" aria-label={`${operationTargetLabel}更多操作`}>
+            <button
+              disabled={!isSingleBlockOperation}
+              onClick={() => handleMoreAction(onCopyLink)}
+              role="menuitem"
+              title={isSingleBlockOperation ? '复制块链接' : '一次只能复制一个块链接'}
+              type="button"
+            >
+              <Link2 size={14} aria-hidden="true" />
+              复制块链接
+            </button>
+            <button
+              disabled={!isSingleBlockOperation}
+              onClick={() => handleMoreAction(onAddComment)}
+              role="menuitem"
+              title={isSingleBlockOperation ? '评论此块' : '一次只能评论一个块'}
+              type="button"
+            >
+              <MessageSquareText size={14} aria-hidden="true" />
+              评论
+            </button>
+            <div className="slack-canvas-block-operation-menu-section" aria-label="转类型">
+              <span>转类型</span>
+              {channelCanvasBlockTransformOptions.map((option) => (
+                <button
+                  aria-current={activeKind === option.kind ? 'true' : undefined}
+                  disabled={operationBlocks.every((block) => block.kind === option.kind)}
+                  key={option.kind}
+                  onClick={() => handleMoreAction(() => onTransform(option.kind))}
+                  role="menuitem"
+                  type="button"
+                >
+                  {getChannelCanvasBlockKindLabel(option.kind)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </span>
       <button
         aria-label={operationBlockCount > 1 ? `删除选中的 ${operationBlockCount} 个块` : `删除块：${blockTitle}`}
         className="danger"
