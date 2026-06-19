@@ -27,6 +27,7 @@ interface WorkerAttentionRow {
   meta: string;
   remediationItems: string[];
   remediationStatusItems: Array<[string, string]>;
+  signalItems?: string[];
   visible: boolean;
 }
 
@@ -109,11 +110,21 @@ export function WorkerOperationsOverviewPanel({
             : '无',
         ],
       ],
+      signalItems: [
+        operationsOverview.connectorRemediationSummary.unresolvedCount > 0
+          ? `未解决处置 ${operationsOverview.connectorRemediationSummary.unresolvedCount}`
+          : undefined,
+        operationsOverview.connectorRemediationSummary.replayQueuedCount > 0
+          ? `重放排队 ${operationsOverview.connectorRemediationSummary.replayQueuedCount}`
+          : undefined,
+      ].filter((item): item is string => Boolean(item)),
       visible:
         operationsOverview.connectorWorkerDeployment.staleWorkerCount > 0 ||
         operationsOverview.connectorWorkerDeployment.failedRunCount > 0 ||
         operationsOverview.connectorWorkerDeployment.deadLetterCount > 0 ||
-        operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0,
+        operationsOverview.connectorWorkerDeployment.retryScheduledCount > 0 ||
+        operationsOverview.connectorRemediationSummary.unresolvedCount > 0 ||
+        operationsOverview.connectorRemediationSummary.replayQueuedCount > 0,
     },
   ];
   const workerAttentionRows = workerAttentionCandidates.filter((row) => row.visible);
@@ -171,6 +182,13 @@ export function WorkerOperationsOverviewPanel({
                   </button>
                 </div>
                 <p>{row.detail}</p>
+                {row.signalItems && row.signalItems.length > 0 && (
+                  <div className="worker-attention-signals" aria-label={`${row.label} 条件提示`}>
+                    {row.signalItems.map((item) => (
+                      <span key={item}>{item}</span>
+                    ))}
+                  </div>
+                )}
               </article>
             ))}
           </div>
