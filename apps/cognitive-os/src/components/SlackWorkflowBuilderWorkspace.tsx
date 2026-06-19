@@ -370,6 +370,41 @@ const workflowBuilderTemplatePresets: WorkflowBuilderTemplatePreset[] = [
   },
 ];
 
+const getWorkflowDraftSourceTrace = (draft?: Pick<ChannelWorkflowDraft, 'sourceRefs'>) => {
+  const sourceRefs = draft?.sourceRefs ?? [];
+  const templateRef = sourceRefs.find((sourceRef) => sourceRef.startsWith('workflow-template:'));
+  const generationRef = sourceRefs.find((sourceRef) => sourceRef.startsWith('workflow-generation:'));
+  const manualRef = sourceRefs.find((sourceRef) => sourceRef.startsWith('channel-member:'));
+
+  if (templateRef) {
+    const templateId = templateRef.replace('workflow-template:', '');
+    const template = workflowBuilderTemplatePresets.find((preset) => preset.id === templateId);
+
+    return {
+      detail: template?.label ?? templateId,
+      label: '模板',
+      sourceRef: templateRef,
+      sourceRefs,
+    };
+  }
+
+  if (generationRef) {
+    return {
+      detail: generationRef.replace('workflow-generation:', ''),
+      label: 'AI 候选',
+      sourceRef: generationRef,
+      sourceRefs,
+    };
+  }
+
+  return {
+    detail: manualRef ?? '本地构建器',
+    label: '手工草稿',
+    sourceRef: manualRef,
+    sourceRefs,
+  };
+};
+
 const workflowScheduleCalendarWeekdays = ['日', '一', '二', '三', '四', '五', '六'] as const;
 
 const buildWorkflowScheduleCalendarCells = (value: string) => {
@@ -2616,6 +2651,7 @@ export function SlackWorkflowBuilderWorkspace({
   const renderWorkflowActivityLog = () => {
     const activityRun = selectedWorkflowActivityRun;
     const activityDraft = activityRun ? getWorkflowDraftForRun(activityRun) : undefined;
+    const activitySourceTrace = getWorkflowDraftSourceTrace(activityDraft);
     const activityAgentStep = activityRun ? getWorkflowAgentStepForRun(activityRun) : undefined;
     const activityAgentRun = activityRun ? getWorkflowAgentRunForRun(activityRun) : undefined;
     const activityCheckpointStep = activityRun ? getWorkflowCheckpointStepForRun(activityRun) : undefined;
@@ -2683,6 +2719,7 @@ export function SlackWorkflowBuilderWorkspace({
                   const draft = getWorkflowDraftForRun(run);
                   const checkpointStep = getWorkflowCheckpointStepForRun(run);
                   const isSelected = activityRun?.id === run.id;
+                  const sourceTrace = getWorkflowDraftSourceTrace(draft);
 
                   return (
                     <article className={`slack-workflow-activity-row${isSelected ? ' selected' : ''}`} key={run.id}>
@@ -2707,6 +2744,7 @@ export function SlackWorkflowBuilderWorkspace({
                         </div>
                         <div className="slack-workflow-governance-summary">
                           <p>{draft ? `关联草稿：${draft.title}` : '未找到关联草稿'}</p>
+                          <p>{draft ? `来源：${sourceTrace.label} · ${sourceTrace.detail}` : '来源：未知'}</p>
                           <p>{checkpointStep ? '当前等待人工审批' : '无人工审批阻塞'}</p>
                           <p>{formStep && run.status === 'awaiting_user_action' ? '当前等待表单响应' : '无表单阻塞'}</p>
                         </div>
@@ -2815,6 +2853,28 @@ export function SlackWorkflowBuilderWorkspace({
                     </div>
                     {activityRun.failureReason ? <p className="slack-workflow-run-error">{activityRun.failureReason}</p> : null}
                   </section>
+                  {activityDraft ? (
+                    <section
+                      aria-label={`${activityRun.title} 草稿来源`}
+                      className="slack-workflow-operator-section"
+                      role="region"
+                    >
+                      <div className="slack-workflow-operator-section-heading">
+                        <h4>草稿来源</h4>
+                        <span>{activitySourceTrace.label}</span>
+                      </div>
+                      <div className="slack-workflow-operator-grid">
+                        <div className="slack-workflow-agent-card">
+                          <span>{activitySourceTrace.label}</span>
+                          <strong>{activitySourceTrace.detail}</strong>
+                          {activitySourceTrace.sourceRef ? <small>{activitySourceTrace.sourceRef}</small> : null}
+                          {activitySourceTrace.sourceRefs.length > 0 ? (
+                            <small>refs {activitySourceTrace.sourceRefs.join('、')}</small>
+                          ) : null}
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
                   {activityDraft?.stepDetails?.some((step) => step.type === 'agent_caller') ? (
                     <section className="slack-workflow-operator-section" aria-label={`${activityRun.title} Agent 活动`}>
                       <div className="slack-workflow-operator-section-heading">
