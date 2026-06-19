@@ -5841,6 +5841,32 @@
   line-height: 1.45;
 }
 
+.slack-workflow-remediation-list {
+  display: grid;
+  gap: 8px;
+}
+
+.slack-workflow-remediation-item {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.slack-workflow-remediation-item strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.slack-workflow-remediation-item p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .slack-workflow-detail-card code,
 .slack-workflow-variable-row code {
   min-width: 0;
