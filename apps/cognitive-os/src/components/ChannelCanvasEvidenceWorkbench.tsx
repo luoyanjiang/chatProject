@@ -105,7 +105,7 @@ export function ChannelCanvasEvidenceWorkbench({
         </span>
         <div>
           <strong>证据工作台</strong>
-          <p>把文档、频道消息和来源引用整理成可审阅的 Notebook。</p>
+          <p>把文档、频道消息和来源引用整理成可审阅的证据视图。</p>
         </div>
       </div>
 

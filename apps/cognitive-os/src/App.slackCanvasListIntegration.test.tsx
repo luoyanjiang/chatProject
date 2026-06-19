@@ -67,6 +67,12 @@ describe('App Slack canvas and list integration', () => {
     });
     await userEvent.click(within(commentDock).getByRole('button', { name: '发表评论' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
+    await userEvent.type(within(commentDock).getByLabelText('回复评论：Slack 评论抽屉保持在文档旁边'), '收到，补一个例子');
+    await userEvent.click(within(commentDock).getByRole('button', { name: '回复' }));
+    expect(await within(commentDock).findByText('收到，补一个例子')).toBeTruthy();
+    await userEvent.click(within(commentDock).getByRole('button', { name: '解决' }));
+    await userEvent.click(within(commentDock).getByRole('tab', { name: '已解决 1' }));
+    expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '打开证据工作台' }));
     const evidenceWorkbench = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });

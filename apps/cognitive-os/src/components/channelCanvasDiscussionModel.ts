@@ -9,9 +9,22 @@ export type ChannelCanvasComment = {
   blockId?: string;
   createdAt: string;
   id: string;
+  replies?: ChannelCanvasCommentReply[];
+  resolvedAt?: string;
+  status: 'open' | 'resolved';
   scope: 'annotation' | 'document';
   text: string;
 };
+
+export type ChannelCanvasCommentReply = {
+  authorLabel?: string;
+  createdAt: string;
+  id: string;
+  text: string;
+};
+
+export type ChannelCanvasCommentInput = Omit<ChannelCanvasComment, 'createdAt' | 'id' | 'replies' | 'resolvedAt' | 'status'> &
+  Partial<Pick<ChannelCanvasComment, 'replies' | 'resolvedAt' | 'status'>>;
 
 export type ChannelCanvasDocumentDiscussionActionKind =
   | 'create_list_item'
@@ -72,6 +85,18 @@ const parseChannelCanvasCommentRef = (ref: string): ChannelCanvasComment | undef
       blockId: parsed.blockId,
       createdAt: parsed.createdAt,
       id: parsed.id,
+      replies: Array.isArray(parsed.replies)
+        ? parsed.replies
+            .map((reply) => ({
+              authorLabel: typeof reply.authorLabel === 'string' ? reply.authorLabel : undefined,
+              createdAt: typeof reply.createdAt === 'string' ? reply.createdAt : '',
+              id: typeof reply.id === 'string' ? reply.id : '',
+              text: typeof reply.text === 'string' ? reply.text.trim() : '',
+            }))
+            .filter((reply) => reply.id && reply.text && reply.createdAt)
+        : [],
+      resolvedAt: typeof parsed.resolvedAt === 'string' ? parsed.resolvedAt : undefined,
+      status: parsed.status === 'resolved' ? 'resolved' : 'open',
       scope: parsed.scope === 'annotation' ? 'annotation' : 'document',
       text: parsed.text,
     };
@@ -82,6 +107,25 @@ const parseChannelCanvasCommentRef = (ref: string): ChannelCanvasComment | undef
 
 export const getChannelCanvasComments = (sourceRefs: string[]) =>
   sourceRefs.map(parseChannelCanvasCommentRef).filter((comment): comment is ChannelCanvasComment => Boolean(comment));
+
+export const updateChannelCanvasCommentRefs = (
+  sourceRefs: string[],
+  commentId: string,
+  updater: (comment: ChannelCanvasComment) => ChannelCanvasComment,
+) => {
+  let didUpdate = false;
+  const nextSourceRefs = sourceRefs.map((ref) => {
+    const comment = parseChannelCanvasCommentRef(ref);
+    if (!comment || comment.id !== commentId) {
+      return ref;
+    }
+
+    didUpdate = true;
+    return serializeChannelCanvasCommentRef(updater(comment));
+  });
+
+  return { didUpdate, sourceRefs: nextSourceRefs };
+};
 
 const parseChannelCanvasDocumentDiscussionActionProposal = (
   value: unknown,

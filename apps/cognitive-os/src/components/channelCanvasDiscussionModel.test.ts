@@ -10,6 +10,7 @@ import {
   serializeChannelCanvasCommentRef,
   serializeChannelCanvasDocumentDiscussionMessageRef,
   serializeChannelCanvasDocumentDiscussionParticipantsRef,
+  updateChannelCanvasCommentRefs,
   type ChannelCanvasDocumentDiscussionMessage,
 } from './channelCanvasDiscussionModel';
 
@@ -20,6 +21,7 @@ describe('channel canvas discussion model', () => {
       blockId: 'block-1',
       createdAt: '2026-05-23T09:00:00.000Z',
       id: 'comment-1',
+      status: 'open',
       scope: 'annotation',
       text: '这里需要补证据',
     });
@@ -38,6 +40,9 @@ describe('channel canvas discussion model', () => {
         blockId: 'block-1',
         createdAt: '2026-05-23T09:00:00.000Z',
         id: 'comment-1',
+        replies: [],
+        resolvedAt: undefined,
+        status: 'open',
         scope: 'annotation',
         text: '这里需要补证据',
       },
@@ -46,8 +51,60 @@ describe('channel canvas discussion model', () => {
         blockId: undefined,
         createdAt: '2026-05-23T09:10:00.000Z',
         id: 'comment-2',
+        replies: [],
+        resolvedAt: undefined,
+        status: 'open',
         scope: 'document',
         text: '文档级评论',
+      },
+    ]);
+  });
+
+  it('updates serialized comment threads without touching other refs', () => {
+    const commentRef = serializeChannelCanvasCommentRef({
+      createdAt: '2026-05-23T09:00:00.000Z',
+      id: 'comment-1',
+      replies: [],
+      status: 'open',
+      scope: 'document',
+      text: '需要确认这个判断',
+    });
+
+    const update = updateChannelCanvasCommentRefs(['channel:channel-sales', commentRef], 'comment-1', (comment) => ({
+      ...comment,
+      replies: [
+        ...(comment.replies ?? []),
+        {
+          authorLabel: '你',
+          createdAt: '2026-05-23T09:05:00.000Z',
+          id: 'reply-1',
+          text: '我补了依据',
+        },
+      ],
+      resolvedAt: '2026-05-23T09:06:00.000Z',
+      status: 'resolved',
+    }));
+
+    expect(update.didUpdate).toBe(true);
+    expect(update.sourceRefs[0]).toBe('channel:channel-sales');
+    expect(getChannelCanvasComments(update.sourceRefs)).toEqual([
+      {
+        anchorText: undefined,
+        blockId: undefined,
+        createdAt: '2026-05-23T09:00:00.000Z',
+        id: 'comment-1',
+        replies: [
+          {
+            authorLabel: '你',
+            createdAt: '2026-05-23T09:05:00.000Z',
+            id: 'reply-1',
+            text: '我补了依据',
+          },
+        ],
+        resolvedAt: '2026-05-23T09:06:00.000Z',
+        status: 'resolved',
+        scope: 'document',
+        text: '需要确认这个判断',
       },
     ]);
   });
