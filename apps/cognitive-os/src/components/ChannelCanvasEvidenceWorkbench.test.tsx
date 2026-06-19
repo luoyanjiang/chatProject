@@ -3,7 +3,7 @@
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
 import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessage } from '../domain/types';
 
@@ -53,7 +53,15 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
   });
 
   it('groups document sources excerpts and gaps into compact notebook tabs', async () => {
-    render(<ChannelCanvasEvidenceWorkbench blocks={[evidenceBlock]} canvas={canvas} messages={[message]} />);
+    const handleCreateAnnotation = vi.fn(() => true);
+    render(
+      <ChannelCanvasEvidenceWorkbench
+        blocks={[evidenceBlock]}
+        canvas={canvas}
+        messages={[message]}
+        onCreateAnnotation={handleCreateAnnotation}
+      />,
+    );
 
     const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
     expect(within(workbench).getByText('message:message-sales-1')).toBeTruthy();
@@ -62,6 +70,14 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
     await userEvent.click(within(workbench).getByRole('tab', { name: '摘录' }));
     expect(await within(workbench).findByText('预算审批假设')).toBeTruthy();
     expect(within(workbench).getByText(/预算委员会需要 champion/)).toBeTruthy();
+    await userEvent.click(within(workbench).getAllByRole('button', { name: '批注' })[0]);
+    expect(handleCreateAnnotation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        label: '预算审批假设',
+        sourceRefs: expect.arrayContaining(['message:message-sales-1']),
+      }),
+    );
+    expect(within(workbench).getByRole('button', { name: '已批注' }).getAttribute('disabled')).not.toBeNull();
 
     await userEvent.click(within(workbench).getByRole('tab', { name: '待补' }));
     expect(await within(workbench).findByText('当前证据结构可用于 AI 摘要和人工复核。')).toBeTruthy();

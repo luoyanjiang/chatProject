@@ -10393,6 +10393,18 @@
   line-height: 1.45;
 }
 
+.slack-canvas-evidence-card-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.slack-canvas-evidence-card-actions .compact-action {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
 .slack-canvas-evidence-gap {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
