@@ -68,6 +68,13 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(commentDock).getByRole('button', { name: '发表评论' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
 
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '打开证据工作台' }));
+    const evidenceWorkbench = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });
+    expect(within(evidenceWorkbench).getByText('证据工作台')).toBeTruthy();
+    expect(within(evidenceWorkbench).getAllByText('channel:channel-sales').length).toBeGreaterThan(0);
+    await userEvent.click(within(evidenceWorkbench).getByRole('tab', { name: '待补' }));
+    expect(await within(evidenceWorkbench).findByText(/频道里有 4 条消息可引用/)).toBeTruthy();
+
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
     const moreMenu = await screen.findByRole('menu', { name: '文档 Slack 更多操作' });
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '保存版本' }));

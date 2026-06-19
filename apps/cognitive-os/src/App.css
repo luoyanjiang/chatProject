@@ -10184,7 +10184,7 @@
 
 .slack-canvas-side-panel-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border: 1px solid #e3d7e8;
@@ -10232,6 +10232,193 @@
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+
+.slack-canvas-evidence-workbench {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.slack-canvas-evidence-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid #d7e7e2;
+  border-radius: 8px;
+  background: #f6fbf9;
+}
+
+.slack-canvas-evidence-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: #e7f6f1;
+  color: #0e6256;
+}
+
+.slack-canvas-evidence-header strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 880;
+  line-height: 1.35;
+}
+
+.slack-canvas-evidence-header p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.slack-canvas-evidence-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.slack-canvas-evidence-stats span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #e3e8ee;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 780;
+}
+
+.slack-canvas-evidence-stats strong {
+  color: #0e6256;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.slack-canvas-evidence-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.slack-canvas-evidence-tabs button {
+  min-height: 29px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+  cursor: pointer;
+}
+
+.slack-canvas-evidence-tabs button:hover,
+.slack-canvas-evidence-tabs button:focus-visible,
+.slack-canvas-evidence-tabs button.active {
+  background: #eaf7f2;
+  color: #0e6256;
+  outline: none;
+}
+
+.slack-canvas-evidence-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slack-canvas-evidence-source,
+.slack-canvas-evidence-excerpt,
+.slack-canvas-evidence-gap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #e3e8ee;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.slack-canvas-evidence-source svg,
+.slack-canvas-evidence-excerpt svg,
+.slack-canvas-evidence-gap svg {
+  margin-top: 2px;
+  color: #0e6256;
+}
+
+.slack-canvas-evidence-source strong,
+.slack-canvas-evidence-excerpt strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slack-canvas-evidence-source span,
+.slack-canvas-evidence-excerpt small {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slack-canvas-evidence-source p,
+.slack-canvas-evidence-excerpt p,
+.slack-canvas-evidence-gap span,
+.slack-canvas-evidence-empty {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.slack-canvas-evidence-gap {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  background: #fffdf7;
+}
+
+.slack-canvas-evidence-gap.attention {
+  border-color: #f2d38b;
+}
+
+.slack-canvas-evidence-gap.empty {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.slack-canvas-evidence-gap.info {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.slack-canvas-evidence-empty {
+  padding: 10px;
+  border: 1px dashed #d7e7e2;
+  border-radius: 8px;
+  background: #fbfefd;
+  color: var(--text-muted);
 }
 
 .slack-canvas-document-discussion {

@@ -5,6 +5,7 @@ import {
   Maximize2,
   MessageSquareText,
   MoreVertical,
+  NotebookTabs,
   Save,
   Share2,
   ShieldCheck,
@@ -34,6 +35,7 @@ import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
+import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
@@ -59,7 +61,7 @@ import type {
   ChannelListPatch,
 } from './channelWorkArtifactTypes';
 
-type CanvasSidePanelMode = 'discussion' | 'comments' | 'sharing';
+type CanvasSidePanelMode = 'discussion' | 'comments' | 'evidence' | 'sharing';
 
 export function ChannelCanvasSurface({
   documentAgentApi,
@@ -564,6 +566,16 @@ export function ChannelCanvasSurface({
                         <MessageSquareText size={15} aria-hidden="true" />
                         评论
                       </button>
+                      <button
+                        aria-label={canvasSidePanelMode === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
+                        className={canvasSidePanelMode === 'evidence' ? 'active' : undefined}
+                        onClick={() => handleToggleCanvasSidePanel('evidence')}
+                        title={canvasSidePanelMode === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
+                        type="button"
+                      >
+                        <NotebookTabs size={15} aria-hidden="true" />
+                        证据
+                      </button>
                       <button onClick={handleMaximizeDocument} type="button">
                         <Maximize2 size={15} aria-hidden="true" />
                         全屏
@@ -718,7 +730,15 @@ export function ChannelCanvasSurface({
                   <div className="slack-floating-panel-header">
                     <div>
                       <span>文档辅助栏</span>
-                      <strong>{canvasSidePanelMode === 'discussion' ? '讨论' : canvasSidePanelMode === 'comments' ? '评论' : '权限'}</strong>
+                      <strong>
+                        {canvasSidePanelMode === 'discussion'
+                          ? '讨论'
+                          : canvasSidePanelMode === 'comments'
+                            ? '评论'
+                            : canvasSidePanelMode === 'evidence'
+                              ? '证据'
+                              : '权限'}
+                      </strong>
                     </div>
                     <button
                       aria-label="收起文档辅助栏"
@@ -749,6 +769,15 @@ export function ChannelCanvasSurface({
                     >
                       评论
                       <span>{activeCanvasComments.length}</span>
+                    </button>
+                    <button
+                      aria-selected={canvasSidePanelMode === 'evidence'}
+                      className={canvasSidePanelMode === 'evidence' ? 'active' : undefined}
+                      onClick={() => setCanvasSidePanelMode('evidence')}
+                      role="tab"
+                      type="button"
+                    >
+                      证据
                     </button>
                     <button
                       aria-selected={canvasSidePanelMode === 'sharing'}
@@ -795,6 +824,13 @@ export function ChannelCanvasSurface({
                           onSubmit={handleSubmitDocumentComment}
                         />
                       </aside>
+                    ) : null}
+                    {canvasSidePanelMode === 'evidence' ? (
+                      <ChannelCanvasEvidenceWorkbench
+                        blocks={activeCanvasBlocks}
+                        canvas={activeCanvas}
+                        messages={workspace.messages}
+                      />
                     ) : null}
                     {canvasSidePanelMode === 'sharing' ? (
                       <ChannelArtifactPermissionsPanel
