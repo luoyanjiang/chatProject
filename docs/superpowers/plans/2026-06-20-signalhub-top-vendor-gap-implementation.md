@@ -143,7 +143,7 @@ git commit -m "feat: show open document comment count"
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: existing or new `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Cover these behaviors:
 
@@ -163,7 +163,7 @@ it('adds a List item comment without replacing field editing', async () => {
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -173,7 +173,7 @@ npm test -- --run src/components/ChannelListTable.test.tsx
 
 Expected: FAIL because there is no item detail drawer/comment composer.
 
-- [ ] **Step 3: Implement minimal domain shape**
+- [x] **Step 3: Implement minimal domain shape**
 
 Add optional comments to the List item type:
 
@@ -186,11 +186,11 @@ comments?: Array<{
 }>;
 ```
 
-- [ ] **Step 4: Implement detail drawer**
+- [x] **Step 4: Implement detail drawer**
 
 Open the drawer from the item title, show title, source refs, fields, comments, and a compact composer. Keep the drawer as a side panel or modal, not an inline expansion that makes the table jump.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -217,7 +217,7 @@ git commit -m "feat: add list item detail comments"
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```tsx
 it('switches between saved List views without losing field edits', async () => {
@@ -229,7 +229,7 @@ it('switches between saved List views without losing field edits', async () => {
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -237,15 +237,15 @@ Run:
 npm test -- --run src/components/ChannelListTable.test.tsx
 ```
 
-- [ ] **Step 3: Add saved view type**
+- [x] **Step 3: Add saved view type**
 
 Add a `views` array and `activeViewId` to the List model with filter metadata held locally in SignalHub.
 
-- [ ] **Step 4: Render compact view tabs**
+- [x] **Step 4: Render compact view tabs**
 
 Use segmented tabs above the table. Do not create nested cards or marketing-style panels.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -271,7 +271,7 @@ git commit -m "feat: add saved list views"
 - Modify: `apps/cognitive-os/src/domain/signalHubSearch.test.ts`
 - Modify: `apps/cognitive-os/src/components/SignalHubSearchView.tsx`
 
-- [ ] **Step 1: Write failing domain tests**
+- [x] **Step 1: Write failing domain tests**
 
 ```ts
 it('summarizes cited, omitted, and missing search evidence in the answer trace', () => {
@@ -281,7 +281,7 @@ it('summarizes cited, omitted, and missing search evidence in the answer trace',
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -289,15 +289,15 @@ Run:
 npm test -- --run src/domain/signalHubSearch.test.ts
 ```
 
-- [ ] **Step 3: Extend trace model**
+- [x] **Step 3: Extend trace model**
 
 Add fields for `omittedVisibleCandidateCount`, `missingSourceReasons`, `permissionScopeSummary`, and `citationQuality`.
 
-- [ ] **Step 4: Render compact trace disclosure**
+- [x] **Step 4: Render compact trace disclosure**
 
 Render summary by default and full trace inside a collapsible panel. Keep actions as semantic buttons: insert into document, create List item, create opportunity draft.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -521,6 +521,9 @@ After merging back to `main`, run the same commands again and push only after `m
 
 ## Current Status
 
-- B1 has partial implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
-- The next unfinished implementation targets are B2 List item detail/comments, B3 search answer trust trace, and B4 unified activity routing.
+- B1 has implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
+- B2 detail drawer/comments implementation exists: List items can open a compact detail panel with fields, source refs, comments, and a comment composer while keeping table editing available.
+- B2 saved List views implementation exists: Lists can store saved view metadata, switch compact view tabs, apply saved filters/sort, and keep field edits stable across view switches.
+- B3 search answer trust trace implementation exists: AI answers expose omitted visible candidates, permission scope summary, missing source reasons, citation quality, and audit metadata in the trace panel.
+- The next unfinished implementation target is B4 unified activity routing.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

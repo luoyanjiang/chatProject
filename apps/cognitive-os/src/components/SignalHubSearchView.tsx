@@ -552,9 +552,14 @@ export function SignalHubSearchView({
               <div className="signalhub-search-answer-coverage-pills">
                 <span>{`已引用 ${answer.trace.citationQuality.selectedCount}`}</span>
                 <span>{`未引用 ${answer.trace.citationQuality.omittedCandidateCount}`}</span>
+                <span>{`可见未引用 ${answer.trace.omittedVisibleCandidateCount}`}</span>
                 <span>{`权限过滤 ${answer.trace.filteredCandidateCount}`}</span>
+                <span>{`权限范围 ${answer.trace.permissionScopeSummary}`}</span>
                 <span>{`有匹配原因 ${answer.trace.citationQuality.citationsWithMatchReasons}`}</span>
                 <span>{`有权限范围 ${answer.trace.citationQuality.citationsWithPermissionScope}`}</span>
+                {answer.trace.missingSourceReasons.map((reason) => (
+                  <span key={`missing-source-${reason}`}>{reason}</span>
+                ))}
                 {answer.trace.filteredPermissionScope.slice(0, 4).map((scope) => (
                   <span key={`filtered-scope-${scope}`}>{scope}</span>
                 ))}

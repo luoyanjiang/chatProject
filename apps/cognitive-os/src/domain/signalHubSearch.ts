@@ -88,8 +88,11 @@ export interface SignalHubSearchAnswerTrace {
   citationQuality: SignalHubSearchAnswerCitationQuality;
   filteredCandidateCount: number;
   filteredPermissionScope: string[];
+  missingSourceReasons: string[];
   omittedCandidateSourceRefs: string[];
+  omittedVisibleCandidateCount: number;
   permissionTraceAvailable: boolean;
+  permissionScopeSummary: string;
   query: string;
   selectedCitationSourceRefs: string[];
   selectionPolicy: string;
@@ -576,24 +579,43 @@ const buildAnswerTrace = ({
   query: string;
   results: SignalHubSearchRecord[];
   sourceCoverage: SignalHubSearchAnswerSourceCoverage;
-}): SignalHubSearchAnswerTrace => ({
-  candidateCount: results.length,
-  citationQuality: {
-    citationsWithMatchReasons: citations.filter((citation) => citation.matchReasons.length > 0).length,
-    citationsWithPermissionScope: citations.filter((citation) => (citation.permissionScope ?? []).length > 0).length,
-    omittedCandidateCount: Math.max(results.length - citations.length, 0),
-    selectedCount: citations.length,
-  },
-  filteredCandidateCount: permissionTrace?.filteredCandidateCount ?? 0,
-  filteredPermissionScope: permissionTrace?.filteredPermissionScope ?? [],
-  omittedCandidateSourceRefs: uniqueStrings(results.slice(citations.length).map((result) => result.sourceRef)),
-  permissionTraceAvailable: Boolean(permissionTrace),
-  query,
-  selectedCitationSourceRefs: citations.map((citation) => citation.sourceRef),
-  selectionPolicy: grounding.selectionPolicy,
-  visibleCandidateCount: permissionTrace?.visibleCandidateCount ?? results.length,
-  visiblePermissionScope: sourceCoverage.permissionScope,
-});
+}): SignalHubSearchAnswerTrace => {
+  const omittedVisibleCandidateCount = Math.max((permissionTrace?.visibleCandidateCount ?? results.length) - citations.length, 0);
+  const missingPermissionScopeCount = citations.filter((citation) => (citation.permissionScope ?? []).length === 0).length;
+  const missingSupplementalSourceRefsCount = citations.filter((citation) => citation.sourceRefs.length <= 1).length;
+
+  return {
+    candidateCount: results.length,
+    citationQuality: {
+      citationsWithMatchReasons: citations.filter((citation) => citation.matchReasons.length > 0).length,
+      citationsWithPermissionScope: citations.filter((citation) => (citation.permissionScope ?? []).length > 0).length,
+      omittedCandidateCount: Math.max(results.length - citations.length, 0),
+      selectedCount: citations.length,
+    },
+    filteredCandidateCount: permissionTrace?.filteredCandidateCount ?? 0,
+    filteredPermissionScope: permissionTrace?.filteredPermissionScope ?? [],
+    missingSourceReasons: uniqueStrings([
+      missingPermissionScopeCount > 0 ? `${missingPermissionScopeCount} 条引用缺少权限范围` : undefined,
+      missingSupplementalSourceRefsCount > 0
+        ? `${missingSupplementalSourceRefsCount} 条引用缺少补充 sourceRefs`
+        : undefined,
+      omittedVisibleCandidateCount > 0 ? `${omittedVisibleCandidateCount} 条可见候选未进入前 5 引用` : undefined,
+      permissionTrace && permissionTrace.filteredCandidateCount > 0
+        ? `${permissionTrace.filteredCandidateCount} 条候选因权限不可见`
+        : undefined,
+    ]),
+    omittedCandidateSourceRefs: uniqueStrings(results.slice(citations.length).map((result) => result.sourceRef)),
+    omittedVisibleCandidateCount,
+    permissionTraceAvailable: Boolean(permissionTrace),
+    permissionScopeSummary:
+      sourceCoverage.permissionScope.length > 0 ? sourceCoverage.permissionScope.join(' / ') : '未声明权限范围',
+    query,
+    selectedCitationSourceRefs: citations.map((citation) => citation.sourceRef),
+    selectionPolicy: grounding.selectionPolicy,
+    visibleCandidateCount: permissionTrace?.visibleCandidateCount ?? results.length,
+    visiblePermissionScope: sourceCoverage.permissionScope,
+  };
+};
 
 export function buildSignalHubSearchIndex(
   snapshot: CognitiveOsSnapshot,
@@ -1427,7 +1449,10 @@ export function buildSignalHubSearchAnswerAuditEventDraft({
       citationQuality: answer.trace.citationQuality,
       filteredCandidateCount: answer.trace.filteredCandidateCount,
       filteredPermissionScope: answer.trace.filteredPermissionScope,
+      missingSourceReasons: answer.trace.missingSourceReasons,
+      omittedVisibleCandidateCount: answer.trace.omittedVisibleCandidateCount,
       permissionTraceAvailable: answer.trace.permissionTraceAvailable,
+      permissionScopeSummary: answer.trace.permissionScopeSummary,
       query: answer.trace.query,
       selectedCitationCount: answer.trace.citationQuality.selectedCount,
       visibleCandidateCount: answer.trace.visibleCandidateCount,

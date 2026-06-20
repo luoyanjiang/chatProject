@@ -157,6 +157,7 @@ export function createChannelArtifactActions({
     const now = new Date().toISOString();
     const currentItem = channelListItems.find((item) => item.id === itemId);
     const persistedPatch: Partial<ChannelListItem> = {
+      ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
       ...('status' in patch && patch.status ? { status: patch.status } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
@@ -171,6 +172,7 @@ export function createChannelArtifactActions({
 
         return {
           ...item,
+          ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
@@ -206,11 +208,13 @@ export function createChannelArtifactActions({
     const currentList = channelLists.find((list) => list.id === listId);
     const nextFields = patch.fields ?? currentList?.fields ?? [];
     const persistedPatch: Partial<ChannelList> = {
+      ...('activeViewId' in patch ? { activeViewId: patch.activeViewId } : {}),
       ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
       fields: nextFields,
       ...('permissions' in patch ? { permissions: patch.permissions } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...('views' in patch ? { views: patch.views ?? [] } : {}),
       updatedBy: patch.updatedBy ?? actor?.id ?? currentList?.updatedBy ?? currentList?.createdBy,
       updatedAt: now,
     };
@@ -228,11 +232,13 @@ export function createChannelArtifactActions({
 
         return {
           ...list,
+          ...('activeViewId' in patch ? { activeViewId: patch.activeViewId } : {}),
           ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
           fields: nextFields,
           ...('permissions' in patch ? { permissions: patch.permissions } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          ...('views' in patch ? { views: patch.views ?? [] } : {}),
           updatedBy: patch.updatedBy ?? actor?.id ?? list.updatedBy ?? list.createdBy,
           updatedAt: now,
         };

@@ -30,6 +30,7 @@ import { ChannelListDirectory } from './ChannelListDirectory';
 import { ChannelListDirectoryManagerDialog } from './ChannelListDirectoryManagerDialog';
 import { ChannelListDialogs } from './ChannelListDialogs';
 import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
+import { ChannelListItemDetailPanel } from './ChannelListItemDetailPanel';
 import { ChannelListTable } from './ChannelListTable';
 import { ChannelListVersionHistoryDialog } from './ChannelListVersionHistoryDialog';
 import { buildChannelArtifactPageUrl } from './channelArtifactPageModel';
@@ -82,8 +83,8 @@ export function ChannelListsSurface({
   onDeleteItem: (itemId: string) => void;
   onFocusListSettled?: (listId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
-  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => void;
-  onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
+  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'activeViewId' | 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy' | 'views'>>) => void;
+  onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'comments' | 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
 }) {
   const workspaceMembers = useMemo(() => {
     const members = [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants];
@@ -127,6 +128,7 @@ export function ChannelListsSurface({
   const [listSidePanelMode, setListSidePanelMode] = useState<ListSidePanelMode | null>(null);
   const [isListVersionHistoryOpen, setIsListVersionHistoryOpen] = useState(false);
   const [selectedListVersionId, setSelectedListVersionId] = useState<string | undefined>();
+  const [selectedDetailItemId, setSelectedDetailItemId] = useState<string | undefined>();
   const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
   const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
   const lastFocusedItemIdRef = useRef<string | undefined>(undefined);
@@ -147,6 +149,7 @@ export function ChannelListsSurface({
   }
   const listItemCountsById = new Map(Array.from(itemsByListId, ([listId, items]) => [listId, items.length]));
   const activeListItems = activeList ? [...(itemsByListId.get(activeList.id) ?? [])].sort((left, right) => left.order - right.order) : [];
+  const selectedDetailItem = activeListItems.find((item) => item.id === selectedDetailItemId);
   const activeListRows = activeListItems.map((item) => ({
     item,
     list: activeList,
@@ -154,31 +157,38 @@ export function ChannelListsSurface({
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
-  const activeListFilterCount = filterableFields.filter((field) => Boolean(listFieldFilters[field.id])).length;
+  const savedListViews = activeList?.views ?? [];
+  const activeSavedListView = savedListViews.find((view) => view.id === activeList?.activeViewId) ?? savedListViews[0];
+  const effectiveListViewFilter = activeSavedListView?.filter ?? listViewFilter;
+  const effectiveListFieldFilters = activeSavedListView?.fieldFilters ?? listFieldFilters;
+  const activeListFilterCount = filterableFields.filter((field) => Boolean(effectiveListFieldFilters[field.id])).length;
   const activeListViewLabel =
-    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ?? channelListViewOptions[0].label;
+    activeSavedListView?.title ??
+    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ??
+    channelListViewOptions[0].label;
   const sortableFields = [
     { id: 'completion', label: '完成' },
     { id: 'name', label: '名称' },
     ...editableFields.map((field) => ({ id: field.id, label: field.label })),
     { id: 'dueDate', label: '截止日期' },
   ];
-  const activeListSortFieldLabel = sortableFields.find((field) => field.id === listSort?.fieldId)?.label;
+  const effectiveListSort = activeSavedListView?.sort ?? listSort;
+  const activeListSortFieldLabel = sortableFields.find((field) => field.id === effectiveListSort?.fieldId)?.label;
   const activeListSortLabel =
-    listSort && activeListSortFieldLabel
-      ? `按${activeListSortFieldLabel}${listSort.direction === 'asc' ? '升序' : '降序'}`
+    effectiveListSort && activeListSortFieldLabel
+      ? `按${activeListSortFieldLabel}${effectiveListSort.direction === 'asc' ? '升序' : '降序'}`
       : undefined;
   const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
   const filteredListRows = activeListRows.filter(({ item }) => {
-    if (listViewFilter === 'done' && item.status !== 'done') {
+    if (effectiveListViewFilter === 'done' && item.status !== 'done') {
       return false;
     }
-    if (listViewFilter === 'open' && item.status === 'done') {
+    if (effectiveListViewFilter === 'open' && item.status === 'done') {
       return false;
     }
 
     const matchesFilters = filterableFields.every((field) => {
-      const filterValue = listFieldFilters[field.id];
+      const filterValue = effectiveListFieldFilters[field.id];
       if (!filterValue) {
         return true;
       }
@@ -205,17 +215,17 @@ export function ChannelListsSurface({
 
     return true;
   });
-  const visibleListRows = listSort
+  const visibleListRows = effectiveListSort
     ? [...filteredListRows].sort((left, right) => {
         const compareResult = compareChannelListSortValues(
-          getChannelListSortValue(left.item, listSort.fieldId),
-          getChannelListSortValue(right.item, listSort.fieldId),
+          getChannelListSortValue(left.item, effectiveListSort.fieldId),
+          getChannelListSortValue(right.item, effectiveListSort.fieldId),
         );
         if (compareResult === 0) {
           return left.item.order - right.item.order;
         }
 
-        return listSort.direction === 'asc' ? compareResult : -compareResult;
+        return effectiveListSort.direction === 'asc' ? compareResult : -compareResult;
     })
     : filteredListRows;
   const tableColumnCount = editableFields.length + 3;
@@ -237,7 +247,7 @@ export function ChannelListsSurface({
   const activeListPathSegments = activeList ? [...getChannelListDirectoryPath(activeList), activeListTitle] : [];
   const listDirectoryEntries = useMemo(() => getChannelListDirectoryEntries(workspace.lists), [workspace.lists]);
   const isSlackListConfigOpen = listSidePanelMode === 'config';
-  const isSlackListSidePanelOpen = listSidePanelMode !== null;
+  const isSlackListSidePanelOpen = listSidePanelMode !== null || Boolean(selectedDetailItem);
   const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
     ? focusItemId
     : (pendingFocusItemId ?? focusItemId);
@@ -263,7 +273,7 @@ export function ChannelListsSurface({
     setActiveRowMenuItemId(null);
   }, []);
   const updateListWithActor = useCallback(
-    (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => {
+    (listId: string, patch: Partial<Pick<ChannelList, 'activeViewId' | 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy' | 'views'>>) => {
       if (!workspaceActorId) {
         onUpdateList(listId, patch);
         return;
@@ -372,6 +382,37 @@ export function ChannelListsSurface({
     });
   };
 
+  const handleOpenItemDetail = (item: ChannelListItem) => {
+    closeOpenListMenus();
+    setIsColumnFormOpen(false);
+    setDeleteColumnCandidate(undefined);
+    setDeleteItemCandidate(undefined);
+    setListSidePanelMode(null);
+    setSelectedDetailItemId(item.id);
+  };
+
+  const handleAddItemComment = (itemId: string, text: string) => {
+    const trimmedText = text.trim();
+    const item = activeListItems.find((candidate) => candidate.id === itemId);
+    if (!item || !trimmedText) {
+      return false;
+    }
+
+    const authorLabel = workspaceActorId ? workspaceMemberNameById.get(workspaceActorId) ?? workspaceActorId : undefined;
+    onUpdateItem(itemId, {
+      comments: [
+        ...(item.comments ?? []),
+        {
+          authorLabel,
+          createdAt: new Date().toISOString(),
+          id: `list-item-comment-${itemId}-${Date.now()}`,
+          text: trimmedText,
+        },
+      ],
+    });
+    return true;
+  };
+
   const handleAddItem = () => {
     if (!activeList) {
       return;
@@ -411,6 +452,7 @@ export function ChannelListsSurface({
     setListViewFilter('all');
     setIsColumnFormOpen(false);
     setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
     closeOpenListMenus();
     resetEditColumnState();
   };
@@ -434,6 +476,7 @@ export function ChannelListsSurface({
     setIsListViewMenuOpen(false);
     setListViewFilter('all');
     setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
   };
   const handleCloseList = (listId: string) => {
     setOpenListIds((current) => {
@@ -460,6 +503,16 @@ export function ChannelListsSurface({
     setListViewFilter(filter);
     setIsListViewMenuOpen(false);
   };
+  const handleSelectSavedListView = (viewId: string) => {
+    if (!activeList) {
+      return;
+    }
+
+    updateListWithActor(activeList.id, { activeViewId: viewId });
+    setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
+    setIsListViewMenuOpen(false);
+  };
   const handleToggleListSearch = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
@@ -479,12 +532,14 @@ export function ChannelListsSurface({
     closeOpenListMenus();
     setIsColumnFormOpen(false);
     setIsListMoreOpen(false);
+    setSelectedDetailItemId(undefined);
     setListSidePanelMode((current) => (current === 'config' ? null : 'config'));
   };
   const handleToggleSlackListSharing = () => {
     closeOpenListMenus();
     setIsColumnFormOpen(false);
     setIsListMoreOpen(false);
+    setSelectedDetailItemId(undefined);
     setListSidePanelMode((current) => (current === 'sharing' ? null : 'sharing'));
   };
   const handleOpenListVersionHistory = () => {
@@ -715,6 +770,9 @@ export function ChannelListsSurface({
     onDeleteItem(itemId);
     setActiveRowMenuItemId(null);
     setDeleteItemCandidate(undefined);
+    if (selectedDetailItemId === itemId) {
+      setSelectedDetailItemId(undefined);
+    }
   };
 
   const handleReorderOpenLists = (sourceListId: string, targetListId: string) => {
@@ -977,6 +1035,23 @@ export function ChannelListsSurface({
                     </div>
                   </section>
 
+                  {savedListViews.length > 0 ? (
+                    <div className="slack-list-saved-view-tabs" role="tablist" aria-label="Saved List views">
+                      {savedListViews.map((view) => (
+                        <button
+                          aria-selected={view.id === activeSavedListView?.id}
+                          className={view.id === activeSavedListView?.id ? 'active' : undefined}
+                          key={view.id}
+                          onClick={() => handleSelectSavedListView(view.id)}
+                          role="tab"
+                          type="button"
+                        >
+                          {view.title}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
                   <div
                     className={`slack-list-editing-area${isSlackListSidePanelOpen ? ' with-slack-config' : ''}`}
                     role="region"
@@ -1001,6 +1076,7 @@ export function ChannelListsSurface({
                   onChangeNewColumnLabel={handleNewColumnLabelChange}
                   onChangeNewColumnType={setNewColumnType}
                   onNameInputKeyDown={handleNameInputKeyDown}
+                  onOpenItemDetail={handleOpenItemDetail}
                   onOpenEditColumnDialog={openEditColumnDialog}
                   onRequestDeleteColumn={handleRequestDeleteColumn}
                   onRequestDeleteItem={handleRequestDeleteItem}
@@ -1011,7 +1087,16 @@ export function ChannelListsSurface({
                   onToggleRowMenu={handleToggleRowMenu}
                   onUpdateItem={onUpdateItem}
                 />
-                    {listSidePanelMode ? (
+                    {selectedDetailItem && activeList ? (
+                      <ChannelListItemDetailPanel
+                        item={selectedDetailItem}
+                        list={activeList}
+                        onAddComment={handleAddItemComment}
+                        onClose={() => setSelectedDetailItemId(undefined)}
+                        onTitleChange={handleTitleChange}
+                        onUpdateItem={onUpdateItem}
+                      />
+                    ) : listSidePanelMode ? (
                       <aside
                         className="slack-list-config-panel floating"
                         aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}

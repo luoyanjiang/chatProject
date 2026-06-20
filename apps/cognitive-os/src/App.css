@@ -9328,6 +9328,38 @@
   color: #611f69;
 }
 
+.slack-list-saved-view-tabs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid #e3d7e8;
+  border-radius: 8px;
+  background: #fbf8fc;
+}
+
+.slack-list-saved-view-tabs button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+  white-space: nowrap;
+}
+
+.slack-list-saved-view-tabs button:hover,
+.slack-list-saved-view-tabs button:focus-visible,
+.slack-list-saved-view-tabs button.active {
+  background: #f4edf7;
+  color: #611f69;
+  outline: 0;
+}
+
 .slack-list-editing-area {
   position: relative;
   display: grid;
@@ -9389,6 +9421,129 @@
   background: #f4edf7;
   color: #611f69;
   outline: 0;
+}
+
+.slack-list-item-detail-panel {
+  gap: 14px;
+}
+
+.slack-list-item-detail-section,
+.slack-list-item-comment-form {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-list-item-detail-section {
+  padding-top: 12px;
+  border-top: 1px solid #ece5f0;
+}
+
+.slack-list-item-detail-section label {
+  display: grid;
+  gap: 5px;
+}
+
+.slack-list-item-detail-section label > span,
+.slack-list-item-detail-section-heading span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 820;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.slack-list-item-detail-section input,
+.slack-list-item-detail-section select,
+.slack-list-item-comment-form textarea {
+  width: 100%;
+  border: 1px solid #d8c8df;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #111827;
+  font: inherit;
+  font-size: 13px;
+  outline: 0;
+}
+
+.slack-list-item-detail-section input,
+.slack-list-item-detail-section select {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.slack-list-item-comment-form textarea {
+  min-height: 76px;
+  padding: 9px 10px;
+  resize: vertical;
+}
+
+.slack-list-item-detail-section input:focus,
+.slack-list-item-detail-section select:focus,
+.slack-list-item-comment-form textarea:focus {
+  border-color: #8b5b96;
+  box-shadow: 0 0 0 3px rgba(139, 91, 150, 0.14);
+}
+
+.slack-list-item-detail-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.slack-list-item-detail-section-heading strong {
+  color: #111827;
+  font-size: 12px;
+}
+
+.slack-list-item-source-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-list-item-source-list code {
+  max-width: 100%;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11px;
+}
+
+.slack-list-item-comment-list {
+  display: grid;
+  gap: 8px;
+}
+
+.slack-list-item-comment-list article {
+  display: grid;
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.slack-list-item-comment-list article > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.slack-list-item-comment-list article strong {
+  color: #334155;
+  font-size: 12px;
+}
+
+.slack-list-item-comment-list article p {
+  margin: 0;
+  color: #111827;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .slack-list-config-header,
@@ -10009,6 +10164,32 @@
 
 .slack-list-name-input {
   font-weight: 850;
+}
+
+.slack-list-name-control {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.slack-list-item-detail-button {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+}
+
+.slack-list-item-detail-button:hover,
+.slack-list-item-detail-button:focus-visible {
+  border-color: #475569;
+  background: #172033;
+  color: #f8fafc;
+  outline: 0;
 }
 
 .slack-list-add-row {
