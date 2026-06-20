@@ -5,6 +5,7 @@ This plan turns the current SignalHub integration contract into a production-rea
 Source of truth:
 
 - Canonical SignalHub contract: `docs/CONTRACT-SIGNALHUB.md`
+- AgentHub conversation loop contract: `docs/contracts/agenthub-conversation-loop-v1.md`
 - Platform ownership boundary: `docs/nexaos-platform-boundary-and-naming.md`
 - Local operator runbook: `apps/cognitive-os/docs/production-worker-runbook.md`
 - Local smoke command: `npm run smoke:nexaos-integrations`

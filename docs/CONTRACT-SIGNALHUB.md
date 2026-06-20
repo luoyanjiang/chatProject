@@ -55,6 +55,9 @@ The canonical SignalHub integration surface is implemented by the backend servic
 - `POST /api/webhooks/jira`
 - `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback`
 
+Conversation-native AgentHub trigger/reply/HITL semantics are specified in
+`docs/contracts/agenthub-conversation-loop-v1.md`.
+
 `server/nodeServer.ts` also intercepts `/api/webhooks/nexaos/github`, `/api/webhooks/nexaos/jira`, and `/api/webhooks/nexaos/ontocore` as Node-layer compatibility routes for edge-style deployments. New counterpart integrations should use the canonical service endpoints above unless an ingress layer explicitly requires the compatibility prefix.
 
 ### 2.1 AgentHub Webhook Receiver
