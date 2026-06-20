@@ -3634,6 +3634,61 @@ describe('App channel collaboration suite', () => {
     await waitFor(() => expect(window.location.hash).toBe(''));
   });
 
+  it('renders document block link previews in channel messages and opens the target block', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-sales');
+    const targetBlock = snapshot.channelCanvasBlocks.find(
+      (block) => block.canvasId === targetCanvas?.id && block.title === '验证假设',
+    );
+    if (!targetCanvas || !targetBlock) {
+      throw new Error('Expected a sales channel canvas block fixture.');
+    }
+    const targetHash = buildChannelArtifactPageHash({
+      artifactId: targetCanvas.id,
+      blockId: targetBlock.id,
+      channelId: 'channel-sales',
+      kind: 'canvas',
+    });
+    const linkMessage: ChannelMessage = {
+      id: 'message-sales-block-link-preview',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: `请看文档块链接 ${targetHash}`,
+      createdAt: '2026-05-24T08:14:00.000Z',
+      kind: 'message',
+    };
+
+    await renderChannelSuiteShell({
+      channelMessages: [...snapshot.channelMessages, linkMessage],
+      uiState: {
+        activeChannelTab: 'discussion',
+        activeView: 'channels',
+        selectedChannelId: 'channel-sales',
+      },
+    });
+
+    const messageBubble = await screen.findByRole('article', { name: /频道消息：请看文档块链接/ });
+    const previewList = within(messageBubble).getByRole('list', { name: '消息中的文档块链接' });
+    expect(within(previewList).getByText('验证假设')).toBeTruthy();
+    expect(within(previewList).getByText('Idea 验证文档 · B2C')).toBeTruthy();
+
+    await userEvent.click(within(previewList).getByRole('button', { name: '打开文档块：验证假设' }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    await waitFor(() =>
+      expect(
+        within(canvasRegion)
+          .getByRole('group', { name: '文档块：验证假设' })
+          .classList.contains('selected'),
+      ).toBe(true),
+    );
+    expect(await within(canvasRegion).findByText('已定位文档块')).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
   it('selects document blocks by dragging across the document block area', async () => {
     await renderChannelSuiteApp();
 

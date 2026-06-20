@@ -17999,6 +17999,87 @@
   overflow-wrap: anywhere;
 }
 
+.message-artifact-previews {
+  display: grid;
+  gap: 6px;
+  width: min(520px, 100%);
+  margin-top: 8px;
+}
+
+.message-artifact-preview-card {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #d7dee8;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  text-align: left;
+}
+
+.message-artifact-preview-item {
+  display: block;
+  min-width: 0;
+}
+
+.message-artifact-preview-card:hover {
+  border-color: #9fb1c7;
+  background: #f8fafc;
+}
+
+.message-artifact-preview-icon {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: #e7f0f8;
+  color: #075985;
+}
+
+.message-artifact-preview-body {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.message-artifact-preview-body strong,
+.message-artifact-preview-body span,
+.message-artifact-preview-body small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-artifact-preview-body strong {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.message-artifact-preview-body span {
+  color: #475569;
+  font-size: 11px;
+}
+
+.message-artifact-preview-body small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.message-artifact-preview-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .message-workflow-actions {
   display: flex;
   flex-direction: column;
