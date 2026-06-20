@@ -217,4 +217,61 @@ describe('ChannelMessageBubble', () => {
     await userEvent.click(within(messageArticle).getByRole('button', { name: '人工确认' }));
     expect(within(messageArticle).getByText('此动作需要在 AgentHub 或对应治理流中确认')).toBeTruthy();
   });
+
+  it('submits AgentHub human-input decisions from a compact message dialog', async () => {
+    const humanInputAction = {
+      description: 'AgentHub 执行已暂停，需要确认是否继续。',
+      kind: 'human_input' as const,
+      label: '人工确认',
+      statusLabel: '等待人工确认',
+      value: 'exec-agenthub-789',
+      variant: 'primary' as const,
+    };
+    const message: ChannelMessage = {
+      id: 'message-agenthub-paused',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: 'AgentHub 执行已暂停，等待人工确认。',
+      createdAt: '2026-06-18T09:45:00.000Z',
+      kind: 'message',
+      workflowActions: [humanInputAction],
+    };
+    const onSubmitHumanInput = vi.fn(async () => ({
+      receiptId: 'resource-batch-agenthub-hitl-exec-agenthub-789',
+      statusLabel: '已提交批准',
+    }));
+
+    const { container } = render(
+      <ChannelMessageBubble
+        message={message}
+        onOpenSummary={vi.fn()}
+        onSubmitHumanInput={onSubmitHumanInput}
+      />,
+    );
+
+    const messageArticle = within(container).getByRole('article', {
+      name: '频道消息：AgentHub 执行已暂停，等待人工确认。',
+    });
+
+    await userEvent.click(within(messageArticle).getByRole('button', { name: '批准' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'AgentHub 人工确认' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: '确认说明' }), '证据链已检查，可以继续。');
+    await userEvent.click(within(dialog).getByRole('button', { name: '提交批准' }));
+
+    expect(onSubmitHumanInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: humanInputAction,
+        comment: '证据链已检查，可以继续。',
+        decision: 'approve',
+        executionId: 'exec-agenthub-789',
+        message,
+      }),
+    );
+    expect(await within(messageArticle).findByText('已提交批准')).toBeTruthy();
+    expect(within(messageArticle).getByText('resource-batch-agenthub-hitl-exec-agenthub-789')).toBeTruthy();
+  });
 });

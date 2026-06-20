@@ -113,6 +113,7 @@ Current implementation progress:
 - SignalHub resolves the blocked `agent_runtime_runs` row, verifies channel membership or enterprise `approval.decide`, forwards the decision to `POST {AGENTHUB_URL}/api/executions/:executionId/human-input`, and persists a local audit event plus backend mutation receipt.
 - Duplicate submissions with the same actor, execution id, and decision replay the stored receipt without calling AgentHub again.
 - The local AgentHub run remains `blocked`; AgentHub remains runtime owner until it sends a continuation, completion, or failure webhook.
+- AgentHub `human_input` message actions render compact approve/reject controls in the channel card when backend writes are available. The dialog submits through SignalHub's command API, refreshes the local snapshot, and shows a short receipt in the card instead of pushing extra channel noise.
 
 Required behavior:
 

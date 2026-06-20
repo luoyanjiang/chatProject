@@ -626,6 +626,13 @@ export interface CognitiveOsBackendGovernanceApprovalDecisionResponse {
   message?: ChannelMessage;
 }
 
+export interface CognitiveOsBackendAgentHubHumanInputResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvents?: AuditEvent[];
+  receipt?: BackendResourceMutationBatchReceipt;
+  run?: AgentRuntimeRun;
+}
+
 export interface PlaneConnectorValidationRequest {
   apiKey?: string;
   baseUrl?: string;
@@ -1109,6 +1116,15 @@ export interface CognitiveOsBackendCommandApi {
       rejectionReason?: string;
     },
   ) => Promise<CognitiveOsBackendGovernanceApprovalDecisionResponse>;
+  submitAgentHubHumanInput: (
+    executionId: string,
+    input: {
+      actorId: string;
+      comment?: string;
+      decision: 'approve' | 'reject';
+      input?: Record<string, unknown>;
+    },
+  ) => Promise<CognitiveOsBackendAgentHubHumanInputResponse>;
 }
 
 export interface CognitiveOsBackendWorkerOperations {

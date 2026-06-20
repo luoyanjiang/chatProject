@@ -354,6 +354,8 @@ environment exists:
    - SignalHub sends the next `POST /api/executions` with same `channelId` and
      same `threadId`/`conversationRef`, plus `history`.
 4. **Stub 4: HITL button passback.**
+   - Render compact approve/reject buttons on `paused_for_human` AgentHub
+     cards when the SignalHub backend command API is available.
    - Use existing SignalHub human-input endpoint.
    - Forward to AgentHub's human-input endpoint with shared machine auth and
      deterministic idempotency.
@@ -386,6 +388,12 @@ after the reply card path is stable.
   `parentMessageId`, and `previousExecutionId`.
   Multi-channel bindings, agent selection UI, selected-message shortcuts, and
   richer thread selection remain follow-ups before full triad integration.
+- Local SignalHub frontend now upgrades AgentHub `human_input` workflow actions
+  into compact approve/reject buttons in the message card when backend writes
+  are available. The buttons open an in-message confirmation dialog, call
+  SignalHub's workspace-scoped human-input endpoint through the command API,
+  refresh the local snapshot, and show only a compact local receipt in the
+  card. Offline fallback keeps the older non-submitting "人工确认" hint.
 - AgentHub should include `threadId` or `rootMessageId` in reply webhooks when
   SignalHub supplied it in `scopeContext`; otherwise SignalHub may create or
   infer a thread from the original trigger record.

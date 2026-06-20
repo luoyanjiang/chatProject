@@ -2071,6 +2071,53 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('passes AgentHub human-input decisions through the backend command API', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-agenthub-hitl',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          receipt: {
+            id: 'resource-batch-agenthub-hitl-exec-agenthub-hitl',
+            status: 'succeeded',
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.submitAgentHubHumanInput('exec-agenthub-hitl', {
+      actorId: 'member-sales-owner',
+      comment: '已确认，可以继续。',
+      decision: 'approve',
+    });
+
+    expect(response.receipt).toMatchObject({
+      id: 'resource-batch-agenthub-hitl-exec-agenthub-hitl',
+      status: 'succeeded',
+    });
+    expect(response.snapshot.channels.length).toBe(snapshot.channels.length);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-agenthub-hitl/agenthub/executions/exec-agenthub-hitl/human-input',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          comment: '已确认，可以继续。',
+          decision: 'approve',
+        },
+      },
+    ]);
+  });
+
   it('runs backend worker cycles through the backend worker endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
