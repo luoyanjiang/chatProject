@@ -150,6 +150,7 @@ export function useAppSnapshotState() {
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
   const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
+  const [pendingChannelCanvasFocusBlockId, setPendingChannelCanvasFocusBlockId] = useState<string | undefined>();
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
   const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
@@ -692,6 +693,7 @@ export function useAppSnapshotState() {
     organizationScope,
     personalAgentSubmissionReceipts,
     personalAgentWorkflowDrafts,
+    pendingChannelCanvasFocusBlockId,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusItemId,
     pendingChannelListFocusListId,
@@ -772,6 +774,7 @@ export function useAppSnapshotState() {
     setNotificationDeliveryReceipts,
     setOpportunityRows,
     setOrganizationScope,
+    setPendingChannelCanvasFocusBlockId,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
     setPendingChannelListFocusListId,

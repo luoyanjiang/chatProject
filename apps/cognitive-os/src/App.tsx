@@ -46,6 +46,7 @@ function App() {
     setActiveView,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
+    setPendingChannelCanvasFocusBlockId,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
     setSelectedChannelId,
@@ -168,13 +169,17 @@ function App() {
 
       if (request.kind === 'canvas') {
         setPendingChannelCanvasFocusCanvasId(request.artifactId);
+        setPendingChannelCanvasFocusBlockId(request.blockId);
         setPendingChannelListFocusListId(undefined);
       } else {
+        setPendingChannelCanvasFocusBlockId(undefined);
         setPendingChannelCanvasFocusCanvasId(undefined);
         setPendingChannelListFocusListId(request.artifactId);
       }
 
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      if (!request.blockId) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
     };
 
     applyArtifactHash();
@@ -184,6 +189,7 @@ function App() {
   }, [
     setActiveChannelTab,
     setActiveView,
+    setPendingChannelCanvasFocusBlockId,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
     setSelectedChannelId,

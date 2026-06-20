@@ -4,6 +4,7 @@ export type ChannelArtifactPageKind = 'canvas' | 'list';
 
 export interface ChannelArtifactPageRequest {
   artifactId: string;
+  blockId?: string;
   channelId: string;
   kind: ChannelArtifactPageKind;
   tab: Extract<ChannelWorkspaceTabKey, 'canvas' | 'lists'>;
@@ -13,10 +14,12 @@ const channelArtifactHashPrefix = '#artifact=';
 
 export function buildChannelArtifactPageHash({
   artifactId,
+  blockId,
   channelId,
   kind,
 }: {
   artifactId: string;
+  blockId?: string;
   channelId: string;
   kind: ChannelArtifactPageKind;
 }) {
@@ -25,11 +28,15 @@ export function buildChannelArtifactPageHash({
   params.set('channelId', channelId);
   params.set('artifactId', artifactId);
   params.set('tab', kind === 'canvas' ? 'canvas' : 'lists');
+  if (blockId && kind === 'canvas') {
+    params.set('blockId', blockId);
+  }
   return `#${params.toString()}`;
 }
 
 export function buildChannelArtifactPageUrl(input: {
   artifactId: string;
+  blockId?: string;
   channelId: string;
   kind: ChannelArtifactPageKind;
 }) {
@@ -51,6 +58,7 @@ export function parseChannelArtifactPageHash(hash: string): ChannelArtifactPageR
   const kind = params.get('artifact');
   const channelId = params.get('channelId');
   const artifactId = params.get('artifactId');
+  const blockId = params.get('blockId') ?? undefined;
   const tab = params.get('tab');
 
   if (!channelId || !artifactId || (kind !== 'canvas' && kind !== 'list')) {
@@ -63,6 +71,7 @@ export function parseChannelArtifactPageHash(hash: string): ChannelArtifactPageR
 
   return {
     artifactId,
+    blockId: kind === 'canvas' ? blockId : undefined,
     channelId,
     kind,
     tab,
