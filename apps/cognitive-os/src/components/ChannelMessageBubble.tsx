@@ -119,6 +119,11 @@ const getWorkflowActionClassName = (action: ChannelWorkflowStepButton) =>
     `message-workflow-action-${action.variant ?? 'secondary'}`,
   ].join(' ');
 
+const hasAgentHubExecutionSourceRef = (message: ChannelMessage) =>
+  (message.sourceRefs ?? []).some(
+    (sourceRef) => sourceRef.startsWith('agenthub:execution:') || sourceRef.startsWith('agenthub-execution:'),
+  );
+
 export interface ChannelMessageAgentHubShortcutResult {
   executionId?: string;
   receiptId?: string;
@@ -261,6 +266,7 @@ export function ChannelMessageBubble({
   const canSaveEdit = editDraftText.trim().length > 0 && normalizedEditDraft !== normalizedMessageContent;
   const workflowActions = message.workflowActions ?? [];
   const humanWorkflowAction = workflowActions.find((action) => action.kind === 'human_input');
+  const canFollowUpAgentHubReply = Boolean(onReply) && hasAgentHubExecutionSourceRef(message);
   const hasThread = typeof threadFollowerCount === 'number';
   const hasSecondaryActions =
     Boolean(onCopyLink) ||
@@ -1015,6 +1021,18 @@ export function ChannelMessageBubble({
           />
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
+        )}
+        {canFollowUpAgentHubReply && (
+          <div className="message-agenthub-followup-cta" role="group" aria-label="AgentHub 回复追问">
+            <button
+              className="message-workflow-action message-workflow-action-secondary"
+              onClick={() => handleSlackToolbarAction('已打开追问输入', onReply)}
+              title="在此 AgentHub 回复下追问"
+              type="button"
+            >
+              追问 Agent
+            </button>
+          </div>
         )}
         {blockLinkPreviews.length > 0 && (
           <div className="message-artifact-previews" role="list" aria-label="消息中的文档块链接">

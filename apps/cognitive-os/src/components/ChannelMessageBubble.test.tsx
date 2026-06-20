@@ -147,6 +147,42 @@ describe('ChannelMessageBubble', () => {
     expect(screen.getByText('resource-batch-agenthub-message-shortcut')).toBeTruthy();
   });
 
+  it('renders a compact follow-up CTA on AgentHub reply cards', async () => {
+    const message: ChannelMessage = {
+      id: 'message-agenthub-reply',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+      createdAt: '2026-06-20T09:00:00.000Z',
+      kind: 'ai_insight',
+      replyToMessageId: 'message-sales-1',
+      sourceRefs: ['agenthub:event:evt-agenthub-replied', 'agenthub:execution:exec-agenthub-reply'],
+    };
+    const onReply = vi.fn();
+
+    render(
+      <ChannelMessageBubble
+        message={message}
+        onOpenSummary={vi.fn()}
+        onReply={onReply}
+      />,
+    );
+
+    const article = screen.getByRole('article', {
+      name: '频道消息：预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+    });
+    const followUpButton = within(article).getByRole('button', { name: '追问 Agent' });
+    expect(followUpButton.getAttribute('title')).toBe('在此 AgentHub 回复下追问');
+
+    await userEvent.click(followUpButton);
+
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(within(article).getByText('已打开追问输入')).toBeTruthy();
+  });
+
   it('renders AI insight messages as AgentOutputCard with explicit evaluation and action callbacks', async () => {
     const message: ChannelMessage = {
       id: 'message-ai-roi-gap',
