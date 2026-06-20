@@ -51,9 +51,11 @@ export function AppChannelsRoute({
     channelIdeaCandidateFeedbackCounts,
     knowledgeCandidates,
     managedAgents,
+    pendingChannelCanvasFocusBlockId,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusListId,
     pendingChannelListFocusItemId,
+    setPendingChannelCanvasFocusBlockId,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
     setPendingChannelListFocusItemId,
@@ -494,10 +496,14 @@ export function AppChannelsRoute({
       onUpdateListItem={handleUpdateChannelListItem}
       onUpdateMemberRole={handleUpdateChannelMemberRole}
       pendingCanvasFocusCanvasId={pendingChannelCanvasFocusCanvasId}
+      pendingCanvasFocusBlockId={pendingChannelCanvasFocusBlockId}
       pendingListFocusListId={pendingChannelListFocusListId}
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
       workflowTemplates={workflowTemplateRegistry}
+      onCanvasBlockFocusSettled={(blockId) => {
+        setPendingChannelCanvasFocusBlockId((current) => (current === blockId ? undefined : current));
+      }}
       onCanvasFocusSettled={(canvasId) => {
         setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
       }}

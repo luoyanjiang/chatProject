@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -56,7 +56,10 @@ import type {
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
-import { buildChannelArtifactPageUrl } from './channelArtifactPageModel';
+import {
+  buildChannelArtifactPageUrl,
+  parseChannelArtifactPageHash,
+} from './channelArtifactPageModel';
 import {
   getChannelCanvasDirectoryEntries,
   getChannelCanvasDirectoryPath,
@@ -81,8 +84,23 @@ import type {
 
 type CanvasSidePanelMode = 'discussion' | 'comments' | 'evidence' | 'sharing';
 
+const getInitialCanvasFocusStatus = (focusBlockId?: string) => {
+  if (focusBlockId) {
+    return '已定位文档块';
+  }
+  if (typeof window === 'undefined') {
+    return '';
+  }
+  const artifactHashRequest = parseChannelArtifactPageHash(window.location.hash);
+  if (artifactHashRequest?.kind === 'canvas' && artifactHashRequest.blockId) {
+    return '已定位文档块';
+  }
+  return window.location.hash.startsWith('#channel-canvas-block=') ? '已定位文档块' : '';
+};
+
 export function ChannelCanvasSurface({
   documentAgentApi,
+  focusBlockId,
   focusCanvasId,
   managedAgents,
   workspace,
@@ -94,6 +112,7 @@ export function ChannelCanvasSurface({
   onCopyCanvas,
   onDeleteCanvas,
   onDeleteBlock,
+  onFocusBlockSettled,
   onFocusCanvasSettled,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
@@ -105,6 +124,7 @@ export function ChannelCanvasSurface({
   onUpdateListItem,
 }: {
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  focusBlockId?: string;
   focusCanvasId?: string;
   managedAgents: ManagedAgentDefinition[];
   workspace: ChannelWorkspace;
@@ -116,6 +136,7 @@ export function ChannelCanvasSurface({
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
@@ -140,9 +161,10 @@ export function ChannelCanvasSurface({
   const [isCanvasOutlineOpen, setIsCanvasOutlineOpen] = useState(false);
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode | null>(null);
-  const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
+  const [slackCanvasStatus, setSlackCanvasStatus] = useState(() => getInitialCanvasFocusStatus(focusBlockId));
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
   const [isDirectoryManagerOpen, setIsDirectoryManagerOpen] = useState(false);
+  const lastFocusedBlockIdRef = useRef<string | undefined>(undefined);
   const [openCanvasIds, setOpenCanvasIds] = useState<string[]>(
     focusCanvasId ? [focusCanvasId] : workspace.canvases[0] ? [workspace.canvases[0].id] : [],
   );
@@ -292,31 +314,99 @@ export function ChannelCanvasSurface({
     }
     return createdComment;
   };
+  const focusCanvasBlock = useCallback(
+    (blockId: string) => {
+      selectSingleBlock(blockId);
+      setIsCanvasOutlineOpen(false);
+      setSlackCanvasStatus('已定位文档块');
+
+      if (typeof window === 'undefined') {
+        return;
+      }
+
+      window.requestAnimationFrame(() => {
+        const targetBlockElement = Array.from(document.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).find(
+          (element) => element.dataset.canvasBlockId === blockId,
+        );
+        targetBlockElement?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        targetBlockElement?.focus?.({ preventScroll: true });
+      });
+    },
+    [selectSingleBlock],
+  );
   const handleCopyBlockLink = (block: ChannelCanvasBlock) => {
-    const blockLink =
-      typeof window === 'undefined'
-        ? `#channel-canvas-block=${block.id}`
-        : `${window.location.origin}${window.location.pathname}${window.location.search}#channel-canvas-block=${block.id}`;
+    const blockLink = buildChannelArtifactPageUrl({
+      artifactId: block.canvasId,
+      blockId: block.id,
+      channelId: workspace.channel.id,
+      kind: 'canvas',
+    });
     void navigator.clipboard?.writeText(blockLink).catch(() => undefined);
     setSlackCanvasStatus('已复制块链接');
   };
   const handleSelectCanvasOutlineBlock = (blockId: string) => {
-    selectSingleBlock(blockId);
-    setIsCanvasOutlineOpen(false);
-    setSlackCanvasStatus('已定位文档块');
-
-    if (typeof window === 'undefined') {
-      return;
+    focusCanvasBlock(blockId);
+  };
+  const legacyHashPrefix = '#channel-canvas-block=';
+  const legacyFocusBlockId =
+    typeof window !== 'undefined' && window.location.hash.startsWith(legacyHashPrefix)
+      ? decodeURIComponent(window.location.hash.slice(legacyHashPrefix.length))
+      : undefined;
+  const artifactHashRequest =
+    typeof window !== 'undefined' ? parseChannelArtifactPageHash(window.location.hash) : undefined;
+  const artifactHashBlockId =
+    artifactHashRequest?.kind === 'canvas' && artifactHashRequest.artifactId === activeCanvas?.id
+      ? artifactHashRequest.blockId
+      : undefined;
+  const requestedFocusBlockId = focusBlockId ?? artifactHashBlockId ?? legacyFocusBlockId;
+  const visibleSelectedBlockIds = useMemo(() => {
+    if (!requestedFocusBlockId || !activeCanvasBlocks.some((block) => block.id === requestedFocusBlockId)) {
+      return selectedBlockIds;
     }
 
-    window.requestAnimationFrame(() => {
-      const targetBlockElement = Array.from(document.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).find(
-        (element) => element.dataset.canvasBlockId === blockId,
-      );
-      targetBlockElement?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-      targetBlockElement?.focus?.({ preventScroll: true });
+    return Array.from(new Set([...selectedBlockIds, requestedFocusBlockId]));
+  }, [activeCanvasBlocks, requestedFocusBlockId, selectedBlockIds]);
+
+  useEffect(() => {
+    const targetBlockId = requestedFocusBlockId;
+    if (!targetBlockId) {
+      lastFocusedBlockIdRef.current = undefined;
+      return undefined;
+    }
+    if (!activeCanvasBlocks.some((block) => block.id === targetBlockId)) {
+      return undefined;
+    }
+    if (lastFocusedBlockIdRef.current === targetBlockId) {
+      return undefined;
+    }
+
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      if (lastFocusedBlockIdRef.current === targetBlockId) {
+        return;
+      }
+
+      lastFocusedBlockIdRef.current = targetBlockId;
+      focusCanvasBlock(targetBlockId);
+      onFocusBlockSettled?.(targetBlockId);
+
+      if (legacyFocusBlockId || artifactHashBlockId) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
     });
-  };
+
+    return () => window.clearTimeout(focusTimer);
+  }, [
+    activeCanvasBlocks,
+    artifactHashBlockId,
+    focusCanvasBlock,
+    legacyFocusBlockId,
+    onFocusBlockSettled,
+    requestedFocusBlockId,
+  ]);
   const {
     deleteBlockCandidate,
     handleBlockShortcutKeyDown,
@@ -960,7 +1050,7 @@ export function ChannelCanvasSurface({
                 listItems={workspace.listItems}
                 lists={workspace.lists}
                 selectedBlockId={selectedBlockId}
-                selectedBlockIds={selectedBlockIds}
+                selectedBlockIds={visibleSelectedBlockIds}
                 showRefs={false}
                 slashCommandOptions={visibleInlineSlashCommandOptions}
                 variant="document"
@@ -1202,7 +1292,7 @@ export function ChannelCanvasSurface({
               listItems={workspace.listItems}
               lists={workspace.lists}
               selectedBlockId={selectedBlockId}
-              selectedBlockIds={selectedBlockIds}
+              selectedBlockIds={visibleSelectedBlockIds}
               showRefs={false}
               slashCommandOptions={visibleInlineSlashCommandOptions}
               variant="maximized"

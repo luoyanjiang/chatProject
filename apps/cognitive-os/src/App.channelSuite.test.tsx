@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import { buildChannelArtifactPageHash } from './components/channelArtifactPageModel';
 import { getChannelDefaultCanvasSourceRef } from './domain/channelDefaultCanvas';
 import type {
   AuditEvent,
@@ -3577,6 +3578,60 @@ describe('App channel collaboration suite', () => {
 
     expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(1);
     expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：实验闭环' })).toHaveLength(1);
+  });
+
+  it('copies and opens deep links to channel document blocks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-sales');
+    const targetBlock = snapshot.channelCanvasBlocks.find(
+      (block) => block.canvasId === targetCanvas?.id && block.title === '验证假设',
+    );
+    if (!targetCanvas || !targetBlock) {
+      throw new Error('Expected a sales channel canvas block fixture.');
+    }
+    const expectedHash = buildChannelArtifactPageHash({
+      artifactId: targetCanvas.id,
+      blockId: targetBlock.id,
+      channelId: 'channel-sales',
+      kind: 'canvas',
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    await renderChannelSuiteApp();
+    await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const targetBlockGroup = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(targetBlockGroup);
+    const blockToolbar = within(targetBlockGroup).getByRole('toolbar', { name: '验证假设 块操作' });
+    await userEvent.click(within(blockToolbar).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    const blockMenu = within(targetBlockGroup).getByRole('menu', { name: '验证假设 块更多操作' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '复制块链接' }));
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(expectedHash));
+
+    cleanup();
+    window.history.replaceState(null, '', expectedHash);
+    await renderChannelSuiteShell({
+      uiState: {
+        activeChannelTab: 'discussion',
+        activeView: 'channels',
+        selectedChannelId: 'channel-ops',
+      },
+    });
+    const restoredCanvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    await waitFor(() =>
+      expect(
+        within(restoredCanvasRegion)
+          .getByRole('group', { name: '文档块：验证假设' })
+          .classList.contains('selected'),
+      ).toBe(true),
+    );
+    expect(await within(restoredCanvasRegion).findByText('已定位文档块')).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe(''));
   });
 
   it('selects document blocks by dragging across the document block area', async () => {

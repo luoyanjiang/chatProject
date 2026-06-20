@@ -486,11 +486,13 @@ export function ChannelsView({
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
+  pendingCanvasFocusBlockId,
   pendingCanvasFocusCanvasId,
   pendingListFocusListId,
   pendingListFocusItemId,
   pendingThreadRootMessageId,
   onCanvasFocusSettled,
+  onCanvasBlockFocusSettled,
   onListFocusListSettled,
   onListFocusSettled,
   onThreadFocusSettled,
@@ -621,11 +623,13 @@ export function ChannelsView({
     role: string,
     aiMode?: Channel['aiMode'],
   ) => string | undefined | Promise<string | undefined>;
+  pendingCanvasFocusBlockId?: string;
   pendingCanvasFocusCanvasId?: string;
   pendingListFocusListId?: string;
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   workflowTemplates: WorkflowTemplateDefinition[];
+  onCanvasBlockFocusSettled?: (blockId: string) => void;
   onCanvasFocusSettled?: (canvasId: string) => void;
   onListFocusListSettled?: (listId: string) => void;
   onListFocusSettled?: (itemId: string) => void;
@@ -2538,6 +2542,7 @@ export function ChannelsView({
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}
+            focusBlockId={pendingCanvasFocusBlockId}
             focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
             workspace={workspace}
@@ -2549,6 +2554,7 @@ export function ChannelsView({
             onCopyCanvas={onCopyCanvas}
             onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
+            onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
             onRecordCanvasRecent={onRecordCanvasRecent}
             onToggleCanvasDefault={onToggleCanvasDefault}
