@@ -15,6 +15,10 @@ import type {
   BackendResourceMutationApi,
 } from '../domain/backendResourceMutations';
 import {
+  applyChannelDefaultCanvasSelection,
+  isChannelDefaultCanvas,
+} from '../domain/channelDefaultCanvas';
+import {
   buildChannelPinnedItem,
   upsertChannelPinnedItem,
 } from '../domain/channelPins';
@@ -406,6 +410,52 @@ export function createChannelArtifactActions({
     return 'pinned';
   };
 
+  const handleToggleChannelCanvasDefault = (canvasId: string) => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!canvas || !actor) {
+      return undefined;
+    }
+
+    const nextDefaultCanvasId = isChannelDefaultCanvas(canvas) ? undefined : canvas.id;
+    const nextCanvases = applyChannelDefaultCanvasSelection({
+      canvasId: nextDefaultCanvasId,
+      canvases: channelWorkspace.canvases,
+      channelId: canvas.channelId,
+    });
+    const previousCanvasById = new Map(channelWorkspace.canvases.map((candidate) => [candidate.id, candidate]));
+    const now = new Date().toISOString();
+    const changedCanvases = nextCanvases
+      .filter((nextCanvas) => {
+        const previousCanvas = previousCanvasById.get(nextCanvas.id);
+        return previousCanvas && previousCanvas.sourceRefs.join('\n') !== nextCanvas.sourceRefs.join('\n');
+      })
+      .map((nextCanvas) => ({
+        ...nextCanvas,
+        updatedAt: now,
+        updatedBy: actor.id,
+      }));
+    const changedCanvasById = new Map(changedCanvases.map((nextCanvas) => [nextCanvas.id, nextCanvas]));
+
+    setChannelCanvases((current) => current.map((candidate) => changedCanvasById.get(candidate.id) ?? candidate));
+    for (const changedCanvas of changedCanvases) {
+      persistBackendResourceMutation(
+        (api) => api.patchResource<ChannelCanvas>('channel_canvases', changedCanvas.id, {
+          sourceRefs: changedCanvas.sourceRefs,
+          updatedAt: changedCanvas.updatedAt,
+          updatedBy: changedCanvas.updatedBy,
+        }),
+        {
+          operation: 'channel_canvas.default_toggle',
+          resourceId: changedCanvas.id,
+          resourceTable: 'channel_canvases',
+        },
+      );
+    }
+
+    return nextDefaultCanvasId ? 'set' : 'unset';
+  };
+
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = resolveHumanActor();
@@ -542,6 +592,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasPin,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,

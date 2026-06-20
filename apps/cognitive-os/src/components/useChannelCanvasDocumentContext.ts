@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChannelCanvasBlock, ChannelWorkspace } from '../domain/types';
+import { resolveChannelDefaultCanvasId } from '../domain/channelDefaultCanvas';
 import { getVisibleChannelCanvasSourceRefs } from './channelCanvasDiscussionModel';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 
@@ -17,8 +18,9 @@ export function useChannelCanvasDocumentContext({
   const validFocusCanvasId = focusCanvasId && workspace.canvases.some((canvas) => canvas.id === focusCanvasId)
     ? focusCanvasId
     : undefined;
+  const defaultCanvasId = resolveChannelDefaultCanvasId(workspace.canvases);
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(
-    validFocusCanvasId ?? workspace.canvases[0]?.id,
+    validFocusCanvasId ?? defaultCanvasId ?? workspace.canvases[0]?.id,
   );
   const [appliedFocusCanvasId, setAppliedFocusCanvasId] = useState<string | undefined>();
   if (validFocusCanvasId && (appliedFocusCanvasId !== validFocusCanvasId || activeCanvasId !== validFocusCanvasId)) {

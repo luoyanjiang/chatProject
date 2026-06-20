@@ -11,10 +11,13 @@ import {
   Save,
   Share2,
   ShieldCheck,
+  Star,
+  StarOff,
   Trash2,
   X,
 } from 'lucide-react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
 import type {
   ChannelCanvasBlock,
   ChannelList,
@@ -86,6 +89,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas,
   onDeleteBlock,
   onFocusCanvasSettled,
+  onToggleCanvasDefault,
   onToggleCanvasPin,
   onUpdateBlock,
   onUpdateCanvas,
@@ -104,6 +108,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -177,6 +182,7 @@ export function ChannelCanvasSurface({
         (item) => item.channelId === activeCanvas.channelId && item.sourceRef === activeCanvasPinSourceRef,
       ),
   );
+  const isActiveCanvasDefault = Boolean(activeCanvas && isChannelDefaultCanvas(activeCanvas));
   const activeCanvasOutlineItems = useMemo(
     () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
     [activeCanvasBlocks],
@@ -582,6 +588,18 @@ export function ChannelCanvasSurface({
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
+  const handleSlackToggleCanvasDefault = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const result = onToggleCanvasDefault(activeCanvas.id);
+    setSlackCanvasStatus(
+      result === 'set' ? '已设为频道默认文档' : result === 'unset' ? '已取消默认文档' : '未能设置默认文档',
+    );
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+  };
   const handleToggleCanvasSidePanel = (mode: CanvasSidePanelMode) => {
     setCanvasSidePanelMode((current) => (current === mode ? null : mode));
     setIsSlackShareOpen(false);
@@ -782,6 +800,14 @@ export function ChannelCanvasSurface({
                                 <Pin size={14} aria-hidden="true" />
                               )}
                               {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
+                            </button>
+                            <button onClick={handleSlackToggleCanvasDefault} role="menuitem" type="button">
+                              {isActiveCanvasDefault ? (
+                                <StarOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Star size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
                             </button>
                             <button
                               onClick={() => {
