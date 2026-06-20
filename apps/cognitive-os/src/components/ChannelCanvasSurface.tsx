@@ -260,6 +260,7 @@ export function ChannelCanvasSurface({
     activeCanvas,
     onUpdateCanvas,
   });
+  const activeCanvasOpenCommentCount = activeCanvasComments.filter((comment) => comment.status !== 'resolved').length;
   const handleCreateEvidenceExcerptAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
     const sourceSummary = excerpt.sourceRefs.slice(0, 2).join('、') || '待补来源';
     const comment = handleAddCanvasComment({
@@ -1148,7 +1149,7 @@ export function ChannelCanvasSurface({
                       type="button"
                     >
                       评论
-                      <span>{activeCanvasComments.length}</span>
+                      <span>{activeCanvasOpenCommentCount}</span>
                     </button>
                     <button
                       aria-selected={canvasSidePanelMode === 'evidence'}
