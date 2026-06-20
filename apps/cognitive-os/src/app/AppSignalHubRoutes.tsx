@@ -54,6 +54,7 @@ export function AppSignalHubRoutes({
     agentRecommendationProposals,
     agentRuntimeRuns,
     auditEvents,
+    channelCanvases,
     channelMemberRows,
     channelRows,
     contextSignals,
@@ -64,10 +65,13 @@ export function AppSignalHubRoutes({
     riskFilter,
     savedSearchSubscriptions,
     selectedChannelId,
+    setActiveChannelTab,
     setSelectedChannelId,
     setAuditEvents,
     setChannelMessageRows,
     setHandledSignalHubInboxItemIds,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusListId,
     setRiskFilter,
     setSavedSearchSubscriptions,
     setSignalHubInboxFilter,
@@ -234,6 +238,13 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  const handleOpenDirectoryCanvas = (channelId: string, canvasId: string) => {
+    handleChannelSelect(channelId);
+    setActiveChannelTab('canvas');
+    setPendingChannelCanvasFocusCanvasId(canvasId);
+    setPendingChannelListFocusListId(undefined);
+  };
+
   return (
     <>
       {activeView === 'dms' && (
@@ -266,9 +277,11 @@ export function AppSignalHubRoutes({
       {activeView === 'directory' && (
         <SignalHubDirectoryView
           activeChannelId={selectedChannelId}
+          canvases={channelCanvases}
           channels={channelRows}
           members={channelMemberRows}
           onOpenChannel={handleChannelSelect}
+          onOpenCanvas={handleOpenDirectoryCanvas}
         />
       )}
       {activeView === 'inbox' && (

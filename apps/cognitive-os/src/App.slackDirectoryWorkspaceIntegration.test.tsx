@@ -41,11 +41,13 @@ describe('App Slack standalone Directory workspace integration', () => {
     expect(within(directoryWorkspace).getByRole('heading', { name: '目录' })).toBeTruthy();
     expect(within(directoryWorkspace).getByRole('region', { name: '人员目录' })).toBeTruthy();
     expect(within(directoryWorkspace).getByRole('region', { name: '频道目录' })).toBeTruthy();
+    expect(within(directoryWorkspace).getByRole('region', { name: '文档目录' })).toBeTruthy();
     expect(within(directoryWorkspace).getByRole('region', { name: '应用目录' })).toBeTruthy();
-    expect(within(directoryWorkspace).getByText('目录复用 SignalHub 的频道、成员、Agent 和治理状态，不新建人员或应用系统。')).toBeTruthy();
+    expect(within(directoryWorkspace).getByRole('button', { name: '文档' })).toBeTruthy();
+    expect(within(directoryWorkspace).getByText('目录复用 SignalHub 的频道、成员、文档、Agent 和治理状态，不新建人员或应用系统。')).toBeTruthy();
 
     fireEvent.change(within(directoryWorkspace).getByLabelText('搜索目录'), { target: { value: 'B2C' } });
-    expect(within(directoryWorkspace).getByRole('button', { name: /B2C/ })).toBeTruthy();
+    expect(within(directoryWorkspace).getByRole('button', { name: /查看 B2C 详情/ })).toBeTruthy();
 
     await userEvent.click(within(directoryWorkspace).getByRole('button', { name: '打开筛选器' }));
     expect(within(directoryWorkspace).getByRole('region', { name: '目录筛选器' })).toBeTruthy();
@@ -56,5 +58,35 @@ describe('App Slack standalone Directory workspace integration', () => {
 
     await userEvent.click(within(directoryWorkspace).getByRole('button', { name: /进入 B2C 频道/ }));
     expect(await screen.findByRole('heading', { name: 'B2C业务' })).toBeTruthy();
+  }, 10000);
+
+  it('opens a channel canvas document from the standalone Directory workspace', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-10T09:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '目录' }));
+    const directoryWorkspace = await screen.findByRole('region', { name: 'SignalHub 目录' });
+    await userEvent.click(within(directoryWorkspace).getByRole('button', { name: /查看文档：Idea 验证文档/ }));
+
+    const detailPanel = within(directoryWorkspace).getByRole('region', { name: '目录详情预览' });
+    expect(detailPanel.textContent).toContain('Idea 验证文档');
+    expect(detailPanel.textContent).toContain('B2C');
+
+    await userEvent.click(within(detailPanel).getByRole('button', { name: '打开文档：Idea 验证文档' }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证文档' })).toBeTruthy();
   }, 10000);
 });
