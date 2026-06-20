@@ -27,6 +27,11 @@ import {
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
 import type { ChannelMessageBlockLinkPreview } from './channelMessageArtifactPreviewModel';
+import {
+  ChannelMessageHumanInputActions,
+  type ChannelMessageHumanInputSubmission,
+  type ChannelMessageHumanInputSubmissionResult,
+} from './ChannelMessageHumanInputActions';
 import type { ChannelMember, ChannelMessage, ChannelWorkflowStepButton } from '../domain/types';
 
 const channelMessageReactionOptions = [
@@ -141,6 +146,7 @@ export function ChannelMessageBubble({
   onPin,
   onRecommendAgent,
   onReply,
+  onSubmitHumanInput,
   onSuggestAgentImprovement,
   onToggleLater,
   onToggleReaction,
@@ -177,6 +183,9 @@ export function ChannelMessageBubble({
   onPin?: () => void;
   onRecommendAgent?: (agentId: string) => void;
   onReply?: () => void;
+  onSubmitHumanInput?: (
+    submission: ChannelMessageHumanInputSubmission,
+  ) => Promise<ChannelMessageHumanInputSubmissionResult | void> | ChannelMessageHumanInputSubmissionResult | void;
   onSuggestAgentImprovement?: (payload: { outputId: string; summary: string }) => void;
   onToggleLater?: () => void;
   onToggleReaction?: (reactionKey: string) => void;
@@ -956,10 +965,22 @@ export function ChannelMessageBubble({
                 </span>
               </div>
             )}
+            {humanWorkflowAction && onSubmitHumanInput && (
+              <ChannelMessageHumanInputActions
+                action={humanWorkflowAction}
+                message={message}
+                onSubmitHumanInput={onSubmitHumanInput}
+                title={humanWorkflowAction.description ?? humanWorkflowAction.label}
+              />
+            )}
             <div className="message-workflow-action-list">
               {workflowActions.map((action) => {
                 const href = getWorkflowActionHref(action);
                 const title = action.description ?? (href ? `打开：${action.label}` : action.label);
+
+                if (action.kind === 'human_input' && onSubmitHumanInput) {
+                  return null;
+                }
 
                 if (href) {
                   return (

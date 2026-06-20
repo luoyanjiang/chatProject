@@ -58,6 +58,10 @@ import {
   type ChannelInviteRequest,
 } from './ChannelHeaderPanel';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
+import type {
+  ChannelMessageHumanInputSubmission,
+  ChannelMessageHumanInputSubmissionResult,
+} from './ChannelMessageHumanInputActions';
 import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { ChannelParticipantsCard } from './ChannelParticipantsCard';
 import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
@@ -480,6 +484,7 @@ export function ChannelsView({
   onReviewKnowledgePacket,
   onRecordIdeaCandidateFeedback,
   onSendMessage,
+  onSubmitAgentHubHumanInput,
   onSuggestAgentImprovement,
   onToggleMessageReaction,
   onUpdateCanvas,
@@ -608,6 +613,9 @@ export function ChannelsView({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
   ) => ChannelSmartLinkKey | undefined;
+  onSubmitAgentHubHumanInput?: (
+    submission: ChannelMessageHumanInputSubmission,
+  ) => Promise<ChannelMessageHumanInputSubmissionResult | void> | ChannelMessageHumanInputSubmissionResult | void;
   onSuggestAgentImprovement: (message: ChannelMessage, payload: { outputId: string; summary: string }) => void;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
@@ -2682,6 +2690,7 @@ export function ChannelsView({
                     onPin={() => handlePinMessage(message)}
                     onRecommendAgent={(agentId) => onRecommendAgent(message, agentId)}
                     onReply={() => setReplyToMessageId(message.id)}
+                    onSubmitHumanInput={onSubmitAgentHubHumanInput}
                     onSuggestAgentImprovement={(payload) => onSuggestAgentImprovement(message, payload)}
                     onToggleLater={() => onToggleMessageLater(message)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}

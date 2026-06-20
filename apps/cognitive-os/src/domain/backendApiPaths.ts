@@ -109,6 +109,11 @@ export const agentRecommendationPath = (baseUrl: string, workspaceId: string, ag
     agentId,
   )}/recommendations`;
 
+export const agentHubHumanInputPath = (baseUrl: string, workspaceId: string, executionId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agenthub/executions/${encodeURIComponent(executionId)}/human-input`;
+
 export const personalAgentDraftPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/personal-agent-drafts`;
 

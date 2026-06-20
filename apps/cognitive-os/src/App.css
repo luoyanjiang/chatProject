@@ -18118,6 +18118,17 @@
   gap: 6px;
 }
 
+.message-workflow-hitl-control {
+  display: grid;
+  gap: 7px;
+}
+
+.message-workflow-hitl-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .message-workflow-action {
   display: inline-flex;
   min-height: 26px;
@@ -18168,6 +18179,75 @@
   border-color: #4a154b;
   background: #4a154b;
   color: #fff;
+}
+
+.message-workflow-hitl-receipt {
+  display: inline-grid;
+  max-width: min(100%, 520px);
+  gap: 2px;
+  padding: 5px 8px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12px;
+}
+
+.message-workflow-hitl-receipt small {
+  overflow-wrap: anywhere;
+  color: #15803d;
+  font-size: 11px;
+}
+
+.message-hitl-dialog {
+  display: grid;
+  width: min(420px, 100%);
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #d9c6de;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+}
+
+.message-hitl-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.message-hitl-dialog p {
+  margin: 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.message-hitl-comment-field {
+  display: grid;
+  gap: 5px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.message-hitl-comment-field textarea {
+  min-height: 72px;
+  resize: vertical;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 8px;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 500;
+}
+
+.message-hitl-error {
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .message-rich-content {

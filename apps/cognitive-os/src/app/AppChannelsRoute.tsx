@@ -180,6 +180,22 @@ export function AppChannelsRoute({
     }));
     return undefined;
   };
+  const handleSubmitAgentHubHumanInput =
+    commandApi && workflowDraftActor && canUseBackendWrites
+      ? async (submission: { comment?: string; decision: 'approve' | 'reject'; executionId: string }) => {
+          const response = await commandApi.submitAgentHubHumanInput(submission.executionId, {
+            actorId: workflowDraftActor.id,
+            comment: submission.comment,
+            decision: submission.decision,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+
+          return {
+            receiptId: response.receipt?.id,
+            statusLabel: submission.decision === 'approve' ? '已提交批准' : '已提交拒绝',
+          };
+        }
+      : undefined;
   const handleSaveWorkflowDraft =
     workflowDraftActor
       ? async (draft: {
@@ -484,6 +500,7 @@ export function AppChannelsRoute({
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
       onSendMessage={handleChannelMessageSend}
+      onSubmitAgentHubHumanInput={handleSubmitAgentHubHumanInput}
       onSuggestAgentImprovement={handleSuggestChannelAgentImprovement}
       onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
       onToggleMessageReaction={handleToggleChannelMessageReaction}

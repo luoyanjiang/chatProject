@@ -1,6 +1,7 @@
 import { commandBody } from './backendApiCommandBody';
 import {
   agentFeedbackPath,
+  agentHubHumanInputPath,
   agentRecommendationPath,
   agentRuntimeRunPath,
   backendWorkerRunCyclePath,
@@ -52,6 +53,7 @@ import type {
   CognitiveOsBackendAgentRuntimeRunResponse,
   CognitiveOsBackendApiOptions,
   CognitiveOsBackendAgentFeedbackResponse,
+  CognitiveOsBackendAgentHubHumanInputResponse,
   CognitiveOsBackendAgentRecommendationResponse,
   CognitiveOsBackendChannelCanvasBlockResponse,
   CognitiveOsBackendChannelDiscussionResponse,
@@ -713,6 +715,21 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendGovernanceApprovalDecisionResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(governanceApprovalDecisionPath(options.baseUrl, workspaceId, outboxItemId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitAgentHubHumanInput: async (executionId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendAgentHubHumanInputResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(agentHubHumanInputPath(options.baseUrl, workspaceId, executionId), {
           method: 'POST',
           ...writeJson(input),
         }),
