@@ -112,7 +112,9 @@ export function useChannelCanvasDocumentComments({
     });
     if (comment) {
       setDocumentCommentDraft('');
+      return true;
     }
+    return false;
   };
 
   return {
