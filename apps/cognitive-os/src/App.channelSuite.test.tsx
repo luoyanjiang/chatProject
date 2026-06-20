@@ -2781,6 +2781,80 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('expands document block link previews inside channel thread replies', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-sales');
+    const targetBlock = snapshot.channelCanvasBlocks.find(
+      (block) => block.canvasId === targetCanvas?.id && block.title === '验证假设',
+    );
+    if (!targetCanvas || !targetBlock) {
+      throw new Error('Expected a sales channel canvas block fixture.');
+    }
+    const targetHash = buildChannelArtifactPageHash({
+      artifactId: targetCanvas.id,
+      blockId: targetBlock.id,
+      channelId: 'channel-sales',
+      kind: 'canvas',
+    });
+    const existingThread: ChannelThread = {
+      id: 'thread-sales-block-link-preview',
+      channelId: 'channel-sales',
+      followerIds: ['member-sales-owner'],
+      lastReplyAt: '2026-05-24T08:12:00.000Z',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      participantIds: ['member-sales-owner', 'member-cs'],
+      readReceiptsByUserId: {},
+      replyCount: 1,
+      rootMessageId: suiteMessage.id,
+      status: 'active',
+      title: '预算材料线程',
+      unreadByUserIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:12:00.000Z',
+    };
+    const threadReply: ChannelMessage = {
+      id: 'message-thread-block-link-preview',
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: `我把证据补到了这个文档块 ${targetHash}`,
+      createdAt: '2026-05-24T08:12:00.000Z',
+      kind: 'message',
+      replyToAuthorName: suiteMessage.authorName,
+      replyToContentPreview: suiteMessage.content,
+      replyToMessageId: suiteMessage.id,
+    };
+
+    await renderChannelSuiteApp({
+      channelMessages: [threadReply],
+      channelThreads: [existingThread],
+    });
+
+    const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '查看 1 条线程回复' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    const replyArticle = await within(threadDrawer).findByRole('article', {
+      name: /线程回复：我把证据补到了这个文档块/,
+    });
+    const previewList = within(replyArticle).getByRole('list', { name: '消息中的文档块链接' });
+    expect(within(previewList).getByText('验证假设')).toBeTruthy();
+
+    await userEvent.click(within(previewList).getByRole('button', { name: '打开文档块：验证假设' }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    await waitFor(() =>
+      expect(
+        within(canvasRegion)
+          .getByRole('group', { name: '文档块：验证假设' })
+          .classList.contains('selected'),
+      ).toBe(true),
+    );
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
   it('lets users compose rich text thread replies without exposing markup', async () => {
     const existingThread: ChannelThread = {
       id: `thread-${suiteMessage.id}`,
