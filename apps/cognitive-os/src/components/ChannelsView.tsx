@@ -88,6 +88,7 @@ import {
 } from '../domain/channelInsights';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
+import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import {
   channelRightPanelEntries,
@@ -431,6 +432,7 @@ export function ChannelsView({
   onCreateCanvasBlockFromThread,
   onCreateCanvas,
   onCreateCanvasBlock,
+  onCreateCanvasFromTemplate,
   onCreateDailyDiff,
   onCreateDiscussion,
   onCreateExperimentListItem,
@@ -539,6 +541,7 @@ export function ChannelsView({
   ) => void;
   onCreateCanvas: () => string | undefined;
   onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onCreateCanvasFromTemplate: (templateId: ChannelCanvasTemplateId) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
@@ -2540,6 +2543,7 @@ export function ChannelsView({
             workspace={workspace}
             onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
+            onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
             onCreateList={(options) => onCreateList(options)}
             onCreateListItem={(listId) => onCreateListItem(listId, { preserveActiveTab: true })}
             onCopyCanvas={onCopyCanvas}

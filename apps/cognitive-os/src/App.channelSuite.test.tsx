@@ -1638,6 +1638,26 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).queryByRole('heading', { name: 'Idea 验证文档' })).toBeNull();
   });
 
+  it('creates a channel document from the compact template center', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '模板' }));
+    const templateCenter = await within(canvasRegion).findByRole('dialog', { name: '文档模板中心' });
+    expect(within(templateCenter).getByText('模板只初始化当前频道文档，权限、导出和后续治理仍沿用频道 Canvas 设置。')).toBeTruthy();
+
+    await userEvent.click(within(templateCenter).getByRole('button', { name: '使用模板：机会 Brief' }));
+    expect(await within(canvasRegion).findByText('已从模板创建文档')).toBeTruthy();
+    expect(within(canvasRegion).getByRole('heading', { name: '机会 Brief' })).toBeTruthy();
+    expect(await within(canvasRegion).findByRole('group', { name: '文档块：机会摘要' })).toBeTruthy();
+    expect(await within(canvasRegion).findByRole('group', { name: '文档块：证据与缺口' })).toBeTruthy();
+    expect(await within(canvasRegion).findByRole('group', { name: '文档块：验证计划' })).toBeTruthy();
+    const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
+    expect(within(directory).getByLabelText('2 个频道文档')).toBeTruthy();
+  });
+
   it('organizes the current document into a nested directory from the document toolbar', async () => {
     await renderChannelSuiteApp();
 

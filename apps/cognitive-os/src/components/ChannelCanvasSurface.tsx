@@ -22,6 +22,7 @@ import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
+import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import type {
   ChannelCanvasBlock,
   ChannelList,
@@ -87,6 +88,7 @@ export function ChannelCanvasSurface({
   workspace,
   onCreateCanvas,
   onCreateBlock,
+  onCreateCanvasFromTemplate,
   onCreateList,
   onCreateListItem,
   onCopyCanvas,
@@ -108,6 +110,7 @@ export function ChannelCanvasSurface({
   workspace: ChannelWorkspace;
   onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onCreateCanvasFromTemplate: (templateId: ChannelCanvasTemplateId) => string | undefined;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
   onCopyCanvas: (canvasId: string) => string | undefined;
@@ -135,6 +138,7 @@ export function ChannelCanvasSurface({
   const [isSlackShareOpen, setIsSlackShareOpen] = useState(false);
   const [isSlackMoreOpen, setIsSlackMoreOpen] = useState(false);
   const [isCanvasOutlineOpen, setIsCanvasOutlineOpen] = useState(false);
+  const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode | null>(null);
   const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
@@ -493,6 +497,21 @@ export function ChannelCanvasSurface({
     setIsDirectoryOpen(true);
   };
 
+  const handleCreateDocumentFromTemplate = (templateId: ChannelCanvasTemplateId) => {
+    const canvasId = onCreateCanvasFromTemplate(templateId);
+    if (!canvasId) {
+      setSlackCanvasStatus('未能从模板创建文档');
+      return;
+    }
+
+    setActiveCanvasId(canvasId);
+    setOpenCanvasIds((current) => (current.includes(canvasId) ? current : [...current, canvasId]));
+    selectSingleBlock(undefined);
+    setIsTemplateMenuOpen(false);
+    setIsDirectoryOpen(true);
+    setSlackCanvasStatus('已从模板创建文档');
+  };
+
   const directoryEntries = useMemo(() => getChannelCanvasDirectoryEntries(workspace.canvases), [workspace.canvases]);
   const {
     activeAgentProfile,
@@ -688,8 +707,10 @@ export function ChannelCanvasSurface({
                 />
                 <ChannelCanvasDocumentToolbar
                   isDocumentMenuOpen={isDocumentMenuOpen}
+                  isTemplateMenuOpen={isTemplateMenuOpen}
                   onCopyDocument={handleCopyDocument}
                   onCreateDocument={handleCreateDocument}
+                  onCreateDocumentFromTemplate={handleCreateDocumentFromTemplate}
                   onExportDocument={handleExportDocument}
                   onMaximizeDocument={handleMaximizeDocument}
                   onOpenDirectoryManager={() => {
@@ -710,7 +731,19 @@ export function ChannelCanvasSurface({
                   onOpenVersionHistory={handleOpenVersionHistory}
                   onRequestDeleteDocument={handleRequestDeleteDocument}
                   onSaveCurrentVersion={handleSaveCurrentVersion}
-                  onToggleDocumentMenu={handleToggleDocumentMenu}
+                  onToggleDocumentMenu={() => {
+                    setIsTemplateMenuOpen(false);
+                    handleToggleDocumentMenu();
+                  }}
+                  onToggleTemplateMenu={() => {
+                    setIsTemplateMenuOpen((current) => !current);
+                    if (isDocumentMenuOpen) {
+                      handleToggleDocumentMenu();
+                    }
+                    setIsSlackShareOpen(false);
+                    setIsSlackMoreOpen(false);
+                    setIsCanvasOutlineOpen(false);
+                  }}
                 />
               </div>
 

@@ -90,6 +90,7 @@ export function AppChannelsRoute({
     handleCreateCanvasBlockFromThread,
     handleCreateChannelCanvas,
     handleCreateChannelCanvasBlock,
+    handleCreateChannelCanvasFromTemplate,
     handleCreateChannelDailyDiff,
     handleCreateChannelDiscussion,
     handleCreateChannelExternalSource,
@@ -428,6 +429,7 @@ export function AppChannelsRoute({
       workspace={channelWorkspace}
       onAddAiRole={handleAddChannelAiRole}
       onCreateCanvas={handleCreateChannelCanvas}
+      onCreateCanvasFromTemplate={handleCreateChannelCanvasFromTemplate}
       onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
       onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
       onCreateCanvasBlockFromThread={handleCreateCanvasBlockFromThread}
