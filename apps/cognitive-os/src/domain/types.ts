@@ -286,12 +286,20 @@ export interface ChannelList {
   updatedAt: string;
 }
 
+export interface ChannelListItemComment {
+  id: string;
+  authorLabel?: string;
+  createdAt: string;
+  text: string;
+}
+
 export interface ChannelListItem {
   id: string;
   listId: string;
   channelId: string;
   title: string;
   fieldValues: Record<string, string | number | boolean | null>;
+  comments?: ChannelListItemComment[];
   sourceRefs: string[];
   linkedSignalIds: string[];
   linkedIdeaIds: string[];

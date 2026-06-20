@@ -1,5 +1,5 @@
 import type { FormEvent, KeyboardEvent, RefObject } from 'react';
-import { ArrowUpDown, ChevronDown, Cog, MoreVertical, Plus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, Cog, MoreVertical, PanelRightOpen, Plus, X } from 'lucide-react';
 
 import type { ChannelList, ChannelListItem } from '../domain/types';
 import {
@@ -35,6 +35,7 @@ export function ChannelListTable({
   onChangeNewColumnLabel,
   onChangeNewColumnType,
   onNameInputKeyDown,
+  onOpenItemDetail,
   onOpenEditColumnDialog,
   onRequestDeleteColumn,
   onRequestDeleteItem,
@@ -63,6 +64,7 @@ export function ChannelListTable({
   onChangeNewColumnLabel: (label: string) => void;
   onChangeNewColumnType: (type: ChannelListFieldType) => void;
   onNameInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onOpenItemDetail: (item: ChannelListItem) => void;
   onOpenEditColumnDialog: (field: ChannelList['fields'][number]) => void;
   onRequestDeleteColumn: (field: ChannelList['fields'][number]) => void;
   onRequestDeleteItem: (item: ChannelListItem) => void;
@@ -215,15 +217,26 @@ export function ChannelListTable({
                       />
                     </td>
                     <td className="slack-list-name-cell">
-                      <input
-                        aria-label={`编辑名称：${itemLabel}`}
-                        className="slack-list-cell-input slack-list-name-input"
-                        onKeyDown={onNameInputKeyDown}
-                        onChange={(event) => onTitleChange(item, event.target.value)}
-                        placeholder="无标题项目"
-                        ref={item.id === targetFocusItemId ? pendingFocusInputRef : undefined}
-                        value={item.title}
-                      />
+                      <div className="slack-list-name-control">
+                        <button
+                          aria-label={`打开项目详情：${itemLabel}`}
+                          className="slack-list-item-detail-button"
+                          onClick={() => onOpenItemDetail(item)}
+                          title="打开项目详情"
+                          type="button"
+                        >
+                          <PanelRightOpen aria-hidden="true" size={14} />
+                        </button>
+                        <input
+                          aria-label={`编辑名称：${itemLabel}`}
+                          className="slack-list-cell-input slack-list-name-input"
+                          onKeyDown={onNameInputKeyDown}
+                          onChange={(event) => onTitleChange(item, event.target.value)}
+                          placeholder="无标题项目"
+                          ref={item.id === targetFocusItemId ? pendingFocusInputRef : undefined}
+                          value={item.title}
+                        />
+                      </div>
                     </td>
                     {editableFields.map((field) => {
                       const value = formatChannelListEditableValue(item.fieldValues[field.id]);

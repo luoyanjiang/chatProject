@@ -143,7 +143,7 @@ git commit -m "feat: show open document comment count"
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: existing or new `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Cover these behaviors:
 
@@ -163,7 +163,7 @@ it('adds a List item comment without replacing field editing', async () => {
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -173,7 +173,7 @@ npm test -- --run src/components/ChannelListTable.test.tsx
 
 Expected: FAIL because there is no item detail drawer/comment composer.
 
-- [ ] **Step 3: Implement minimal domain shape**
+- [x] **Step 3: Implement minimal domain shape**
 
 Add optional comments to the List item type:
 
@@ -186,11 +186,11 @@ comments?: Array<{
 }>;
 ```
 
-- [ ] **Step 4: Implement detail drawer**
+- [x] **Step 4: Implement detail drawer**
 
 Open the drawer from the item title, show title, source refs, fields, comments, and a compact composer. Keep the drawer as a side panel or modal, not an inline expansion that makes the table jump.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -521,6 +521,7 @@ After merging back to `main`, run the same commands again and push only after `m
 
 ## Current Status
 
-- B1 has partial implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
-- The next unfinished implementation targets are B2 List item detail/comments, B3 search answer trust trace, and B4 unified activity routing.
+- B1 has implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
+- B2 detail drawer/comments implementation exists: List items can open a compact detail panel with fields, source refs, comments, and a comment composer while keeping table editing available.
+- The next unfinished implementation targets are B2 saved List views, B3 search answer trust trace, and B4 unified activity routing.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

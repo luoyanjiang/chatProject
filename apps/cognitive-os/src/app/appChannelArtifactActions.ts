@@ -157,6 +157,7 @@ export function createChannelArtifactActions({
     const now = new Date().toISOString();
     const currentItem = channelListItems.find((item) => item.id === itemId);
     const persistedPatch: Partial<ChannelListItem> = {
+      ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
       ...('status' in patch && patch.status ? { status: patch.status } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
@@ -171,6 +172,7 @@ export function createChannelArtifactActions({
 
         return {
           ...item,
+          ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,

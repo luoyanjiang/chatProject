@@ -30,6 +30,7 @@ import { ChannelListDirectory } from './ChannelListDirectory';
 import { ChannelListDirectoryManagerDialog } from './ChannelListDirectoryManagerDialog';
 import { ChannelListDialogs } from './ChannelListDialogs';
 import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
+import { ChannelListItemDetailPanel } from './ChannelListItemDetailPanel';
 import { ChannelListTable } from './ChannelListTable';
 import { ChannelListVersionHistoryDialog } from './ChannelListVersionHistoryDialog';
 import { buildChannelArtifactPageUrl } from './channelArtifactPageModel';
@@ -83,7 +84,7 @@ export function ChannelListsSurface({
   onFocusListSettled?: (listId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
   onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => void;
-  onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
+  onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'comments' | 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
 }) {
   const workspaceMembers = useMemo(() => {
     const members = [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants];
@@ -127,6 +128,7 @@ export function ChannelListsSurface({
   const [listSidePanelMode, setListSidePanelMode] = useState<ListSidePanelMode | null>(null);
   const [isListVersionHistoryOpen, setIsListVersionHistoryOpen] = useState(false);
   const [selectedListVersionId, setSelectedListVersionId] = useState<string | undefined>();
+  const [selectedDetailItemId, setSelectedDetailItemId] = useState<string | undefined>();
   const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
   const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
   const lastFocusedItemIdRef = useRef<string | undefined>(undefined);
@@ -147,6 +149,7 @@ export function ChannelListsSurface({
   }
   const listItemCountsById = new Map(Array.from(itemsByListId, ([listId, items]) => [listId, items.length]));
   const activeListItems = activeList ? [...(itemsByListId.get(activeList.id) ?? [])].sort((left, right) => left.order - right.order) : [];
+  const selectedDetailItem = activeListItems.find((item) => item.id === selectedDetailItemId);
   const activeListRows = activeListItems.map((item) => ({
     item,
     list: activeList,
@@ -237,7 +240,7 @@ export function ChannelListsSurface({
   const activeListPathSegments = activeList ? [...getChannelListDirectoryPath(activeList), activeListTitle] : [];
   const listDirectoryEntries = useMemo(() => getChannelListDirectoryEntries(workspace.lists), [workspace.lists]);
   const isSlackListConfigOpen = listSidePanelMode === 'config';
-  const isSlackListSidePanelOpen = listSidePanelMode !== null;
+  const isSlackListSidePanelOpen = listSidePanelMode !== null || Boolean(selectedDetailItem);
   const targetFocusItemId = focusItemId && focusItemId !== pendingFocusItemId
     ? focusItemId
     : (pendingFocusItemId ?? focusItemId);
@@ -372,6 +375,37 @@ export function ChannelListsSurface({
     });
   };
 
+  const handleOpenItemDetail = (item: ChannelListItem) => {
+    closeOpenListMenus();
+    setIsColumnFormOpen(false);
+    setDeleteColumnCandidate(undefined);
+    setDeleteItemCandidate(undefined);
+    setListSidePanelMode(null);
+    setSelectedDetailItemId(item.id);
+  };
+
+  const handleAddItemComment = (itemId: string, text: string) => {
+    const trimmedText = text.trim();
+    const item = activeListItems.find((candidate) => candidate.id === itemId);
+    if (!item || !trimmedText) {
+      return false;
+    }
+
+    const authorLabel = workspaceActorId ? workspaceMemberNameById.get(workspaceActorId) ?? workspaceActorId : undefined;
+    onUpdateItem(itemId, {
+      comments: [
+        ...(item.comments ?? []),
+        {
+          authorLabel,
+          createdAt: new Date().toISOString(),
+          id: `list-item-comment-${itemId}-${Date.now()}`,
+          text: trimmedText,
+        },
+      ],
+    });
+    return true;
+  };
+
   const handleAddItem = () => {
     if (!activeList) {
       return;
@@ -411,6 +445,7 @@ export function ChannelListsSurface({
     setListViewFilter('all');
     setIsColumnFormOpen(false);
     setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
     closeOpenListMenus();
     resetEditColumnState();
   };
@@ -434,6 +469,7 @@ export function ChannelListsSurface({
     setIsListViewMenuOpen(false);
     setListViewFilter('all');
     setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
   };
   const handleCloseList = (listId: string) => {
     setOpenListIds((current) => {
@@ -479,12 +515,14 @@ export function ChannelListsSurface({
     closeOpenListMenus();
     setIsColumnFormOpen(false);
     setIsListMoreOpen(false);
+    setSelectedDetailItemId(undefined);
     setListSidePanelMode((current) => (current === 'config' ? null : 'config'));
   };
   const handleToggleSlackListSharing = () => {
     closeOpenListMenus();
     setIsColumnFormOpen(false);
     setIsListMoreOpen(false);
+    setSelectedDetailItemId(undefined);
     setListSidePanelMode((current) => (current === 'sharing' ? null : 'sharing'));
   };
   const handleOpenListVersionHistory = () => {
@@ -715,6 +753,9 @@ export function ChannelListsSurface({
     onDeleteItem(itemId);
     setActiveRowMenuItemId(null);
     setDeleteItemCandidate(undefined);
+    if (selectedDetailItemId === itemId) {
+      setSelectedDetailItemId(undefined);
+    }
   };
 
   const handleReorderOpenLists = (sourceListId: string, targetListId: string) => {
@@ -1001,6 +1042,7 @@ export function ChannelListsSurface({
                   onChangeNewColumnLabel={handleNewColumnLabelChange}
                   onChangeNewColumnType={setNewColumnType}
                   onNameInputKeyDown={handleNameInputKeyDown}
+                  onOpenItemDetail={handleOpenItemDetail}
                   onOpenEditColumnDialog={openEditColumnDialog}
                   onRequestDeleteColumn={handleRequestDeleteColumn}
                   onRequestDeleteItem={handleRequestDeleteItem}
@@ -1011,7 +1053,16 @@ export function ChannelListsSurface({
                   onToggleRowMenu={handleToggleRowMenu}
                   onUpdateItem={onUpdateItem}
                 />
-                    {listSidePanelMode ? (
+                    {selectedDetailItem && activeList ? (
+                      <ChannelListItemDetailPanel
+                        item={selectedDetailItem}
+                        list={activeList}
+                        onAddComment={handleAddItemComment}
+                        onClose={() => setSelectedDetailItemId(undefined)}
+                        onTitleChange={handleTitleChange}
+                        onUpdateItem={onUpdateItem}
+                      />
+                    ) : listSidePanelMode ? (
                       <aside
                         className="slack-list-config-panel floating"
                         aria-label={listSidePanelMode === 'config' ? 'Slack 式 List 配置' : 'Slack 式 List 共享'}
