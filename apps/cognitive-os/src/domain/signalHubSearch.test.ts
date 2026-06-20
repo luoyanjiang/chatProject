@@ -690,4 +690,35 @@ describe('SignalHub global search', () => {
       visiblePermissionScope: ['channel:channel-sales'],
     });
   });
+
+  it('summarizes cited, omitted, and missing search evidence in the answer trace', () => {
+    const results: SignalHubSearchRecord[] = Array.from({ length: 6 }, (_, index) => ({
+      id: `search-trust-${index + 1}`,
+      channelId: index === 0 ? undefined : 'channel-sales',
+      channelName: index === 0 ? undefined : 'B2C',
+      kind: index % 2 === 0 ? 'message' : 'document',
+      permissionScope: index === 0 ? undefined : ['channel:channel-sales'],
+      score: 9 - index,
+      searchableText: 'roi trust trace',
+      sourceRef: `trust:${index + 1}`,
+      sourceRefs: index === 0 ? undefined : [`trust:${index + 1}`, 'channel:channel-sales'],
+      summary: `ROI trust candidate ${index + 1}.`,
+      title: `ROI trust source ${index + 1}`,
+    }));
+
+    const answer = buildSignalHubSearchAnswer({
+      query: 'ROI trust',
+      results,
+    });
+
+    expect(answer.trace).toMatchObject({
+      missingSourceReasons: [
+        '1 条引用缺少权限范围',
+        '1 条引用缺少补充 sourceRefs',
+        '1 条可见候选未进入前 5 引用',
+      ],
+      omittedVisibleCandidateCount: 1,
+      permissionScopeSummary: 'channel:channel-sales',
+    });
+  });
 });

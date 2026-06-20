@@ -271,7 +271,7 @@ git commit -m "feat: add saved list views"
 - Modify: `apps/cognitive-os/src/domain/signalHubSearch.test.ts`
 - Modify: `apps/cognitive-os/src/components/SignalHubSearchView.tsx`
 
-- [ ] **Step 1: Write failing domain tests**
+- [x] **Step 1: Write failing domain tests**
 
 ```ts
 it('summarizes cited, omitted, and missing search evidence in the answer trace', () => {
@@ -281,7 +281,7 @@ it('summarizes cited, omitted, and missing search evidence in the answer trace',
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -289,15 +289,15 @@ Run:
 npm test -- --run src/domain/signalHubSearch.test.ts
 ```
 
-- [ ] **Step 3: Extend trace model**
+- [x] **Step 3: Extend trace model**
 
 Add fields for `omittedVisibleCandidateCount`, `missingSourceReasons`, `permissionScopeSummary`, and `citationQuality`.
 
-- [ ] **Step 4: Render compact trace disclosure**
+- [x] **Step 4: Render compact trace disclosure**
 
 Render summary by default and full trace inside a collapsible panel. Keep actions as semantic buttons: insert into document, create List item, create opportunity draft.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -524,5 +524,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B1 has implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
 - B2 detail drawer/comments implementation exists: List items can open a compact detail panel with fields, source refs, comments, and a comment composer while keeping table editing available.
 - B2 saved List views implementation exists: Lists can store saved view metadata, switch compact view tabs, apply saved filters/sort, and keep field edits stable across view switches.
-- The next unfinished implementation targets are B3 search answer trust trace and B4 unified activity routing.
+- B3 search answer trust trace implementation exists: AI answers expose omitted visible candidates, permission scope summary, missing source reasons, citation quality, and audit metadata in the trace panel.
+- The next unfinished implementation target is B4 unified activity routing.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

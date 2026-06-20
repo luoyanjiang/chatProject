@@ -3,7 +3,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SignalHubSearchPermissionTrace, SignalHubSearchRecord } from '../domain/signalHubSearch';
+import { buildSignalHubSearchAnswer, type SignalHubSearchPermissionTrace, type SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type { SignalHubSearchSubscription } from '../domain/signalHubSearchSubscriptions';
 import type { AuditEvent } from '../domain/types';
 import { SignalHubSearchView } from './SignalHubSearchView';
@@ -166,6 +166,48 @@ describe('SignalHubSearchView', () => {
       },
       targetType: 'SignalHubSearchAnswer',
     });
+  });
+
+  it('renders search answer trust gaps in the trace disclosure', async () => {
+    const index: SignalHubSearchRecord[] = Array.from({ length: 6 }, (_, index) => ({
+      channelId: index === 0 ? undefined : 'channel-sales',
+      channelName: index === 0 ? undefined : 'B2B Sales',
+      id: `trust-result-${index + 1}`,
+      kind: index % 2 === 0 ? 'message' : 'document',
+      permissionScope: index === 0 ? undefined : ['channel:channel-sales'],
+      searchableText: 'roi trust trace',
+      sourceRef: `trust:${index + 1}`,
+      sourceRefs: index === 0 ? undefined : [`trust:${index + 1}`, 'channel:channel-sales'],
+      summary: `ROI trust candidate ${index + 1}`,
+      title: `ROI trust source ${index + 1}`,
+      updatedAt: `2026-06-15T10:0${index}:00.000Z`,
+    }));
+
+    render(
+      <SignalHubSearchView
+        initialQuery="ROI trust"
+        index={index}
+        onBuildSearchAnswer={({ query }) => ({
+          answer: buildSignalHubSearchAnswer({
+            query,
+            results: index,
+          }),
+        })}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '生成带引用回答' }));
+    const answer = screen.getByRole('region', { name: 'AI 带引用回答' });
+    await userEvent.click(within(answer).getByRole('button', { name: '查看回答 Trace' }));
+
+    const trace = within(screen.getByRole('complementary', { name: '搜索详情' })).getByRole('region', {
+      name: '回答生成 Trace',
+    });
+    expect(within(trace).getByText('可见未引用 1')).toBeTruthy();
+    expect(within(trace).getByText('权限范围 channel:channel-sales')).toBeTruthy();
+    expect(within(trace).getByText('1 条引用缺少权限范围')).toBeTruthy();
+    expect(within(trace).getByText('1 条引用缺少补充 sourceRefs')).toBeTruthy();
+    expect(within(trace).getByText('1 条可见候选未进入前 5 引用')).toBeTruthy();
   });
 
   it('saves the current query as a search subscription and surfaces new result alerts', async () => {
