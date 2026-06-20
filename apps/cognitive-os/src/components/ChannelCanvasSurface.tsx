@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  Bookmark,
+  BookmarkCheck,
   Download,
   History,
   Maximize2,
@@ -17,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
 import type {
   ChannelCanvasBlock,
@@ -90,6 +93,7 @@ export function ChannelCanvasSurface({
   onDeleteBlock,
   onFocusCanvasSettled,
   onToggleCanvasDefault,
+  onToggleCanvasFavorite,
   onToggleCanvasPin,
   onUpdateBlock,
   onUpdateCanvas,
@@ -109,6 +113,7 @@ export function ChannelCanvasSurface({
   onDeleteBlock: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
+  onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -183,6 +188,18 @@ export function ChannelCanvasSurface({
       ),
   );
   const isActiveCanvasDefault = Boolean(activeCanvas && isChannelDefaultCanvas(activeCanvas));
+  const isActiveCanvasFavorited = Boolean(
+    activeCanvas && isChannelCanvasFavoritedBy(activeCanvas, workspaceActorId),
+  );
+  const favoriteCanvasIds = useMemo(
+    () =>
+      workspaceActorId
+        ? workspace.canvases
+            .filter((canvas) => isChannelCanvasFavoritedBy(canvas, workspaceActorId))
+            .map((canvas) => canvas.id)
+        : [],
+    [workspace.canvases, workspaceActorId],
+  );
   const activeCanvasOutlineItems = useMemo(
     () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
     [activeCanvasBlocks],
@@ -600,6 +617,18 @@ export function ChannelCanvasSurface({
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
+  const handleSlackToggleCanvasFavorite = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const result = onToggleCanvasFavorite(activeCanvas.id);
+    setSlackCanvasStatus(
+      result === 'added' ? '已收藏文档' : result === 'removed' ? '已取消收藏文档' : '未能收藏文档',
+    );
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+  };
   const handleToggleCanvasSidePanel = (mode: CanvasSidePanelMode) => {
     setCanvasSidePanelMode((current) => (current === mode ? null : mode));
     setIsSlackShareOpen(false);
@@ -620,6 +649,7 @@ export function ChannelCanvasSurface({
                 activeCanvasId={activeCanvas?.id}
                 blocksByCanvasId={blocksByCanvasId}
                 canvases={workspace.canvases}
+                favoriteCanvasIds={favoriteCanvasIds}
                 onRenameCanvas={handleRenameCanvas}
                 onRenameDirectorySegment={handleRenameDirectorySegment}
                 onSelectCanvas={handleSelectCanvas}
@@ -808,6 +838,14 @@ export function ChannelCanvasSurface({
                                 <Star size={14} aria-hidden="true" />
                               )}
                               {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
+                            </button>
+                            <button onClick={handleSlackToggleCanvasFavorite} role="menuitem" type="button">
+                              {isActiveCanvasFavorited ? (
+                                <BookmarkCheck size={14} aria-hidden="true" />
+                              ) : (
+                                <Bookmark size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasFavorited ? '取消收藏' : '收藏文档'}
                             </button>
                             <button
                               onClick={() => {

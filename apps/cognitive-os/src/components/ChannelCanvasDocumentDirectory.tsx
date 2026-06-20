@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen, Search, X } from 'lucide-react';
+import { BookmarkCheck, ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen, Search, X } from 'lucide-react';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { buildChannelCanvasDirectoryTree, type ChannelCanvasDirectoryNode } from './channelCanvasDirectoryModel';
 import { searchChannelCanvasDocuments } from './channelCanvasDocumentSearchModel';
@@ -9,6 +9,7 @@ export function ChannelCanvasDocumentDirectory({
   activeCanvasId,
   blocksByCanvasId,
   canvases,
+  favoriteCanvasIds,
   onRenameCanvas,
   onRenameDirectorySegment,
   onSelectCanvas,
@@ -16,6 +17,7 @@ export function ChannelCanvasDocumentDirectory({
   activeCanvasId?: string;
   blocksByCanvasId: Map<string, ChannelCanvasBlock[]>;
   canvases: ChannelCanvas[];
+  favoriteCanvasIds?: string[];
   onRenameCanvas: (canvasId: string, title: string) => void;
   onRenameDirectorySegment: (path: string[], title: string) => void;
   onSelectCanvas: (canvasId?: string) => void;
@@ -26,6 +28,14 @@ export function ChannelCanvasDocumentDirectory({
   const [editingValue, setEditingValue] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const directoryTree = useMemo(() => buildChannelCanvasDirectoryTree(canvases), [canvases]);
+  const favoriteCanvasIdSet = useMemo(() => new Set(favoriteCanvasIds ?? []), [favoriteCanvasIds]);
+  const favoriteCanvases = useMemo(
+    () =>
+      canvases
+        .filter((canvas) => favoriteCanvasIdSet.has(canvas.id))
+        .sort((left, right) => formatChannelDocumentTitle(left.title).localeCompare(formatChannelDocumentTitle(right.title))),
+    [canvases, favoriteCanvasIdSet],
+  );
   const searchResults = useMemo(
     () => searchChannelCanvasDocuments({ blocksByCanvasId, canvases, query: searchQuery }),
     [blocksByCanvasId, canvases, searchQuery],
@@ -211,9 +221,29 @@ export function ChannelCanvasDocumentDirectory({
             )}
           </>
         ) : (
-          <ul className="slack-canvas-directory-tree">
-            {Array.from(directoryTree.children.values()).map((node) => renderFolder(node, 0))}
-          </ul>
+          <>
+            {favoriteCanvases.length > 0 ? (
+              <section className="slack-canvas-directory-group" aria-label="收藏文档">
+                <span>
+                  <BookmarkCheck size={13} aria-hidden="true" />
+                  收藏
+                </span>
+                {favoriteCanvases.map((canvas) => (
+                  <button
+                    className={canvas.id === activeCanvasId ? 'active' : undefined}
+                    key={canvas.id}
+                    onClick={() => onSelectCanvas(canvas.id)}
+                    type="button"
+                  >
+                    {formatChannelDocumentTitle(canvas.title)}
+                  </button>
+                ))}
+              </section>
+            ) : null}
+            <ul className="slack-canvas-directory-tree">
+              {Array.from(directoryTree.children.values()).map((node) => renderFolder(node, 0))}
+            </ul>
+          </>
         )}
       </div>
     </nav>

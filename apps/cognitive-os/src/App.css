@@ -10136,6 +10136,9 @@
 }
 
 .slack-canvas-directory-group > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 850;
@@ -23144,6 +23147,9 @@ button:focus-visible {
 }
 
 .slack-canvas-directory-scroll {
+  display: grid;
+  align-content: start;
+  gap: 10px;
   overflow: auto;
 }
 
