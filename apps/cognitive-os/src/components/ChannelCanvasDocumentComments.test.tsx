@@ -64,6 +64,12 @@ describe('ChannelCanvasDocumentComments', () => {
     expect(within(commentsPanel).getByRole('tab', { name: '全部 2' })).toBeTruthy();
     expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' })).toBeTruthy();
     expect(within(commentsPanel).getByRole('tab', { name: '已解决 1' })).toBeTruthy();
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).getByText('这里需要补一个客户证据')).toBeTruthy();
+    expect(within(commentsPanel).queryByText('这条 ROI 批注已处理')).toBeNull();
+
+    await userEvent.click(within(commentsPanel).getByRole('tab', { name: '全部 2' }));
+    expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
 
     await userEvent.click(within(commentsPanel).getByRole('tab', { name: '未解决 1' }));
     expect(within(commentsPanel).getByText('这里需要补一个客户证据')).toBeTruthy();
