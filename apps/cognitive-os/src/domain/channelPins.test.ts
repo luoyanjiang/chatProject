@@ -31,6 +31,25 @@ describe('channel pins', () => {
     }).id).toBe(pin.id);
   });
 
+  it('supports channel document pins as first-class pinned items', () => {
+    const pin = buildChannelPinnedItem({
+      channelId: 'channel-sales',
+      sourceRef: 'canvas:canvas-sales-validation',
+      label: 'Idea 验证文档',
+      kind: 'canvas',
+      pinnedBy: 'channel-admin',
+      pinnedAt: '2026-06-20T02:00:00.000Z',
+    });
+
+    expect(pin).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRef: 'canvas:canvas-sales-validation',
+      label: 'Idea 验证文档',
+      kind: 'canvas',
+    });
+    expect(pin.id).toMatch(/^pin-channel-sales-canvas-canvas-sales-validation-[a-z0-9]+$/);
+  });
+
   it('keeps pin ids unique when source refs compact to the same readable segment', () => {
     const first = buildChannelPinnedItem({
       channelId: 'channel-sales',

@@ -45,6 +45,7 @@ export function useAppChannelWorkspaceActions({
     channelLists,
     channelMemberRows,
     channelMessageRows,
+    channelPinnedItems,
     channelRows,
     cognitiveDiffRows,
     externalInformationScanRunRows,
@@ -111,6 +112,7 @@ export function useAppChannelWorkspaceActions({
     channelCanvasBlocks,
     channelListItems,
     channelLists,
+    channelPinnedItems,
     channelWorkspace,
     persistBackendResourceMutation,
     selectedChannel,
@@ -119,6 +121,7 @@ export function useAppChannelWorkspaceActions({
     setChannelCanvases,
     setChannelListItems,
     setChannelLists,
+    setChannelPinnedItems,
   });
 
   const humanChannelActor =

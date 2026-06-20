@@ -669,6 +669,7 @@ const channelPinnedItemKindValues = new Set<ChannelPinnedItem['kind']>([
   'idea',
   'package',
   'review',
+  'canvas',
 ]);
 const projectManagementStatusCallbackStatuses = new Set<ProjectManagementStatusCallback['status']>([
   'blocked',

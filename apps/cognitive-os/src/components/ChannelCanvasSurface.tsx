@@ -6,6 +6,8 @@ import {
   MessageSquareText,
   MoreVertical,
   NotebookTabs,
+  Pin,
+  PinOff,
   Save,
   Share2,
   ShieldCheck,
@@ -84,6 +86,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas,
   onDeleteBlock,
   onFocusCanvasSettled,
+  onToggleCanvasPin,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateList,
@@ -101,6 +104,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -166,6 +170,13 @@ export function ChannelCanvasSurface({
   const activeCanvasPathSegments = activeCanvas
     ? [...getChannelCanvasDirectoryPath(activeCanvas), activeCanvasTitle]
     : [];
+  const activeCanvasPinSourceRef = activeCanvas ? `canvas:${activeCanvas.id}` : '';
+  const isActiveCanvasPinned = Boolean(
+    activeCanvas &&
+      workspace.pinnedItems.some(
+        (item) => item.channelId === activeCanvas.channelId && item.sourceRef === activeCanvasPinSourceRef,
+      ),
+  );
   const activeCanvasOutlineItems = useMemo(
     () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
     [activeCanvasBlocks],
@@ -559,6 +570,18 @@ export function ChannelCanvasSurface({
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
+  const handleSlackToggleCanvasPin = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const result = onToggleCanvasPin(activeCanvas.id);
+    setSlackCanvasStatus(
+      result === 'pinned' ? '已固定文档到频道' : result === 'unpinned' ? '已取消固定文档' : '未能固定文档',
+    );
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+  };
   const handleToggleCanvasSidePanel = (mode: CanvasSidePanelMode) => {
     setCanvasSidePanelMode((current) => (current === mode ? null : mode));
     setIsSlackShareOpen(false);
@@ -751,6 +774,14 @@ export function ChannelCanvasSurface({
                             <button onClick={handleSlackExport} role="menuitem" type="button">
                               <Download size={14} aria-hidden="true" />
                               导出 PDF
+                            </button>
+                            <button onClick={handleSlackToggleCanvasPin} role="menuitem" type="button">
+                              {isActiveCanvasPinned ? (
+                                <PinOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Pin size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
                             </button>
                             <button
                               onClick={() => {
