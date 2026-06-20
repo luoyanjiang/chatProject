@@ -9309,6 +9309,124 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('receives AgentHub reply webhooks and renders them as threaded message cards', async () => {
+    const now = '2026-06-20T09:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const rootMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales');
+    if (!rootMessage) {
+      throw new Error('Expected a channel-sales root message fixture.');
+    }
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-replied': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-replied', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        webhookSecret: 'agenthub-secret',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+    const body = JSON.stringify({
+      data: {
+        actions: [
+          {
+            description: '把 AgentHub 回复写入频道文档。',
+            id: 'write-canvas-block',
+            kind: 'workflow_action',
+            label: '写入文档',
+            value: 'signalhub:write_canvas_block',
+            variant: 'secondary',
+          },
+        ],
+        agentId: 'agent-roi',
+        channelId: 'channel-sales',
+        citations: [
+          {
+            excerpt: '预算委员会需要一页可转述 ROI 材料。',
+            sourceRef: `channel-message:${rootMessage.id}`,
+            title: '预算材料消息',
+          },
+          {
+            title: '外部研究',
+            url: 'https://agenthub.example.com/citations/roi',
+          },
+        ],
+        executionId: 'exec-agenthub-reply',
+        orgId: 'ws-agenthub-replied',
+        rootMessageId: rootMessage.id,
+        status: 'completed',
+        text: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+        threadId: 'thread-sales-roi',
+      },
+      event: 'execution.replied',
+      id: 'evt-agenthub-replied',
+      idempotencyKey: 'evt-agenthub-replied',
+      timestamp: now,
+    });
+
+    const response = await service.handle(
+      new Request('http://localhost/api/webhooks/agenthub', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agenthub-signature': createRawWebhookSignature({
+            body,
+            prefix: 'v1=',
+            secret: 'agenthub-secret',
+          }),
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      event: string;
+      receipt: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const messages = await resourceRepository.list('ws-agenthub-replied', 'channel_messages');
+    const runs = await resourceRepository.list('ws-agenthub-replied', 'agent_runtime_runs');
+    const replyMessage = messages.find((message) => message.id === 'message-agenthub-evt-agenthub-replied');
+
+    expect(response.status).toBe(200);
+    expect(payload.event).toBe('execution.replied');
+    expect(replyMessage).toMatchObject({
+      authorKind: 'ai',
+      channelId: 'channel-sales',
+      content: expect.stringContaining('预算委员会材料缺口'),
+      kind: 'ai_insight',
+      replyToMessageId: rootMessage.id,
+      sourceRefs: expect.arrayContaining([
+        'agenthub:event:evt-agenthub-replied',
+        'agenthub:execution:exec-agenthub-reply',
+        `channel-message:${rootMessage.id}`,
+        'https://agenthub.example.com/citations/roi',
+      ]),
+      workflowActions: [
+        {
+          description: '把 AgentHub 回复写入频道文档。',
+          kind: 'workflow_action',
+          label: '写入文档',
+          value: 'signalhub:write_canvas_block',
+          variant: 'secondary',
+        },
+      ],
+    });
+    expect(runs.find((run) => run.id === 'agent-run-agenthub-exec-agenthub-reply')).toMatchObject({
+      channelId: 'channel-sales',
+      outputRefs: [replyMessage?.id],
+      outputSummary: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+      status: 'succeeded',
+    });
+  });
+
   it('passes AgentHub HITL approvals back without completing the local run', async () => {
     const now = '2026-06-18T09:48:00.000Z';
     const snapshot = createInitialCognitiveOsSnapshot(now);

@@ -66,6 +66,43 @@ export interface AgentHubExecutionStatusChangedEvent {
   timestamp: string;
 }
 
+export interface AgentHubExecutionReplyAction {
+  description?: string;
+  href?: string;
+  id?: string;
+  kind?: 'workflow_action' | 'external_link' | 'human_input';
+  label: string;
+  statusLabel?: string;
+  value: string;
+  variant?: 'primary' | 'secondary' | 'danger';
+}
+
+export interface AgentHubExecutionReplyCitation {
+  excerpt?: string;
+  sourceRef?: string;
+  title: string;
+  url?: string;
+}
+
+export interface AgentHubExecutionRepliedEvent {
+  data: {
+    actions?: AgentHubExecutionReplyAction[];
+    agentId: string;
+    channelId: string;
+    citations?: AgentHubExecutionReplyCitation[];
+    executionId: string;
+    orgId: string;
+    rootMessageId?: string;
+    status?: 'completed' | 'failed' | 'paused_for_human';
+    text: string;
+    threadId?: string;
+  };
+  event: 'execution.replied';
+  id: string;
+  idempotencyKey?: string;
+  timestamp: string;
+}
+
 export interface AgentHubEvolutionSignalEvent {
   data: {
     insights: Array<{
@@ -82,7 +119,10 @@ export interface AgentHubEvolutionSignalEvent {
   timestamp?: string;
 }
 
-export type AgentHubWebhookEvent = AgentHubExecutionStatusChangedEvent | AgentHubEvolutionSignalEvent;
+export type AgentHubWebhookEvent =
+  | AgentHubExecutionRepliedEvent
+  | AgentHubExecutionStatusChangedEvent
+  | AgentHubEvolutionSignalEvent;
 
 const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
@@ -309,6 +349,9 @@ export const buildAgentHubExecutionMessageContent = (event: AgentHubExecutionSta
 
   return outputText || `AgentHub 执行已完成：${event.data.executionId}`;
 };
+
+export const buildAgentHubReplyMessageContent = (event: AgentHubExecutionRepliedEvent) =>
+  normalizeText(event.data.text) || `AgentHub 已回复：${event.data.executionId}`;
 
 export const buildEvolutionSignalMessageContent = (event: AgentHubEvolutionSignalEvent) => {
   const insightLines = normalizeArray(event.data.insights)
