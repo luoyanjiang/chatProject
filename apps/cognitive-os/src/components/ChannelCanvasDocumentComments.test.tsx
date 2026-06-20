@@ -86,4 +86,35 @@ describe('ChannelCanvasDocumentComments', () => {
     await userEvent.click(within(commentsPanel).getByRole('button', { name: '重新打开' }));
     expect(handleReopen).toHaveBeenCalledWith('comment-resolved');
   });
+
+  it('offers a compact path to resolved comments when the open queue is empty', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={[comments[1]]}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 0' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).queryByText('这条 ROI 批注已处理')).toBeNull();
+    expect(within(commentsPanel).getByText('未解决里暂无评论。')).toBeTruthy();
+
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '查看已解决评论' }));
+
+    expect(within(commentsPanel).getByRole('tab', { name: '已解决 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
+  });
 });

@@ -13266,6 +13266,13 @@
   font-weight: 760;
 }
 
+.slack-canvas-document-comment-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .slack-canvas-document-comment-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
