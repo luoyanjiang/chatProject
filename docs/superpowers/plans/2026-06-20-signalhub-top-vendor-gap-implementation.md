@@ -1,0 +1,526 @@
+# SignalHub Top Vendor Gap Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Close the highest-value SignalHub gaps against Slack, Notion, Microsoft Teams/Loop, Glean, and Confluence while preserving SignalHub's ownership boundaries in NexaOS.
+
+**Architecture:** SignalHub remains the collaboration and context projection surface. It owns user-facing queues, channel conversations, document/List collaboration, workflow authoring, Agent usage surfaces, local receipts, and audit trails; OntoCore, DeliveryHub, AgentHub, and external scanners keep canonical semantic, delivery, runtime, and crawler truth. Work proceeds in narrow, tested batches that improve one interaction surface or backend contract at a time.
+
+**Tech Stack:** Vite, React, TypeScript, Vitest, Node backend, Postgres resource repository, Redis optional webhook idempotency, Jira/Generic connector adapters, AgentHub/OntoCore contracts.
+
+---
+
+## Benchmark Sources
+
+- Slack official help: Canvas, Lists, Workflow Builder, AI search, huddles, channel management, data management for Canvas/Lists, retention, audit and discovery.
+- Notion official help and Academy: pages, databases, comments, inbox/notifications, forms, automations, wikis/verified pages, Enterprise Search, AI connectors, custom agents.
+- Microsoft official support: Teams channels/chat/meetings and Loop components/workspaces.
+- Glean docs: connectors, permissions, knowledge graph, enterprise search, Assistant, agent routing.
+- Atlassian docs: Confluence pages, whiteboards, databases, smart links, analytics, AI, permissions.
+
+## SignalHub Scope
+
+SignalHub should implement:
+
+- Low-noise collaboration UI: channel-first navigation, right-side panels, tabs, folded detail, queue badges based on unresolved work.
+- Collaboration objects: messages, threads, Canvas documents, Lists, comments, versions, local receipts, source refs, and audit events.
+- Context hub projections: topic/domain/opportunity views that connect SignalHub records with external references without copying external truth.
+- Embedded Agent surfaces: invoke AgentHub from messages, threads, documents, Lists, and workflow steps; render replies, citations, actions, HITL cards, and feedback.
+- Workflow authoring and operations: templates, test runs, managers, version diff, activity log, retry, connector receipts.
+- Enterprise readiness surfaces: retention policy projection, audit export, DLP/discovery findings, external member boundaries, operator health.
+
+SignalHub must not implement:
+
+- OntoCore canonical ontology, official knowledge, memory, Opportunity/Decision truth, or action policy truth.
+- DeliveryHub project/task/release/incident execution truth.
+- AgentHub canonical runtime, model routing, tool credentials, agent lifecycle, or evaluation truth.
+- Scanner crawling/extraction service internals.
+- NotebookLM-style source-grounded research notebook. SignalHub should provide embedded invocation and collaboration surfaces; deep research belongs in AgentHub.
+
+## File Structure For Planned Work
+
+- `docs/signalhub-requirements/13-slack-gap-product-plan.md`: product baseline and current capability roadmap.
+- `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`: this executable plan.
+- `docs/nexaos-triad-docker-service-dependencies.md`: triad integration shared Docker/service dependency guide.
+- `apps/cognitive-os/src/components/ChannelCanvasSurface.tsx`: channel document shell, side panels, Canvas/Lists controls.
+- `apps/cognitive-os/src/components/ChannelCanvasDocumentComments.tsx`: document comment queue rendering and actions.
+- `apps/cognitive-os/src/components/ChannelListsSurface.tsx`, `ChannelListTable.tsx`, `ChannelListDialogs.tsx`: List object and table interaction surfaces.
+- `apps/cognitive-os/src/components/SignalHubSearchView.tsx`, `apps/cognitive-os/src/domain/signalHubSearch.ts`: search and answer trace surface.
+- `apps/cognitive-os/src/components/SignalHubInboxView.tsx`, `signalHubInboxModel.ts`: activity queue and notification triage.
+- `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx`, `SignalHubWorkflowDashboard.tsx`: workflow authoring and operations.
+- `apps/cognitive-os/src/components/AgentMarketplaceView.tsx`, `AgentManagementView.tsx`, `ChannelMessageBubble.tsx`: embedded Agent usage, feedback, and card surfaces.
+- `apps/cognitive-os/server/*`: backend API, Postgres repository, workers, connectors, webhook handlers.
+
+## Batch Roadmap
+
+| Batch | Priority | Outcome | Primary Tests |
+| --- | --- | --- | --- |
+| B1 Document attention and queue polish | P0 | Comments/annotations behave like a task queue, not a noisy archive | `src/App.slackCanvasListIntegration.test.tsx`, `src/components/ChannelCanvasDocumentComments.test.tsx` |
+| B2 List item detail and discussion depth | P0 | Lists become collaboration objects with detail drawer, comments, source refs, and saved views | `src/components/ChannelList*.test.tsx`, `src/App.channelSuite.test.tsx` |
+| B3 Search and answer trust trace | P0 | Search answers expose source quality, missing sources, permissions, and action follow-ups | `src/domain/signalHubSearch.test.ts`, `src/components/SignalHubSearchView.test.tsx` |
+| B4 Inbox and low-noise activity routing | P0 | Mentions, thread replies, document comments, List assignments, Agent/HITL requests and connector failures converge into one triage queue | `src/components/signalHubInboxModel.test.ts`, `src/App.slackAssistantPopoverIntegration.test.tsx` |
+| B5 Workflow templates, test run, managers, version diff | P1 | Workflow authoring approaches Slack Workflow Builder maturity without hiding execution risk | `src/App.slackWorkflowHuddleIntegration.test.tsx`, domain workflow draft tests |
+| B6 Embedded AgentHub usage and feedback | P1 | Agents are used in-channel and in-document with citations, HITL, follow-up, and SignalHub-local feedback | `src/App.channelSuite.test.tsx`, Agent usage domain tests |
+| B7 Governance and enterprise controls | P0/P1 | Audit/export, retention, DLP/discovery findings, external member boundaries, and operator health are visible and actionable | `src/domain/channelWorkArtifactGovernance.test.ts`, `src/App.channelSuite.test.tsx`, backend tests |
+| B8 Meeting/huddle sedimentation | P1 | Meeting notes, decisions, action items, source refs, and follow-up drafts are produced without owning audio/video transport | `src/App.slackWorkflowHuddleIntegration.test.tsx`, huddle domain tests |
+
+## Task 1: Document Attention Badge Completion
+
+**Status:** Completed on `main` before this plan was written. Keep this task as the documented baseline for B1 document attention behavior.
+
+**Goal:** The document side-panel comments tab should represent unresolved work only. Resolved comment archives remain accessible inside the comment drawer but do not inflate top-level attention.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasSurface.tsx`
+- Modify: `docs/signalhub-requirements/13-slack-gap-product-plan.md`
+
+- [x] **Step 1: Write the failing integration test**
+
+Add an assertion after resolving a document comment while one block comment remains unresolved:
+
+```tsx
+const documentAssistantPanel = screen.getByRole('complementary', { name: '文档辅助栏' });
+expect(within(documentAssistantPanel).getByRole('tab', { name: /评论\s*1/ })).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because the tab still exposes total comments as `评论2`.
+
+- [x] **Step 3: Implement the minimal UI change**
+
+In `ChannelCanvasSurface.tsx`, derive the unresolved count:
+
+```tsx
+const activeCanvasOpenCommentCount = activeCanvasComments.filter((comment) => comment.status !== 'resolved').length;
+```
+
+Render the side panel comments badge with that count:
+
+```tsx
+评论
+<span>{activeCanvasOpenCommentCount}</span>
+```
+
+- [x] **Step 4: Update product doc**
+
+In `docs/signalhub-requirements/13-slack-gap-product-plan.md`, state that the auxiliary comments entry displays unresolved count only, while resolved/all archives remain inside the comment drawer.
+
+- [x] **Step 5: Verify GREEN and commit**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasSurface.tsx docs/signalhub-requirements/13-slack-gap-product-plan.md
+git commit -m "feat: show open document comment count"
+```
+
+## Task 2: List Item Detail Drawer And Comments
+
+**Goal:** Lists should move closer to Slack Lists and Notion databases by making each item a collaboration object with detail, comments, source refs, and assignment state.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/ChannelListsSurface.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelListTable.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelListDialogs.tsx`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
+- Test: existing or new `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
+
+- [ ] **Step 1: Write failing tests**
+
+Cover these behaviors:
+
+```tsx
+it('opens a compact List item detail drawer with source refs and comments', async () => {
+  // render a channel list with one item that has sourceRefs
+  // click the item title
+  // expect a detail drawer/region named /List item detail/
+  // expect the source ref preview, comment composer, and field values
+});
+
+it('adds a List item comment without replacing field editing', async () => {
+  // open detail drawer
+  // type a comment
+  // submit
+  // expect the comment to appear and fields to stay editable
+});
+```
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/ChannelListTable.test.tsx
+```
+
+Expected: FAIL because there is no item detail drawer/comment composer.
+
+- [ ] **Step 3: Implement minimal domain shape**
+
+Add optional comments to the List item type:
+
+```ts
+comments?: Array<{
+  id: string;
+  authorLabel?: string;
+  createdAt: string;
+  text: string;
+}>;
+```
+
+- [ ] **Step 4: Implement detail drawer**
+
+Open the drawer from the item title, show title, source refs, fields, comments, and a compact composer. Keep the drawer as a side panel or modal, not an inline expansion that makes the table jump.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/ChannelListTable.test.tsx
+npm run build
+npm run lint
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/components/ChannelListsSurface.tsx apps/cognitive-os/src/components/ChannelListTable.tsx apps/cognitive-os/src/components/ChannelListDialogs.tsx apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/components/ChannelListTable.test.tsx
+git commit -m "feat: add list item detail comments"
+```
+
+## Task 3: Saved List Views And Low-Noise Filters
+
+**Goal:** Lists should support saved table views so users can switch between active work, review queue, owners, dates, and archived states without rebuilding filters.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/ChannelListsSurface.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelListTable.tsx`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
+- Test: `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
+
+- [ ] **Step 1: Write failing tests**
+
+```tsx
+it('switches between saved List views without losing field edits', async () => {
+  // create two saved views: Active and Review
+  // select Review
+  // edit a field
+  // return to Active
+  // expect field state to persist
+});
+```
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/ChannelListTable.test.tsx
+```
+
+- [ ] **Step 3: Add saved view type**
+
+Add a `views` array and `activeViewId` to the List model with filter metadata held locally in SignalHub.
+
+- [ ] **Step 4: Render compact view tabs**
+
+Use segmented tabs above the table. Do not create nested cards or marketing-style panels.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/ChannelListTable.test.tsx
+npm run build
+npm run lint
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/components/ChannelListsSurface.tsx apps/cognitive-os/src/components/ChannelListTable.tsx apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/components/ChannelListTable.test.tsx
+git commit -m "feat: add saved list views"
+```
+
+## Task 4: Search Answer Trust Trace Upgrade
+
+**Goal:** Search answers should match Glean/Notion/Slack AI trust patterns: citations, permission scope, omitted visible candidates, missing source reasons, and recommended next actions.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/signalHubSearch.ts`
+- Modify: `apps/cognitive-os/src/domain/signalHubSearch.test.ts`
+- Modify: `apps/cognitive-os/src/components/SignalHubSearchView.tsx`
+
+- [ ] **Step 1: Write failing domain tests**
+
+```ts
+it('summarizes cited, omitted, and missing search evidence in the answer trace', () => {
+  // build visible records with mixed citation quality
+  // call answer builder
+  // expect cited count, omitted visible count, permission scope, and missing-source reason labels
+});
+```
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/signalHubSearch.test.ts
+```
+
+- [ ] **Step 3: Extend trace model**
+
+Add fields for `omittedVisibleCandidateCount`, `missingSourceReasons`, `permissionScopeSummary`, and `citationQuality`.
+
+- [ ] **Step 4: Render compact trace disclosure**
+
+Render summary by default and full trace inside a collapsible panel. Keep actions as semantic buttons: insert into document, create List item, create opportunity draft.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/signalHubSearch.test.ts
+npm run build
+npm run lint
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/domain/signalHubSearch.ts apps/cognitive-os/src/domain/signalHubSearch.test.ts apps/cognitive-os/src/components/SignalHubSearchView.tsx
+git commit -m "feat: show search answer trust trace"
+```
+
+## Task 5: Unified Activity Queue Deepening
+
+**Goal:** SignalHub Inbox should become the low-noise activity surface for mentions, thread replies, document comments, List assignments, Agent HITL requests, connector failures, and governance findings.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/signalHubInboxModel.ts`
+- Modify: `apps/cognitive-os/src/components/signalHubInboxModel.test.ts`
+- Modify: `apps/cognitive-os/src/components/SignalHubInboxView.tsx`
+
+- [ ] **Step 1: Write failing model tests**
+
+```ts
+it('prioritizes unresolved document comments and Agent HITL requests over archive events', () => {
+  // provide inbox source objects with resolved and unresolved items
+  // expect only unresolved or waiting-user-action entries in default queue
+});
+```
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/signalHubInboxModel.test.ts
+```
+
+- [ ] **Step 3: Implement source adapters**
+
+Add source-specific adapters for document comments, List assignments, Agent HITL, and connector failures. Keep resolved/archived objects available in filters, not the default queue.
+
+- [ ] **Step 4: Render compact source/action rows**
+
+Rows should show source, status, risk, primary action, and a short receipt. Use filters and collapsible detail for secondary metadata.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/signalHubInboxModel.test.ts
+npm run build
+npm run lint
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/components/signalHubInboxModel.ts apps/cognitive-os/src/components/signalHubInboxModel.test.ts apps/cognitive-os/src/components/SignalHubInboxView.tsx
+git commit -m "feat: deepen signalhub activity queue"
+```
+
+## Task 6: Workflow Template And Test Run Maturity
+
+**Goal:** Workflow Builder should approach Slack Workflow Builder maturity with templates, test run sandbox, manager visibility, and version change review.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx`
+- Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts`
+- Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts`
+- Test: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
+
+- [ ] **Step 1: Write failing tests**
+
+Cover template selection, test-run dry result, manager-only publish action, and version summary.
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackWorkflowHuddleIntegration.test.tsx
+npm test -- --run src/domain/channelWorkflowDrafts.test.ts
+```
+
+- [ ] **Step 3: Implement template metadata and test run state**
+
+Store template id, owner, manager ids, version summary, and dry-run results on SignalHub-local workflow drafts/runs.
+
+- [ ] **Step 4: Render compact controls**
+
+Use tabs, segmented controls, and drawers. Avoid permanent side-by-side panels that overload the workspace.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx apps/cognitive-os/src/domain/channelWorkflowDrafts.ts apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx
+git commit -m "feat: mature workflow templates and test runs"
+```
+
+## Task 7: Embedded AgentHub Usage And Feedback
+
+**Goal:** AgentHub should be experienced inside SignalHub conversation/document/List contexts through trigger cards, cited replies, HITL actions, follow-ups, and SignalHub-local feedback.
+
+**Files:**
+- Modify: `docs/contracts/agenthub-conversation-loop-v1.md`
+- Modify: `apps/cognitive-os/src/components/ChannelMessageBubble.tsx`
+- Modify: `apps/cognitive-os/src/components/AgentMarketplaceView.tsx`
+- Modify: `apps/cognitive-os/src/domain/agentUsage.ts`
+- Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
+
+- [ ] **Step 1: Write failing integration tests**
+
+Cover message shortcut trigger, Agent reply card with citations/actions, HITL decision button, follow-up reply, and local feedback capture.
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/App.channelSuite.test.tsx -t "AgentHub|agent"
+```
+
+- [ ] **Step 3: Implement SignalHub-owned UI state**
+
+Persist only local projection, trigger request, feedback, recommendation, and receipt records. Do not write AgentHub runtime truth directly.
+
+- [ ] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/contracts/agenthub-conversation-loop-v1.md apps/cognitive-os/src/components/ChannelMessageBubble.tsx apps/cognitive-os/src/components/AgentMarketplaceView.tsx apps/cognitive-os/src/domain/agentUsage.ts apps/cognitive-os/src/App.channelSuite.test.tsx
+git commit -m "feat: deepen embedded agenthub usage"
+```
+
+## Task 8: Enterprise Governance And Export Hardening
+
+**Goal:** Governance should move beyond local findings into operator-ready retention, legal hold, audit export, DLP/discovery triage, and external member boundary views.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelWorkArtifactGovernance.ts`
+- Modify: `apps/cognitive-os/src/domain/workerGovernanceOperations.ts`
+- Modify: `apps/cognitive-os/src/components/SettingsAuditPanel.tsx`
+- Modify: `apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx`
+- Test: `apps/cognitive-os/src/domain/channelWorkArtifactGovernance.test.ts`
+
+- [ ] **Step 1: Write failing governance tests**
+
+Cover retention category, legal hold flag, DLP/discovery severity, export eligibility, and recommended action.
+
+- [ ] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts
+```
+
+- [ ] **Step 3: Add governance metadata**
+
+Keep metadata as SignalHub-local operator projection. Do not claim canonical legal hold or enterprise DLP ownership unless an external system returns a receipt.
+
+- [ ] **Step 4: Render operator triage**
+
+Use compact tables, filters, and drawers. Show counts by severity and action; keep raw metadata folded.
+
+- [ ] **Step 5: Verify and commit**
+
+Run:
+
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add apps/cognitive-os/src/domain/channelWorkArtifactGovernance.ts apps/cognitive-os/src/domain/workerGovernanceOperations.ts apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/domain/channelWorkArtifactGovernance.test.ts
+git commit -m "feat: harden governance export triage"
+```
+
+## Verification Rules
+
+Before merging each task branch:
+
+```bash
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+After merging back to `main`, run the same commands again and push only after `main` is green.
+
+## Current Status
+
+- B1 has partial implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
+- The next unfinished implementation targets are B2 List item detail/comments, B3 search answer trust trace, and B4 unified activity routing.
+- Triad live integration remains deferred until shared services and endpoint ownership are agreed.
