@@ -28,7 +28,7 @@ export function ChannelCanvasDocumentComments({
   onResolve: (commentId: string) => boolean;
   onSubmit: () => void;
 }) {
-  const [activeFilter, setActiveFilter] = useState<CommentFilter>('all');
+  const [activeFilter, setActiveFilter] = useState<CommentFilter>('open');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const commentCounts = useMemo(
     () => ({
