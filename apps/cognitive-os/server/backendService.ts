@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
   authorizeEnterpriseAction,
@@ -1023,9 +1025,24 @@ const agentHubMessageTriggerChannelId = 'channel-sales';
 const agentHubMessageTriggerAgentId = 'agenthub-agent-default-channel-sales';
 const agentHubExecutionContextRefPrefix = 'agenthub-execution:';
 const agentHubExecutionSourceRefPrefix = 'agenthub:execution:';
+const signalHubAgentMessageShortcutDefaultPrompt = '请基于这条消息给出分析和下一步建议。';
 
 const resolveSignalHubAgentTriggerAgentId = (snapshot: CognitiveOsSnapshot, channelId: string) =>
   selectChannelContractAgent(snapshot, channelId)?.id ?? agentHubMessageTriggerAgentId;
+
+const buildSignalHubAgentMessageShortcutSourceId = ({
+  actorId,
+  message,
+  selectedMessageId,
+}: {
+  actorId: string;
+  message: string;
+  selectedMessageId: string;
+}) => {
+  const promptDigest = createHash('sha256').update(`${selectedMessageId}.${actorId}.${message}`).digest('hex').slice(0, 16);
+
+  return `message-shortcut:${selectedMessageId}:${actorId}:${promptDigest}`;
+};
 
 const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) => {
   if (channelId !== agentHubMessageTriggerChannelId) {
@@ -1062,6 +1079,82 @@ const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) =
   }
 
   return undefined;
+};
+
+const buildSignalHubAgentMessageShortcutTrigger = ({
+  actorId,
+  agentId,
+  channelId,
+  prompt,
+  selectedMessage,
+  workspaceId,
+}: {
+  actorId: string;
+  agentId: string;
+  channelId: string;
+  prompt?: string;
+  selectedMessage: ChannelMessage;
+  workspaceId: string;
+}): ExternalWebhookExecutionTrigger | undefined => {
+  if (channelId !== agentHubMessageTriggerChannelId) {
+    return undefined;
+  }
+
+  const message = readOptionalString(prompt) ?? signalHubAgentMessageShortcutDefaultPrompt;
+  const attachmentIds = (selectedMessage.attachments ?? []).map((attachment) => attachment.id);
+  const sourceId = buildSignalHubAgentMessageShortcutSourceId({
+    actorId,
+    message,
+    selectedMessageId: selectedMessage.id,
+  });
+
+  return {
+    agentId,
+    attachments: (selectedMessage.attachments ?? []).map((attachment) => ({
+      name: attachment.name,
+      ...(attachment.url ? { url: attachment.url } : {}),
+    })),
+    certaintyLevel: 'medium',
+    channelId,
+    injectedContext: [
+      {
+        content: selectedMessage.content,
+        id: `ctx-message-${compactSignalHubContractId(selectedMessage.id)}`,
+        metadata: {
+          attachmentIds,
+          authorId: selectedMessage.authorId,
+          authorKind: selectedMessage.authorKind,
+          authorName: selectedMessage.authorName,
+          channelId,
+          createdAt: selectedMessage.createdAt,
+          messageId: selectedMessage.id,
+        },
+        source: 'signalhub_assets',
+        sourceId: `channel-message:${selectedMessage.id}`,
+        sourceRef: `channel-message:${selectedMessage.id}`,
+        text: selectedMessage.content,
+        title: 'Selected channel message',
+        type: 'message',
+      },
+    ],
+    message,
+    requesterId: actorId,
+    scopeContext: {
+      channelId,
+      rootMessageId: selectedMessage.replyToMessageId ?? selectedMessage.id,
+      selectedMessageId: selectedMessage.id,
+      source: 'signalhub.message_shortcut',
+      workspaceId,
+    },
+    sourceEvent: {
+      sourceId,
+      sourceSystem: 'signalhub',
+      summary: message,
+      type: 'conversation_insight',
+    },
+    sourceRefs: uniqueStrings([`channel:${channelId}`, `channel-member:${actorId}`, `channel-message:${selectedMessage.id}`]),
+    workspaceId,
+  };
 };
 
 const readAgentHubExecutionIdFromMessage = (message?: ChannelMessage) => {
@@ -11357,6 +11450,102 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
         }
+      }
+
+      const channelMessageAgentHubExecutionCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages\/([^/]+)\/agenthub-executions$/,
+      );
+      if (channelMessageAgentHubExecutionCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          prompt?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, messageId] = [
+          channelMessageAgentHubExecutionCreateMatch[1],
+          channelMessageAgentHubExecutionCreateMatch[2],
+          channelMessageAgentHubExecutionCreateMatch[3],
+        ];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const selectedMessage = snapshot.channelMessages.find(
+          (message) => message.id === messageId && message.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!selectedMessage) {
+          return jsonResponse({ error: `Channel message ${messageId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `agenthub-message-shortcut:${channelId}:${messageId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`, `channel-message:${messageId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const agentHubTriggerAgentId = resolveSignalHubAgentTriggerAgentId(snapshot, channelId);
+        const agentHubTriggerRequest = buildSignalHubAgentMessageShortcutTrigger({
+          actorId: actor.id,
+          agentId: agentHubTriggerAgentId,
+          channelId,
+          prompt: body.prompt,
+          selectedMessage,
+          workspaceId,
+        });
+
+        if (!agentHubTriggerRequest) {
+          return jsonResponse({ error: `AgentHub message shortcuts are not configured for channel ${channelId}.` }, 400);
+        }
+
+        const agentHubTrigger = await dispatchExternalExecutionTrigger({
+          fallbackActor: actor.id,
+          trigger: agentHubTriggerRequest,
+        });
+
+        return jsonResponse({
+          agentHubTrigger,
+          message: selectedMessage,
+        });
       }
 
       const channelMessageUpdateMatch = pathname.match(
