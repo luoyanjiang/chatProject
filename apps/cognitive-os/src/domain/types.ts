@@ -192,7 +192,7 @@ export interface ChannelPinnedItem {
   channelId: string;
   sourceRef: string;
   label: string;
-  kind: 'message' | 'thread' | 'discussion' | 'decision' | 'idea' | 'package' | 'review';
+  kind: 'message' | 'thread' | 'discussion' | 'decision' | 'idea' | 'package' | 'review' | 'canvas';
   pinnedBy: string;
   pinnedAt: string;
 }

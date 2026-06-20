@@ -1546,6 +1546,17 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).getByText(/最后修改 销售负责人/)).toBeTruthy();
     expect(within(canvasRegion).queryByText('channel:channel-sales')).toBeNull();
 
+    const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const canvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(canvasMoreMenu).getByRole('menuitem', { name: '固定到频道' }));
+    expect(await within(canvasAction).findByText('已固定文档到频道')).toBeTruthy();
+
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const pinnedCanvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(pinnedCanvasMoreMenu).getByRole('menuitem', { name: '取消固定' }));
+    expect(await within(canvasAction).findByText('已取消固定文档')).toBeTruthy();
+
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
     expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '关闭文档：未命名文档' }));

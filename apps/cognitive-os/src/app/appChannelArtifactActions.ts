@@ -15,6 +15,10 @@ import type {
   BackendResourceMutationApi,
 } from '../domain/backendResourceMutations';
 import {
+  buildChannelPinnedItem,
+  upsertChannelPinnedItem,
+} from '../domain/channelPins';
+import {
   applyChannelListFieldChangeSet,
   copyChannelCanvas,
   createManualChannelCanvas,
@@ -30,6 +34,7 @@ import type {
   ChannelList,
   ChannelListItem,
   ChannelMember,
+  ChannelPinnedItem,
   ChannelWorkspace,
 } from '../domain/types';
 import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
@@ -40,6 +45,7 @@ interface CreateChannelArtifactActionsOptions {
   channelCanvasBlocks: ChannelCanvasBlock[];
   channelListItems: ChannelListItem[];
   channelLists: ChannelList[];
+  channelPinnedItems: ChannelPinnedItem[];
   channelWorkspace: ChannelWorkspace;
   persistBackendResourceMutation: (
     mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
@@ -51,6 +57,7 @@ interface CreateChannelArtifactActionsOptions {
   setChannelCanvases: Dispatch<SetStateAction<ChannelCanvas[]>>;
   setChannelListItems: Dispatch<SetStateAction<ChannelListItem[]>>;
   setChannelLists: Dispatch<SetStateAction<ChannelList[]>>;
+  setChannelPinnedItems: Dispatch<SetStateAction<ChannelPinnedItem[]>>;
 }
 
 export function createChannelArtifactActions({
@@ -58,6 +65,7 @@ export function createChannelArtifactActions({
   channelCanvasBlocks,
   channelListItems,
   channelLists,
+  channelPinnedItems,
   channelWorkspace,
   persistBackendResourceMutation,
   selectedChannel,
@@ -66,6 +74,7 @@ export function createChannelArtifactActions({
   setChannelCanvases,
   setChannelListItems,
   setChannelLists,
+  setChannelPinnedItems,
 }: CreateChannelArtifactActionsOptions) {
   const resolveHumanActor = () => channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
 
@@ -350,6 +359,53 @@ export function createChannelArtifactActions({
     );
   };
 
+  const handleToggleChannelCanvasPin = (canvasId: string) => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!canvas || !actor) {
+      return undefined;
+    }
+
+    const sourceRef = `canvas:${canvas.id}`;
+    const existingPinnedItem = channelPinnedItems.find(
+      (item) => item.channelId === canvas.channelId && item.sourceRef === sourceRef,
+    );
+
+    if (existingPinnedItem) {
+      setChannelPinnedItems((current) => current.filter((item) => item.id !== existingPinnedItem.id));
+      persistBackendResourceMutation(
+        (api) => api.deleteResource<ChannelPinnedItem>('channel_pinned_items', existingPinnedItem.id),
+        {
+          operation: 'channel_canvas.unpin',
+          resourceId: existingPinnedItem.id,
+          resourceTable: 'channel_pinned_items',
+        },
+      );
+      return 'unpinned';
+    }
+
+    const pinnedItem = buildChannelPinnedItem({
+      channelId: canvas.channelId,
+      kind: 'canvas',
+      label: formatChannelDocumentTitle(canvas.title),
+      pinnedAt: new Date().toISOString(),
+      pinnedBy: actor.id,
+      sourceRef,
+    });
+
+    setChannelPinnedItems((current) => upsertChannelPinnedItem(current, pinnedItem));
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelPinnedItem>('channel_pinned_items', pinnedItem, pinnedItem.id),
+      {
+        operation: 'channel_canvas.pin',
+        resourceId: pinnedItem.id,
+        resourceTable: 'channel_pinned_items',
+      },
+    );
+
+    return 'pinned';
+  };
+
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = resolveHumanActor();
@@ -486,6 +542,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleToggleChannelCanvasPin,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
     handleUpdateChannelList,
