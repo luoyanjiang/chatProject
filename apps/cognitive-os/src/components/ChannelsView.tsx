@@ -1098,6 +1098,26 @@ export function ChannelsView({
       replies: activeThreadReplies,
     });
   }, [activeThreadReplies, activeThreadRootMessage, threadSummaryRootMessageId]);
+  const activeThreadBlockLinkPreviewsByMessageId = useMemo(() => {
+    if (!activeThreadRootMessage) {
+      return {};
+    }
+
+    const messages = [activeThreadRootMessage, ...activeThreadReplies];
+    return Object.fromEntries(
+      messages
+        .map((message) => [
+          message.id,
+          buildChannelMessageBlockLinkPreviews({
+            blocks: workspace.canvasBlocks,
+            canvases: workspace.canvases,
+            channel: workspace.channel,
+            content: message.content,
+          }),
+        ] as const)
+        .filter(([, previews]) => previews.length > 0),
+    );
+  }, [activeThreadReplies, activeThreadRootMessage, workspace.canvasBlocks, workspace.canvases, workspace.channel]);
   const activeThreadRelatedArtifacts = useMemo<ChannelThreadRelatedArtifact[]>(() => {
     if (!activeThread) {
       return [];
@@ -2875,6 +2895,7 @@ export function ChannelsView({
             )}
 
             <ChannelThreadDrawer
+              blockLinkPreviewsByMessageId={activeThreadBlockLinkPreviewsByMessageId}
               canSendReply={canSendThreadReply}
               replies={activeThreadReplies}
               relatedArtifacts={activeThreadRelatedArtifacts}
@@ -2902,6 +2923,7 @@ export function ChannelsView({
                   ? () => onMarkThreadAsSignal(activeThread, activeThreadRootMessage, activeThreadReplies)
                   : undefined
               }
+              onOpenBlockLinkPreview={handleOpenBlockLinkPreview}
               onReplyDraftChange={setThreadReplyDraft}
               onSubmit={handleThreadReplySubmit}
               onToggleFollow={activeThread ? () => onToggleThreadFollow(activeThread.id) : undefined}
