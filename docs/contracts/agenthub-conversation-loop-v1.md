@@ -376,8 +376,14 @@ after the reply card path is stable.
   `agenthub-agent-default-channel-sales`, sends `workspaceId`, `requesterId`,
   `channelId`, sanitized `input.message`, minimal `history`, `sourceEvent`, and
   `scopeContext.rootMessageId`, and leaves final replies to AgentHub webhooks.
+- Local SignalHub backend now triggers the fixed-channel follow-up stub when a
+  user replies under an AgentHub reply card. It sends the new follow-up text as
+  `input.message`, excludes the current message from `history`, keeps prior
+  AgentHub card text as assistant history, carries the previous execution in
+  `input.injectedContext`, and sets `scopeContext.rootMessageId`,
+  `parentMessageId`, and `previousExecutionId`.
   Multi-channel bindings, agent selection UI, selected-message shortcuts, and
-  threaded follow-up packaging remain follow-ups before full triad integration.
+  richer thread selection remain follow-ups before full triad integration.
 - AgentHub should include `threadId` or `rootMessageId` in reply webhooks when
   SignalHub supplied it in `scopeContext`; otherwise SignalHub may create or
   infer a thread from the original trigger record.

@@ -55,6 +55,7 @@ export interface ExternalWebhookExecutionTrigger {
   certaintyLevel: AgentHubCertaintyLevel;
   channelId: string;
   excludeHistoryMessageIds?: string[];
+  injectedContext?: AgentHubExecutionRequest['input']['injectedContext'];
   message: string;
   requesterId?: string;
   scopeContext?: Record<string, string | undefined>;
@@ -198,6 +199,7 @@ export const buildAgentHubExecutionRequest = ({
   certaintyLevel,
   channel,
   excludeHistoryMessageIds,
+  injectedContext,
   message,
   now,
   requesterId,
@@ -211,6 +213,7 @@ export const buildAgentHubExecutionRequest = ({
   certaintyLevel: AgentHubCertaintyLevel;
   channel: Channel;
   excludeHistoryMessageIds?: string[];
+  injectedContext?: AgentHubExecutionRequest['input']['injectedContext'];
   message: string;
   now: string;
   requesterId?: string;
@@ -302,7 +305,7 @@ export const buildAgentHubExecutionRequest = ({
       attachments: attachments ?? [],
       certaintyLevel,
       history,
-      injectedContext: [...canvasContext, ...listContext, ...memoryContext].slice(0, 8),
+      injectedContext: [...(injectedContext ?? []), ...canvasContext, ...listContext, ...memoryContext].slice(0, 8),
       message,
       ...(Object.keys(normalizedScopeContext).length > 0 ? { scopeContext: normalizedScopeContext } : {}),
       sourceEvent,
