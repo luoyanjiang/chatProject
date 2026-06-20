@@ -107,6 +107,8 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '解决' }));
     await userEvent.click(within(commentDock).getByRole('tab', { name: '已解决 1' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
+    const documentAssistantPanel = screen.getByRole('complementary', { name: '文档辅助栏' });
+    expect(within(documentAssistantPanel).getByRole('tab', { name: /评论\s*1/ })).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '打开证据工作台' }));
     const evidenceWorkbench = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });
@@ -116,7 +118,6 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(evidenceWorkbench).getByRole('tab', { name: '摘录' }));
     await userEvent.click((await within(evidenceWorkbench).findAllByRole('button', { name: '批注' }))[0]);
     expect(await within(canvasAction).findByText('已将摘录加入文档批注')).toBeTruthy();
-    const documentAssistantPanel = screen.getByRole('complementary', { name: '文档辅助栏' });
     await userEvent.click(within(documentAssistantPanel).getByRole('tab', { name: /评论/ }));
     const updatedCommentDock = await screen.findByRole('complementary', { name: 'Slack 式文档评论抽屉' });
     expect(await within(updatedCommentDock).findByText(/证据摘录待复核：验证假设/)).toBeTruthy();
