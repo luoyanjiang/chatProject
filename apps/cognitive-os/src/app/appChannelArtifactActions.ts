@@ -19,6 +19,9 @@ import {
   toggleChannelCanvasFavorite,
 } from '../domain/channelCanvasFavorites';
 import {
+  recordChannelCanvasRecentVisit,
+} from '../domain/channelCanvasRecents';
+import {
   applyChannelDefaultCanvasSelection,
   isChannelDefaultCanvas,
 } from '../domain/channelDefaultCanvas';
@@ -495,6 +498,39 @@ export function createChannelArtifactActions({
     return isFavorited ? 'removed' : 'added';
   };
 
+  const handleRecordChannelCanvasRecent = (canvasId: string) => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!canvas || !actor) {
+      return;
+    }
+
+    const visitedAtMs = Date.now();
+    const nextCanvas = {
+      ...recordChannelCanvasRecentVisit({
+        actorId: actor.id,
+        canvas,
+        visitedAtMs,
+      }),
+      updatedAt: new Date(visitedAtMs).toISOString(),
+      updatedBy: actor.id,
+    };
+
+    setChannelCanvases((current) => current.map((candidate) => (candidate.id === canvas.id ? nextCanvas : candidate)));
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', nextCanvas.id, {
+        sourceRefs: nextCanvas.sourceRefs,
+        updatedAt: nextCanvas.updatedAt,
+        updatedBy: nextCanvas.updatedBy,
+      }),
+      {
+        operation: 'channel_canvas.recent_visit',
+        resourceId: nextCanvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+  };
+
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = resolveHumanActor();
@@ -631,6 +667,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,
     handleToggleChannelCanvasPin,

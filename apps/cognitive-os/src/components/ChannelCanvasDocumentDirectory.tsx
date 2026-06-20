@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { BookmarkCheck, ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen, Search, X } from 'lucide-react';
+import { BookmarkCheck, ChevronDown, ChevronRight, FileText, FolderClosed, FolderOpen, History, Search, X } from 'lucide-react';
+import type { ChannelCanvasRecentEntry } from '../domain/channelCanvasRecents';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { buildChannelCanvasDirectoryTree, type ChannelCanvasDirectoryNode } from './channelCanvasDirectoryModel';
 import { searchChannelCanvasDocuments } from './channelCanvasDocumentSearchModel';
@@ -10,6 +11,7 @@ export function ChannelCanvasDocumentDirectory({
   blocksByCanvasId,
   canvases,
   favoriteCanvasIds,
+  recentCanvases,
   onRenameCanvas,
   onRenameDirectorySegment,
   onSelectCanvas,
@@ -18,6 +20,7 @@ export function ChannelCanvasDocumentDirectory({
   blocksByCanvasId: Map<string, ChannelCanvasBlock[]>;
   canvases: ChannelCanvas[];
   favoriteCanvasIds?: string[];
+  recentCanvases?: ChannelCanvasRecentEntry[];
   onRenameCanvas: (canvasId: string, title: string) => void;
   onRenameDirectorySegment: (path: string[], title: string) => void;
   onSelectCanvas: (canvasId?: string) => void;
@@ -222,6 +225,24 @@ export function ChannelCanvasDocumentDirectory({
           </>
         ) : (
           <>
+            {recentCanvases && recentCanvases.length > 0 ? (
+              <section className="slack-canvas-directory-group" aria-label="最近访问文档">
+                <span>
+                  <History size={13} aria-hidden="true" />
+                  最近访问
+                </span>
+                {recentCanvases.map(({ canvas }) => (
+                  <button
+                    className={canvas.id === activeCanvasId ? 'active' : undefined}
+                    key={canvas.id}
+                    onClick={() => onSelectCanvas(canvas.id)}
+                    type="button"
+                  >
+                    {formatChannelDocumentTitle(canvas.title)}
+                  </button>
+                ))}
+              </section>
+            ) : null}
             {favoriteCanvases.length > 0 ? (
               <section className="slack-canvas-directory-group" aria-label="收藏文档">
                 <span>
