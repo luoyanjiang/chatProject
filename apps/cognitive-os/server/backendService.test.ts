@@ -9595,6 +9595,148 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('triggers AgentHub follow-up executions from replies under AgentHub cards', async () => {
+    const now = '2026-06-20T10:10:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const rootMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales');
+    if (!rootMessage) {
+      throw new Error('Expected a channel-sales root message fixture.');
+    }
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-followup': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-followup', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-followup-next' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+        webhookSecret: 'agenthub-secret',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+    const webhookBody = JSON.stringify({
+      data: {
+        agentId: 'agent-roi',
+        channelId: 'channel-sales',
+        citations: [
+          {
+            sourceRef: `channel-message:${rootMessage.id}`,
+            title: '预算材料消息',
+          },
+        ],
+        executionId: 'exec-agenthub-followup-root',
+        orgId: 'ws-agenthub-followup',
+        rootMessageId: rootMessage.id,
+        status: 'completed',
+        text: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+        threadId: 'thread-sales-roi',
+      },
+      event: 'execution.replied',
+      id: 'evt-agenthub-followup-root',
+      timestamp: now,
+    });
+    const webhookResponse = await service.handle(
+      new Request('http://localhost/api/webhooks/agenthub', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agenthub-signature': createRawWebhookSignature({
+            body: webhookBody,
+            prefix: 'v1=',
+            secret: 'agenthub-secret',
+          }),
+        },
+        body: webhookBody,
+      }),
+    );
+    const cardMessages = await resourceRepository.list('ws-agenthub-followup', 'channel_messages');
+    const agentHubCard = cardMessages.find((message) => message.id === 'message-agenthub-evt-agenthub-followup-root');
+    if (!agentHubCard) {
+      throw new Error('Expected AgentHub reply card message.');
+    }
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-followup/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '请把上面的结论压缩成三条可执行行动。',
+        replyToMessageId: agentHubCard.id,
+      }),
+    );
+    const payload = await readJson<{
+      agentHubTrigger?: { executionId?: string; mode?: string };
+      message: { id: string };
+    }>(response);
+    const requestBody = requests[0]?.body as {
+      input?: {
+        history?: Array<{ content: string; role?: string }>;
+        injectedContext?: Array<{ sourceRef?: string; type?: string }>;
+        message?: string;
+        scopeContext?: Record<string, string>;
+      };
+    };
+
+    expect(webhookResponse.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(payload.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-followup-next',
+      mode: 'agenthub',
+    });
+    expect(requests[0]).toEqual(expect.objectContaining({
+      headers: expect.any(Headers),
+      url: 'https://agenthub.example.com/api/executions',
+    }));
+    expect(requestBody.input).toMatchObject({
+      message: '请把上面的结论压缩成三条可执行行动。',
+      scopeContext: expect.objectContaining({
+        channelId: 'channel-sales',
+        parentMessageId: agentHubCard.id,
+        previousExecutionId: 'exec-agenthub-followup-root',
+        rootMessageId: rootMessage.id,
+        source: 'signalhub.thread_followup',
+        workspaceId: 'ws-agenthub-followup',
+      }),
+    });
+    expect(requestBody.input?.history).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        content: expect.stringContaining('预算委员会材料缺口'),
+        role: 'assistant',
+      }),
+    ]));
+    expect(requestBody.input?.history).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ content: '请把上面的结论压缩成三条可执行行动。' }),
+    ]));
+    expect(requestBody.input?.injectedContext).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        sourceRef: 'agenthub-execution:exec-agenthub-followup-root',
+        type: 'agent_execution',
+      }),
+    ]));
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(
+      `agenthub-execution:ws-agenthub-followup:channel-sales:signalhub:${payload.message.id}:medium`,
+    );
+  });
+
   it('passes AgentHub HITL approvals back without completing the local run', async () => {
     const now = '2026-06-18T09:48:00.000Z';
     const snapshot = createInitialCognitiveOsSnapshot(now);

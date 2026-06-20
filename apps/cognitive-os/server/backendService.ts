@@ -1021,6 +1021,8 @@ const getAgentHubReplyCitationSourceRefs = (event: AgentHubExecutionRepliedEvent
 
 const agentHubMessageTriggerChannelId = 'channel-sales';
 const agentHubMessageTriggerAgentId = 'agenthub-agent-default-channel-sales';
+const agentHubExecutionContextRefPrefix = 'agenthub-execution:';
+const agentHubExecutionSourceRefPrefix = 'agenthub:execution:';
 
 const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) => {
   if (channelId !== agentHubMessageTriggerChannelId) {
@@ -1057,6 +1059,62 @@ const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) =
   }
 
   return undefined;
+};
+
+const readAgentHubExecutionIdFromMessage = (message?: ChannelMessage) => {
+  const executionRef = message?.sourceRefs?.find((sourceRef) => sourceRef.startsWith(agentHubExecutionSourceRefPrefix));
+
+  return executionRef ? executionRef.slice(agentHubExecutionSourceRefPrefix.length).trim() : undefined;
+};
+
+const buildSignalHubAgentFollowUpTrigger = ({
+  channelId,
+  message,
+  replyToMessage,
+  workspaceId,
+}: {
+  channelId: string;
+  message: ChannelMessage;
+  replyToMessage?: ChannelMessage;
+  workspaceId: string;
+}) => {
+  if (channelId !== agentHubMessageTriggerChannelId) {
+    return undefined;
+  }
+
+  const previousExecutionId = readAgentHubExecutionIdFromMessage(replyToMessage);
+  const followUpMessage = readOptionalString(message.content);
+  if (!previousExecutionId || !followUpMessage || !replyToMessage) {
+    return undefined;
+  }
+
+  const rootMessageId = readOptionalString(replyToMessage.replyToMessageId) ?? replyToMessage.id;
+
+  return {
+    injectedContext: [
+      {
+        content: replyToMessage.content,
+        id: `ctx-prev-execution-${compactSignalHubContractId(previousExecutionId)}`,
+        metadata: {
+          channelId,
+          messageId: replyToMessage.id,
+          rootMessageId,
+        },
+        source: 'signalhub_assets' as const,
+        sourceId: `${agentHubExecutionContextRefPrefix}${previousExecutionId}`,
+        sourceRef: `${agentHubExecutionContextRefPrefix}${previousExecutionId}`,
+        text: replyToMessage.content,
+        title: 'Previous AgentHub reply',
+        type: 'agent_execution',
+      },
+    ],
+    message: followUpMessage,
+    parentMessageId: replyToMessage.id,
+    previousExecutionId,
+    rootMessageId,
+    source: 'signalhub.thread_followup' as const,
+    workspaceId,
+  };
 };
 
 const isAgentHubWebhookEvent = (value: unknown): value is AgentHubWebhookEvent => {
@@ -8935,6 +8993,7 @@ export function createCognitiveOsBackendService(
       certaintyLevel: trigger.certaintyLevel,
       channel,
       excludeHistoryMessageIds: trigger.excludeHistoryMessageIds,
+      injectedContext: trigger.injectedContext,
       message: trigger.message,
       now: requestedAt,
       requesterId: trigger.requesterId,
@@ -11147,39 +11206,86 @@ export function createCognitiveOsBackendService(
             workspaceId,
           });
           const parsedAgentTrigger = parseSignalHubAgentMessageTrigger(channelId, result.message.content);
-          const agentHubTrigger = parsedAgentTrigger
-            ? await dispatchExternalExecutionTrigger({
-                fallbackActor: actor.id,
-                trigger: {
+          const agentFollowUpTrigger = parsedAgentTrigger
+            ? undefined
+            : buildSignalHubAgentFollowUpTrigger({
+                channelId,
+                message: result.message,
+                replyToMessage,
+                workspaceId,
+              });
+          const agentHubTriggerRequest = parsedAgentTrigger
+            ? {
+                agentId: agentHubMessageTriggerAgentId,
+                attachments: (result.message.attachments ?? []).map((attachment) => ({
+                  name: attachment.name,
+                  ...(attachment.url ? { url: attachment.url } : {}),
+                })),
+                certaintyLevel: 'medium' as const,
+                channelId,
+                excludeHistoryMessageIds: [result.message.id],
+                message: parsedAgentTrigger.message,
+                requesterId: actor.id,
+                scopeContext: {
+                  channelId,
+                  rootMessageId: result.message.id,
+                  source: parsedAgentTrigger.source,
+                  workspaceId,
+                },
+                sourceEvent: {
+                  sourceId: result.message.id,
+                  sourceSystem: 'signalhub' as const,
+                  summary: parsedAgentTrigger.message,
+                  type: 'conversation_insight' as const,
+                },
+                sourceRefs: uniqueStrings([
+                  `channel:${channelId}`,
+                  `channel-member:${actor.id}`,
+                  `channel-message:${result.message.id}`,
+                ]),
+                workspaceId,
+              }
+            : agentFollowUpTrigger
+              ? {
                   agentId: agentHubMessageTriggerAgentId,
                   attachments: (result.message.attachments ?? []).map((attachment) => ({
                     name: attachment.name,
                     ...(attachment.url ? { url: attachment.url } : {}),
                   })),
-                  certaintyLevel: 'medium',
+                  certaintyLevel: 'medium' as const,
                   channelId,
                   excludeHistoryMessageIds: [result.message.id],
-                  message: parsedAgentTrigger.message,
+                  injectedContext: agentFollowUpTrigger.injectedContext,
+                  message: agentFollowUpTrigger.message,
                   requesterId: actor.id,
                   scopeContext: {
                     channelId,
-                    rootMessageId: result.message.id,
-                    source: parsedAgentTrigger.source,
+                    parentMessageId: agentFollowUpTrigger.parentMessageId,
+                    previousExecutionId: agentFollowUpTrigger.previousExecutionId,
+                    rootMessageId: agentFollowUpTrigger.rootMessageId,
+                    source: agentFollowUpTrigger.source,
                     workspaceId,
                   },
                   sourceEvent: {
                     sourceId: result.message.id,
-                    sourceSystem: 'signalhub',
-                    summary: parsedAgentTrigger.message,
-                    type: 'conversation_insight',
+                    sourceSystem: 'signalhub' as const,
+                    summary: agentFollowUpTrigger.message,
+                    type: 'conversation_insight' as const,
                   },
                   sourceRefs: uniqueStrings([
                     `channel:${channelId}`,
                     `channel-member:${actor.id}`,
                     `channel-message:${result.message.id}`,
+                    `channel-message:${agentFollowUpTrigger.parentMessageId}`,
+                    `${agentHubExecutionSourceRefPrefix}${agentFollowUpTrigger.previousExecutionId}`,
                   ]),
                   workspaceId,
-                },
+                }
+              : undefined;
+          const agentHubTrigger = agentHubTriggerRequest
+            ? await dispatchExternalExecutionTrigger({
+                fallbackActor: actor.id,
+                trigger: agentHubTriggerRequest,
               })
             : undefined;
           const snapshotAfterMessage = await store.getSnapshot(workspaceId);
