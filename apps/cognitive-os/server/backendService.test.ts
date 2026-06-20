@@ -9108,6 +9108,79 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('uses the channel managed agent binding for AgentHub message triggers', async () => {
+    const now = '2026-06-20T10:02:00.000Z';
+    const snapshot: CognitiveOsSnapshot = {
+      ...createInitialCognitiveOsSnapshot(now),
+      managedAgents: [
+        {
+          id: 'agent-channel-sales-roi',
+          mode: '协作',
+          name: 'AI 专家同事',
+          responsibility: '在销售增长频道分析预算委员会 ROI 证据缺口。',
+          scope: 'channel:channel-sales',
+          source: 'external',
+          status: 'active',
+          templateName: '专家同事',
+        },
+      ],
+    };
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-bound-agent-trigger': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-bound-agent-trigger', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-bound-agent' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-bound-agent-trigger/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '/agent 帮我分析这个频道的 ROI 证据链缺口。',
+      }),
+    );
+    const payload = await readJson<{
+      agentHubTrigger?: { executionId?: string; mode?: string };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-bound-agent',
+      mode: 'agenthub',
+    });
+    expect(requests[0]?.body).toMatchObject({
+      agentId: 'agent-channel-sales-roi',
+      input: expect.objectContaining({
+        message: '帮我分析这个频道的 ROI 证据链缺口。',
+      }),
+    });
+  });
+
   it('triggers AgentHub executions from fixed channel agent mentions', async () => {
     const now = '2026-06-20T10:05:00.000Z';
     const snapshot = createInitialCognitiveOsSnapshot(now);

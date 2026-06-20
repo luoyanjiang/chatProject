@@ -1024,6 +1024,9 @@ const agentHubMessageTriggerAgentId = 'agenthub-agent-default-channel-sales';
 const agentHubExecutionContextRefPrefix = 'agenthub-execution:';
 const agentHubExecutionSourceRefPrefix = 'agenthub:execution:';
 
+const resolveSignalHubAgentTriggerAgentId = (snapshot: CognitiveOsSnapshot, channelId: string) =>
+  selectChannelContractAgent(snapshot, channelId)?.id ?? agentHubMessageTriggerAgentId;
+
 const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) => {
   if (channelId !== agentHubMessageTriggerChannelId) {
     return undefined;
@@ -11206,6 +11209,7 @@ export function createCognitiveOsBackendService(
             workspaceId,
           });
           const parsedAgentTrigger = parseSignalHubAgentMessageTrigger(channelId, result.message.content);
+          const agentHubTriggerAgentId = resolveSignalHubAgentTriggerAgentId(snapshot, channelId);
           const agentFollowUpTrigger = parsedAgentTrigger
             ? undefined
             : buildSignalHubAgentFollowUpTrigger({
@@ -11216,7 +11220,7 @@ export function createCognitiveOsBackendService(
               });
           const agentHubTriggerRequest = parsedAgentTrigger
             ? {
-                agentId: agentHubMessageTriggerAgentId,
+                agentId: agentHubTriggerAgentId,
                 attachments: (result.message.attachments ?? []).map((attachment) => ({
                   name: attachment.name,
                   ...(attachment.url ? { url: attachment.url } : {}),
@@ -11247,7 +11251,7 @@ export function createCognitiveOsBackendService(
               }
             : agentFollowUpTrigger
               ? {
-                  agentId: agentHubMessageTriggerAgentId,
+                  agentId: agentHubTriggerAgentId,
                   attachments: (result.message.attachments ?? []).map((attachment) => ({
                     name: attachment.name,
                     ...(attachment.url ? { url: attachment.url } : {}),
