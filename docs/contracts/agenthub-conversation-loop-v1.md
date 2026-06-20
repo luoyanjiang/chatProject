@@ -339,9 +339,10 @@ name before live sandbox proof.
 Yes. SignalHub can support a minimal "trigger + reply" stub before full triad
 environment exists:
 
-1. **Stub 1: fixed channel + hardcoded agent.**
+1. **Stub 1: fixed channel + channel default agent.**
    - Trigger via `/agent` or `@Agent` in `channel-sales`.
-   - Resolve to one configured `agentId`.
+   - Resolve to the channel's active managed agent projection, falling back to a
+     default stub `agentId` when no binding exists.
    - Send `POST /api/executions` with `message`, empty or minimal `history`,
      `channelId`, `requesterId`, and `scopeContext`.
 2. **Stub 2: webhook reply card.**
@@ -372,7 +373,8 @@ after the reply card path is stable.
   AgentHub run projection.
 - Local SignalHub backend now triggers the fixed-channel stub from
   `POST /api/workspaces/:workspaceId/channels/channel-sales/messages` when the
-  message starts with `/agent` or `@Agent`. The stub uses the hardcoded
+  message starts with `/agent` or `@Agent`. The stub first resolves a channel
+  managed agent via `managedAgents` and `channelMembers`, falls back to
   `agenthub-agent-default-channel-sales`, sends `workspaceId`, `requesterId`,
   `channelId`, sanitized `input.message`, minimal `history`, `sourceEvent`, and
   `scopeContext.rootMessageId`, and leaves final replies to AgentHub webhooks.
