@@ -26,6 +26,10 @@ import {
   isChannelDefaultCanvas,
 } from '../domain/channelDefaultCanvas';
 import {
+  createChannelCanvasFromTemplate,
+  type ChannelCanvasTemplateId,
+} from '../domain/channelCanvasTemplates';
+import {
   buildChannelPinnedItem,
   upsertChannelPinnedItem,
 } from '../domain/channelPins';
@@ -302,6 +306,48 @@ export function createChannelArtifactActions({
     setActiveChannelTab('canvas');
 
     return canvas.id;
+  };
+
+  const handleCreateChannelCanvasFromTemplate = (templateId: ChannelCanvasTemplateId) => {
+    const actor = resolveHumanActor();
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const creation = createChannelCanvasFromTemplate({
+      actorId: actor.id,
+      channelId: selectedChannel.id,
+      now,
+      templateId,
+    });
+    if (!creation) {
+      return undefined;
+    }
+
+    setChannelCanvases((current) => [...current, creation.canvas]);
+    setChannelCanvasBlocks((current) => [...current, ...creation.blocks]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', creation.canvas, creation.canvas.id),
+      {
+        operation: 'channel_canvas.template_create',
+        resourceId: creation.canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+    for (const block of creation.blocks) {
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+        {
+          operation: 'channel_canvas_block.template_create',
+          resourceId: block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+    }
+    setActiveChannelTab('canvas');
+
+    return creation.canvas.id;
   };
 
   const handleCopyChannelCanvas = (canvasId: string) => {
@@ -661,6 +707,7 @@ export function createChannelArtifactActions({
   return {
     handleCopyChannelCanvas,
     handleCreateChannelCanvas,
+    handleCreateChannelCanvasFromTemplate,
     handleCreateChannelCanvasBlock,
     handleCreateChannelList,
     handleCreateChannelListItem,

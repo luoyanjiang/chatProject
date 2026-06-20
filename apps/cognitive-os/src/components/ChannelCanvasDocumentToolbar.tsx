@@ -1,10 +1,29 @@
-import { Copy, FileText, FolderInput, History, MoreVertical, PanelTop, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  Copy,
+  FileText,
+  FolderInput,
+  History,
+  LayoutTemplate,
+  MoreVertical,
+  PanelTop,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  channelCanvasTemplates,
+  type ChannelCanvasTemplateId,
+} from '../domain/channelCanvasTemplates';
 import type { ChannelCanvasExportFormat } from './channelCanvasExportModel';
 
 export function ChannelCanvasDocumentToolbar({
   isDocumentMenuOpen,
+  isTemplateMenuOpen,
   onCopyDocument,
   onCreateDocument,
+  onCreateDocumentFromTemplate,
   onExportDocument,
   onMaximizeDocument,
   onOpenDirectoryManager,
@@ -13,10 +32,13 @@ export function ChannelCanvasDocumentToolbar({
   onRequestDeleteDocument,
   onSaveCurrentVersion,
   onToggleDocumentMenu,
+  onToggleTemplateMenu,
 }: {
   isDocumentMenuOpen: boolean;
+  isTemplateMenuOpen: boolean;
   onCopyDocument: () => void;
   onCreateDocument: () => void;
+  onCreateDocumentFromTemplate: (templateId: ChannelCanvasTemplateId) => void;
   onExportDocument: (format: ChannelCanvasExportFormat) => void;
   onMaximizeDocument: () => void;
   onOpenDirectoryManager: () => void;
@@ -25,6 +47,7 @@ export function ChannelCanvasDocumentToolbar({
   onRequestDeleteDocument: () => void;
   onSaveCurrentVersion: () => void;
   onToggleDocumentMenu: () => void;
+  onToggleTemplateMenu: () => void;
 }) {
   return (
     <div className="slack-canvas-toolbar">
@@ -32,6 +55,44 @@ export function ChannelCanvasDocumentToolbar({
         <Plus size={14} aria-hidden="true" />
         新建文档
       </button>
+      <div className="slack-canvas-template-menu-shell">
+        <button
+          aria-expanded={isTemplateMenuOpen}
+          className="secondary-action compact-action"
+          onClick={onToggleTemplateMenu}
+          type="button"
+        >
+          <LayoutTemplate size={14} aria-hidden="true" />
+          模板
+        </button>
+        {isTemplateMenuOpen && (
+          <div className="slack-canvas-popover slack-canvas-template-popover" role="dialog" aria-label="文档模板中心">
+            <div className="slack-canvas-popover-heading">
+              <strong>文档模板</strong>
+              <button aria-label="关闭模板中心" onClick={onToggleTemplateMenu} type="button">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="slack-canvas-template-list">
+              {channelCanvasTemplates.map((template) => (
+                <button
+                  aria-label={`使用模板：${template.title}`}
+                  key={template.id}
+                  onClick={() => onCreateDocumentFromTemplate(template.id)}
+                  type="button"
+                >
+                  <span>
+                    <strong>{template.title}</strong>
+                    <small>{template.description}</small>
+                  </span>
+                  <em>{template.blocks.length} 块</em>
+                </button>
+              ))}
+            </div>
+            <p>模板只初始化当前频道文档，权限、导出和后续治理仍沿用频道 Canvas 设置。</p>
+          </div>
+        )}
+      </div>
       <button className="secondary-action compact-action" onClick={onMaximizeDocument} type="button">
         最大化文档
       </button>
