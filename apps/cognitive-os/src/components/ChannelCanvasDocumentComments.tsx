@@ -55,6 +55,11 @@ export function ChannelCanvasDocumentComments({
       setReplyDrafts((current) => ({ ...current, [commentId]: '' }));
     }
   };
+  const handleReopen = (commentId: string) => {
+    if (onReopen(commentId)) {
+      setActiveFilter('open');
+    }
+  };
 
   return (
     <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
@@ -109,7 +114,7 @@ export function ChannelCanvasDocumentComments({
               ) : null}
               <div className="slack-canvas-document-comment-actions">
                 {comment.status === 'resolved' ? (
-                  <button className="secondary-action compact-action" onClick={() => onReopen(comment.id)} type="button">
+                  <button className="secondary-action compact-action" onClick={() => handleReopen(comment.id)} type="button">
                     重新打开
                   </button>
                 ) : (
