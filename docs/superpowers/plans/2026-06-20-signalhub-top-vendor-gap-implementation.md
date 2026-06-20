@@ -376,11 +376,11 @@ git commit -m "feat: deepen signalhub activity queue"
 - Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts`
 - Test: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Cover template selection, test-run dry result, manager-only publish action, and version summary.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -389,15 +389,15 @@ npm test -- --run src/App.slackWorkflowHuddleIntegration.test.tsx
 npm test -- --run src/domain/channelWorkflowDrafts.test.ts
 ```
 
-- [ ] **Step 3: Implement template metadata and test run state**
+- [x] **Step 3: Implement template metadata and test run state**
 
 Store template id, owner, manager ids, version summary, and dry-run results on SignalHub-local workflow drafts/runs.
 
-- [ ] **Step 4: Render compact controls**
+- [x] **Step 4: Render compact controls**
 
 Use tabs, segmented controls, and drawers. Avoid permanent side-by-side panels that overload the workspace.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -526,5 +526,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B2 saved List views implementation exists: Lists can store saved view metadata, switch compact view tabs, apply saved filters/sort, and keep field edits stable across view switches.
 - B3 search answer trust trace implementation exists: AI answers expose omitted visible candidates, permission scope summary, missing source reasons, citation quality, and audit metadata in the trace panel.
 - B4 unified activity routing implementation exists: unresolved document comments, AgentHub HITL events, connector failures, governance findings, and pending outbox approvals route into one low-noise Inbox model, while source refs are folded behind compact row metadata.
-- The next unfinished implementation target is B5 Workflow templates, test run, managers, and version diff maturity.
+- B5 Workflow template/test-run maturity implementation exists: drafts persist template metadata, dry-run readiness, version deltas, audit metadata, manager summaries, and Dashboard/Builder compact projections.
+- The next unfinished implementation target is B6 Embedded AgentHub usage and feedback.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

@@ -64,6 +64,13 @@ const workflowAgentStepDetailTypes = new Set<ChannelWorkflowStepDetail['type']>(
   'external_action_request',
   'evaluation_collector',
 ]);
+const workflowRuntimeStepDetailTypes = new Set<ChannelWorkflowStepDetail['type']>([
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
+]);
 const workflowAgentSources = ['internal', 'external'] as const;
 const workflowCheckpointDecisions = ['approved', 'needs_changes', 'rejected'] as const;
 const workflowOutputRouteTargets = [
@@ -228,6 +235,104 @@ const toStringArray = (value: unknown) =>
     : [];
 
 const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+const workflowTemplateRefFrom = (sourceRefs: string[]) =>
+  sourceRefs.find((sourceRef) => sourceRef.startsWith('workflow-template:'));
+
+const workflowTemplateMetadataFrom = (sourceRefs: string[]): ChannelWorkflowDraft['template'] => {
+  const sourceRef = workflowTemplateRefFrom(sourceRefs);
+
+  return sourceRef
+    ? {
+        id: sourceRef.slice('workflow-template:'.length),
+        sourceRef,
+      }
+    : undefined;
+};
+
+const workflowTemplateVariablePattern = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
+
+const extractWorkflowTemplateVariables = (value: string | undefined) => {
+  if (!value) {
+    return [];
+  }
+
+  return Array.from(value.matchAll(workflowTemplateVariablePattern)).map((match) => match[1]);
+};
+
+const buildWorkflowDraftTestRunSummary = (
+  stepDetails: ChannelWorkflowStepDetail[],
+): NonNullable<ChannelWorkflowDraft['testRunSummary']> => {
+  const runtimeStepCount = stepDetails.filter((step) => workflowRuntimeStepDetailTypes.has(step.type)).length;
+  const externalActionCount = stepDetails.filter((step) => step.type === 'external_action_request').length;
+  const variableKeys = uniqueStrings(
+    stepDetails.flatMap((step) => [
+      ...extractWorkflowTemplateVariables(step.config.message),
+      ...extractWorkflowTemplateVariables(step.config.agent?.promptTemplate),
+      ...(step.config.conditionBranch?.condition.variableRef ? [step.config.conditionBranch.condition.variableRef] : []),
+      ...((step.config.triggerConditions ?? []).map((condition) => condition.variableRef)),
+      ...((step.config.validationRules ?? []).map((rule) => rule.variableRef ?? rule.condition?.variableRef ?? '')),
+    ]),
+  ).sort((left, right) => left.localeCompare(right));
+
+  return {
+    dryRunStatus: runtimeStepCount > 0 ? 'in_progress' : 'complete',
+    externalActionCount,
+    runtimeStepCount,
+    stepCount: stepDetails.length,
+    variableKeys,
+  };
+};
+
+const sameStringArray = (left: string[], right: string[]) =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
+
+const buildWorkflowDraftVersionSummary = ({
+  existingDraft,
+  sourceRefs,
+  stepDetails,
+  steps,
+  trigger,
+}: {
+  existingDraft?: ChannelWorkflowDraft;
+  sourceRefs: string[];
+  stepDetails: ChannelWorkflowStepDetail[];
+  steps: string[];
+  trigger: string;
+}): ChannelWorkflowDraft['versionSummary'] => {
+  if (!existingDraft) {
+    return undefined;
+  }
+
+  const previousStepDetails = existingDraft.stepDetails ?? [];
+  const sourceRefChanged = !sameStringArray(existingDraft.sourceRefs, sourceRefs);
+  const stepDetailsChanged = JSON.stringify(previousStepDetails) !== JSON.stringify(stepDetails);
+  const stepsChanged = !sameStringArray(existingDraft.steps, steps);
+  const triggerChanged = existingDraft.trigger !== trigger;
+  const changedFields = [
+    ...(sourceRefChanged ? ['sourceRefs'] : []),
+    ...(stepDetailsChanged ? ['stepDetails'] : []),
+    ...(stepsChanged ? ['steps'] : []),
+    ...(triggerChanged ? ['trigger'] : []),
+  ];
+  const stepDelta = steps.length - existingDraft.steps.length;
+  const sourceRefDelta = sourceRefs.length - existingDraft.sourceRefs.length;
+  const parts = [
+    stepDelta !== 0 ? `步骤 ${stepDelta > 0 ? `+${stepDelta}` : stepDelta}` : undefined,
+    sourceRefDelta !== 0 ? `来源 ${sourceRefDelta > 0 ? `+${sourceRefDelta}` : sourceRefDelta}` : undefined,
+    stepDetailsChanged ? '配置已更新' : undefined,
+    triggerChanged ? '触发器已更新' : undefined,
+  ].filter((part): part is string => Boolean(part));
+
+  return {
+    changedFields,
+    previousUpdatedAt: existingDraft.updatedAt,
+    sourceRefDelta,
+    stepDelta,
+    summary: parts.length > 0 ? parts.join(' · ') : '无变化',
+    triggerChanged,
+  };
+};
 
 const normalizeWorkflowExecutionPermissions = (
   value: unknown,
@@ -716,6 +821,55 @@ export function buildChannelWorkflowManagerDecision({
     allowed: false,
     reason: '只能由创建者或频道管理员管理此工作流。',
     requiredRoleLabel: '创建者或频道管理员',
+  };
+}
+
+export interface ChannelWorkflowManagerSummary {
+  managerIds: string[];
+  managerLabel: string;
+  requiredRoleLabel: string;
+}
+
+export function buildChannelWorkflowManagerSummary({
+  channelMembers,
+  draft,
+}: {
+  channelMembers: ChannelMember[];
+  draft: Pick<ChannelWorkflowDraft, 'actorId' | 'channelId' | 'scope'>;
+}): ChannelWorkflowManagerSummary {
+  const channelIds = draft.scope?.channelIds.length ? draft.scope.channelIds : [draft.channelId];
+  const owner = findWorkflowOwnerMember({ channelMembers, draft });
+  const adminManagers = channelMembers.filter((member) => {
+    if (!isActiveChannelMember(member) || !member.isAdmin) {
+      return false;
+    }
+
+    if (draft.scope?.kind === 'personal') {
+      return false;
+    }
+
+    if (draft.scope?.kind === 'public') {
+      return member.kind === 'human';
+    }
+
+    return channelIds.includes(member.channelId);
+  });
+  const managers = [
+    ...(owner && isActiveChannelMember(owner) ? [owner] : []),
+    ...adminManagers,
+  ].filter((member, index, members) => members.findIndex((candidate) => candidate.id === member.id) === index);
+  const managerNames = managers.map((member) => member.name || member.id);
+  const requiredRoleLabel =
+    draft.scope?.kind === 'personal'
+      ? '创建者'
+      : draft.scope?.kind === 'public'
+        ? '创建者或超级管理员'
+        : '创建者或频道管理员';
+
+  return {
+    managerIds: managers.map((member) => member.id),
+    managerLabel: managerNames.length > 0 ? managerNames.join('、') : requiredRoleLabel,
+    requiredRoleLabel,
   };
 }
 
@@ -2298,6 +2452,15 @@ export function buildChannelWorkflowDraftSave({
   });
   const effectiveStatus: ChannelWorkflowDraft['status'] =
     normalizedStatus === 'published' && approval.status === 'pending' ? 'draft' : normalizedStatus;
+  const template = workflowTemplateMetadataFrom(sourceRefs);
+  const testRunSummary = buildWorkflowDraftTestRunSummary(normalizedStepDetails);
+  const versionSummary = buildWorkflowDraftVersionSummary({
+    existingDraft,
+    sourceRefs,
+    stepDetails: normalizedStepDetails,
+    steps: normalizedSteps,
+    trigger: normalizedTrigger,
+  });
   const draft: ChannelWorkflowDraft = {
     id: draftId,
     approval,
@@ -2311,9 +2474,12 @@ export function buildChannelWorkflowDraftSave({
     status: effectiveStatus,
     stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
+    ...(template ? { template } : {}),
+    testRunSummary,
     title: normalizedTitle,
     trigger: normalizedTrigger,
     updatedAt: now,
+    ...(versionSummary ? { versionSummary } : {}),
   };
   const auditEvent: AuditEvent = {
     id: `audit-channel-workflow-draft-saved-${draft.id}-${compactAuditIdPart(now)}`,
@@ -2341,6 +2507,26 @@ export function buildChannelWorkflowDraftSave({
         : {
             workflowExecutionRestricted: false,
           }),
+      ...(template
+        ? {
+            templateId: template.id,
+            templateSourceRef: template.sourceRef,
+          }
+        : {}),
+      testRunDryRunStatus: testRunSummary.dryRunStatus,
+      testRunExternalActionCount: testRunSummary.externalActionCount,
+      testRunRuntimeStepCount: testRunSummary.runtimeStepCount,
+      testRunVariableKeys: testRunSummary.variableKeys,
+      ...(versionSummary
+        ? {
+            versionChangedFields: versionSummary.changedFields,
+            versionPreviousUpdatedAt: versionSummary.previousUpdatedAt,
+            versionSourceRefDelta: versionSummary.sourceRefDelta,
+            versionStepDelta: versionSummary.stepDelta,
+            versionSummary: versionSummary.summary,
+            versionTriggerChanged: versionSummary.triggerChanged,
+          }
+        : {}),
       workflowScopeChannelIds: normalizedScope.channelIds,
       workflowScopeKind: normalizedScope.kind,
       workflowScopeVisibility: normalizedScope.visibility,

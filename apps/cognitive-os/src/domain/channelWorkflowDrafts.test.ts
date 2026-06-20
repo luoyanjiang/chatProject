@@ -7,6 +7,7 @@ import {
   buildChannelWorkflowPostActionEffects,
   buildChannelWorkflowSendMessageEffects,
   buildChannelWorkflowManagerDecision,
+  buildChannelWorkflowManagerSummary,
   buildChannelWorkflowExecutionGovernanceSummary,
   buildChannelWorkflowScopeGovernanceSummary,
   buildPersonalAgentWorkflowDraftSave,
@@ -75,6 +76,105 @@ describe('channel workflow drafts', () => {
       'workflow-generation:model-run-ui-001',
     ]);
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
+  });
+
+  it('stores template, dry-run, manager, and version metadata for Workflow Builder drafts', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-20T11:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+    const firstSave = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-20T11:05:00.000Z',
+      sourceRefs: ['workflow-template:daily-channel-summary'],
+      stepDetails: [
+        {
+          config: {
+            message: '每日摘要：{{channel_name}}',
+            sourceRefs: ['workflow-template:daily-channel-summary'],
+          },
+          id: 'step-send-summary',
+          label: '发送每日摘要',
+          type: 'send_message',
+        },
+      ],
+      steps: ['发送每日摘要'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+    });
+
+    const secondSave = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [firstSave.draft],
+      now: '2026-06-20T11:10:00.000Z',
+      sourceRefs: ['workflow-template:daily-channel-summary', 'workflow-template-version:v2'],
+      stepDetails: [
+        {
+          config: {
+            message: '每日摘要：{{channel_name}} / {{trigger_user}}',
+            sourceRefs: ['workflow-template:daily-channel-summary'],
+          },
+          id: 'step-send-summary',
+          label: '发送每日摘要',
+          type: 'send_message',
+        },
+        {
+          config: {
+            externalAction: {
+              operation: 'create_issue',
+              payloadSchemaRef: 'jira-create-issue.payload.v1',
+              receiptSchemaRef: 'jira-create-issue.receipt.v1',
+              targetSystem: 'jira',
+            },
+            humanCheckpointRequired: true,
+            riskLevel: 'L3',
+            sourceRefs: ['workflow-template:daily-channel-summary'],
+          },
+          id: 'step-create-jira',
+          label: '创建 Jira 草稿',
+          type: 'external_action_request',
+        },
+      ],
+      steps: ['发送每日摘要', '创建 Jira 草稿'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+    });
+    const managerSummary = buildChannelWorkflowManagerSummary({
+      channelMembers: snapshot.channelMembers,
+      draft: secondSave.draft,
+    });
+
+    expect(secondSave.draft.template).toEqual({
+      id: 'daily-channel-summary',
+      sourceRef: 'workflow-template:daily-channel-summary',
+    });
+    expect(secondSave.draft.testRunSummary).toMatchObject({
+      dryRunStatus: 'in_progress',
+      externalActionCount: 1,
+      runtimeStepCount: 1,
+      stepCount: 2,
+      variableKeys: ['channel_name', 'trigger_user'],
+    });
+    expect(secondSave.draft.versionSummary).toMatchObject({
+      changedFields: ['sourceRefs', 'stepDetails', 'steps'],
+      previousUpdatedAt: '2026-06-20T11:05:00.000Z',
+      stepDelta: 1,
+      summary: '步骤 +1 · 来源 +1 · 配置已更新',
+      triggerChanged: false,
+    });
+    expect(secondSave.auditEvent.metadata).toMatchObject({
+      templateId: 'daily-channel-summary',
+      testRunDryRunStatus: 'in_progress',
+      versionChangedFields: ['sourceRefs', 'stepDetails', 'steps'],
+      versionStepDelta: 1,
+    });
+    expect(managerSummary).toMatchObject({
+      managerIds: expect.arrayContaining(['member-sales-owner']),
+      managerLabel: expect.stringContaining('销售负责人'),
+    });
   });
 
   it('keeps channel-scoped workflow publish requests pending until a channel admin approves', () => {

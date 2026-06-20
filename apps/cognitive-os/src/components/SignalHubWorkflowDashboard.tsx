@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import {
   buildChannelWorkflowExecutionGovernanceSummary,
   buildChannelWorkflowManagerDecision,
+  buildChannelWorkflowManagerSummary,
   buildChannelWorkflowScopeGovernanceSummary,
 } from '../domain/channelWorkflowDrafts';
 import type {
@@ -422,6 +423,10 @@ export function SignalHubWorkflowDashboard({
         channelMembers,
         draft,
       });
+      const managerSummary = buildChannelWorkflowManagerSummary({
+        channelMembers,
+        draft,
+      });
       const approvalStatusLabel = getWorkflowApprovalStatusLabel(draft);
       const approvalRoleLabel = getWorkflowApprovalRoleLabel(draft);
       const approvalOwnerLabel = getWorkflowApprovalOwnerLabel(draft, channelMembers);
@@ -474,6 +479,51 @@ export function SignalHubWorkflowDashboard({
               </button>
             ) : null}
           </div>
+          <section className="slack-workflow-operator-section">
+            <div className="slack-workflow-operator-section-heading">
+              <h4>构建成熟度</h4>
+              <span>Managers</span>
+            </div>
+            <div className="slack-workflow-operator-grid">
+              {draft.template ? (
+                <div className="slack-workflow-agent-card">
+                  <span>模板来源</span>
+                  <strong>{draft.template.id}</strong>
+                  <small>{draft.template.sourceRef}</small>
+                </div>
+              ) : null}
+              {draft.testRunSummary ? (
+                <div className="slack-workflow-agent-card">
+                  <span>测试运行</span>
+                  <strong>
+                    {draft.testRunSummary.dryRunStatus} · {draft.testRunSummary.stepCount} 个步骤 ·{' '}
+                    {draft.testRunSummary.runtimeStepCount} 个运行节点
+                  </strong>
+                  <small>
+                    {draft.testRunSummary.variableKeys.length > 0
+                      ? `变量：${draft.testRunSummary.variableKeys.join('、')}`
+                      : '无触发变量'}
+                  </small>
+                </div>
+              ) : null}
+              {draft.versionSummary ? (
+                <div className="slack-workflow-agent-card">
+                  <span>版本摘要</span>
+                  <strong>{draft.versionSummary.summary}</strong>
+                  <small>
+                    {draft.versionSummary.previousUpdatedAt
+                      ? `上版 ${draft.versionSummary.previousUpdatedAt}`
+                      : '首次保存'}
+                  </small>
+                </div>
+              ) : null}
+              <div className="slack-workflow-agent-card">
+                <span>Managers</span>
+                <strong>{managerSummary.managerLabel}</strong>
+                <small>{managerSummary.requiredRoleLabel}</small>
+              </div>
+            </div>
+          </section>
           <section className="slack-workflow-operator-section">
             <div className="slack-workflow-operator-section-heading">
               <h4>治理范围</h4>
@@ -915,6 +965,13 @@ export function SignalHubWorkflowDashboard({
                             <p>步骤执行：{executionGovernanceSummary.stepExecutionLabel}</p>
                             <p>读取：{scopeGovernanceSummary.readScopeLabel}</p>
                             <p>审批：{scopeGovernanceSummary.approvalLabel}</p>
+                            {draft.template ? <p>模板：{draft.template.id}</p> : null}
+                            {draft.testRunSummary ? (
+                              <p>
+                                测试：{draft.testRunSummary.dryRunStatus} · {draft.testRunSummary.stepCount} 步
+                              </p>
+                            ) : null}
+                            {draft.versionSummary ? <p>版本：{draft.versionSummary.summary}</p> : null}
                           </div>
                           {failedRun?.failureReason ? <p className="slack-workflow-run-error">{failedRun.failureReason}</p> : null}
                           {waitingRun ? <p>等待外部回执：{waitingRun.id}</p> : null}
