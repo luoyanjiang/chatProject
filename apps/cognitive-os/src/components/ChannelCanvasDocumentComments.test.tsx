@@ -156,4 +156,64 @@ describe('ChannelCanvasDocumentComments', () => {
     expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
     expect(within(commentsPanel).getByLabelText('回复评论：这条 ROI 批注已处理')).toBeTruthy();
   });
+
+  it('offers a compact path back to open comments when the resolved queue is empty', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={[comments[0]]}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    await userEvent.click(within(commentsPanel).getByRole('tab', { name: '已解决 0' }));
+    expect(within(commentsPanel).queryByText('这里需要补一个客户证据')).toBeNull();
+    expect(within(commentsPanel).getByText('已解决里暂无评论。')).toBeTruthy();
+
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '查看未解决评论' }));
+
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).getByText('这里需要补一个客户证据')).toBeTruthy();
+  });
+
+  it('clears an unsent comment reply when resolving succeeds', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={[comments[0]]}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    const replyInput = within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据') as HTMLInputElement;
+    await userEvent.type(replyInput, '先不用回复，直接解决');
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '解决' }));
+
+    expect(handleResolve).toHaveBeenCalledWith('comment-open');
+    expect(replyInput.value).toBe('');
+  });
 });
