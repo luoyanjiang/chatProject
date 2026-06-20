@@ -47,6 +47,8 @@ export function ChannelCanvasDocumentComments({
     }
     return true;
   });
+  const canJumpToResolvedComments =
+    visibleComments.length === 0 && activeFilter !== 'resolved' && commentCounts.resolved > 0;
   const handleReply = (commentId: string) => {
     const text = replyDrafts[commentId] ?? '';
     if (onReply(commentId, text)) {
@@ -143,9 +145,18 @@ export function ChannelCanvasDocumentComments({
           ))}
         </div>
       ) : (
-        <p className="slack-canvas-document-comment-empty">
-          {comments.length === 0 ? '暂无评论。' : `${commentFilterLabels[activeFilter]}里暂无评论。`}
-        </p>
+        <div className="slack-canvas-document-comment-empty" role="status">
+          <span>{comments.length === 0 ? '暂无评论。' : `${commentFilterLabels[activeFilter]}里暂无评论。`}</span>
+          {canJumpToResolvedComments ? (
+            <button
+              className="secondary-action compact-action"
+              onClick={() => setActiveFilter('resolved')}
+              type="button"
+            >
+              查看已解决评论
+            </button>
+          ) : null}
+        </div>
       )}
       <div className="slack-canvas-document-comment-composer">
         <input
