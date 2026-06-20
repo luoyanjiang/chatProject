@@ -21,29 +21,43 @@ export interface AgentHubSourceEvent {
 export interface AgentHubExecutionRequest {
   agentId: string;
   channelId: string;
+  requesterId?: string;
+  workspaceId?: string;
   input: {
     attachments: Array<{ name?: string; url?: string }>;
     certaintyLevel: AgentHubCertaintyLevel;
     history: Array<{
+      role?: 'assistant' | 'system' | 'user';
       author: string;
       content: string;
       createdAt: string;
     }>;
     injectedContext: Array<{
+      id?: string;
+      type?: string;
       content: string;
+      metadata?: Record<string, unknown>;
       source: 'signalhub_assets' | 'ontocore';
       sourceId: string;
+      sourceRef?: string;
+      text?: string;
       title: string;
     }>;
     message: string;
+    scopeContext?: Record<string, string>;
     sourceEvent: AgentHubSourceEvent;
   };
 }
 
 export interface ExternalWebhookExecutionTrigger {
+  agentId?: string;
+  attachments?: Array<{ name?: string; url?: string }>;
   certaintyLevel: AgentHubCertaintyLevel;
   channelId: string;
+  excludeHistoryMessageIds?: string[];
   message: string;
+  requesterId?: string;
+  scopeContext?: Record<string, string | undefined>;
   sourceEvent: AgentHubSourceEvent;
   sourceRefs: string[];
   workspaceId?: string;
@@ -180,20 +194,30 @@ export const selectChannelContractAgent = (
 
 export const buildAgentHubExecutionRequest = ({
   agentId,
+  attachments,
   certaintyLevel,
   channel,
+  excludeHistoryMessageIds,
   message,
   now,
+  requesterId,
+  scopeContext,
   snapshot,
   sourceEvent,
+  workspaceId,
 }: {
   agentId: string;
+  attachments?: Array<{ name?: string; url?: string }>;
   certaintyLevel: AgentHubCertaintyLevel;
   channel: Channel;
+  excludeHistoryMessageIds?: string[];
   message: string;
   now: string;
+  requesterId?: string;
+  scopeContext?: Record<string, string | undefined>;
   snapshot: CognitiveOsSnapshot;
   sourceEvent: AgentHubSourceEvent;
+  workspaceId?: string;
 }): AgentHubExecutionRequest => {
   const localAgent = resolveLocalAgentDefinition(snapshot, agentId, 'discussion_intervention');
   const contextPack = buildLocalAgentContextPack({
@@ -216,44 +240,71 @@ export const buildAgentHubExecutionRequest = ({
 
       return {
         content: truncateText(blockSummary || '暂无正文。', 600),
+        id: `ctx-canvas-${compactId(canvas.id)}`,
         source: 'signalhub_assets' as const,
         sourceId: `canvas:${canvas.id}`,
+        sourceRef: `canvas:${canvas.id}`,
+        text: truncateText(blockSummary || '暂无正文。', 600),
         title: normalizeText(canvas.title) || '频道文档',
+        type: 'canvas',
       };
     });
   const listContext = snapshot.channelLists
     .filter((list) => list.channelId === channel.id && list.status === 'active')
     .slice(0, 2)
-    .map((list) => ({
-      content: truncateText(summarizeListItems({ listId: list.id, snapshot }) || '暂无列表项。', 600),
-      source: 'signalhub_assets' as const,
-      sourceId: `list:${list.id}`,
-      title: normalizeText(list.title) || '频道 List',
-    }));
+    .map((list) => {
+      const summary = truncateText(summarizeListItems({ listId: list.id, snapshot }) || '暂无列表项。', 600);
+
+      return {
+        content: summary,
+        id: `ctx-list-${compactId(list.id)}`,
+        source: 'signalhub_assets' as const,
+        sourceId: `list:${list.id}`,
+        sourceRef: `list:${list.id}`,
+        text: summary,
+        title: normalizeText(list.title) || '频道 List',
+        type: 'list',
+      };
+    });
   const memoryContext = contextPack.memories.slice(0, 3).map((memory) => ({
     content: truncateText(memory.summary, 400),
+    id: `ctx-memory-${compactId(memory.id)}`,
     source: 'signalhub_assets' as const,
     sourceId: `memory:${memory.id}`,
+    sourceRef: `memory:${memory.id}`,
+    text: truncateText(memory.summary, 400),
     title: `记忆 · ${memory.horizon}`,
+    type: 'memory',
   }));
+  const excludedHistoryMessageIds = new Set((excludeHistoryMessageIds ?? []).map((id) => id.trim()).filter(Boolean));
   const history = contextPack.recentMessages
+    .filter((item) => !excludedHistoryMessageIds.has(item.id))
     .slice(-10)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .map((item) => ({
       author: item.authorName,
       content: truncateText(item.content, 500),
       createdAt: item.createdAt,
+      role: item.authorKind === 'ai' ? 'assistant' as const : 'user' as const,
     }));
+  const normalizedScopeContext = Object.fromEntries(
+    Object.entries(scopeContext ?? {})
+      .map(([key, value]) => [key, normalizeText(value)] as const)
+      .filter(([, value]) => Boolean(value)),
+  );
 
   return {
     agentId: localAgent.id,
     channelId: channel.id,
+    ...(requesterId ? { requesterId } : {}),
+    ...(workspaceId ? { workspaceId } : {}),
     input: {
-      attachments: [],
+      attachments: attachments ?? [],
       certaintyLevel,
       history,
       injectedContext: [...canvasContext, ...listContext, ...memoryContext].slice(0, 8),
       message,
+      ...(Object.keys(normalizedScopeContext).length > 0 ? { scopeContext: normalizedScopeContext } : {}),
       sourceEvent,
     },
   };

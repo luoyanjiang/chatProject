@@ -1019,6 +1019,46 @@ const getAgentHubReplyCitationSourceRefs = (event: AgentHubExecutionRepliedEvent
     ]),
   );
 
+const agentHubMessageTriggerChannelId = 'channel-sales';
+const agentHubMessageTriggerAgentId = 'agenthub-agent-default-channel-sales';
+
+const parseSignalHubAgentMessageTrigger = (channelId: string, content: string) => {
+  if (channelId !== agentHubMessageTriggerChannelId) {
+    return undefined;
+  }
+
+  const text = readOptionalString(content);
+  if (!text) {
+    return undefined;
+  }
+
+  const slashCommand = text.match(/^\/agent(?:\s+(.+))?$/i);
+  if (slashCommand) {
+    const message = readOptionalString(slashCommand[1]);
+
+    return message
+      ? {
+          message,
+          source: 'signalhub.slash_command' as const,
+        }
+      : undefined;
+  }
+
+  const appMention = text.match(/^@Agent(?:\s+(.+))?$/i);
+  if (appMention) {
+    const message = readOptionalString(appMention[1]);
+
+    return message
+      ? {
+          message,
+          source: 'signalhub.app_mention' as const,
+        }
+      : undefined;
+  }
+
+  return undefined;
+};
+
 const isAgentHubWebhookEvent = (value: unknown): value is AgentHubWebhookEvent => {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.event !== 'string') {
     return false;
@@ -8890,13 +8930,18 @@ export function createCognitiveOsBackendService(
     const selectedAgent = selectChannelContractAgent(snapshot, channel.id);
     const requestedAt = now();
     const executionRequest = buildAgentHubExecutionRequest({
-      agentId: selectedAgent?.id ?? `external-agent-${channel.id}`,
+      agentId: trigger.agentId ?? selectedAgent?.id ?? `external-agent-${channel.id}`,
+      attachments: trigger.attachments,
       certaintyLevel: trigger.certaintyLevel,
       channel,
+      excludeHistoryMessageIds: trigger.excludeHistoryMessageIds,
       message: trigger.message,
       now: requestedAt,
+      requesterId: trigger.requesterId,
+      scopeContext: trigger.scopeContext,
       snapshot,
       sourceEvent: trigger.sourceEvent,
+      workspaceId,
     });
 
     if (agentHubBaseUrl && agentHubServiceJwt) {
@@ -11101,6 +11146,42 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
+          const parsedAgentTrigger = parseSignalHubAgentMessageTrigger(channelId, result.message.content);
+          const agentHubTrigger = parsedAgentTrigger
+            ? await dispatchExternalExecutionTrigger({
+                fallbackActor: actor.id,
+                trigger: {
+                  agentId: agentHubMessageTriggerAgentId,
+                  attachments: (result.message.attachments ?? []).map((attachment) => ({
+                    name: attachment.name,
+                    ...(attachment.url ? { url: attachment.url } : {}),
+                  })),
+                  certaintyLevel: 'medium',
+                  channelId,
+                  excludeHistoryMessageIds: [result.message.id],
+                  message: parsedAgentTrigger.message,
+                  requesterId: actor.id,
+                  scopeContext: {
+                    channelId,
+                    rootMessageId: result.message.id,
+                    source: parsedAgentTrigger.source,
+                    workspaceId,
+                  },
+                  sourceEvent: {
+                    sourceId: result.message.id,
+                    sourceSystem: 'signalhub',
+                    summary: parsedAgentTrigger.message,
+                    type: 'conversation_insight',
+                  },
+                  sourceRefs: uniqueStrings([
+                    `channel:${channelId}`,
+                    `channel-member:${actor.id}`,
+                    `channel-message:${result.message.id}`,
+                  ]),
+                  workspaceId,
+                },
+              })
+            : undefined;
           const snapshotAfterMessage = await store.getSnapshot(workspaceId);
           const messageEventSnapshot = {
             ...snapshotAfterMessage,
@@ -11154,6 +11235,7 @@ export function createCognitiveOsBackendService(
             message: result.message,
             receipt,
             snapshot: responseSnapshot,
+            ...(agentHubTrigger ? { agentHubTrigger } : {}),
             ...(workflowEvent ? { workflowEvent } : {}),
           });
         } catch (error) {

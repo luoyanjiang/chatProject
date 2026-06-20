@@ -369,8 +369,15 @@ after the reply card path is stable.
   `POST /api/webhooks/agenthub`, renders the reply as a threaded
   `ai_insight` channel message, maps `citations[]` into `sourceRefs`, maps
   semantic `actions[]` into compact workflow actions, and updates the local
-  AgentHub run projection. The fixed-channel trigger stub remains a follow-up
-  before live triad integration.
+  AgentHub run projection.
+- Local SignalHub backend now triggers the fixed-channel stub from
+  `POST /api/workspaces/:workspaceId/channels/channel-sales/messages` when the
+  message starts with `/agent` or `@Agent`. The stub uses the hardcoded
+  `agenthub-agent-default-channel-sales`, sends `workspaceId`, `requesterId`,
+  `channelId`, sanitized `input.message`, minimal `history`, `sourceEvent`, and
+  `scopeContext.rootMessageId`, and leaves final replies to AgentHub webhooks.
+  Multi-channel bindings, agent selection UI, selected-message shortcuts, and
+  threaded follow-up packaging remain follow-ups before full triad integration.
 - AgentHub should include `threadId` or `rootMessageId` in reply webhooks when
   SignalHub supplied it in `scopeContext`; otherwise SignalHub may create or
   infer a thread from the original trigger record.

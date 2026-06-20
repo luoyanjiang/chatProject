@@ -9004,6 +9004,174 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('triggers AgentHub executions from fixed channel agent slash messages', async () => {
+    const now = '2026-06-20T10:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-message-trigger': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-message-trigger', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-message-trigger' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-message-trigger/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '/agent 请根据这个线程总结预算委员会需要的 ROI 证据缺口。',
+      }),
+    );
+    const payload = await readJson<{
+      agentHubTrigger?: { executionId?: string; mode?: string };
+      message: { id: string };
+    }>(response);
+    const runs = await resourceRepository.list('ws-agenthub-message-trigger', 'agent_runtime_runs');
+    const outboxItems = await resourceRepository.list('ws-agenthub-message-trigger', 'workflow_outbox_items');
+
+    expect(response.status).toBe(200);
+    expect(payload.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-message-trigger',
+      mode: 'agenthub',
+    });
+    expect(requests).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          agentId: 'agenthub-agent-default-channel-sales',
+          channelId: 'channel-sales',
+          requesterId: 'member-sales-owner',
+          workspaceId: 'ws-agenthub-message-trigger',
+          input: expect.objectContaining({
+            message: '请根据这个线程总结预算委员会需要的 ROI 证据缺口。',
+            scopeContext: expect.objectContaining({
+              channelId: 'channel-sales',
+              rootMessageId: payload.message.id,
+              source: 'signalhub.slash_command',
+              workspaceId: 'ws-agenthub-message-trigger',
+            }),
+            sourceEvent: expect.objectContaining({
+              sourceId: payload.message.id,
+              sourceSystem: 'signalhub',
+              type: 'conversation_insight',
+            }),
+          }),
+        }),
+        headers: expect.any(Headers),
+        url: 'https://agenthub.example.com/api/executions',
+      }),
+    ]);
+    expect((requests[0]?.body as { input?: { history?: Array<{ content: string }> } }).input?.history).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ content: '/agent 请根据这个线程总结预算委员会需要的 ROI 证据缺口。' }),
+      ]),
+    );
+    expect(requests[0]?.headers.get('idempotency-key')).toBe(
+      `agenthub-execution:ws-agenthub-message-trigger:channel-sales:signalhub:${payload.message.id}:medium`,
+    );
+    expect(runs[0]).toMatchObject({
+      channelId: 'channel-sales',
+      inputRefs: expect.arrayContaining([
+        'agenthub-execution:exec-agenthub-message-trigger',
+        `channel-message:${payload.message.id}`,
+      ]),
+      requestedBy: 'member-sales-owner',
+      status: 'queued',
+    });
+    expect(outboxItems[0]).toMatchObject({
+      idempotencyKey: `agenthub-execution:ws-agenthub-message-trigger:channel-sales:signalhub:${payload.message.id}:medium`,
+      status: 'succeeded',
+      targetSystem: 'agenthub',
+    });
+  });
+
+  it('triggers AgentHub executions from fixed channel agent mentions', async () => {
+    const now = '2026-06-20T10:05:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot(now);
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-mention-trigger': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-mention-trigger', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-mention-trigger' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agenthub-mention-trigger/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '@Agent 请把预算委员会材料缺口压缩成三条行动。',
+      }),
+    );
+    const payload = await readJson<{
+      agentHubTrigger?: { executionId?: string; mode?: string };
+      message: { id: string };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-mention-trigger',
+      mode: 'agenthub',
+    });
+    expect(requests[0]?.body).toMatchObject({
+      requesterId: 'member-sales-owner',
+      input: expect.objectContaining({
+        message: '请把预算委员会材料缺口压缩成三条行动。',
+        scopeContext: expect.objectContaining({
+          rootMessageId: payload.message.id,
+          source: 'signalhub.app_mention',
+        }),
+      }),
+    });
+  });
+
   it('persists retryable AgentHub outbound failures without completing the local run', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-18T09:30:00.000Z');
     const requests: Array<{ headers: Headers; url: string }> = [];
