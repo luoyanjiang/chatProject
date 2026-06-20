@@ -83,7 +83,7 @@ export function ChannelListsSurface({
   onDeleteItem: (itemId: string) => void;
   onFocusListSettled?: (listId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
-  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => void;
+  onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'activeViewId' | 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy' | 'views'>>) => void;
   onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'comments' | 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
 }) {
   const workspaceMembers = useMemo(() => {
@@ -157,31 +157,38 @@ export function ChannelListsSurface({
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
-  const activeListFilterCount = filterableFields.filter((field) => Boolean(listFieldFilters[field.id])).length;
+  const savedListViews = activeList?.views ?? [];
+  const activeSavedListView = savedListViews.find((view) => view.id === activeList?.activeViewId) ?? savedListViews[0];
+  const effectiveListViewFilter = activeSavedListView?.filter ?? listViewFilter;
+  const effectiveListFieldFilters = activeSavedListView?.fieldFilters ?? listFieldFilters;
+  const activeListFilterCount = filterableFields.filter((field) => Boolean(effectiveListFieldFilters[field.id])).length;
   const activeListViewLabel =
-    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ?? channelListViewOptions[0].label;
+    activeSavedListView?.title ??
+    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ??
+    channelListViewOptions[0].label;
   const sortableFields = [
     { id: 'completion', label: '完成' },
     { id: 'name', label: '名称' },
     ...editableFields.map((field) => ({ id: field.id, label: field.label })),
     { id: 'dueDate', label: '截止日期' },
   ];
-  const activeListSortFieldLabel = sortableFields.find((field) => field.id === listSort?.fieldId)?.label;
+  const effectiveListSort = activeSavedListView?.sort ?? listSort;
+  const activeListSortFieldLabel = sortableFields.find((field) => field.id === effectiveListSort?.fieldId)?.label;
   const activeListSortLabel =
-    listSort && activeListSortFieldLabel
-      ? `按${activeListSortFieldLabel}${listSort.direction === 'asc' ? '升序' : '降序'}`
+    effectiveListSort && activeListSortFieldLabel
+      ? `按${activeListSortFieldLabel}${effectiveListSort.direction === 'asc' ? '升序' : '降序'}`
       : undefined;
   const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
   const filteredListRows = activeListRows.filter(({ item }) => {
-    if (listViewFilter === 'done' && item.status !== 'done') {
+    if (effectiveListViewFilter === 'done' && item.status !== 'done') {
       return false;
     }
-    if (listViewFilter === 'open' && item.status === 'done') {
+    if (effectiveListViewFilter === 'open' && item.status === 'done') {
       return false;
     }
 
     const matchesFilters = filterableFields.every((field) => {
-      const filterValue = listFieldFilters[field.id];
+      const filterValue = effectiveListFieldFilters[field.id];
       if (!filterValue) {
         return true;
       }
@@ -208,17 +215,17 @@ export function ChannelListsSurface({
 
     return true;
   });
-  const visibleListRows = listSort
+  const visibleListRows = effectiveListSort
     ? [...filteredListRows].sort((left, right) => {
         const compareResult = compareChannelListSortValues(
-          getChannelListSortValue(left.item, listSort.fieldId),
-          getChannelListSortValue(right.item, listSort.fieldId),
+          getChannelListSortValue(left.item, effectiveListSort.fieldId),
+          getChannelListSortValue(right.item, effectiveListSort.fieldId),
         );
         if (compareResult === 0) {
           return left.item.order - right.item.order;
         }
 
-        return listSort.direction === 'asc' ? compareResult : -compareResult;
+        return effectiveListSort.direction === 'asc' ? compareResult : -compareResult;
     })
     : filteredListRows;
   const tableColumnCount = editableFields.length + 3;
@@ -266,7 +273,7 @@ export function ChannelListsSurface({
     setActiveRowMenuItemId(null);
   }, []);
   const updateListWithActor = useCallback(
-    (listId: string, patch: Partial<Pick<ChannelList, 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>>) => {
+    (listId: string, patch: Partial<Pick<ChannelList, 'activeViewId' | 'directoryPath' | 'fields' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy' | 'views'>>) => {
       if (!workspaceActorId) {
         onUpdateList(listId, patch);
         return;
@@ -494,6 +501,16 @@ export function ChannelListsSurface({
   };
   const handleSelectListViewFilter = (filter: ChannelListViewFilter) => {
     setListViewFilter(filter);
+    setIsListViewMenuOpen(false);
+  };
+  const handleSelectSavedListView = (viewId: string) => {
+    if (!activeList) {
+      return;
+    }
+
+    updateListWithActor(activeList.id, { activeViewId: viewId });
+    setListSidePanelMode(null);
+    setSelectedDetailItemId(undefined);
     setIsListViewMenuOpen(false);
   };
   const handleToggleListSearch = () => {
@@ -1017,6 +1034,23 @@ export function ChannelListsSurface({
                       </span>
                     </div>
                   </section>
+
+                  {savedListViews.length > 0 ? (
+                    <div className="slack-list-saved-view-tabs" role="tablist" aria-label="Saved List views">
+                      {savedListViews.map((view) => (
+                        <button
+                          aria-selected={view.id === activeSavedListView?.id}
+                          className={view.id === activeSavedListView?.id ? 'active' : undefined}
+                          key={view.id}
+                          onClick={() => handleSelectSavedListView(view.id)}
+                          role="tab"
+                          type="button"
+                        >
+                          {view.title}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <div
                     className={`slack-list-editing-area${isSlackListSidePanelOpen ? ' with-slack-config' : ''}`}

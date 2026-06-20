@@ -270,12 +270,25 @@ export interface ChannelListField {
   required?: boolean;
 }
 
+export interface ChannelListSavedView {
+  id: string;
+  title: string;
+  filter: 'all' | 'open' | 'done';
+  fieldFilters?: Record<string, string>;
+  sort?: {
+    direction: 'asc' | 'desc';
+    fieldId: string;
+  };
+}
+
 export interface ChannelList {
   id: string;
   channelId: string;
   title: string;
   kind: ChannelListKind;
   fields: ChannelListField[];
+  activeViewId?: string;
+  views?: ChannelListSavedView[];
   status: 'active' | 'archived';
   sourceRefs: string[];
   directoryPath?: string[];

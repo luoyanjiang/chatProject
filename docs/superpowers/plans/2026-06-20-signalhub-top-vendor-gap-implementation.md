@@ -217,7 +217,7 @@ git commit -m "feat: add list item detail comments"
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/components/ChannelListTable.test.tsx`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```tsx
 it('switches between saved List views without losing field edits', async () => {
@@ -229,7 +229,7 @@ it('switches between saved List views without losing field edits', async () => {
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -237,15 +237,15 @@ Run:
 npm test -- --run src/components/ChannelListTable.test.tsx
 ```
 
-- [ ] **Step 3: Add saved view type**
+- [x] **Step 3: Add saved view type**
 
 Add a `views` array and `activeViewId` to the List model with filter metadata held locally in SignalHub.
 
-- [ ] **Step 4: Render compact view tabs**
+- [x] **Step 4: Render compact view tabs**
 
 Use segmented tabs above the table. Do not create nested cards or marketing-style panels.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -523,5 +523,6 @@ After merging back to `main`, run the same commands again and push only after `m
 
 - B1 has implementation through document comment queue work: unresolved default queue, resolved archive tab, compact reply composer, block location action, and unresolved comment badge.
 - B2 detail drawer/comments implementation exists: List items can open a compact detail panel with fields, source refs, comments, and a comment composer while keeping table editing available.
-- The next unfinished implementation targets are B2 saved List views, B3 search answer trust trace, and B4 unified activity routing.
+- B2 saved List views implementation exists: Lists can store saved view metadata, switch compact view tabs, apply saved filters/sort, and keep field edits stable across view switches.
+- The next unfinished implementation targets are B3 search answer trust trace and B4 unified activity routing.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

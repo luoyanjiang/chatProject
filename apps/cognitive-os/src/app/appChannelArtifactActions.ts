@@ -208,11 +208,13 @@ export function createChannelArtifactActions({
     const currentList = channelLists.find((list) => list.id === listId);
     const nextFields = patch.fields ?? currentList?.fields ?? [];
     const persistedPatch: Partial<ChannelList> = {
+      ...('activeViewId' in patch ? { activeViewId: patch.activeViewId } : {}),
       ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
       fields: nextFields,
       ...('permissions' in patch ? { permissions: patch.permissions } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...('views' in patch ? { views: patch.views ?? [] } : {}),
       updatedBy: patch.updatedBy ?? actor?.id ?? currentList?.updatedBy ?? currentList?.createdBy,
       updatedAt: now,
     };
@@ -230,11 +232,13 @@ export function createChannelArtifactActions({
 
         return {
           ...list,
+          ...('activeViewId' in patch ? { activeViewId: patch.activeViewId } : {}),
           ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
           fields: nextFields,
           ...('permissions' in patch ? { permissions: patch.permissions } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          ...('views' in patch ? { views: patch.views ?? [] } : {}),
           updatedBy: patch.updatedBy ?? actor?.id ?? list.updatedBy ?? list.createdBy,
           updatedAt: now,
         };

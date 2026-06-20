@@ -9328,6 +9328,38 @@
   color: #611f69;
 }
 
+.slack-list-saved-view-tabs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid #e3d7e8;
+  border-radius: 8px;
+  background: #fbf8fc;
+}
+
+.slack-list-saved-view-tabs button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+  white-space: nowrap;
+}
+
+.slack-list-saved-view-tabs button:hover,
+.slack-list-saved-view-tabs button:focus-visible,
+.slack-list-saved-view-tabs button.active {
+  background: #f4edf7;
+  color: #611f69;
+  outline: 0;
+}
+
 .slack-list-editing-area {
   position: relative;
   display: grid;
