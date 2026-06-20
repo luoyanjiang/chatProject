@@ -47,16 +47,39 @@ export function ChannelCanvasDocumentComments({
     }
     return true;
   });
-  const canJumpToResolvedComments =
-    visibleComments.length === 0 && activeFilter !== 'resolved' && commentCounts.resolved > 0;
+  const emptyQueueFallbackFilter: CommentFilter | undefined =
+    visibleComments.length === 0 && activeFilter !== 'resolved' && commentCounts.resolved > 0
+      ? 'resolved'
+      : visibleComments.length === 0 && activeFilter === 'resolved' && commentCounts.open > 0
+        ? 'open'
+        : undefined;
+  const emptyQueueFallbackLabel = emptyQueueFallbackFilter
+    ? `查看${commentFilterLabels[emptyQueueFallbackFilter]}评论`
+    : undefined;
+  const clearReplyDraft = (commentId: string) => {
+    setReplyDrafts((current) => {
+      if (!(commentId in current)) {
+        return current;
+      }
+      const remainingDrafts = { ...current };
+      delete remainingDrafts[commentId];
+      return remainingDrafts;
+    });
+  };
   const handleReply = (commentId: string) => {
     const text = replyDrafts[commentId] ?? '';
     if (onReply(commentId, text)) {
-      setReplyDrafts((current) => ({ ...current, [commentId]: '' }));
+      clearReplyDraft(commentId);
+    }
+  };
+  const handleResolve = (commentId: string) => {
+    if (onResolve(commentId)) {
+      clearReplyDraft(commentId);
     }
   };
   const handleReopen = (commentId: string) => {
     if (onReopen(commentId)) {
+      clearReplyDraft(commentId);
       setActiveFilter('open');
     }
   };
@@ -118,7 +141,7 @@ export function ChannelCanvasDocumentComments({
                     重新打开
                   </button>
                 ) : (
-                  <button className="secondary-action compact-action" onClick={() => onResolve(comment.id)} type="button">
+                  <button className="secondary-action compact-action" onClick={() => handleResolve(comment.id)} type="button">
                     解决
                   </button>
                 )}
@@ -156,13 +179,13 @@ export function ChannelCanvasDocumentComments({
       ) : (
         <div className="slack-canvas-document-comment-empty" role="status">
           <span>{comments.length === 0 ? '暂无评论。' : `${commentFilterLabels[activeFilter]}里暂无评论。`}</span>
-          {canJumpToResolvedComments ? (
+          {emptyQueueFallbackFilter && emptyQueueFallbackLabel ? (
             <button
               className="secondary-action compact-action"
-              onClick={() => setActiveFilter('resolved')}
+              onClick={() => setActiveFilter(emptyQueueFallbackFilter)}
               type="button"
             >
-              查看已解决评论
+              {emptyQueueFallbackLabel}
             </button>
           ) : null}
         </div>
