@@ -456,6 +456,7 @@ export function ChannelsView({
   onOpenListItemArtifact,
   onPinMessage,
   onToggleCanvasDefault,
+  onToggleCanvasFavorite,
   onToggleCanvasPin,
   onQueueExternalScanJob,
   onRecommendAgent,
@@ -574,6 +575,7 @@ export function ChannelsView({
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
+  onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onRecommendAgent: (message: ChannelMessage, agentId: string) => void;
@@ -2543,6 +2545,7 @@ export function ChannelsView({
             onDeleteBlock={onDeleteCanvasBlock}
             onFocusCanvasSettled={onCanvasFocusSettled}
             onToggleCanvasDefault={onToggleCanvasDefault}
+            onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}

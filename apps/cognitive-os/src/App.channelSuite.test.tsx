@@ -1568,6 +1568,19 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(activeDefaultCanvasMoreMenu).getByRole('menuitem', { name: '取消默认打开' }));
     expect(await within(canvasAction).findByText('已取消默认文档')).toBeTruthy();
 
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const favoriteCanvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(favoriteCanvasMoreMenu).getByRole('menuitem', { name: '收藏文档' }));
+    expect(await within(canvasAction).findByText('已收藏文档')).toBeTruthy();
+    const favoriteDocuments = await within(directory).findByRole('region', { name: '收藏文档' });
+    expect(within(favoriteDocuments).getByRole('button', { name: 'Idea 验证文档' })).toBeTruthy();
+
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const activeFavoriteCanvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(activeFavoriteCanvasMoreMenu).getByRole('menuitem', { name: '取消收藏' }));
+    expect(await within(canvasAction).findByText('已取消收藏文档')).toBeTruthy();
+    await waitFor(() => expect(within(directory).queryByRole('region', { name: '收藏文档' })).toBeNull());
+
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
     expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '关闭文档：未命名文档' }));

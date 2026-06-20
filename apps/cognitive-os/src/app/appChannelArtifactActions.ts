@@ -15,6 +15,10 @@ import type {
   BackendResourceMutationApi,
 } from '../domain/backendResourceMutations';
 import {
+  isChannelCanvasFavoritedBy,
+  toggleChannelCanvasFavorite,
+} from '../domain/channelCanvasFavorites';
+import {
   applyChannelDefaultCanvasSelection,
   isChannelDefaultCanvas,
 } from '../domain/channelDefaultCanvas';
@@ -456,6 +460,41 @@ export function createChannelArtifactActions({
     return nextDefaultCanvasId ? 'set' : 'unset';
   };
 
+  const handleToggleChannelCanvasFavorite = (canvasId: string) => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!canvas || !actor) {
+      return undefined;
+    }
+
+    const isFavorited = isChannelCanvasFavoritedBy(canvas, actor.id);
+    const now = new Date().toISOString();
+    const nextCanvas = {
+      ...toggleChannelCanvasFavorite({
+        actorId: actor.id,
+        canvas,
+      }),
+      updatedAt: now,
+      updatedBy: actor.id,
+    };
+
+    setChannelCanvases((current) => current.map((candidate) => (candidate.id === canvas.id ? nextCanvas : candidate)));
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', nextCanvas.id, {
+        sourceRefs: nextCanvas.sourceRefs,
+        updatedAt: nextCanvas.updatedAt,
+        updatedBy: nextCanvas.updatedBy,
+      }),
+      {
+        operation: 'channel_canvas.favorite_toggle',
+        resourceId: nextCanvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+
+    return isFavorited ? 'removed' : 'added';
+  };
+
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = resolveHumanActor();
@@ -593,6 +632,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
     handleToggleChannelCanvasDefault,
+    handleToggleChannelCanvasFavorite,
     handleToggleChannelCanvasPin,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
