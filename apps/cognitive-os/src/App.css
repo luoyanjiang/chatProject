@@ -18088,6 +18088,11 @@
   margin-top: 8px;
 }
 
+.message-agenthub-followup-cta {
+  display: inline-flex;
+  margin-top: 8px;
+}
+
 .message-workflow-hitl-status {
   display: inline-flex;
   max-width: min(100%, 520px);

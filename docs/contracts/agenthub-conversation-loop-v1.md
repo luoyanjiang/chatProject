@@ -385,6 +385,10 @@ after the reply card path is stable.
   AgentHub card text as assistant history, carries the previous execution in
   `input.injectedContext`, and sets `scopeContext.rootMessageId`,
   `parentMessageId`, and `previousExecutionId`.
+- Local SignalHub frontend now exposes AgentHub reply follow-up as an explicit
+  compact `追问 Agent` CTA on messages carrying `agenthub:execution:*` source
+  refs. The CTA reuses the existing reply composer, so the backend follow-up
+  trigger remains the same reply-under-card contract.
 - Local SignalHub backend now exposes a selected-message shortcut stub at
   `POST /api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/agenthub-executions`.
   It validates channel membership, resolves the channel managed AgentHub agent,
