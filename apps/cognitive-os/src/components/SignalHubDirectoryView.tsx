@@ -1,6 +1,7 @@
 import {
   Bot,
   Building2,
+  FileText,
   Filter,
   Hash,
   Search,
@@ -13,12 +14,17 @@ import {
   useMemo,
   useState,
 } from 'react';
+import {
+  buildSignalHubDirectoryDocuments,
+  type SignalHubDirectoryDocument,
+} from '../domain/signalHubDirectoryDocuments';
 import type {
   Channel,
+  ChannelCanvas,
   ChannelMember,
 } from '../domain/types';
 
-type DirectoryCategory = 'all' | 'people' | 'channels' | 'apps';
+type DirectoryCategory = 'all' | 'people' | 'channels' | 'documents' | 'apps';
 
 type DirectoryDetail =
   | {
@@ -31,6 +37,10 @@ type DirectoryDetail =
       channel: Channel;
       humanCount: number;
       aiCount: number;
+    }
+  | {
+      kind: 'document';
+      document: SignalHubDirectoryDocument;
     }
   | {
       kind: 'app';
@@ -48,9 +58,11 @@ interface DirectoryAppProjection {
 
 export interface SignalHubDirectoryViewProps {
   activeChannelId: string;
+  canvases: ChannelCanvas[];
   channels: Channel[];
   members: ChannelMember[];
   onOpenChannel: (channelId: string) => void;
+  onOpenCanvas: (channelId: string, canvasId: string) => void;
 }
 
 function uniqueMembersByName(members: ChannelMember[]) {
@@ -116,22 +128,32 @@ function presenceLabel(member: ChannelMember) {
 
 export function SignalHubDirectoryView({
   activeChannelId,
+  canvases,
   channels,
   members,
   onOpenChannel,
+  onOpenCanvas,
 }: SignalHubDirectoryViewProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<DirectoryCategory>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detail, setDetail] = useState<DirectoryDetail | null>(null);
   const activeChannels = channels.filter((channel) => channel.status !== 'Archived');
+  const directoryDocuments = useMemo(
+    () => buildSignalHubDirectoryDocuments({ canvases, channels }),
+    [canvases, channels],
+  );
   const people = useMemo(() => uniqueMembersByName(members.filter((member) => member.kind === 'human')), [members]);
   const apps = useMemo(() => buildAppDirectory(members), [members]);
   const peopleSource = category === 'all' || category === 'people' ? people : [];
   const channelSource = category === 'all' || category === 'channels' ? activeChannels : [];
+  const documentSource = category === 'all' || category === 'documents' ? directoryDocuments : [];
   const appSource = category === 'all' || category === 'apps' ? apps : [];
   const visiblePeople = peopleSource.filter((member) => matchesQuery(`${member.name} ${member.role}`, query));
   const visibleChannels = channelSource.filter((channel) => matchesQuery(`${channel.name} ${channel.summary}`, query));
+  const visibleDocuments = documentSource.filter((document) =>
+    matchesQuery(`${document.canvas.title} ${document.channel.name} ${document.pathLabel}`, query),
+  );
   const visibleApps = appSource.filter((app) => matchesQuery(`${app.name} ${app.role}`, query));
   const currentChannel = channels.find((channel) => channel.id === activeChannelId) ?? channels[0];
 
@@ -153,7 +175,7 @@ export function SignalHubDirectoryView({
             Slack-style Directory
           </span>
           <h2>目录</h2>
-          <p>浏览人员、频道和应用，并从目录直接回到可治理的 SignalHub 工作空间。</p>
+          <p>浏览人员、频道、文档和应用，并从目录直接回到可治理的 SignalHub 工作空间。</p>
         </div>
         <div className="signalhub-directory-metrics" aria-label="目录概览">
           <span>
@@ -165,6 +187,10 @@ export function SignalHubDirectoryView({
             频道
           </span>
           <span>
+            <strong>{directoryDocuments.length}</strong>
+            文档
+          </span>
+          <span>
             <strong>{apps.length}</strong>
             应用
           </span>
@@ -173,7 +199,7 @@ export function SignalHubDirectoryView({
 
       <div className="signalhub-directory-notice">
         <ShieldCheck size={15} aria-hidden="true" />
-        <p>目录复用 SignalHub 的频道、成员、Agent 和治理状态，不新建人员或应用系统。</p>
+        <p>目录复用 SignalHub 的频道、成员、文档、Agent 和治理状态，不新建人员或应用系统。</p>
         <strong>当前频道：{currentChannel?.name ?? '未选择'}</strong>
       </div>
 
@@ -184,7 +210,7 @@ export function SignalHubDirectoryView({
           <input
             aria-label="搜索目录"
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索人员、频道、应用"
+            placeholder="搜索人员、频道、文档、应用"
             type="search"
             value={query}
           />
@@ -194,6 +220,7 @@ export function SignalHubDirectoryView({
             ['all', '全部'],
             ['people', '人员'],
             ['channels', '频道'],
+            ['documents', '文档'],
             ['apps', '应用'],
           ].map(([key, label]) => (
             <button
@@ -283,6 +310,38 @@ export function SignalHubDirectoryView({
             </section>
           )}
 
+          {(category === 'all' || category === 'documents') && (
+            <section className="signalhub-directory-card" aria-label="文档目录">
+              <div className="panel-header">
+                <span>文档</span>
+                <h3>Files / Canvases</h3>
+              </div>
+              <div className="signalhub-directory-list">
+                {visibleDocuments.slice(0, 6).map((document) => (
+                  <button
+                    key={document.canvas.id}
+                    onClick={() =>
+                      setDetail({
+                        kind: 'document',
+                        document,
+                      })
+                    }
+                    type="button"
+                  >
+                    <span className="signalhub-directory-icon">
+                      <FileText size={16} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <strong>{document.canvas.title || '未命名文档'}</strong>
+                      <small>{document.channel.name} · {document.pathLabel}</small>
+                    </span>
+                    <em>查看文档：{document.canvas.title || '未命名文档'}</em>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {(category === 'all' || category === 'apps') && (
             <section className="signalhub-directory-card" aria-label="应用目录">
               <div className="panel-header">
@@ -351,6 +410,38 @@ export function SignalHubDirectoryView({
                   </p>
                   <button onClick={() => onOpenChannel(detail.channel.id)} type="button">
                     进入 {detail.channel.name} 频道
+                  </button>
+                </>
+              )}
+              {detail.kind === 'document' && (
+                <>
+                  <span className="signalhub-directory-detail-icon">
+                    <FileText size={18} aria-hidden="true" />
+                  </span>
+                  <h3>{detail.document.canvas.title || '未命名文档'}</h3>
+                  <p>{detail.document.pathLabel}</p>
+                  <dl>
+                    <div>
+                      <dt>频道</dt>
+                      <dd>{detail.document.channel.name}</dd>
+                    </div>
+                    <div>
+                      <dt>状态</dt>
+                      <dd>{detail.document.canvas.status}</dd>
+                    </div>
+                    <div>
+                      <dt>更新者</dt>
+                      <dd>{detail.document.canvas.updatedBy}</dd>
+                    </div>
+                  </dl>
+                  <p className="signalhub-directory-detail-note">
+                    文档目录复用频道 Canvas 数据，只提供跨频道浏览和快速返回入口。
+                  </p>
+                  <button
+                    onClick={() => onOpenCanvas(detail.document.channel.id, detail.document.canvas.id)}
+                    type="button"
+                  >
+                    打开文档：{detail.document.canvas.title || '未命名文档'}
                   </button>
                 </>
               )}
