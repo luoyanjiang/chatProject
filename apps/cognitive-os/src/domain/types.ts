@@ -396,6 +396,28 @@ export interface ChannelWorkflowExecutionPermissions {
   allowedActorIds: string[];
 }
 
+export interface ChannelWorkflowTemplateMetadata {
+  id: string;
+  sourceRef: string;
+}
+
+export interface ChannelWorkflowDraftTestRunSummary {
+  dryRunStatus: ChannelWorkflowRunStatus;
+  externalActionCount: number;
+  runtimeStepCount: number;
+  stepCount: number;
+  variableKeys: string[];
+}
+
+export interface ChannelWorkflowDraftVersionSummary {
+  changedFields: string[];
+  previousUpdatedAt?: string;
+  sourceRefDelta: number;
+  stepDelta: number;
+  summary: string;
+  triggerChanged: boolean;
+}
+
 export interface ChannelWorkflowDraft {
   id: string;
   channelId: string;
@@ -407,6 +429,9 @@ export interface ChannelWorkflowDraft {
   scope?: ChannelWorkflowScope;
   approval?: ChannelWorkflowApprovalState;
   executionPermissions?: ChannelWorkflowExecutionPermissions;
+  template?: ChannelWorkflowTemplateMetadata;
+  testRunSummary?: ChannelWorkflowDraftTestRunSummary;
+  versionSummary?: ChannelWorkflowDraftVersionSummary;
   status: 'draft' | 'published' | 'disabled' | 'archived';
   sourceRefs: string[];
   actorId: string;

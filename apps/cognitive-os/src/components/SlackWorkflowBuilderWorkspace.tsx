@@ -682,7 +682,8 @@ const workflowScopeOptions: Array<{
 ];
 
 const getWorkflowTestRunStatus = (draft: ChannelWorkflowDraft): ChannelWorkflowRunStatus =>
-  draft.stepDetails?.some((step) => workflowRuntimeStepTypes.has(step.type)) ? 'in_progress' : 'complete';
+  draft.testRunSummary?.dryRunStatus ??
+  (draft.stepDetails?.some((step) => workflowRuntimeStepTypes.has(step.type)) ? 'in_progress' : 'complete');
 
 const buildWorkflowTestRunDefaultVariables = (draft: ChannelWorkflowDraft): Record<string, string> => {
   if (draft.trigger === '按时间表') {
@@ -3197,6 +3198,7 @@ export function SlackWorkflowBuilderWorkspace({
 
     if (activeWorkflowBuilderModal === 'test-run') {
       const draft = latestWorkflowDraft;
+      const testRunSummary = draft?.testRunSummary;
       const testRunStatus = draft ? getWorkflowTestRunStatus(draft) : 'complete';
       const testRunVariables = Object.entries(workflowTestRunVariables);
       const hasExternalActionStep = Boolean(
@@ -3230,11 +3232,20 @@ export function SlackWorkflowBuilderWorkspace({
                 <span>当前草稿</span>
                 <strong>{draft?.title ?? '未保存工作流程'}</strong>
                 <p>触发器：{draft?.trigger ?? '未选择'}</p>
-                <div className="slack-workflow-variable-row">
-                  <code>status</code>
-                  <small>{workflowRunStatusLabels[testRunStatus]}</small>
-                </div>
-              </section>
+                  <div className="slack-workflow-variable-row">
+                    <code>status</code>
+                    <small>{workflowRunStatusLabels[testRunStatus]}</small>
+                  </div>
+                  {testRunSummary ? (
+                    <div className="slack-workflow-variable-row">
+                      <code>dry-run</code>
+                      <small>
+                        {testRunSummary.stepCount} 个步骤 · {testRunSummary.runtimeStepCount} 个运行节点 · 外部动作{' '}
+                        {testRunSummary.externalActionCount}
+                      </small>
+                    </div>
+                  ) : null}
+                </section>
               <div className="slack-workflow-tabbar" role="tablist" aria-label="测试运行配置">
                 {[
                   { id: 'scenario', label: '场景' },
@@ -3304,6 +3315,12 @@ export function SlackWorkflowBuilderWorkspace({
                     <code>external</code>
                     <small>{hasExternalActionStep ? '外部动作会等待本地回执' : '无外部动作步骤'}</small>
                   </div>
+                  {testRunSummary?.variableKeys.length ? (
+                    <div className="slack-workflow-variable-row">
+                      <code>variables</code>
+                      <small>{testRunSummary.variableKeys.join('、')}</small>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               {workflowActivityStatus ? <p className="channel-tool-draft-status">{workflowActivityStatus}</p> : null}
