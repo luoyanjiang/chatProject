@@ -115,6 +115,7 @@ export function AppChannelsRoute({
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
     handleRecommendChannelAgent,
+    handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasPin,
     handleToggleChannelThreadFollow,
     handleRemoveChannelMember,
@@ -459,6 +460,7 @@ export function AppChannelsRoute({
         handleChannelTabSelect('lists');
       }}
       onPinMessage={handlePinChannelMessage}
+      onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasPin={handleToggleChannelCanvasPin}
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
       onRecommendAgent={handleRecommendChannelAgent}

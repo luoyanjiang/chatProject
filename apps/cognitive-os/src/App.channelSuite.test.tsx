@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import { getChannelDefaultCanvasSourceRef } from './domain/channelDefaultCanvas';
 import type {
   AuditEvent,
   AgentRuntimeRun,
@@ -1557,6 +1558,16 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(pinnedCanvasMoreMenu).getByRole('menuitem', { name: '取消固定' }));
     expect(await within(canvasAction).findByText('已取消固定文档')).toBeTruthy();
 
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const defaultCanvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(defaultCanvasMoreMenu).getByRole('menuitem', { name: '设为默认打开' }));
+    expect(await within(canvasAction).findByText('已设为频道默认文档')).toBeTruthy();
+
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const activeDefaultCanvasMoreMenu = await within(canvasAction).findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(activeDefaultCanvasMoreMenu).getByRole('menuitem', { name: '取消默认打开' }));
+    expect(await within(canvasAction).findByText('已取消默认文档')).toBeTruthy();
+
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
     expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '关闭文档：未命名文档' }));
@@ -1569,6 +1580,38 @@ describe('App channel collaboration suite', () => {
     expect(maximizedDocument.querySelector('.slack-canvas-block-shell.maximized')).toBeNull();
     await userEvent.click(within(maximizedDocument).getByRole('button', { name: '退出最大化' }));
     expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
+  });
+
+  it('opens the channel default document before the first document in the directory', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const firstCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-sales');
+    if (!firstCanvas) {
+      throw new Error('Expected a sales channel canvas fixture.');
+    }
+    const defaultCanvas = {
+      ...firstCanvas,
+      id: 'canvas-sales-default-brief',
+      sourceRefs: [...firstCanvas.sourceRefs, getChannelDefaultCanvasSourceRef('channel-sales')],
+      title: '预算默认文档',
+    };
+    const defaultBlocks = snapshot.channelCanvasBlocks
+      .filter((block) => block.canvasId === firstCanvas.id)
+      .map((block) => ({
+        ...block,
+        canvasId: defaultCanvas.id,
+        id: `${block.id}-default`,
+        title: `默认${block.title}`,
+      }));
+
+    await renderChannelSuiteShell({
+      channelCanvasBlocks: [...snapshot.channelCanvasBlocks, ...defaultBlocks],
+      channelCanvases: [...snapshot.channelCanvases, defaultCanvas],
+      uiState: { activeChannelTab: 'canvas' },
+    });
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(within(canvasRegion).getByRole('heading', { name: '预算默认文档' })).toBeTruthy();
+    expect(within(canvasRegion).queryByRole('heading', { name: 'Idea 验证文档' })).toBeNull();
   });
 
   it('organizes the current document into a nested directory from the document toolbar', async () => {
