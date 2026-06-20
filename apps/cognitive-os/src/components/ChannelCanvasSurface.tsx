@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
+import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
 import type {
   ChannelCanvasBlock,
@@ -92,6 +93,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas,
   onDeleteBlock,
   onFocusCanvasSettled,
+  onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
@@ -112,6 +114,7 @@ export function ChannelCanvasSurface({
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
@@ -200,6 +203,19 @@ export function ChannelCanvasSurface({
         : [],
     [workspace.canvases, workspaceActorId],
   );
+  const recentCanvases = useMemo(
+    () => getRecentChannelCanvases({ actorId: workspaceActorId, canvases: workspace.canvases }),
+    [workspace.canvases, workspaceActorId],
+  );
+  const lastRecordedCanvasIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!activeCanvas?.id || lastRecordedCanvasIdRef.current === activeCanvas.id) {
+      return;
+    }
+
+    lastRecordedCanvasIdRef.current = activeCanvas.id;
+    onRecordCanvasRecent(activeCanvas.id);
+  }, [activeCanvas?.id, onRecordCanvasRecent]);
   const activeCanvasOutlineItems = useMemo(
     () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
     [activeCanvasBlocks],
@@ -650,6 +666,7 @@ export function ChannelCanvasSurface({
                 blocksByCanvasId={blocksByCanvasId}
                 canvases={workspace.canvases}
                 favoriteCanvasIds={favoriteCanvasIds}
+                recentCanvases={recentCanvases}
                 onRenameCanvas={handleRenameCanvas}
                 onRenameDirectorySegment={handleRenameDirectorySegment}
                 onSelectCanvas={handleSelectCanvas}

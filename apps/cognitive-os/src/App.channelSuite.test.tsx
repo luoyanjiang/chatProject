@@ -1530,7 +1530,7 @@ describe('App channel collaboration suite', () => {
     expect(within(directory).getByText('本频道目录')).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '频道文档' })).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '验证档案' })).toBeTruthy();
-    expect(within(directory).getByRole('button', { name: /Idea 验证文档/ })).toBeTruthy();
+    expect(within(directory).getAllByRole('button', { name: /Idea 验证文档/ }).length).toBeGreaterThan(0);
     expect(within(directory).queryByText('其他频道')).toBeNull();
 
     const directorySearchInput = within(directory).getByRole('textbox', { name: '搜索频道文档' }) as HTMLInputElement;
@@ -1546,6 +1546,8 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).getByText(/创建人 销售负责人/)).toBeTruthy();
     expect(within(canvasRegion).getByText(/最后修改 销售负责人/)).toBeTruthy();
     expect(within(canvasRegion).queryByText('channel:channel-sales')).toBeNull();
+    const recentDocuments = await within(directory).findByRole('region', { name: '最近访问文档' });
+    expect(within(recentDocuments).getByRole('button', { name: 'Idea 验证文档' })).toBeTruthy();
 
     const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
@@ -1583,6 +1585,10 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
     expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
+    const recentDocumentsAfterCreate = await within(directory).findByRole('region', { name: '最近访问文档' });
+    expect(within(recentDocumentsAfterCreate).getByRole('button', { name: '未命名文档' })).toBeTruthy();
+    await userEvent.click(within(recentDocumentsAfterCreate).getByRole('button', { name: 'Idea 验证文档' }));
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证文档' })).toBeTruthy();
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '关闭文档：未命名文档' }));
     expect(within(canvasRegion).queryByRole('tab', { name: '未命名文档' })).toBeNull();
 
