@@ -83,6 +83,7 @@ describe('ChannelCanvasDocumentComments', () => {
     await userEvent.click(within(commentsPanel).getByRole('tab', { name: '已解决 1' }));
     expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
     expect(within(commentsPanel).getByText('已经补到证据块')).toBeTruthy();
+    expect(within(commentsPanel).queryByLabelText('回复评论：这条 ROI 批注已处理')).toBeNull();
     await userEvent.click(within(commentsPanel).getByRole('button', { name: '重新打开' }));
     expect(handleReopen).toHaveBeenCalledWith('comment-resolved');
   });
