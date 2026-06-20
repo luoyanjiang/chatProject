@@ -365,6 +365,12 @@ after the reply card path is stable.
 
 - `execution.status_changed` remains supported for completed/failed/paused
   lifecycle events. `execution.replied` is additive.
+- Local SignalHub backend now accepts `execution.replied` on
+  `POST /api/webhooks/agenthub`, renders the reply as a threaded
+  `ai_insight` channel message, maps `citations[]` into `sourceRefs`, maps
+  semantic `actions[]` into compact workflow actions, and updates the local
+  AgentHub run projection. The fixed-channel trigger stub remains a follow-up
+  before live triad integration.
 - AgentHub should include `threadId` or `rootMessageId` in reply webhooks when
   SignalHub supplied it in `scopeContext`; otherwise SignalHub may create or
   infer a thread from the original trigger record.

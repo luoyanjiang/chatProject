@@ -257,6 +257,7 @@ import {
 import {
   buildAgentHubExecutionMessageContent,
   buildAgentHubExecutionRequest,
+  buildAgentHubReplyMessageContent,
   buildAgentHubRunInputRefs,
   buildEvolutionSignalMessageContent,
   buildOntologyChangeChannelMessageContent,
@@ -265,6 +266,7 @@ import {
   mapGitHubWebhookToExecutionTrigger,
   mapJiraWebhookToExecutionTrigger,
   selectChannelContractAgent,
+  type AgentHubExecutionRepliedEvent,
   type AgentHubExecutionStatusChangedEvent,
   type AgentHubWebhookEvent,
   type ExternalWebhookExecutionTrigger,
@@ -977,6 +979,46 @@ const buildAgentHubExecutionWorkflowActions = (
   ];
 };
 
+const isAgentHubReplyActionKind = (value: unknown): value is NonNullable<ChannelWorkflowStepButton['kind']> =>
+  value === 'workflow_action' || value === 'external_link' || value === 'human_input';
+
+const isAgentHubReplyActionVariant = (value: unknown): value is NonNullable<ChannelWorkflowStepButton['variant']> =>
+  value === 'primary' || value === 'secondary' || value === 'danger';
+
+const buildAgentHubReplyWorkflowActions = (
+  event: AgentHubExecutionRepliedEvent,
+): ChannelWorkflowStepButton[] | undefined => {
+  const actions = (event.data.actions ?? [])
+    .map((action) => {
+      const label = readOptionalString(action.label);
+      const value = readOptionalString(action.value);
+      if (!label || !value) {
+        return undefined;
+      }
+
+      return {
+        ...(readOptionalString(action.description) ? { description: readOptionalString(action.description) } : {}),
+        ...(readOptionalString(action.href) ? { href: readOptionalString(action.href) } : {}),
+        ...(isAgentHubReplyActionKind(action.kind) ? { kind: action.kind } : {}),
+        label,
+        ...(readOptionalString(action.statusLabel) ? { statusLabel: readOptionalString(action.statusLabel) } : {}),
+        value,
+        ...(isAgentHubReplyActionVariant(action.variant) ? { variant: action.variant } : {}),
+      };
+    })
+    .filter((action): action is ChannelWorkflowStepButton => Boolean(action));
+
+  return actions.length > 0 ? actions : undefined;
+};
+
+const getAgentHubReplyCitationSourceRefs = (event: AgentHubExecutionRepliedEvent) =>
+  uniqueStrings(
+    (event.data.citations ?? []).flatMap((citation) => [
+      readOptionalString(citation.sourceRef) ?? '',
+      readOptionalString(citation.url) ?? '',
+    ]),
+  );
+
 const isAgentHubWebhookEvent = (value: unknown): value is AgentHubWebhookEvent => {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.event !== 'string') {
     return false;
@@ -990,6 +1032,29 @@ const isAgentHubWebhookEvent = (value: unknown): value is AgentHubWebhookEvent =
       typeof value.data.orgId === 'string' &&
       (value.data.channelId === null || typeof value.data.channelId === 'string') &&
       (value.data.status === 'completed' || value.data.status === 'failed' || value.data.status === 'paused_for_human')
+    );
+  }
+
+  if (value.event === 'execution.replied') {
+    return (
+      isRecord(value.data) &&
+      typeof value.data.executionId === 'string' &&
+      typeof value.data.agentId === 'string' &&
+      typeof value.data.orgId === 'string' &&
+      typeof value.data.channelId === 'string' &&
+      typeof value.data.text === 'string' &&
+      (value.data.status === undefined ||
+        value.data.status === 'completed' ||
+        value.data.status === 'failed' ||
+        value.data.status === 'paused_for_human') &&
+      (value.data.citations === undefined ||
+        (Array.isArray(value.data.citations) &&
+          value.data.citations.every((citation) => isRecord(citation) && typeof citation.title === 'string'))) &&
+      (value.data.actions === undefined ||
+        (Array.isArray(value.data.actions) &&
+          value.data.actions.every(
+            (action) => isRecord(action) && typeof action.label === 'string' && typeof action.value === 'string',
+          )))
     );
   }
 
@@ -8633,14 +8698,18 @@ export function createCognitiveOsBackendService(
       }
     }
 
-    if (event.event === 'execution.status_changed' && typeof event.data.channelId === 'string' && event.data.channelId.trim()) {
+    if (
+      (event.event === 'execution.status_changed' || event.event === 'execution.replied') &&
+      typeof event.data.channelId === 'string' &&
+      event.data.channelId.trim()
+    ) {
       const byChannel = await resolveWorkspaceIdByChannelId(event.data.channelId.trim(), orgWorkspaceId);
       if (byChannel) {
         return byChannel;
       }
     }
 
-    if (event.event === 'execution.status_changed') {
+    if (event.event === 'execution.status_changed' || event.event === 'execution.replied') {
       return resolveWorkspaceIdByAgentHubExecutionId(event.data.executionId, orgWorkspaceId);
     }
 
@@ -19720,6 +19789,148 @@ export function createCognitiveOsBackendService(
 
         const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
         const occurredAt = readOptionalString('timestamp' in body ? body.timestamp : undefined) ?? now();
+
+        if (body.event === 'execution.replied') {
+          const existingRun = findAgentRuntimeRunByExecutionId(snapshot.agentRuntimeRuns, body.data.executionId);
+          const channel = snapshot.channels.find((candidate) => candidate.id === body.data.channelId);
+          if (!channel) {
+            return jsonResponse({ error: `Channel ${body.data.channelId} was not found.` }, 404);
+          }
+
+          const rootMessage =
+            (readOptionalString(body.data.rootMessageId)
+              ? snapshot.channelMessages.find((message) => message.id === body.data.rootMessageId)
+              : undefined) ??
+            (readOptionalString(body.data.threadId)
+              ? snapshot.channelMessages.find(
+                  (message) =>
+                    message.id ===
+                    snapshot.channelThreads.find((thread) => thread.id === body.data.threadId)?.rootMessageId,
+                )
+              : undefined);
+          const messageResult = createBackendChannelMessage({
+            actor: resolveChannelWebhookActor({
+              agentId: body.data.agentId,
+              channelId: channel.id,
+              fallbackName: 'AgentHub',
+              fallbackRole: '外部 Agent',
+              snapshot,
+            }),
+            channel,
+            content: buildAgentHubReplyMessageContent(body),
+            kind: 'ai_insight',
+            messageId: `message-agenthub-${compactSignalHubContractId(body.id)}`,
+            now: occurredAt,
+            ...(rootMessage ? { replyToMessage: rootMessage } : {}),
+            sourceRefs: uniqueStrings([
+              `agenthub:event:${body.id}`,
+              `agenthub:execution:${body.data.executionId}`,
+              ...getAgentHubReplyCitationSourceRefs(body),
+            ]),
+            workflowActions: buildAgentHubReplyWorkflowActions(body),
+          });
+          const status = body.data.status ?? 'completed';
+          const nextRun: AgentRuntimeRun = existingRun
+            ? {
+                ...existingRun,
+                actor: existingRun.actor || body.data.agentId,
+                channelId: channel.id,
+                ...(status === 'failed' ? { error: body.data.text } : {}),
+                completedAt: status === 'completed' || status === 'failed' ? occurredAt : existingRun.completedAt,
+                outputRefs: uniqueStrings([...existingRun.outputRefs, messageResult.message.id]),
+                outputSummary: body.data.text,
+                status: toAgentHubRunStatus(status),
+              }
+            : {
+                id: `agent-run-agenthub-${compactSignalHubContractId(body.data.executionId)}`,
+                taskKind: 'discussion_intervention',
+                actor: body.data.agentId,
+                status: toAgentHubRunStatus(status),
+                startedAt: occurredAt,
+                ...(status === 'completed' || status === 'failed' ? { completedAt: occurredAt } : {}),
+                channelId: channel.id,
+                inputRefs: [`agenthub-execution:${body.data.executionId}`],
+                outputRefs: [messageResult.message.id],
+                outputSummary: body.data.text,
+                riskLevel: 'L1',
+                approvalStatus: status === 'paused_for_human' ? 'pending' : 'not_required',
+                ...(status === 'failed' ? { error: body.data.text } : {}),
+              };
+          const auditEvent: AuditEvent = {
+            id: `audit-agenthub-webhook-${compactSignalHubContractId(body.id)}`,
+            action: 'agent.invoked',
+            actor: 'AgentHub',
+            targetId: body.data.executionId,
+            targetType: 'AgentInvocation',
+            channelId: channel.id,
+            createdAt: occurredAt,
+            sourceRefs: uniqueStrings([
+              `agenthub:event:${body.id}`,
+              `agenthub:execution:${body.data.executionId}`,
+            ]),
+            summary: '接收 AgentHub 对话回复回调',
+            metadata: {
+              agentId: body.data.agentId,
+              orgId: body.data.orgId,
+              status,
+              workspaceId,
+              ...(body.data.threadId ? { threadId: body.data.threadId } : {}),
+              ...(rootMessage ? { rootMessageId: rootMessage.id } : {}),
+            },
+          };
+
+          try {
+            const persistResult = await persistNexaosIntegrationResources({
+              agentRuns: [nextRun],
+              auditEvents: [auditEvent, messageResult.auditEvent],
+              batchId: `resource-batch-agenthub-webhook-${compactSignalHubContractId(body.id)}`,
+              idempotencyKey: `resource-batch:agenthub-webhook:${workspaceId}:${body.id}`,
+              messages: [messageResult.message],
+              operation: '接收 AgentHub 对话回复 webhook',
+              repository: resourceRepository,
+              startedAt: occurredAt,
+              workspaceId,
+            });
+            const updatedSnapshot =
+              persistResult.idempotentReplay
+                ? snapshot
+                : {
+                    ...snapshot,
+                    agentRuntimeRuns: [
+                      nextRun,
+                      ...snapshot.agentRuntimeRuns.filter((run) => run.id !== nextRun.id),
+                    ],
+                    channelMessages: [
+                      messageResult.message,
+                      ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
+                    ],
+                    auditEvents: [messageResult.auditEvent, auditEvent].reduce(
+                      (events, event) => pushAuditEvent(events, event),
+                      snapshot.auditEvents,
+                    ),
+                  };
+
+            return jsonResponse({
+              event: body.event,
+              received: true,
+              receipt: persistResult.receipt,
+              snapshot: updatedSnapshot,
+              status,
+              workspaceId,
+            });
+          } catch (error) {
+            if (error instanceof BackendResourceMutationBatchError) {
+              await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+              return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+            }
+
+            return jsonResponse(
+              { error: error instanceof Error ? error.message : 'AgentHub reply webhook failed.' },
+              400,
+            );
+          }
+        }
 
         if (body.event === 'execution.status_changed') {
           const existingRun = findAgentRuntimeRunByExecutionId(snapshot.agentRuntimeRuns, body.data.executionId);
