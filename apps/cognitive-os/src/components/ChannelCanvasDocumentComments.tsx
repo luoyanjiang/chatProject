@@ -118,29 +118,33 @@ export function ChannelCanvasDocumentComments({
                   </button>
                 )}
               </div>
-              <div className="slack-canvas-document-comment-reply-composer">
-                <input
-                  aria-label={`回复评论：${comment.text}`}
-                  onChange={(event) => setReplyDrafts((current) => ({ ...current, [comment.id]: event.target.value }))}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      handleReply(comment.id);
+              {comment.status !== 'resolved' ? (
+                <div className="slack-canvas-document-comment-reply-composer">
+                  <input
+                    aria-label={`回复评论：${comment.text}`}
+                    onChange={(event) =>
+                      setReplyDrafts((current) => ({ ...current, [comment.id]: event.target.value }))
                     }
-                  }}
-                  placeholder="回复此评论"
-                  type="text"
-                  value={replyDrafts[comment.id] ?? ''}
-                />
-                <button
-                  className="secondary-action compact-action"
-                  disabled={(replyDrafts[comment.id] ?? '').trim().length === 0}
-                  onClick={() => handleReply(comment.id)}
-                  type="button"
-                >
-                  回复
-                </button>
-              </div>
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        handleReply(comment.id);
+                      }
+                    }}
+                    placeholder="回复此评论"
+                    type="text"
+                    value={replyDrafts[comment.id] ?? ''}
+                  />
+                  <button
+                    className="secondary-action compact-action"
+                    disabled={(replyDrafts[comment.id] ?? '').trim().length === 0}
+                    onClick={() => handleReply(comment.id)}
+                    type="button"
+                  >
+                    回复
+                  </button>
+                </div>
+              ) : null}
             </article>
           ))}
         </div>
