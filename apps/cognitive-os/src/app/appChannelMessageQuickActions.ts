@@ -380,6 +380,20 @@ export function createChannelMessageQuickActions({
     }
   };
 
+  const handleTriggerAgentHubMessageShortcut = async (message: ChannelMessage, prompt?: string) => {
+    if (!channelActor || !commandApi || !isBackendMode) {
+      return undefined;
+    }
+
+    const response = await commandApi.triggerAgentHubMessageShortcut(selectedChannel.id, message.id, {
+      actorId: channelActor.id,
+      ...(prompt?.trim() ? { prompt: prompt.trim() } : {}),
+    });
+    applySnapshotToState(response.snapshot);
+
+    return response;
+  };
+
   const handleEditChannelMessage = (message: ChannelMessage, content: string) => {
     if (!channelActor) {
       return;
@@ -482,6 +496,7 @@ export function createChannelMessageQuickActions({
     handlePinChannelMessage,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
+    handleTriggerAgentHubMessageShortcut,
     markChannelMessageAsSignal,
     markChannelThreadAsSignal,
   };

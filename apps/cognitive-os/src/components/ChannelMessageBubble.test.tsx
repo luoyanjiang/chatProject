@@ -108,6 +108,45 @@ describe('ChannelMessageBubble', () => {
     expect(screen.queryByRole('note', { name: `线程回复预览：${message.content}` })).toBeNull();
   });
 
+  it('opens a compact Ask Agent dialog from the message toolbar', async () => {
+    const message: ChannelMessage = {
+      id: 'message-sales-1',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '最近三个中型客户不是卡在价格，而是 champion 无法把价值讲给预算委员会。',
+      createdAt: '2026-05-24T08:00:00.000Z',
+      kind: 'message',
+    };
+    const onTriggerAgentHubMessageShortcut = vi.fn(async () => ({
+      executionId: 'exec-agenthub-message-shortcut',
+      receiptId: 'resource-batch-agenthub-message-shortcut',
+      statusLabel: 'AgentHub 已接收',
+    }));
+
+    render(
+      <ChannelMessageBubble
+        message={message}
+        onOpenSummary={vi.fn()}
+        onTriggerAgentHubMessageShortcut={onTriggerAgentHubMessageShortcut}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Agent 分析此消息' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Ask Agent' });
+    await userEvent.clear(within(dialog).getByRole('textbox', { name: '补充指令' }));
+    await userEvent.type(within(dialog).getByRole('textbox', { name: '补充指令' }), '请给出预算委员会证据补强建议。');
+    await userEvent.click(within(dialog).getByRole('button', { name: '提交给 AgentHub' }));
+
+    expect(onTriggerAgentHubMessageShortcut).toHaveBeenCalledWith('请给出预算委员会证据补强建议。');
+    expect(await screen.findAllByText('AgentHub 已接收')).not.toHaveLength(0);
+    expect(screen.getByText('exec-agenthub-message-shortcut')).toBeTruthy();
+    expect(screen.getByText('resource-batch-agenthub-message-shortcut')).toBeTruthy();
+  });
+
   it('renders AI insight messages as AgentOutputCard with explicit evaluation and action callbacks', async () => {
     const message: ChannelMessage = {
       id: 'message-ai-roi-gap',

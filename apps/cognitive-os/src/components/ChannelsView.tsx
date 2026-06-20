@@ -57,7 +57,7 @@ import {
   type ChannelAiRoleRequest,
   type ChannelInviteRequest,
 } from './ChannelHeaderPanel';
-import { ChannelMessageBubble } from './ChannelMessageBubble';
+import { ChannelMessageBubble, type ChannelMessageAgentHubShortcutResult } from './ChannelMessageBubble';
 import type {
   ChannelMessageHumanInputSubmission,
   ChannelMessageHumanInputSubmissionResult,
@@ -485,6 +485,7 @@ export function ChannelsView({
   onRecordIdeaCandidateFeedback,
   onSendMessage,
   onSubmitAgentHubHumanInput,
+  onTriggerAgentHubMessageShortcut,
   onSuggestAgentImprovement,
   onToggleMessageReaction,
   onUpdateCanvas,
@@ -616,6 +617,10 @@ export function ChannelsView({
   onSubmitAgentHubHumanInput?: (
     submission: ChannelMessageHumanInputSubmission,
   ) => Promise<ChannelMessageHumanInputSubmissionResult | void> | ChannelMessageHumanInputSubmissionResult | void;
+  onTriggerAgentHubMessageShortcut?: (
+    message: ChannelMessage,
+    prompt?: string,
+  ) => Promise<ChannelMessageAgentHubShortcutResult | void> | ChannelMessageAgentHubShortcutResult | void;
   onSuggestAgentImprovement: (message: ChannelMessage, payload: { outputId: string; summary: string }) => void;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
@@ -2692,6 +2697,11 @@ export function ChannelsView({
                     onReply={() => setReplyToMessageId(message.id)}
                     onSubmitHumanInput={onSubmitAgentHubHumanInput}
                     onSuggestAgentImprovement={(payload) => onSuggestAgentImprovement(message, payload)}
+                    onTriggerAgentHubMessageShortcut={
+                      workspace.channel.id === 'channel-sales' && onTriggerAgentHubMessageShortcut
+                        ? (prompt) => onTriggerAgentHubMessageShortcut(message, prompt)
+                        : undefined
+                    }
                     onToggleLater={() => onToggleMessageLater(message)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}

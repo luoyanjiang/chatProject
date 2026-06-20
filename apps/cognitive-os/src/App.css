@@ -18199,6 +18199,73 @@
   font-size: 11px;
 }
 
+.message-agenthub-shortcut-dialog {
+  display: grid;
+  width: min(420px, 100%);
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #d9c6de;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+}
+
+.message-agenthub-shortcut-dialog form,
+.message-agenthub-shortcut-dialog label {
+  display: grid;
+  gap: 8px;
+}
+
+.message-agenthub-shortcut-dialog label {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.message-agenthub-shortcut-dialog textarea {
+  min-height: 76px;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.message-agenthub-shortcut-dialog small[role="alert"] {
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.message-agenthub-shortcut-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message-agenthub-shortcut-receipt {
+  display: inline-grid;
+  max-width: min(100%, 520px);
+  gap: 2px;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #075985;
+  font-size: 12px;
+}
+
+.message-agenthub-shortcut-receipt small {
+  overflow-wrap: anywhere;
+  color: #0369a1;
+  font-size: 11px;
+}
+
 .message-hitl-dialog {
   display: grid;
   width: min(420px, 100%);

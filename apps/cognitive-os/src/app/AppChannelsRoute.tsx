@@ -123,6 +123,7 @@ export function AppChannelsRoute({
     handleToggleChannelCanvasFavorite,
     handleToggleChannelCanvasPin,
     handleToggleChannelThreadFollow,
+    handleTriggerAgentHubMessageShortcut,
     handleRemoveChannelMember,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
@@ -501,6 +502,19 @@ export function AppChannelsRoute({
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
       onSendMessage={handleChannelMessageSend}
       onSubmitAgentHubHumanInput={handleSubmitAgentHubHumanInput}
+      onTriggerAgentHubMessageShortcut={
+        canUseBackendWrites
+          ? async (message, prompt) => {
+              const response = await handleTriggerAgentHubMessageShortcut(message, prompt);
+
+              return {
+                executionId: response?.agentHubTrigger?.executionId,
+                receiptId: response?.agentHubTrigger?.receipt?.id,
+                statusLabel: response?.agentHubTrigger?.mode === 'local' ? '本地 Agent 已接收' : 'AgentHub 已接收',
+              };
+            }
+          : undefined
+      }
       onSuggestAgentImprovement={handleSuggestChannelAgentImprovement}
       onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
       onToggleMessageReaction={handleToggleChannelMessageReaction}

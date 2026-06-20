@@ -2118,6 +2118,54 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('triggers AgentHub executions from selected messages through the backend command API', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const selectedMessage = snapshot.channelMessages.find((message) => message.id === 'message-sales-1')!;
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-agenthub-shortcut',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          agentHubTrigger: {
+            executionId: 'exec-agenthub-message-shortcut',
+            mode: 'agenthub',
+          },
+          message: selectedMessage,
+          snapshot,
+        });
+      },
+    });
+
+    const response = await commandApi.triggerAgentHubMessageShortcut('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      prompt: '请基于这条消息给出预算委员会证据补强建议。',
+    });
+
+    expect(response.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-message-shortcut',
+      mode: 'agenthub',
+    });
+    expect(response.message.id).toBe('message-sales-1');
+    expect(response.snapshot.channels.length).toBe(snapshot.channels.length);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-agenthub-shortcut/channels/channel-sales/messages/message-sales-1/agenthub-executions',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          prompt: '请基于这条消息给出预算委员会证据补强建议。',
+        },
+      },
+    ]);
+  });
+
   it('runs backend worker cycles through the backend worker endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({

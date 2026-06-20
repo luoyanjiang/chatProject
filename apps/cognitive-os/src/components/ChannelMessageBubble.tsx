@@ -119,6 +119,12 @@ const getWorkflowActionClassName = (action: ChannelWorkflowStepButton) =>
     `message-workflow-action-${action.variant ?? 'secondary'}`,
   ].join(' ');
 
+export interface ChannelMessageAgentHubShortcutResult {
+  executionId?: string;
+  receiptId?: string;
+  statusLabel?: string;
+}
+
 export function ChannelMessageBubble({
   isLinkCopied = false,
   isLinkedMessage = false,
@@ -148,6 +154,7 @@ export function ChannelMessageBubble({
   onReply,
   onSubmitHumanInput,
   onSuggestAgentImprovement,
+  onTriggerAgentHubMessageShortcut,
   onToggleLater,
   onToggleReaction,
   onToggleSaved,
@@ -187,6 +194,9 @@ export function ChannelMessageBubble({
     submission: ChannelMessageHumanInputSubmission,
   ) => Promise<ChannelMessageHumanInputSubmissionResult | void> | ChannelMessageHumanInputSubmissionResult | void;
   onSuggestAgentImprovement?: (payload: { outputId: string; summary: string }) => void;
+  onTriggerAgentHubMessageShortcut?: (
+    prompt?: string,
+  ) => Promise<ChannelMessageAgentHubShortcutResult | void> | ChannelMessageAgentHubShortcutResult | void;
   onToggleLater?: () => void;
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
@@ -199,6 +209,8 @@ export function ChannelMessageBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isAgentShortcutDialogOpen, setIsAgentShortcutDialogOpen] = useState(false);
+  const [isAgentShortcutSubmitting, setIsAgentShortcutSubmitting] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const [isSlackMoreActionsOpen, setIsSlackMoreActionsOpen] = useState(false);
@@ -206,6 +218,9 @@ export function ChannelMessageBubble({
   const [isThreadPreviewOpen, setIsThreadPreviewOpen] = useState(false);
   const [reactionCategory, setReactionCategory] = useState('全部');
   const [reactionSearchQuery, setReactionSearchQuery] = useState('');
+  const [agentShortcutPrompt, setAgentShortcutPrompt] = useState('请基于这条消息给出分析和下一步建议。');
+  const [agentShortcutReceipt, setAgentShortcutReceipt] = useState<ChannelMessageAgentHubShortcutResult | undefined>();
+  const [agentShortcutError, setAgentShortcutError] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
   const messageRef = useRef<HTMLElement | null>(null);
   const editFormRef = useRef<HTMLFormElement | null>(null);
@@ -261,6 +276,7 @@ export function ChannelMessageBubble({
     Boolean(onCreateCanvasBlock) ||
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
+    Boolean(onTriggerAgentHubMessageShortcut) ||
     Boolean(onReply) ||
     Boolean(onToggleReaction) ||
     hasSecondaryActions;
@@ -283,6 +299,7 @@ export function ChannelMessageBubble({
   const replyTooltip = onCreateThread ? '在线程中回复' : '引用回复';
   const savedTooltip = isSaved ? '取消收藏' : '收藏';
   const laterTooltip = isMarkedForLater ? '取消稍后处理' : '稍后处理';
+  const askAgentTooltip = 'Ask Agent';
   const moreTooltip = '更多操作';
   const agentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
     onCreateDiscussion
@@ -347,6 +364,33 @@ export function ChannelMessageBubble({
   };
   const handleSlackQuickReaction = () => {
     handleSlackToolbarAction('已添加反应', () => onToggleReaction?.('like'));
+  };
+  const handleOpenAgentShortcutDialog = () => {
+    setIsAgentShortcutDialogOpen(true);
+    setAgentShortcutError('');
+    setIsMoreActionsOpen(false);
+    setIsReactionPickerOpen(false);
+    setIsSlackMoreActionsOpen(false);
+    setIsSlackReactionPickerOpen(false);
+  };
+  const handleAgentShortcutSubmit = async () => {
+    if (!onTriggerAgentHubMessageShortcut || isAgentShortcutSubmitting) {
+      return;
+    }
+
+    const prompt = agentShortcutPrompt.trim();
+    setIsAgentShortcutSubmitting(true);
+    setAgentShortcutError('');
+
+    try {
+      const result = await onTriggerAgentHubMessageShortcut(prompt || undefined);
+      setAgentShortcutReceipt(result ?? { statusLabel: 'AgentHub 已接收' });
+      setIsAgentShortcutDialogOpen(false);
+    } catch {
+      setAgentShortcutError('AgentHub 触发失败');
+    } finally {
+      setIsAgentShortcutSubmitting(false);
+    }
   };
   const handleAgentOutputAction = (actionId: string) => {
     if (actionId === 'create-discussion') {
@@ -635,6 +679,18 @@ export function ChannelMessageBubble({
                 <MessageSquareText size={14} aria-hidden="true" />
               </button>
             )}
+            {onTriggerAgentHubMessageShortcut && (
+              <button
+                aria-label="Ask Agent 分析此消息"
+                className="message-toolbar-icon-button"
+                data-tooltip={askAgentTooltip}
+                onClick={handleOpenAgentShortcutDialog}
+                title={askAgentTooltip}
+                type="button"
+              >
+                <Sparkles size={14} aria-hidden="true" />
+              </button>
+            )}
             {onToggleSaved && (
               <button
                 aria-label={isSaved ? '取消收藏消息' : '收藏消息'}
@@ -778,6 +834,40 @@ export function ChannelMessageBubble({
                 )}
               </span>
             )}
+          </div>
+        )}
+        {isAgentShortcutDialogOpen && (
+          <div className="message-agenthub-shortcut-dialog" role="dialog" aria-label="Ask Agent" aria-modal="true">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAgentShortcutSubmit();
+              }}
+            >
+              <label>
+                <span>补充指令</span>
+                <textarea
+                  aria-label="补充指令"
+                  onChange={(event) => setAgentShortcutPrompt(event.target.value)}
+                  rows={3}
+                  value={agentShortcutPrompt}
+                />
+              </label>
+              {agentShortcutError && <small role="alert">{agentShortcutError}</small>}
+              <div className="message-agenthub-shortcut-actions" role="group" aria-label="Ask Agent 操作">
+                <button className="primary-action compact-action" disabled={isAgentShortcutSubmitting} type="submit">
+                  {isAgentShortcutSubmitting ? '提交中' : '提交给 AgentHub'}
+                </button>
+                <button
+                  className="ghost-action compact-action"
+                  disabled={isAgentShortcutSubmitting}
+                  onClick={() => setIsAgentShortcutDialogOpen(false)}
+                  type="button"
+                >
+                  取消
+                </button>
+              </div>
+            </form>
           </div>
         )}
         <div className="message-meta">
@@ -1019,6 +1109,13 @@ export function ChannelMessageBubble({
                 );
               })}
             </div>
+          </div>
+        )}
+        {agentShortcutReceipt && (
+          <div className="message-agenthub-shortcut-receipt" role="status">
+            <strong>{agentShortcutReceipt.statusLabel ?? 'AgentHub 已接收'}</strong>
+            {agentShortcutReceipt.executionId && <small>{agentShortcutReceipt.executionId}</small>}
+            {agentShortcutReceipt.receiptId && <small>{agentShortcutReceipt.receiptId}</small>}
           </div>
         )}
         {message.attachments && message.attachments.length > 0 && (

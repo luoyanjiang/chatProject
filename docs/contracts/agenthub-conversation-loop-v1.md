@@ -392,6 +392,11 @@ after the reply card path is stable.
   message attachments into the current lightweight `{name,url}` request shape,
   and returns a compact trigger receipt. The stub remains fixed to
   `channel-sales`.
+- Local SignalHub frontend exposes that selected-message stub as a Slack-style
+  `Ask Agent` message toolbar action in `channel-sales` when backend writes are
+  available. The action opens a compact prompt dialog, submits through the
+  command API, and shows only a local receipt on the source message while final
+  content still depends on AgentHub reply webhooks.
 - Multi-channel bindings, agent selection UI, and richer thread selection
   remain follow-ups before full triad integration.
 - Local SignalHub frontend now upgrades AgentHub `human_input` workflow actions
