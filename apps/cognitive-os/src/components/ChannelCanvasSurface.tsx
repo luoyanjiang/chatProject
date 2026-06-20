@@ -1201,6 +1201,7 @@ export function ChannelCanvasSurface({
                           comments={activeCanvasComments}
                           draft={documentCommentDraft}
                           onChangeDraft={setDocumentCommentDraft}
+                          onFocusBlock={focusCanvasBlock}
                           onReopen={handleReopenCanvasComment}
                           onReply={handleReplyCanvasComment}
                           onResolve={handleResolveCanvasComment}

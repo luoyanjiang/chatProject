@@ -79,6 +79,9 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: '评论' }));
     const commentDock = await screen.findByRole('complementary', { name: 'Slack 式文档评论抽屉' });
     expect(await within(commentDock).findByText('块评论：验证假设')).toBeTruthy();
+    const blockCommentArticle = within(commentDock).getByText('块评论：验证假设').closest('article') as HTMLElement;
+    await userEvent.click(within(blockCommentArticle).getByRole('button', { name: '定位' }));
+    expect(await within(canvasAction).findByText('已定位文档块')).toBeTruthy();
 
     const validationBlockForMoveDown = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
     await userEvent.click(validationBlockForMoveDown);

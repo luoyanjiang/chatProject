@@ -36,6 +36,17 @@ const comments: ChannelCanvasComment[] = [
   },
 ];
 
+const blockAnchoredComment: ChannelCanvasComment = {
+  anchorText: '验证假设',
+  blockId: 'block-validation',
+  createdAt: '2026-06-19T11:00:00.000Z',
+  id: 'comment-block',
+  replies: [],
+  status: 'open',
+  scope: 'annotation',
+  text: '块评论：验证假设',
+};
+
 describe('ChannelCanvasDocumentComments', () => {
   afterEach(() => {
     cleanup();
@@ -251,6 +262,39 @@ describe('ChannelCanvasDocumentComments', () => {
 
     expect(handleReply).toHaveBeenCalledWith('comment-open', '我来补');
     expect(within(commentsPanel).queryByLabelText('回复评论：这里需要补一个客户证据')).toBeNull();
+  });
+
+  it('offers source location only for comments anchored to a document block', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleFocusBlock = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={[blockAnchoredComment, comments[0]]}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onFocusBlock={handleFocusBlock}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    const anchoredCommentArticle = within(commentsPanel).getByText('块评论：验证假设').closest('article') as HTMLElement;
+    const plainCommentArticle = within(commentsPanel).getByText('这里需要补一个客户证据').closest('article') as HTMLElement;
+
+    expect(within(anchoredCommentArticle).getByText('引用：验证假设')).toBeTruthy();
+    await userEvent.click(within(anchoredCommentArticle).getByRole('button', { name: '定位' }));
+
+    expect(handleFocusBlock).toHaveBeenCalledWith('block-validation');
+    expect(within(plainCommentArticle).queryByRole('button', { name: '定位' })).toBeNull();
   });
 
   it('returns to the open queue after submitting a new document comment', async () => {
