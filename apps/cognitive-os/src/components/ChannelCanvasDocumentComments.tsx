@@ -26,9 +26,10 @@ export function ChannelCanvasDocumentComments({
   onReopen: (commentId: string) => boolean;
   onReply: (commentId: string, text: string) => boolean;
   onResolve: (commentId: string) => boolean;
-  onSubmit: () => void;
+  onSubmit: () => boolean;
 }) {
   const [activeFilter, setActiveFilter] = useState<CommentFilter>('open');
+  const [expandedReplyCommentIds, setExpandedReplyCommentIds] = useState<Record<string, boolean>>({});
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const commentCounts = useMemo(
     () => ({
@@ -66,20 +67,47 @@ export function ChannelCanvasDocumentComments({
       return remainingDrafts;
     });
   };
+  const collapseReplyComposer = (commentId: string) => {
+    setExpandedReplyCommentIds((current) => {
+      if (!current[commentId]) {
+        return current;
+      }
+      const nextExpanded = { ...current };
+      delete nextExpanded[commentId];
+      return nextExpanded;
+    });
+  };
+  const showReplyComposer = (commentId: string) => {
+    setExpandedReplyCommentIds((current) => ({ ...current, [commentId]: true }));
+  };
   const handleReply = (commentId: string) => {
     const text = replyDrafts[commentId] ?? '';
+    if (!text.trim()) {
+      return;
+    }
     if (onReply(commentId, text)) {
       clearReplyDraft(commentId);
+      collapseReplyComposer(commentId);
     }
   };
   const handleResolve = (commentId: string) => {
     if (onResolve(commentId)) {
       clearReplyDraft(commentId);
+      collapseReplyComposer(commentId);
     }
   };
   const handleReopen = (commentId: string) => {
     if (onReopen(commentId)) {
       clearReplyDraft(commentId);
+      collapseReplyComposer(commentId);
+      setActiveFilter('open');
+    }
+  };
+  const handleSubmit = () => {
+    if (!draft.trim()) {
+      return;
+    }
+    if (onSubmit()) {
       setActiveFilter('open');
     }
   };
@@ -141,12 +169,22 @@ export function ChannelCanvasDocumentComments({
                     重新打开
                   </button>
                 ) : (
-                  <button className="secondary-action compact-action" onClick={() => handleResolve(comment.id)} type="button">
-                    解决
-                  </button>
+                  <>
+                    <button
+                      aria-expanded={Boolean(expandedReplyCommentIds[comment.id])}
+                      className="secondary-action compact-action"
+                      onClick={() => showReplyComposer(comment.id)}
+                      type="button"
+                    >
+                      回复
+                    </button>
+                    <button className="secondary-action compact-action" onClick={() => handleResolve(comment.id)} type="button">
+                      解决
+                    </button>
+                  </>
                 )}
               </div>
-              {comment.status !== 'resolved' ? (
+              {comment.status !== 'resolved' && (expandedReplyCommentIds[comment.id] || replyDrafts[comment.id]) ? (
                 <div className="slack-canvas-document-comment-reply-composer">
                   <input
                     aria-label={`回复评论：${comment.text}`}
@@ -169,7 +207,7 @@ export function ChannelCanvasDocumentComments({
                     onClick={() => handleReply(comment.id)}
                     type="button"
                   >
-                    回复
+                    发送回复
                   </button>
                 </div>
               ) : null}
@@ -197,14 +235,14 @@ export function ChannelCanvasDocumentComments({
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              onSubmit();
+              handleSubmit();
             }
           }}
           placeholder="添加文档评论"
           type="text"
           value={draft}
         />
-        <button className="secondary-action compact-action" disabled={draft.trim().length === 0} onClick={onSubmit} type="button">
+        <button className="secondary-action compact-action" disabled={draft.trim().length === 0} onClick={handleSubmit} type="button">
           发表评论
         </button>
       </div>

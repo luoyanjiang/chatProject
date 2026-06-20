@@ -97,8 +97,9 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(commentDock).getByRole('button', { name: '发表评论' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
     const documentCommentArticle = within(commentDock).getByText('Slack 评论抽屉保持在文档旁边').closest('article') as HTMLElement;
-    await userEvent.type(within(documentCommentArticle).getByLabelText('回复评论：Slack 评论抽屉保持在文档旁边'), '收到，补一个例子');
     await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '回复' }));
+    await userEvent.type(within(documentCommentArticle).getByLabelText('回复评论：Slack 评论抽屉保持在文档旁边'), '收到，补一个例子');
+    await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '发送回复' }));
     expect(await within(commentDock).findByText('收到，补一个例子')).toBeTruthy();
     await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '解决' }));
     await userEvent.click(within(commentDock).getByRole('tab', { name: '已解决 1' }));

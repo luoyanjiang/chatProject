@@ -75,8 +75,9 @@ describe('ChannelCanvasDocumentComments', () => {
     await userEvent.click(within(commentsPanel).getByRole('tab', { name: '未解决 1' }));
     expect(within(commentsPanel).getByText('这里需要补一个客户证据')).toBeTruthy();
     expect(within(commentsPanel).queryByText('这条 ROI 批注已处理')).toBeNull();
-    await userEvent.type(within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据'), '我来补');
     await userEvent.click(within(commentsPanel).getByRole('button', { name: '回复' }));
+    await userEvent.type(within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据'), '我来补');
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '发送回复' }));
     expect(handleReply).toHaveBeenCalledWith('comment-open', '我来补');
     await userEvent.click(within(commentsPanel).getByRole('button', { name: '解决' }));
     expect(handleResolve).toHaveBeenCalledWith('comment-open');
@@ -154,6 +155,8 @@ describe('ChannelCanvasDocumentComments', () => {
     expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' }).getAttribute('aria-selected')).toBe('true');
     expect(within(commentsPanel).getByRole('tab', { name: '已解决 0' })).toBeTruthy();
     expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
+    expect(within(commentsPanel).queryByLabelText('回复评论：这条 ROI 批注已处理')).toBeNull();
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '回复' }));
     expect(within(commentsPanel).getByLabelText('回复评论：这条 ROI 批注已处理')).toBeTruthy();
   });
 
@@ -209,11 +212,89 @@ describe('ChannelCanvasDocumentComments', () => {
     );
 
     const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '回复' }));
     const replyInput = within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据') as HTMLInputElement;
     await userEvent.type(replyInput, '先不用回复，直接解决');
     await userEvent.click(within(commentsPanel).getByRole('button', { name: '解决' }));
 
     expect(handleResolve).toHaveBeenCalledWith('comment-open');
-    expect(replyInput.value).toBe('');
+    expect(within(commentsPanel).queryByLabelText('回复评论：这里需要补一个客户证据')).toBeNull();
+  });
+
+  it('keeps reply composers collapsed until a comment is selected', async () => {
+    const handleChangeDraft = vi.fn();
+    const handleReopen = vi.fn(() => true);
+    const handleReply = vi.fn(() => true);
+    const handleResolve = vi.fn(() => true);
+    const handleSubmit = vi.fn();
+
+    render(
+      <ChannelCanvasDocumentComments
+        activeCanvasTitle="Idea 验证文档"
+        comments={[comments[0]]}
+        draft=""
+        onChangeDraft={handleChangeDraft}
+        onReopen={handleReopen}
+        onReply={handleReply}
+        onResolve={handleResolve}
+        onSubmit={handleSubmit}
+      />,
+    );
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    expect(within(commentsPanel).queryByLabelText('回复评论：这里需要补一个客户证据')).toBeNull();
+
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '回复' }));
+    const replyInput = within(commentsPanel).getByLabelText('回复评论：这里需要补一个客户证据');
+    await userEvent.type(replyInput, '我来补');
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '发送回复' }));
+
+    expect(handleReply).toHaveBeenCalledWith('comment-open', '我来补');
+    expect(within(commentsPanel).queryByLabelText('回复评论：这里需要补一个客户证据')).toBeNull();
+  });
+
+  it('returns to the open queue after submitting a new document comment', async () => {
+    function SubmitFromResolvedQueueHarness() {
+      const [commentList, setCommentList] = useState<ChannelCanvasComment[]>([comments[1]]);
+      const [draft, setDraft] = useState('补一条新的未解决评论');
+
+      return (
+        <ChannelCanvasDocumentComments
+          activeCanvasTitle="Idea 验证文档"
+          comments={commentList}
+          draft={draft}
+          onChangeDraft={setDraft}
+          onReopen={vi.fn(() => true)}
+          onReply={vi.fn(() => true)}
+          onResolve={vi.fn(() => true)}
+          onSubmit={() => {
+            setCommentList((current) => [
+              ...current,
+              {
+                createdAt: '2026-06-19T11:00:00.000Z',
+                id: 'comment-new',
+                replies: [],
+                scope: 'document',
+                status: 'open',
+                text: draft,
+              },
+            ]);
+            setDraft('');
+            return true;
+          }}
+        />
+      );
+    }
+
+    render(<SubmitFromResolvedQueueHarness />);
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '查看已解决评论' }));
+    expect(within(commentsPanel).getByRole('tab', { name: '已解决 1' }).getAttribute('aria-selected')).toBe('true');
+
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '发表评论' }));
+
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).getByText('补一条新的未解决评论')).toBeTruthy();
   });
 });
