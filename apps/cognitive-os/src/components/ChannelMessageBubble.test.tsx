@@ -8,6 +8,49 @@ import type { ChannelMessage } from '../domain/types';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
 
 describe('ChannelMessageBubble', () => {
+  it('renders compact document block previews from resolved message links', async () => {
+    const message: ChannelMessage = {
+      id: 'message-document-block-link',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '请看这个文档块链接',
+      createdAt: '2026-05-24T08:00:00.000Z',
+      kind: 'message',
+    };
+    const preview = {
+      blockExcerpt: '目标客户是否愿意参与访谈。',
+      blockId: 'canvas-block-sales-1',
+      blockTitle: '验证假设',
+      canvasId: 'canvas-sales',
+      canvasTitle: 'Idea 验证文档',
+      channelId: 'channel-sales',
+      channelName: '销售增长',
+      hash: '#artifact=canvas&channelId=channel-sales&artifactId=canvas-sales&tab=canvas&blockId=canvas-block-sales-1',
+      id: 'canvas-sales:canvas-block-sales-1',
+    };
+    const onOpenBlockLinkPreview = vi.fn();
+
+    render(
+      <ChannelMessageBubble
+        blockLinkPreviews={[preview]}
+        message={message}
+        onOpenBlockLinkPreview={onOpenBlockLinkPreview}
+        onOpenSummary={vi.fn()}
+      />,
+    );
+
+    const previewList = screen.getByRole('list', { name: '消息中的文档块链接' });
+    expect(within(previewList).getByText('验证假设')).toBeTruthy();
+    expect(within(previewList).getByText('Idea 验证文档 · 销售增长')).toBeTruthy();
+    expect(within(previewList).getByText('目标客户是否愿意参与访谈。')).toBeTruthy();
+
+    await userEvent.click(within(previewList).getByRole('button', { name: '打开文档块：验证假设' }));
+    expect(onOpenBlockLinkPreview).toHaveBeenCalledWith(preview);
+  });
+
   it('shows toolbar tips and previews thread replies on hover', async () => {
     const message: ChannelMessage = {
       id: 'message-thread-root',

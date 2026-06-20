@@ -80,6 +80,10 @@ import {
   sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
+import {
+  buildChannelMessageBlockLinkPreviews,
+  type ChannelMessageBlockLinkPreview,
+} from './channelMessageArtifactPreviewModel';
 import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import {
   buildChannelDailyInsight,
@@ -732,6 +736,20 @@ export function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
   const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
+  const handleOpenBlockLinkPreview = useCallback((preview: ChannelMessageBlockLinkPreview) => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const oldURL = window.location.href;
+    window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${preview.hash}`);
+    const newURL = window.location.href;
+    const hashChangeEvent =
+      typeof HashChangeEvent === 'function'
+        ? new HashChangeEvent('hashchange', { newURL, oldURL })
+        : new Event('hashchange');
+    window.dispatchEvent(hashChangeEvent);
+  }, []);
   const channelFolders = channelFoldersByChannel[workspace.channel.id] ?? defaultChannelFolders;
   const customSlackFileItems = customSlackFileItemsByChannel[workspace.channel.id] ?? [];
   const discussionGroupAiRoleKeys = discussionGroupAiRoleKeysByChannel[workspace.channel.id] ?? [];
@@ -2598,9 +2616,16 @@ export function ChannelsView({
                 const threadReplyCount = threadReplyCountsByRootMessageId.get(message.id) ?? 0;
                 const threadPreviewReplies = threadRepliesByRootMessageId.get(message.id) ?? [];
                 const messageThread = threadsByRootMessageId.get(message.id);
+                const blockLinkPreviews = buildChannelMessageBlockLinkPreviews({
+                  blocks: workspace.canvasBlocks,
+                  canvases: workspace.canvases,
+                  channel: workspace.channel,
+                  content: message.content,
+                });
 
                 return (
                   <ChannelMessageBubble
+                    blockLinkPreviews={blockLinkPreviews}
                     experimentListLinkCount={experimentListLinkCount}
                     isExperimentItemCreated={isMessageInAllLists}
                     isLinkCopied={copiedMessageId === message.id}
@@ -2631,6 +2656,7 @@ export function ChannelsView({
                       message.authorId === currentActorId ? (content) => onEditMessage(message, content) : undefined
                     }
                     onEvaluateAgentOutput={(payload) => onEvaluateAgentOutput(message, payload)}
+                    onOpenBlockLinkPreview={handleOpenBlockLinkPreview}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
                     onPin={() => handlePinMessage(message)}

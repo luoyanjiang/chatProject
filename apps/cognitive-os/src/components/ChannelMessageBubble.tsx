@@ -10,6 +10,7 @@ import {
   CirclePause,
   Clock3,
   ExternalLink,
+  FileText,
   MessageSquareText,
   MoreHorizontal,
   SmilePlus,
@@ -25,6 +26,7 @@ import {
   sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
+import type { ChannelMessageBlockLinkPreview } from './channelMessageArtifactPreviewModel';
 import type { ChannelMember, ChannelMessage, ChannelWorkflowStepButton } from '../domain/types';
 
 const channelMessageReactionOptions = [
@@ -122,6 +124,7 @@ export function ChannelMessageBubble({
   isSignalMarked = false,
   isThreadFollowed = false,
   isThreadUnread = false,
+  blockLinkPreviews = [],
   message,
   mentionedMembers = [],
   onCreateDiscussion,
@@ -134,6 +137,7 @@ export function ChannelMessageBubble({
   onEvaluateAgentOutput,
   onMarkSignal,
   onOpenSummary,
+  onOpenBlockLinkPreview,
   onPin,
   onRecommendAgent,
   onReply,
@@ -156,6 +160,7 @@ export function ChannelMessageBubble({
   isSignalMarked?: boolean;
   isThreadFollowed?: boolean;
   isThreadUnread?: boolean;
+  blockLinkPreviews?: ChannelMessageBlockLinkPreview[];
   message: ChannelMessage;
   mentionedMembers?: ChannelMember[];
   onCreateDiscussion?: () => void;
@@ -168,6 +173,7 @@ export function ChannelMessageBubble({
   onEvaluateAgentOutput?: (payload: AgentOutputEvaluationPayload) => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
+  onOpenBlockLinkPreview?: (preview: ChannelMessageBlockLinkPreview) => void;
   onPin?: () => void;
   onRecommendAgent?: (agentId: string) => void;
   onReply?: () => void;
@@ -910,6 +916,34 @@ export function ChannelMessageBubble({
           />
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
+        )}
+        {blockLinkPreviews.length > 0 && (
+          <div className="message-artifact-previews" role="list" aria-label="消息中的文档块链接">
+            {blockLinkPreviews.map((preview) => (
+              <span className="message-artifact-preview-item" key={preview.id} role="listitem">
+                <button
+                  aria-label={`打开文档块：${preview.blockTitle}`}
+                  className="message-artifact-preview-card"
+                  onClick={() => onOpenBlockLinkPreview?.(preview)}
+                  title={`打开 ${preview.canvasTitle} / ${preview.blockTitle}`}
+                  type="button"
+                >
+                  <span className="message-artifact-preview-icon" aria-hidden="true">
+                    <FileText size={15} />
+                  </span>
+                  <span className="message-artifact-preview-body">
+                    <strong>{preview.blockTitle}</strong>
+                    <span>{`${preview.canvasTitle} · ${preview.channelName}`}</span>
+                    {preview.blockExcerpt && <small>{preview.blockExcerpt}</small>}
+                  </span>
+                  <span className="message-artifact-preview-action">
+                    打开
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </span>
+                </button>
+              </span>
+            ))}
+          </div>
         )}
         {workflowActions.length > 0 && (
           <div className="message-workflow-actions" role="group" aria-label="工作流消息动作">
