@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
@@ -117,5 +118,42 @@ describe('ChannelCanvasDocumentComments', () => {
 
     expect(within(commentsPanel).getByRole('tab', { name: '已解决 1' }).getAttribute('aria-selected')).toBe('true');
     expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
+  });
+
+  it('returns reopened comments to the open queue', async () => {
+    function ReopenableResolvedCommentHarness() {
+      const [commentList, setCommentList] = useState<ChannelCanvasComment[]>([comments[1]]);
+
+      return (
+        <ChannelCanvasDocumentComments
+          activeCanvasTitle="Idea 验证文档"
+          comments={commentList}
+          draft=""
+          onChangeDraft={vi.fn()}
+          onReopen={(commentId) => {
+            setCommentList((current) =>
+              current.map((comment) =>
+                comment.id === commentId ? { ...comment, resolvedAt: undefined, status: 'open' } : comment,
+              ),
+            );
+            return true;
+          }}
+          onReply={vi.fn(() => true)}
+          onResolve={vi.fn(() => true)}
+          onSubmit={vi.fn()}
+        />
+      );
+    }
+
+    render(<ReopenableResolvedCommentHarness />);
+
+    const commentsPanel = screen.getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '查看已解决评论' }));
+    await userEvent.click(within(commentsPanel).getByRole('button', { name: '重新打开' }));
+
+    expect(within(commentsPanel).getByRole('tab', { name: '未解决 1' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(commentsPanel).getByRole('tab', { name: '已解决 0' })).toBeTruthy();
+    expect(within(commentsPanel).getByText('这条 ROI 批注已处理')).toBeTruthy();
+    expect(within(commentsPanel).getByLabelText('回复评论：这条 ROI 批注已处理')).toBeTruthy();
   });
 });
