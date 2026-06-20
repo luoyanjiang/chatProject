@@ -400,7 +400,16 @@ export function SignalHubInboxView({
                   <div className="signalhub-inbox-meta">
                     <span>{item.sourceLabel}</span>
                     {item.channelLabel && <span>{item.channelLabel}</span>}
-                    {item.sourceRefs?.map((sourceRef) => <span key={`${item.id}-${sourceRef}`}>{sourceRef}</span>)}
+                    {item.sourceRefs && item.sourceRefs.length > 0 && (
+                      <details className="signalhub-inbox-source-refs">
+                        <summary>{`来源 ${item.sourceRefs.length}`}</summary>
+                        <div>
+                          {item.sourceRefs.map((sourceRef) => (
+                            <span key={`${item.id}-${sourceRef}`}>{sourceRef}</span>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                     <span>{formatInboxTime(item.createdAt)}</span>
                   </div>
                 </div>

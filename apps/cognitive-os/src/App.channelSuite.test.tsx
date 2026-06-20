@@ -930,7 +930,26 @@ describe('App channel collaboration suite', () => {
   });
 
   it('opens a SignalHub inbox that aggregates mentions, document comments, list work, agent requests, opportunities, and system approvals', async () => {
-    await renderChannelSuiteShell();
+    const agentHitlEvent: AuditEvent = {
+      action: 'agent.invoked',
+      actor: 'agenthub',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:14:00.000Z',
+      id: 'audit-channel-suite-agent-hitl',
+      metadata: {
+        agentName: 'Data Analyst',
+        status: 'paused_for_human',
+      },
+      permissionScope: ['channel:channel-sales'],
+      sourceRefs: ['channel:channel-sales', 'agenthub:execution:exec-channel-suite-hitl'],
+      summary: 'Data Analyst 等待人工批准继续。',
+      targetId: 'exec-channel-suite-hitl',
+      targetType: 'AgentInvocation',
+    };
+
+    await renderChannelSuiteShell({
+      auditEvents: [agentHitlEvent],
+    });
 
     await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
 
@@ -944,7 +963,8 @@ describe('App channel collaboration suite', () => {
     expect(within(inbox).getAllByText('系统审批').length).toBeGreaterThan(0);
 
     await userEvent.click(within(inbox).getByRole('button', { name: 'Agent' }));
-    expect(within(inbox).getByText('写入文档前需要确认')).toBeTruthy();
+    expect(within(inbox).getByText('Agent 等待人工确认')).toBeTruthy();
+    expect(within(inbox).queryByText('写入文档前需要确认')).toBeNull();
 
     await userEvent.click(within(inbox).getByRole('button', { name: /标记已处理/ }));
     expect(within(inbox).getAllByText('已清理 1').length).toBeGreaterThan(0);

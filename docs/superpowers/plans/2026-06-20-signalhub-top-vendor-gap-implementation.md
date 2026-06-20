@@ -323,7 +323,7 @@ git commit -m "feat: show search answer trust trace"
 - Modify: `apps/cognitive-os/src/components/signalHubInboxModel.test.ts`
 - Modify: `apps/cognitive-os/src/components/SignalHubInboxView.tsx`
 
-- [ ] **Step 1: Write failing model tests**
+- [x] **Step 1: Write failing model tests**
 
 ```ts
 it('prioritizes unresolved document comments and Agent HITL requests over archive events', () => {
@@ -332,7 +332,7 @@ it('prioritizes unresolved document comments and Agent HITL requests over archiv
 });
 ```
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -340,15 +340,15 @@ Run:
 npm test -- --run src/components/signalHubInboxModel.test.ts
 ```
 
-- [ ] **Step 3: Implement source adapters**
+- [x] **Step 3: Implement source adapters**
 
 Add source-specific adapters for document comments, List assignments, Agent HITL, and connector failures. Keep resolved/archived objects available in filters, not the default queue.
 
-- [ ] **Step 4: Render compact source/action rows**
+- [x] **Step 4: Render compact source/action rows**
 
 Rows should show source, status, risk, primary action, and a short receipt. Use filters and collapsible detail for secondary metadata.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -525,5 +525,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B2 detail drawer/comments implementation exists: List items can open a compact detail panel with fields, source refs, comments, and a comment composer while keeping table editing available.
 - B2 saved List views implementation exists: Lists can store saved view metadata, switch compact view tabs, apply saved filters/sort, and keep field edits stable across view switches.
 - B3 search answer trust trace implementation exists: AI answers expose omitted visible candidates, permission scope summary, missing source reasons, citation quality, and audit metadata in the trace panel.
-- The next unfinished implementation target is B4 unified activity routing.
+- B4 unified activity routing implementation exists: unresolved document comments, AgentHub HITL events, connector failures, governance findings, and pending outbox approvals route into one low-noise Inbox model, while source refs are folded behind compact row metadata.
+- The next unfinished implementation target is B5 Workflow templates, test run, managers, and version diff maturity.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

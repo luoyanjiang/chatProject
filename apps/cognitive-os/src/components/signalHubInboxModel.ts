@@ -19,6 +19,7 @@ import type {
 } from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
+import { getChannelCanvasComments } from './channelCanvasDiscussionModel';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 import type { SignalHubInboxItem } from './SignalHubInboxView';
 
@@ -74,6 +75,23 @@ const metadataStringArray = (metadata: Record<string, unknown> | undefined, key:
 
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter((value) => value.trim().length > 0)));
 
+const normalizedStatus = (value: string | undefined) => value?.trim().toLocaleLowerCase();
+
+const agentHumanReviewStatuses = new Set([
+  'awaiting_human',
+  'human_input_required',
+  'paused_for_human',
+  'pending_human',
+  'pending_human_confirmation',
+  'waiting_human',
+]);
+
+const connectorFailureActions = new Set<AuditEvent['action']>([
+  'connector.blocked',
+  'connector.failed',
+  'connector.job_failed',
+]);
+
 const channelRefsFrom = (sourceRefs: string[] = []) =>
   sourceRefs
     .filter((sourceRef) => sourceRef.startsWith('channel:'))
@@ -100,6 +118,27 @@ const isAuditEventVisibleInChannel = (event: AuditEvent, channelId: string) => {
 
   return event.channelId === channelId || event.sourceRefs?.includes(channelRef) || event.permissionScope?.includes(channelRef) || scopedChannelIds.includes(channelId);
 };
+
+const isAgentHitlEvent = (event: AuditEvent, channelId: string) => {
+  if (event.action !== 'agent.invoked' || !isAuditEventVisibleInChannel(event, channelId)) {
+    return false;
+  }
+
+  const status = normalizedStatus(metadataString(event.metadata, 'status'));
+  const result = normalizedStatus(metadataString(event.metadata, 'result') ?? event.result);
+
+  return Boolean(
+    (status && agentHumanReviewStatuses.has(status)) ||
+    (result && agentHumanReviewStatuses.has(result)),
+  );
+};
+
+const isConnectorFailureEvent = (event: AuditEvent, channelId: string) =>
+  connectorFailureActions.has(event.action) && isAuditEventVisibleInChannel(event, channelId);
+
+const isGovernanceFindingEvent = (event: AuditEvent, channelId: string) =>
+  event.action === 'channel_artifact.governance_discovery_recorded' &&
+  isAuditEventVisibleInChannel(event, channelId);
 
 const contextSourceLabelFrom = (metadata: Record<string, unknown> | undefined, sourceRefs: string[]) =>
   metadataString(metadata, 'sourceSystem') ??
@@ -291,11 +330,10 @@ export function buildSignalHubInboxItems({
   );
   const firstChannelMessage =
     mentionedMessage ?? messages.find((message) => message.channelId === channel.id && !message.replyToMessageId);
-  const activeCanvas = canvases.find((canvas) => canvas.channelId === channel.id);
-  const activeList = lists.find((list) => list.channelId === channel.id);
+  const activeList = lists.find((list) => list.channelId === channel.id && list.status !== 'archived');
   const activeListItem = activeList
-    ? listItems.find((item) => item.listId === activeList.id)
-    : listItems[0];
+    ? listItems.find((item) => item.listId === activeList.id && item.status !== 'archived')
+    : listItems.find((item) => item.channelId === channel.id && item.status !== 'archived');
   const visibleChannelById = new Map(
     [...(visibleChannels ?? []), channel]
       .filter((item) => item.status !== 'Archived')
@@ -555,6 +593,117 @@ export function buildSignalHubInboxItems({
       },
     ];
   });
+  const documentCommentInboxItems: SignalHubInboxItem[] = canvases
+    .filter((canvas) => canvas.channelId === channel.id && canvas.status !== 'archived')
+    .flatMap((canvas) =>
+      getChannelCanvasComments(canvas.sourceRefs)
+        .filter((comment) => comment.status !== 'resolved')
+        .map((comment) => ({
+          actionLabel: '打开评论',
+          channelLabel: channel.name,
+          createdAt: comment.createdAt || canvas.updatedAt,
+          id: `inbox-document-comment-${canvas.id}-${comment.id}`,
+          kind: 'document_comment' as const,
+          priority: 'P1' as const,
+          requiresAction: true,
+          sourceLabel: `文档：${formatChannelDocumentTitle(canvas.title)}`,
+          sourceRefs: uniqueStrings([`channel:${channel.id}`, `canvas:${canvas.id}`, `canvas-comment:${comment.id}`]),
+          summary: comment.text,
+          title: '未解决文档评论等待处理',
+        })),
+    )
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const agentHitlInboxItems: SignalHubInboxItem[] = auditEvents
+    .filter((event) => isAgentHitlEvent(event, channel.id))
+    .map((event) => {
+      const agentName = metadataString(event.metadata, 'agentName') ?? metadataString(event.metadata, 'agentId') ?? 'Agent';
+
+      return {
+        actionLabel: '处理 HITL',
+        channelLabel: channel.name,
+        createdAt: event.createdAt,
+        id: `inbox-agent-hitl-${event.id}`,
+        kind: 'agent_request' as const,
+        priority: 'P0' as const,
+        requiresAction: true,
+        sourceLabel: 'AgentHub HITL',
+        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...(event.sourceRefs ?? []), `audit:${event.id}`]),
+        summary: event.summary || `${agentName} 等待人工确认。`,
+        title: 'Agent 等待人工确认',
+      };
+    });
+  const aiEventInboxItems: SignalHubInboxItem[] = aiEvent
+    ? [
+        {
+          actionLabel: '审核写入',
+          channelLabel: channel.name,
+          createdAt: aiEvent.createdAt,
+          id: `inbox-agent-${aiEvent.id}`,
+          kind: 'agent_request',
+          priority: 'P0',
+          requiresAction: true,
+          sourceLabel: '文档讨论区',
+          sourceRefs: [`channel:${channel.id}`, `audit:${aiEvent.id}`],
+          summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
+          title: '写入文档前需要确认',
+        },
+      ]
+    : [];
+  const connectorFailureInboxItems: SignalHubInboxItem[] = auditEvents
+    .filter((event) => isConnectorFailureEvent(event, channel.id))
+    .map((event) => {
+      const error = metadataString(event.metadata, 'error') ?? event.result;
+
+      return {
+        actionLabel: '查看修复',
+        channelLabel: channel.name,
+        createdAt: event.createdAt,
+        id: `inbox-connector-failure-${event.id}`,
+        kind: 'system' as const,
+        priority: 'P0' as const,
+        requiresAction: true,
+        sourceLabel: '连接器失败',
+        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...(event.sourceRefs ?? []), `audit:${event.id}`]),
+        summary: [event.summary, error].filter(Boolean).join(' · '),
+        title: '连接器动作失败',
+      };
+    });
+  const governanceFindingInboxItems: SignalHubInboxItem[] = auditEvents
+    .filter((event) => isGovernanceFindingEvent(event, channel.id))
+    .map((event) => {
+      const severity = metadataString(event.metadata, 'severity');
+      const recommendedAction = metadataString(event.metadata, 'recommendedAction');
+
+      return {
+        actionLabel: '查看治理发现',
+        channelLabel: channel.name,
+        createdAt: event.createdAt,
+        id: `inbox-governance-finding-${event.id}`,
+        kind: 'system' as const,
+        priority: severity === 'critical' || severity === 'high' ? ('P0' as const) : ('P1' as const),
+        requiresAction: true,
+        sourceLabel: '治理发现',
+        sourceRefs: uniqueStrings([`channel:${channel.id}`, ...(event.sourceRefs ?? []), `audit:${event.id}`]),
+        summary: [severity, event.summary, recommendedAction].filter(Boolean).join(' · '),
+        title: '治理发现需要确认',
+      };
+    });
+  const outboxSystemInboxItems: SignalHubInboxItem[] = pendingOutboxItem
+    ? [
+        {
+          actionLabel: '查看审批',
+          channelLabel: channel.name,
+          createdAt: pendingOutboxItem.createdAt,
+          id: `inbox-system-${pendingOutboxItem.id}`,
+          kind: 'system',
+          priority: 'P0',
+          requiresAction: true,
+          sourceLabel: '系统审批',
+          summary: `工作流意图 ${pendingOutboxItem.status}，需要管理员确认、修复或等待回执。`,
+          title: '系统审批等待处理',
+        },
+      ]
+    : [];
 
   return [
     {
@@ -579,18 +728,7 @@ export function buildSignalHubInboxItems({
     ...unreadThreadInboxItems,
     ...workflowApprovalInboxItems,
     ...threadArtifactInboxItems,
-    {
-      actionLabel: '打开文档',
-      channelLabel: channel.name,
-      createdAt: activeCanvas?.updatedAt ?? summaryUpdatedAt,
-      id: `inbox-document-${activeCanvas?.id ?? channel.id}`,
-      kind: 'document_comment',
-      priority: 'P2',
-      requiresAction: false,
-      sourceLabel: activeCanvas ? `文档：${formatChannelDocumentTitle(activeCanvas.title)}` : '频道文档',
-      summary: '文档中有新的批注或协作讨论，建议确认是否需要写入正文或转成待办。',
-      title: '文档批注等待确认',
-    },
+    ...documentCommentInboxItems,
     {
       actionLabel: '打开 List',
       channelLabel: channel.name,
@@ -605,21 +743,8 @@ export function buildSignalHubInboxItems({
         : '当前频道有 List 条目需要补充字段或确认状态。',
       title: 'List 条目需要处理',
     },
-    {
-      actionLabel: '审核写入',
-      channelLabel: channel.name,
-      createdAt: aiEvent?.createdAt ?? summaryUpdatedAt,
-      id: `inbox-agent-${aiEvent?.id ?? channel.id}`,
-      kind: 'agent_request',
-      priority: 'P0',
-      requiresAction: true,
-      sourceLabel: '文档讨论区',
-      sourceRefs: aiEvent
-        ? [`channel:${channel.id}`, `audit:${aiEvent.id}`]
-        : [`channel:${channel.id}`],
-      summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
-      title: '写入文档前需要确认',
-    },
+    ...agentHitlInboxItems,
+    ...aiEventInboxItems,
     ...contextSignalInboxItems,
     ...contextSubscriptionErrorItems,
     ...searchSubscriptionInboxItems,
@@ -638,20 +763,9 @@ export function buildSignalHubInboxItems({
         '有待判断机会需要确认 owner、证据强度和下一步处理动作。',
       title: '机会待处理',
     },
-    {
-      actionLabel: '查看审批',
-      channelLabel: channel.name,
-      createdAt: pendingOutboxItem?.createdAt ?? summaryUpdatedAt,
-      id: `inbox-system-${pendingOutboxItem?.id ?? channel.id}`,
-      kind: 'system',
-      priority: 'P0',
-      requiresAction: true,
-      sourceLabel: '系统审批',
-      summary: pendingOutboxItem
-        ? `工作流意图 ${pendingOutboxItem.status}，需要管理员确认、修复或等待回执。`
-        : '跨频道证据复用、外部协作或连接器动作需要权限确认。',
-      title: '系统审批等待处理',
-    },
+    ...connectorFailureInboxItems,
+    ...governanceFindingInboxItems,
+    ...outboxSystemInboxItems,
     ...workflowGenerationInboxItems,
   ];
 }

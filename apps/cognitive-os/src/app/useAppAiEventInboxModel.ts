@@ -26,6 +26,19 @@ import {
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
 
+const dedicatedInboxAuditActions = new Set<AuditEvent['action']>([
+  'agent.invoked',
+  'channel_artifact.governance_discovery_recorded',
+  'channel_workflow.generation_candidate_created',
+  'connector.blocked',
+  'connector.failed',
+  'connector.job_failed',
+  'context_topic.subscription_error',
+]);
+
+const isDedicatedInboxAuditEvent = (event: AuditEvent | undefined) =>
+  Boolean(event && dedicatedInboxAuditActions.has(event.action));
+
 export function getVisibleReminderChannels({
   activeChannel,
   channels,
@@ -95,6 +108,9 @@ export function useAppAiEventInboxModel({
     userChannelPreferences,
   });
   const activeActorId = channelActor?.id ?? '';
+  const genericAiEvent = isDedicatedInboxAuditEvent(aiEventPanelState.latestEvent)
+    ? undefined
+    : aiEventPanelState.latestEvent;
   const signalHubReadStateOverview = buildSignalHubReadStateOverview({
     activeActorId,
     activeChannel: channel,
@@ -105,7 +121,7 @@ export function useAppAiEventInboxModel({
   const signalHubInboxItems = buildSignalHubInboxItems({
     activeActorId,
     activeWorkflowOpportunity,
-    aiEvent: aiEventPanelState.latestEvent,
+    aiEvent: genericAiEvent,
     auditEvents,
     canvases,
     channel,

@@ -14,6 +14,7 @@ import type {
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
+import { serializeChannelCanvasCommentRef } from './channelCanvasDiscussionModel';
 import { buildSignalHubInboxItems } from './signalHubInboxModel';
 
 describe('buildSignalHubInboxItems', () => {
@@ -80,7 +81,16 @@ describe('buildSignalHubInboxItems', () => {
       createdBy: activeActorId,
       id: 'canvas-inbox-doc',
       purpose: 'idea_validation',
-      sourceRefs: [],
+      sourceRefs: [
+        serializeChannelCanvasCommentRef({
+          createdAt: '2026-05-23T09:06:00.000Z',
+          id: 'comment-inbox-doc-open',
+          replies: [],
+          scope: 'document',
+          status: 'open',
+          text: '补充 ROI 证据后再写入正文',
+        }),
+      ],
       status: 'active',
       title: 'Idea 验证文档',
       updatedAt: '2026-05-23T09:06:00.000Z',
@@ -169,6 +179,192 @@ describe('buildSignalHubInboxItems', () => {
     expect(items.find((item) => item.kind === 'list_assignment')?.summary).toContain('补齐 ROI 证据字段');
     expect(items.find((item) => item.kind === 'agent_request')?.id).toBe('inbox-agent-audit-agent-request');
     expect(items.find((item) => item.kind === 'opportunity')?.id).toBe(`inbox-opportunity-${opportunityRows[0].id}`);
+  });
+
+  it('prioritizes unresolved document comments and Agent HITL requests over archive events', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-20T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const canvas: ChannelCanvas = {
+      channelId: channel.id,
+      createdAt: '2026-06-20T09:00:00.000Z',
+      createdBy: activeActorId,
+      id: 'canvas-inbox-hitl',
+      purpose: 'idea_validation',
+      sourceRefs: [
+        serializeChannelCanvasCommentRef({
+          createdAt: '2026-06-20T09:05:00.000Z',
+          id: 'comment-open-hitl',
+          replies: [],
+          scope: 'document',
+          status: 'open',
+          text: '补 ROI 证据后再交给 Agent 执行',
+        }),
+        serializeChannelCanvasCommentRef({
+          createdAt: '2026-06-20T09:06:00.000Z',
+          id: 'comment-resolved-hitl',
+          replies: [],
+          resolvedAt: '2026-06-20T09:07:00.000Z',
+          scope: 'document',
+          status: 'resolved',
+          text: '已解决的历史批注',
+        }),
+      ],
+      status: 'active',
+      title: 'ROI 证据文档',
+      updatedAt: '2026-06-20T09:08:00.000Z',
+    };
+    const agentHitlEvent: AuditEvent = {
+      action: 'agent.invoked',
+      actor: 'agenthub',
+      channelId: channel.id,
+      createdAt: '2026-06-20T09:09:00.000Z',
+      id: 'audit-agent-hitl',
+      metadata: {
+        agentName: 'Data Analyst',
+        status: 'paused_for_human',
+      },
+      sourceRefs: [`channel:${channel.id}`, 'agenthub:execution:exec-hitl'],
+      summary: 'Data Analyst 等待人工批准继续。',
+      targetId: 'exec-hitl',
+      targetType: 'AgentInvocation',
+    };
+    const archivedAgentEvent: AuditEvent = {
+      ...agentHitlEvent,
+      createdAt: '2026-06-20T09:10:00.000Z',
+      id: 'audit-agent-archived',
+      metadata: {
+        agentName: 'Data Analyst',
+        status: 'succeeded',
+      },
+      sourceRefs: [`channel:${channel.id}`, 'agenthub:execution:exec-done'],
+      summary: 'Data Analyst 已完成。',
+      targetId: 'exec-done',
+    };
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      auditEvents: [agentHitlEvent, archivedAgentEvent],
+      canvases: [canvas],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [],
+      opportunityRows: [],
+      summaryUpdatedAt: '2026-06-20T09:11:00.000Z',
+      threads: [],
+      workflowOutboxItems: [],
+    });
+
+    const documentItems = items.filter((item) => item.kind === 'document_comment');
+    const agentItems = items.filter((item) => item.kind === 'agent_request');
+
+    expect(documentItems).toHaveLength(1);
+    expect(documentItems[0]).toMatchObject({
+      sourceLabel: '文档：ROI 证据文档',
+      summary: '补 ROI 证据后再交给 Agent 执行',
+      title: '未解决文档评论等待处理',
+    });
+    expect(items.map((item) => item.summary).join('\n')).not.toContain('已解决的历史批注');
+    expect(agentItems).toHaveLength(1);
+    expect(agentItems[0]).toMatchObject({
+      sourceLabel: 'AgentHub HITL',
+      summary: 'Data Analyst 等待人工批准继续。',
+      title: 'Agent 等待人工确认',
+    });
+    expect(items.map((item) => item.sourceRefs ?? []).flat()).not.toContain('agenthub:execution:exec-done');
+  });
+
+  it('routes connector failures and unresolved governance findings into the system queue', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-20T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const connectorFailure: AuditEvent = {
+      action: 'connector.job_failed',
+      actor: 'Jira Connector',
+      channelId: channel.id,
+      createdAt: '2026-06-20T10:01:00.000Z',
+      id: 'audit-connector-failed',
+      metadata: {
+        connectorName: 'Jira',
+        error: 'missing project key mapping',
+      },
+      permissionScope: [`channel:${channel.id}`],
+      result: 'failed',
+      sourceRefs: [`channel:${channel.id}`, 'connector:jira', 'connector-job:job-failed'],
+      summary: 'Jira 同步失败：missing project key mapping',
+      targetId: 'job-failed',
+      targetType: 'ProjectManagementConnectorJob',
+    };
+    const connectorSucceeded: AuditEvent = {
+      ...connectorFailure,
+      action: 'connector.job_succeeded',
+      createdAt: '2026-06-20T10:02:00.000Z',
+      id: 'audit-connector-succeeded',
+      result: 'succeeded',
+      sourceRefs: [`channel:${channel.id}`, 'connector:jira', 'connector-job:job-succeeded'],
+      summary: 'Jira 同步完成。',
+      targetId: 'job-succeeded',
+    };
+    const governanceFinding: AuditEvent = {
+      action: 'channel_artifact.governance_discovery_recorded',
+      actor: 'Governance Worker',
+      channelId: channel.id,
+      createdAt: '2026-06-20T10:03:00.000Z',
+      id: 'audit-governance-finding',
+      metadata: {
+        findingId: 'finding-sensitive-pricing',
+        recommendedAction: '确认是否需要限制导出',
+        severity: 'high',
+      },
+      permissionScope: [`channel:${channel.id}`],
+      sourceRefs: [`channel:${channel.id}`, 'canvas-block:block-sensitive-pricing'],
+      summary: '敏感定价信息：需要确认导出边界',
+      targetId: 'block-sensitive-pricing',
+      targetType: 'ChannelCanvasBlock',
+    };
+
+    const items = buildSignalHubInboxItems({
+      activeActorId,
+      auditEvents: [connectorFailure, connectorSucceeded, governanceFinding],
+      canvases: [],
+      channel,
+      lists: [],
+      listItems: [],
+      messages: [],
+      opportunityRows: [],
+      summaryUpdatedAt: '2026-06-20T10:04:00.000Z',
+      threads: [],
+      workflowOutboxItems: [],
+    });
+
+    const systemItems = items.filter((item) => item.kind === 'system');
+
+    expect(systemItems.map((item) => item.id)).toEqual([
+      'inbox-connector-failure-audit-connector-failed',
+      'inbox-governance-finding-audit-governance-finding',
+    ]);
+    expect(systemItems[0]).toMatchObject({
+      actionLabel: '查看修复',
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: '连接器失败',
+      summary: 'Jira 同步失败：missing project key mapping · missing project key mapping',
+      title: '连接器动作失败',
+    });
+    expect(systemItems[1]).toMatchObject({
+      actionLabel: '查看治理发现',
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: '治理发现',
+      summary: 'high · 敏感定价信息：需要确认导出边界 · 确认是否需要限制导出',
+      title: '治理发现需要确认',
+    });
+    expect(items.map((item) => item.sourceRefs ?? []).flat()).not.toContain('connector-job:job-succeeded');
   });
 
   it('surfaces keyword notification matches as inbox activity', () => {
