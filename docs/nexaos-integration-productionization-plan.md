@@ -16,6 +16,7 @@ Implemented and locally tested:
 
 - `POST /api/webhooks/github` verifies GitHub HMAC signatures, maps merged PR events into high-certainty AgentHub execution triggers, and persists local runtime/audit receipts.
 - `POST /api/webhooks/jira` verifies the configured Jira shared secret, maps released issues into high-certainty AgentHub execution triggers, and falls back to the local Agent facade when AgentHub is not configured.
+- `POST /api/workspaces/:workspaceId/channels/channel-sales/messages` triggers the AgentHub fixed-channel conversation stub when messages start with `/agent` or `@Agent`, using a hardcoded channel-sales agent id and returning a compact trigger receipt while final content still arrives through webhook reply cards.
 - `POST /api/webhooks/agenthub` verifies AgentHub HMAC signatures, deduplicates by event id through resource mutation receipts, updates `agent_runtime_runs`, writes channel messages for completed, failed, or `paused_for_human` executions, and accepts `execution.replied` as the conversation-loop reply card projection.
 - `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` accepts `ontologyChangeTaskCreated`, writes SignalHub-local callback facts, renders channel review cards, and fans out to Slack/Jira adapters when configured.
 - `npm run smoke:nexaos-integrations` exercises the canonical local path with in-memory repositories, fake external fetches, signed webhook bodies, and no real secrets.
@@ -36,10 +37,11 @@ Before any production rollout, complete these gates in a sandbox workspace:
 2. Run backend with sandbox secrets and Postgres resource repository.
 3. Deliver a GitHub merged PR webhook with `X-Hub-Signature-256` and confirm one AgentHub execution request.
 4. Deliver a Jira released issue webhook with the configured shared secret and confirm one AgentHub execution request.
-5. Deliver an AgentHub `execution.status_changed` webhook for `completed`, `failed`, and `paused_for_human`, then deliver an `execution.replied` webhook for a threaded reply card.
-6. Deliver an OntoCore `ontologyChangeTaskCreated` callback and confirm one SignalHub review card plus Slack/Jira fan-out receipts.
-7. Replay the same webhook ids and confirm idempotency, not duplicate external actions.
-8. Capture `/api/workspaces/:workspaceId/worker-health`, `/metrics`, persisted receipts, and audit export as evidence.
+5. Post `/agent ...` or `@Agent ...` in `channel-sales` and confirm one AgentHub execution request.
+6. Deliver an AgentHub `execution.status_changed` webhook for `completed`, `failed`, and `paused_for_human`, then deliver an `execution.replied` webhook for a threaded reply card.
+7. Deliver an OntoCore `ontologyChangeTaskCreated` callback and confirm one SignalHub review card plus Slack/Jira fan-out receipts.
+8. Replay the same webhook ids and confirm idempotency, not duplicate external actions.
+9. Capture `/api/workspaces/:workspaceId/worker-health`, `/metrics`, persisted receipts, and audit export as evidence.
 
 ## AgentHub Outbound Execution
 
