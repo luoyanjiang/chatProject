@@ -158,6 +158,57 @@ describe('app channel message quick actions', () => {
     expect(applySnapshotToState).toHaveBeenCalledWith(backendSnapshot);
   });
 
+  it('triggers AgentHub selected-message shortcuts through the backend command API', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const selectedChannel = snapshot.channels.find((channel) => channel.id === 'channel-sales')!;
+    const channelActor = snapshot.channelMembers.find(
+      (member) => member.id === 'member-sales-owner' && member.channelId === selectedChannel.id,
+    )!;
+    const targetMessage = snapshot.channelMessages.find((message) => message.id === 'message-sales-1')!;
+    const applySnapshotToState = vi.fn();
+    const triggerAgentHubMessageShortcut = vi.fn(async () => ({
+      agentHubTrigger: {
+        executionId: 'exec-agenthub-message-shortcut',
+        mode: 'agenthub' as const,
+      },
+      message: targetMessage,
+      snapshot,
+    }));
+
+    const actions = createChannelMessageQuickActions({
+      addAuditEvent: vi.fn(),
+      applySnapshotToState,
+      channelActor,
+      channelRows: snapshot.channels,
+      channelWorkspaceAdmins: [channelActor],
+      commandApi: { triggerAgentHubMessageShortcut } as unknown as CognitiveOsBackendCommandApi,
+      isBackendMode: true,
+      selectedChannel,
+      setChannelDiscussions: vi.fn<(value: ChannelDiscussion[] | ((current: ChannelDiscussion[]) => ChannelDiscussion[])) => void>(),
+      setChannelMessageRows: vi.fn(),
+      setChannelPinnedItems: vi.fn<(value: ChannelPinnedItem[] | ((current: ChannelPinnedItem[]) => ChannelPinnedItem[])) => void>(),
+      setChannelThreads: vi.fn<(value: ChannelThread[] | ((current: ChannelThread[]) => ChannelThread[])) => void>(),
+      setSignalRows: vi.fn<(value: Signal[] | ((current: Signal[]) => Signal[])) => void>(),
+      signalLinkedChannelMessageIds: new Set(),
+      topicRows: snapshot.topics,
+    });
+
+    const response = await actions.handleTriggerAgentHubMessageShortcut(
+      targetMessage,
+      '请基于这条消息给出预算委员会证据补强建议。',
+    );
+
+    expect(response?.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-message-shortcut',
+      mode: 'agenthub',
+    });
+    expect(triggerAgentHubMessageShortcut).toHaveBeenCalledWith(selectedChannel.id, targetMessage.id, {
+      actorId: channelActor.id,
+      prompt: '请基于这条消息给出预算委员会证据补强建议。',
+    });
+    expect(applySnapshotToState).toHaveBeenCalledWith(snapshot);
+  });
+
   it('optimistically edits messages and persists them through the backend in backend mode', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const selectedChannel = snapshot.channels.find((channel) => channel.id === 'channel-sales')!;

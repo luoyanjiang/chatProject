@@ -25,6 +25,7 @@ import {
   channelInvitationDecisionPath,
   channelInvitationPath,
   channelListItemFromMessagePath,
+  channelMessageAgentHubExecutionPath,
   channelMessageDetailPath,
   channelMessageReactionPath,
   channelMessageUserFlagPath,
@@ -54,6 +55,7 @@ import type {
   CognitiveOsBackendApiOptions,
   CognitiveOsBackendAgentFeedbackResponse,
   CognitiveOsBackendAgentHubHumanInputResponse,
+  CognitiveOsBackendAgentHubMessageShortcutResponse,
   CognitiveOsBackendAgentRecommendationResponse,
   CognitiveOsBackendChannelCanvasBlockResponse,
   CognitiveOsBackendChannelDiscussionResponse,
@@ -730,6 +732,21 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendAgentHubHumanInputResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(agentHubHumanInputPath(options.baseUrl, workspaceId, executionId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    triggerAgentHubMessageShortcut: async (channelId, messageId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendAgentHubMessageShortcutResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelMessageAgentHubExecutionPath(options.baseUrl, workspaceId, channelId, messageId), {
           method: 'POST',
           ...writeJson(input),
         }),

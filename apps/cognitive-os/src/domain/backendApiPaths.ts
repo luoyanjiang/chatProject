@@ -145,6 +145,13 @@ export const channelMessageDetailPath = (
     channelId,
   )}/messages/${encodeURIComponent(messageId)}`;
 
+export const channelMessageAgentHubExecutionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) => `${channelMessageDetailPath(baseUrl, workspaceId, channelId, messageId)}/agenthub-executions`;
+
 export const channelMessageReactionPath = (
   baseUrl: string,
   workspaceId: string,

@@ -633,6 +633,19 @@ export interface CognitiveOsBackendAgentHubHumanInputResponse {
   run?: AgentRuntimeRun;
 }
 
+export interface CognitiveOsBackendAgentHubMessageShortcutResponse {
+  snapshot: CognitiveOsSnapshot;
+  agentHubTrigger?: {
+    executionId?: string;
+    idempotentReplay?: boolean;
+    mode?: 'agenthub' | 'local';
+    receipt?: BackendResourceMutationBatchReceipt;
+    retryable?: boolean;
+    workspaceId?: string;
+  };
+  message: ChannelMessage;
+}
+
 export interface PlaneConnectorValidationRequest {
   apiKey?: string;
   baseUrl?: string;
@@ -1125,6 +1138,14 @@ export interface CognitiveOsBackendCommandApi {
       input?: Record<string, unknown>;
     },
   ) => Promise<CognitiveOsBackendAgentHubHumanInputResponse>;
+  triggerAgentHubMessageShortcut: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      prompt?: string;
+    },
+  ) => Promise<CognitiveOsBackendAgentHubMessageShortcutResponse>;
 }
 
 export interface CognitiveOsBackendWorkerOperations {
