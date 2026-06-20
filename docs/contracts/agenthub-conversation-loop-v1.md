@@ -389,6 +389,11 @@ after the reply card path is stable.
   compact `追问 Agent` CTA on messages carrying `agenthub:execution:*` source
   refs. The CTA reuses the existing reply composer, so the backend follow-up
   trigger remains the same reply-under-card contract.
+- When that CTA opens the composer, SignalHub now switches the reply preview
+  into compact `AgentHub 追问` mode and changes the placeholder to make clear
+  that sending the reply will trigger the next AgentHub execution. This is a UI
+  affordance only; routing still depends on the same `replyToMessageId` backend
+  contract.
 - Local SignalHub backend now exposes a selected-message shortcut stub at
   `POST /api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/agenthub-executions`.
   It validates channel membership, resolves the channel managed AgentHub agent,

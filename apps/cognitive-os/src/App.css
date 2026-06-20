@@ -13989,9 +13989,22 @@
   background: #eff6ff;
 }
 
-.composer-reply-preview div {
+.composer-reply-preview.agenthub-followup {
+  border-color: #99f6e4;
+  border-left-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.composer-reply-preview-copy {
   display: grid;
   gap: 3px;
+  min-width: 0;
+}
+
+.composer-reply-preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -14001,13 +14014,23 @@
   line-height: 1.3;
 }
 
-.composer-reply-preview span {
+.composer-reply-preview.agenthub-followup strong {
+  color: #0f766e;
+}
+
+.composer-reply-preview-content {
   overflow: hidden;
   color: #334155;
   font-size: 12px;
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.composer-agenthub-followup-hint {
+  color: #0f766e;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .composer-reply-dismiss {

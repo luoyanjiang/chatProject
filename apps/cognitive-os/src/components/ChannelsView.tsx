@@ -377,6 +377,13 @@ const focusComposerInputEnd = (composerInput: HTMLDivElement | null) => {
   selection?.addRange(range);
 };
 
+const hasAgentHubExecutionSourceRef = (message?: Pick<ChannelMessage, 'sourceRefs'>) =>
+  Boolean(
+    message?.sourceRefs?.some(
+      (sourceRef) => sourceRef.startsWith('agenthub:execution:') || sourceRef.startsWith('agenthub-execution:'),
+    ),
+  );
+
 const extractComposerShortcutPayload = (
   draftMessage: string,
   shortcut: Pick<(typeof composerShortcutOptions)[number], 'draft' | 'id'>,
@@ -1243,6 +1250,10 @@ export function ChannelsView({
   const replyToMessage = replyToMessageId
     ? workspace.messages.find((message) => message.id === replyToMessageId)
     : undefined;
+  const isAgentHubFollowUpReply = hasAgentHubExecutionSourceRef(replyToMessage);
+  const composerInputPlaceholder = isAgentHubFollowUpReply
+    ? '追问 AgentHub，补充你的问题或上下文'
+    : '输入观点、证据、链接或 @AI 请求协助';
   const sharedPost = sharedPostTitle.trim()
     ? {
         title: sharedPostTitle.trim(),
@@ -2994,10 +3005,24 @@ export function ChannelsView({
               }}
             >
               {replyToMessage && (
-                <div className="composer-reply-preview" role="note" aria-label="当前引用消息">
-                  <div>
-                    <strong>正在引用 {replyToMessage.authorName}</strong>
-                    <span>{replyToMessage.content}</span>
+                <div
+                  className={`composer-reply-preview${isAgentHubFollowUpReply ? ' agenthub-followup' : ''}`}
+                  role="note"
+                  aria-label={isAgentHubFollowUpReply ? '当前 AgentHub 追问' : '当前引用消息'}
+                >
+                  <div className="composer-reply-preview-copy">
+                    {isAgentHubFollowUpReply ? (
+                      <>
+                        <div className="composer-reply-preview-heading">
+                          <Badge tone="accent">AgentHub 追问</Badge>
+                          <strong>回复 {replyToMessage.authorName}</strong>
+                        </div>
+                        <span className="composer-agenthub-followup-hint">发送后会触发 AgentHub 下一轮执行</span>
+                      </>
+                    ) : (
+                      <strong>正在引用 {replyToMessage.authorName}</strong>
+                    )}
+                    <span className="composer-reply-preview-content">{replyToMessage.content}</span>
                   </div>
                   <button
                     aria-label="取消引用"
@@ -3179,7 +3204,7 @@ export function ChannelsView({
                   aria-multiline="true"
                   className="composer-input composer-rich-input"
                   contentEditable
-                  data-placeholder="输入观点、证据、链接或 @AI 请求协助"
+                  data-placeholder={composerInputPlaceholder}
                   onInput={handleComposerInput}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && event.ctrlKey) {
