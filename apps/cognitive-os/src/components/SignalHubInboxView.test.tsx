@@ -179,6 +179,39 @@ describe('SignalHubInboxView', () => {
     expect(screen.getByText('opportunity:opp-budget-roi')).toBeTruthy();
   });
 
+  it('folds source refs behind compact item metadata', () => {
+    const items: SignalHubInboxItem[] = [
+      {
+        actionLabel: '查看修复',
+        channelLabel: 'Sales',
+        createdAt: '2026-06-20T10:00:00.000Z',
+        id: 'inbox-connector-failure',
+        kind: 'system',
+        priority: 'P0',
+        requiresAction: true,
+        sourceLabel: '连接器失败',
+        sourceRefs: ['connector:jira', 'connector-job:job-failed'],
+        summary: 'Jira 同步失败。',
+        title: '连接器动作失败',
+      },
+    ];
+
+    render(
+      <SignalHubInboxView
+        activeFilter="all"
+        handledItemIds={[]}
+        items={items}
+        onFilterChange={vi.fn()}
+        onMarkHandled={vi.fn()}
+      />,
+    );
+
+    const item = screen.getByText('连接器动作失败').closest('.signalhub-inbox-item') as HTMLElement;
+    expect(within(item).getByText('来源 2')).toBeTruthy();
+    expect(within(item).getByText('connector:jira')).toBeTruthy();
+    expect(within(item).getByText('connector-job:job-failed')).toBeTruthy();
+  });
+
   it('filters search subscription inbox items separately from system approvals', async () => {
     const onFilterChange = vi.fn();
     const onMarkHandled = vi.fn();

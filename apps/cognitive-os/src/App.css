@@ -2100,7 +2100,8 @@
   gap: 6px;
 }
 
-.signalhub-inbox-meta span {
+.signalhub-inbox-meta span,
+.signalhub-inbox-source-refs summary {
   max-width: 100%;
   padding: 2px 7px;
   border-radius: 999px;
@@ -2110,6 +2111,23 @@
   font-weight: 760;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.signalhub-inbox-source-refs {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.signalhub-inbox-source-refs summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.signalhub-inbox-source-refs div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .signalhub-inbox-actions {
