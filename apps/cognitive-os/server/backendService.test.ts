@@ -9181,6 +9181,152 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('triggers AgentHub executions from selected message shortcuts', async () => {
+    const now = '2026-06-20T10:03:00.000Z';
+    const baseSnapshot = createInitialCognitiveOsSnapshot(now);
+    const selectedMessage = baseSnapshot.channelMessages.find((message) => message.id === 'message-sales-1');
+    expect(selectedMessage).toBeDefined();
+    const snapshot: CognitiveOsSnapshot = {
+      ...baseSnapshot,
+      channelMessages: baseSnapshot.channelMessages.map((message) =>
+        message.id === 'message-sales-1'
+          ? {
+              ...message,
+              attachments: [
+                {
+                  createdAt: now,
+                  id: 'attachment-message-sales-1-roi-notes',
+                  kind: 'file',
+                  mimeType: 'application/pdf',
+                  name: 'roi-approval-notes.pdf',
+                  size: 18742,
+                  sourceRefs: ['channel-message:message-sales-1'],
+                  uploaderId: 'member-sales-owner',
+                  uploaderName: '销售负责人',
+                  url: 'https://signalhub.example.com/files/roi-approval-notes.pdf',
+                },
+              ],
+            }
+          : message,
+      ),
+    };
+    const requests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agenthub-message-shortcut': snapshot,
+      },
+      now: () => now,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await resourceRepository.seedWorkspace('ws-agenthub-message-shortcut', snapshot);
+    const service = createCognitiveOsBackendService({
+      agentHub: {
+        baseUrl: 'https://agenthub.example.com',
+        fetchFn: async (input, init) => {
+          requests.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ executionId: 'exec-agenthub-message-shortcut' }), {
+            headers: { 'content-type': 'application/json' },
+            status: 201,
+          });
+        },
+        serviceJwt: 'agenthub-jwt',
+      },
+      now: () => now,
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-agenthub-message-shortcut/channels/channel-sales/messages/message-sales-1/agenthub-executions',
+        {
+          actorId: 'member-sales-owner',
+          prompt: '请基于这条消息给出预算委员会下一步证据补强建议。',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      agentHubTrigger?: { executionId?: string; mode?: string };
+    }>(response);
+    const runs = await resourceRepository.list('ws-agenthub-message-shortcut', 'agent_runtime_runs');
+
+    expect(response.status).toBe(200);
+    expect(payload.agentHubTrigger).toMatchObject({
+      executionId: 'exec-agenthub-message-shortcut',
+      mode: 'agenthub',
+    });
+    expect(requests).toEqual([
+      expect.objectContaining({
+        body: expect.objectContaining({
+          agentId: 'agenthub-agent-default-channel-sales',
+          channelId: 'channel-sales',
+          requesterId: 'member-sales-owner',
+          workspaceId: 'ws-agenthub-message-shortcut',
+          input: expect.objectContaining({
+            attachments: [
+              {
+                name: 'roi-approval-notes.pdf',
+                url: 'https://signalhub.example.com/files/roi-approval-notes.pdf',
+              },
+            ],
+            injectedContext: expect.arrayContaining([
+              expect.objectContaining({
+                content: selectedMessage?.content,
+                metadata: expect.objectContaining({
+                  attachmentIds: ['attachment-message-sales-1-roi-notes'],
+                  authorId: 'member-sales-owner',
+                  channelId: 'channel-sales',
+                  messageId: 'message-sales-1',
+                }),
+                source: 'signalhub_assets',
+                sourceId: 'channel-message:message-sales-1',
+                sourceRef: 'channel-message:message-sales-1',
+                title: 'Selected channel message',
+                type: 'message',
+              }),
+            ]),
+            message: '请基于这条消息给出预算委员会下一步证据补强建议。',
+            scopeContext: expect.objectContaining({
+              channelId: 'channel-sales',
+              rootMessageId: 'message-sales-1',
+              selectedMessageId: 'message-sales-1',
+              source: 'signalhub.message_shortcut',
+              workspaceId: 'ws-agenthub-message-shortcut',
+            }),
+            sourceEvent: expect.objectContaining({
+              sourceId: expect.stringMatching(
+                /^message-shortcut:message-sales-1:member-sales-owner:[a-f0-9]{16}$/,
+              ),
+              sourceSystem: 'signalhub',
+              type: 'conversation_insight',
+            }),
+          }),
+        }),
+        headers: expect.any(Headers),
+        url: 'https://agenthub.example.com/api/executions',
+      }),
+    ]);
+    expect(requests[0]?.headers.get('idempotency-key')).toMatch(
+      /^agenthub-execution:ws-agenthub-message-shortcut:channel-sales:signalhub:message-shortcut:message-sales-1:member-sales-owner:[a-f0-9]{16}:medium$/,
+    );
+    expect(runs[0]).toMatchObject({
+      channelId: 'channel-sales',
+      inputRefs: expect.arrayContaining([
+        'agenthub-execution:exec-agenthub-message-shortcut',
+        'channel-message:message-sales-1',
+      ]),
+      requestedBy: 'member-sales-owner',
+      status: 'queued',
+    });
+  });
+
   it('triggers AgentHub executions from fixed channel agent mentions', async () => {
     const now = '2026-06-20T10:05:00.000Z';
     const snapshot = createInitialCognitiveOsSnapshot(now);

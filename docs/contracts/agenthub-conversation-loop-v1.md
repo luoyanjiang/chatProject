@@ -123,17 +123,16 @@ multi-turn conversation. Conversation continuity is keyed by
         "sourceRef": "channel-message:message-sales-1",
         "text": "预算委员会需要一页可转述 ROI 材料。",
         "metadata": {
+          "attachmentIds": ["attachment-roi-screenshot"],
           "authorId": "member-sales-owner",
+          "channelId": "channel-sales",
           "createdAt": "2026-05-24T08:10:00.000Z"
         }
       }
     ],
     "attachments": [
       {
-        "id": "attachment-roi-screenshot",
         "name": "roi-proof.png",
-        "mimeType": "image/png",
-        "sourceRef": "channel-message-attachment:attachment-roi-screenshot",
         "url": "signalhub://attachments/attachment-roi-screenshot"
       }
     ],
@@ -386,8 +385,15 @@ after the reply card path is stable.
   AgentHub card text as assistant history, carries the previous execution in
   `input.injectedContext`, and sets `scopeContext.rootMessageId`,
   `parentMessageId`, and `previousExecutionId`.
-  Multi-channel bindings, agent selection UI, selected-message shortcuts, and
-  richer thread selection remain follow-ups before full triad integration.
+- Local SignalHub backend now exposes a selected-message shortcut stub at
+  `POST /api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/agenthub-executions`.
+  It validates channel membership, resolves the channel managed AgentHub agent,
+  injects the selected message as `signalhub_assets` context, maps selected
+  message attachments into the current lightweight `{name,url}` request shape,
+  and returns a compact trigger receipt. The stub remains fixed to
+  `channel-sales`.
+- Multi-channel bindings, agent selection UI, and richer thread selection
+  remain follow-ups before full triad integration.
 - Local SignalHub frontend now upgrades AgentHub `human_input` workflow actions
   into compact approve/reject buttons in the message card when backend writes
   are available. The buttons open an in-message confirmation dialog, call
