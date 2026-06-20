@@ -14,6 +14,7 @@ export function ChannelCanvasDocumentComments({
   comments,
   draft,
   onChangeDraft,
+  onFocusBlock,
   onReopen,
   onReply,
   onResolve,
@@ -23,6 +24,7 @@ export function ChannelCanvasDocumentComments({
   comments: ChannelCanvasComment[];
   draft: string;
   onChangeDraft: (value: string) => void;
+  onFocusBlock?: (blockId: string) => void;
   onReopen: (commentId: string) => boolean;
   onReply: (commentId: string, text: string) => boolean;
   onResolve: (commentId: string) => boolean;
@@ -103,6 +105,11 @@ export function ChannelCanvasDocumentComments({
       setActiveFilter('open');
     }
   };
+  const handleFocusBlock = (blockId?: string) => {
+    if (blockId && onFocusBlock) {
+      onFocusBlock(blockId);
+    }
+  };
   const handleSubmit = () => {
     if (!draft.trim()) {
       return;
@@ -164,6 +171,11 @@ export function ChannelCanvasDocumentComments({
                 </div>
               ) : null}
               <div className="slack-canvas-document-comment-actions">
+                {comment.blockId && onFocusBlock ? (
+                  <button className="secondary-action compact-action" onClick={() => handleFocusBlock(comment.blockId)} type="button">
+                    定位
+                  </button>
+                ) : null}
                 {comment.status === 'resolved' ? (
                   <button className="secondary-action compact-action" onClick={() => handleReopen(comment.id)} type="button">
                     重新打开
