@@ -179,6 +179,9 @@ export function ChannelCanvasDocumentDirectory({
       <div className="slack-canvas-directory-heading">
         <FileText size={15} aria-hidden="true" />
         <strong>本频道目录</strong>
+        <span className="slack-canvas-directory-count" aria-label={`${canvases.length} 个频道文档`}>
+          {canvases.length}
+        </span>
       </div>
       <div className="slack-canvas-directory-search">
         <Search size={14} aria-hidden="true" />
@@ -230,6 +233,7 @@ export function ChannelCanvasDocumentDirectory({
                 <span>
                   <History size={13} aria-hidden="true" />
                   最近访问
+                  <em aria-label={`${recentCanvases.length} 个最近访问文档`}>{recentCanvases.length}</em>
                 </span>
                 {recentCanvases.map(({ canvas }) => (
                   <button
@@ -248,6 +252,7 @@ export function ChannelCanvasDocumentDirectory({
                 <span>
                   <BookmarkCheck size={13} aria-hidden="true" />
                   收藏
+                  <em aria-label={`${favoriteCanvases.length} 个收藏文档`}>{favoriteCanvases.length}</em>
                 </span>
                 {favoriteCanvases.map((canvas) => (
                   <button

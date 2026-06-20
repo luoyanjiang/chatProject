@@ -1528,6 +1528,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '显示目录' }));
     const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
     expect(within(directory).getByText('本频道目录')).toBeTruthy();
+    expect(within(directory).getByLabelText('1 个频道文档')).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '频道文档' })).toBeTruthy();
     expect(within(directory).getByRole('button', { name: '验证档案' })).toBeTruthy();
     expect(within(directory).getAllByRole('button', { name: /Idea 验证文档/ }).length).toBeGreaterThan(0);
@@ -1547,6 +1548,7 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).getByText(/最后修改 销售负责人/)).toBeTruthy();
     expect(within(canvasRegion).queryByText('channel:channel-sales')).toBeNull();
     const recentDocuments = await within(directory).findByRole('region', { name: '最近访问文档' });
+    expect(within(recentDocuments).getByLabelText('1 个最近访问文档')).toBeTruthy();
     expect(within(recentDocuments).getByRole('button', { name: 'Idea 验证文档' })).toBeTruthy();
 
     const canvasAction = within(canvasRegion).getByRole('region', { name: 'Slack 式文档操作' });
@@ -1575,6 +1577,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(favoriteCanvasMoreMenu).getByRole('menuitem', { name: '收藏文档' }));
     expect(await within(canvasAction).findByText('已收藏文档')).toBeTruthy();
     const favoriteDocuments = await within(directory).findByRole('region', { name: '收藏文档' });
+    expect(within(favoriteDocuments).getByLabelText('1 个收藏文档')).toBeTruthy();
     expect(within(favoriteDocuments).getByRole('button', { name: 'Idea 验证文档' })).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
@@ -1585,7 +1588,9 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
     expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
+    expect(within(directory).getByLabelText('2 个频道文档')).toBeTruthy();
     const recentDocumentsAfterCreate = await within(directory).findByRole('region', { name: '最近访问文档' });
+    expect(within(recentDocumentsAfterCreate).getByLabelText('2 个最近访问文档')).toBeTruthy();
     expect(within(recentDocumentsAfterCreate).getByRole('button', { name: '未命名文档' })).toBeTruthy();
     await userEvent.click(within(recentDocumentsAfterCreate).getByRole('button', { name: 'Idea 验证文档' }));
     expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证文档' })).toBeTruthy();
