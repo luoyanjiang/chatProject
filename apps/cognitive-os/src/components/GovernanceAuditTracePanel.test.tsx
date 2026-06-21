@@ -52,4 +52,53 @@ describe('GovernanceAuditTracePanel', () => {
     expect(within(searchAnswerRegion).getByText('renewal risk')).toBeTruthy();
     expect(within(searchAnswerRegion).getByText('channel:channel-private-margin')).toBeTruthy();
   });
+
+  it('surfaces work artifact retention legal hold and export triage without expanding raw metadata', () => {
+    const operationsOverview = buildWorkerOperationsOverview({
+      auditEvents: [
+        {
+          id: 'audit-governance-dlp-canvas-secret',
+          action: 'channel_artifact.governance_discovery_recorded',
+          actor: 'governance-bot',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-21T12:29:00.000Z',
+          metadata: {
+            artifactType: 'canvas_block',
+            evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+            exportEligibility: 'blocked',
+            findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
+            hook: 'dlp',
+            legalHoldRecommended: true,
+            policyId: 'credential_secret_reference',
+            recommendedAction: 'restrict_export',
+            retentionCategory: 'regulated',
+            severity: 'restricted',
+          },
+          permissionScope: ['channel:channel-sales'],
+          sourceRefs: ['channel:channel-sales', 'canvas-block:canvas-block-secret'],
+          summary: '凭证或密钥线索：客户预算系统临时凭证 secret://[redacted]',
+          targetId: 'canvas-block-secret',
+          targetType: 'ChannelCanvasBlock',
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:30:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    render(<GovernanceAuditTracePanel operationsOverview={operationsOverview} />);
+
+    const panel = screen.getByRole('region', { name: '治理与审计追踪' });
+    const governanceRegion = within(panel).getByRole('region', { name: '治理发现' });
+
+    expect(within(governanceRegion).getByText('Legal hold')).toBeTruthy();
+    expect(within(governanceRegion).getAllByText('1').length).toBeGreaterThan(0);
+    expect(within(governanceRegion).getByText('Export blocked')).toBeTruthy();
+    expect(within(governanceRegion).getByText('regulated')).toBeTruthy();
+    expect(within(governanceRegion).getByText('blocked')).toBeTruthy();
+    expect(within(governanceRegion).getByText('legal hold')).toBeTruthy();
+    expect(within(panel).queryByText(/"exportEligibility":"blocked"/)).toBeNull();
+  });
 });
