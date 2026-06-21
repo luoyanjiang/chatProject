@@ -1281,6 +1281,7 @@ export interface ComposeChannelMessageInput {
   now: string;
   replyToMessage?: ChannelMessage;
   sharedPost?: ChannelSharedPost;
+  sourceRefs?: string[];
 }
 
 export interface ChannelMessageCompositionResult {

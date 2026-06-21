@@ -60,6 +60,7 @@ export function createChannelMessageSendActions({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
+    sourceRefs?: string[],
   ) => {
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
@@ -83,6 +84,7 @@ export function createChannelMessageSendActions({
       now,
       replyToMessage,
       sharedPost,
+      sourceRefs,
     });
 
     return {
@@ -135,6 +137,7 @@ export function createChannelMessageSendActions({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
+    sourceRefs?: string[],
   ) => {
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
@@ -157,6 +160,7 @@ export function createChannelMessageSendActions({
           attachments,
           replyToMessageId: replyToMessage?.id,
           sharedPost,
+          sourceRefs,
         })
         .then((response) => {
           setChannelMessageRows((current) =>
@@ -187,7 +191,7 @@ export function createChannelMessageSendActions({
       return shouldTriggerAiIntervention ? 'summary' : undefined;
     }
 
-    const composition = createLocalMessageComposition(content, replyToMessageId, sharedPost, attachments);
+    const composition = createLocalMessageComposition(content, replyToMessageId, sharedPost, attachments, sourceRefs);
     if (!composition) {
       return undefined;
     }

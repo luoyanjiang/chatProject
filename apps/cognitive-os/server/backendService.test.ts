@@ -5422,11 +5422,12 @@ describe('cognitive os backend service', () => {
       jsonRequest('/api/workspaces/ws-channel-message-resource/channels/channel-sales/messages', {
         actorId: 'member-sales-owner',
         content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
+        sourceRefs: ['huddle-note:huddle-note-channel-sales-1', 'channel:channel-sales'],
       }),
     );
     const payload = await readJson<{
       auditEvent: { action: string; targetId: string; targetType: string };
-      message: { authorId: string; content: string; id: string; kind: string };
+      message: { authorId: string; content: string; id: string; kind: string; sourceRefs?: string[] };
       receipt?: { id: string; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
@@ -5442,6 +5443,7 @@ describe('cognitive os backend service', () => {
       authorId: 'member-sales-owner',
       content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
       kind: 'message',
+      sourceRefs: ['huddle-note:huddle-note-channel-sales-1', 'channel:channel-sales'],
     });
     expect(payload.auditEvent).toMatchObject({
       action: 'channel.message_sent',
@@ -5454,6 +5456,7 @@ describe('cognitive os backend service', () => {
     });
     expect(resourceMessages.find((message) => message.id === payload.message.id)).toMatchObject({
       content: payload.message.content,
+      sourceRefs: ['huddle-note:huddle-note-channel-sales-1', 'channel:channel-sales'],
     });
     expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_sent');
     expect(resourceMutationReceipts[0]).toMatchObject({

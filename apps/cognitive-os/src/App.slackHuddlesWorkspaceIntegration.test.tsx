@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -89,5 +89,50 @@ describe('App Slack standalone Huddles workspace integration', () => {
       channelMessages?: unknown[];
     };
     expect(saved.channelMessages?.length).toBe(initialMessageCount);
+  }, 10000);
+
+  it('sends an inserted Huddle follow-up draft with huddle source refs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T16:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const initialMessageCount = snapshot.channelMessages.length;
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
+
+    await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '生成会议记录' }));
+    await userEvent.click(await within(huddlesWorkspace).findByRole('button', { name: '生成跟进草稿' }));
+    await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '插入频道输入框' }));
+
+    const sendControls = await screen.findByRole('group', { name: '消息发送控制' });
+    await userEvent.click(within(sendControls).getByRole('button', { name: /发送/ }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ content?: string; sourceRefs?: string[] }>;
+      };
+      expect(saved.channelMessages?.length).toBe(initialMessageCount + 1);
+      const sentMessage = saved.channelMessages?.[saved.channelMessages.length - 1];
+      expect(sentMessage?.content).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+      expect(sentMessage?.sourceRefs).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^huddle-note:/),
+          'channel:channel-sales',
+          expect.stringMatching(/^message:/),
+        ]),
+      );
+    });
   }, 10000);
 });

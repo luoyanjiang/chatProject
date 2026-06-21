@@ -727,6 +727,76 @@ Slice 2 adds a transient Huddle follow-up draft handoff from the generated draft
 
 Verified with `npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 
+## Task 12: Huddle Follow-Up Message Source Refs
+
+**Goal:** When a human sends an inserted Huddle follow-up draft, the resulting channel message should keep a compact provenance trail. This makes Huddle sedimentation searchable and auditable without auto-sending or creating a separate official knowledge record.
+
+**Interaction spec:**
+- The draft still lands in the normal editable channel composer.
+- When the user clicks `发送`, the message is a normal human channel message.
+- The message carries `sourceRefs` from the Huddle follow-up draft, including `huddle-note:<noteId>` and the original channel/message refs.
+- Source refs stay machine-readable metadata; the composer UI does not add visible technical source text.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/App.slackHuddlesWorkspaceIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
+- Modify: `apps/cognitive-os/src/domain/channelWorkspaceSelectors.ts`
+- Test: `apps/cognitive-os/src/domain/selectors.test.ts`
+- Modify: `apps/cognitive-os/src/app/appChannelMessageSendActions.ts`
+- Modify: `apps/cognitive-os/src/domain/backendApi.ts`
+- Modify: `apps/cognitive-os/server/backendService.ts`
+- Test: `apps/cognitive-os/server/backendService.test.ts`
+- Modify: `apps/cognitive-os/src/components/ChannelsView.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddlesView.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx`
+
+- [x] **Step 1: Write failing integration test**
+
+Cover the generated Huddle draft path:
+
+```tsx
+await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '插入频道输入框' }));
+await userEvent.click(within(screen.getByRole('group', { name: '消息发送控制' })).getByRole('button', { name: /发送/ }));
+expect(savedMessage.sourceRefs).toEqual(expect.arrayContaining([expect.stringMatching(/^huddle-note:/)]));
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement source-ref handoff**
+
+Extend the pending composer draft with source refs. Keep the refs in component state until submit, pass them through `onSendMessage`, and persist them through local compose and backend resource create paths.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx
+npm test -- --run src/domain/selectors.test.ts -t "composeChannelMessage"
+npm test -- --run server/backendService.test.ts -t "persists channel messages through the backend command boundary"
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/App.slackHuddlesWorkspaceIntegration.test.tsx apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/domain/channelWorkspaceSelectors.ts apps/cognitive-os/src/domain/selectors.test.ts apps/cognitive-os/src/app/appChannelMessageSendActions.ts apps/cognitive-os/src/domain/backendApi.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/backendService.test.ts apps/cognitive-os/src/components/ChannelsView.tsx apps/cognitive-os/src/components/SignalHubHuddlesView.tsx apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx
+git commit -m "Preserve huddle follow-up source refs on send"
+```
+
+Slice 3 preserves Huddle follow-up source refs when an inserted draft is sent as a normal human channel message. The metadata remains machine-readable on `ChannelMessage.sourceRefs` and flows through both local compose and backend resource create paths.
+
+Verified with `npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx`, `npm test -- --run src/domain/selectors.test.ts -t "composeChannelMessage"`, `npm test -- --run server/backendService.test.ts -t "persists channel messages through the backend command boundary"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -751,5 +821,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - B6 slice 1 implementation exists: channel Agent output feedback/recommendation/improvement actions now write SignalHub-local projection records and show compact in-card receipts without changing AgentHub runtime truth.
 - B6 implementation exists through channel, document, and List AgentHub feedback/recommendation projections plus reply-action coverage for citations, write-to-document action, and local feedback records.
 - B7 governance/export hardening exists: work artifact governance metadata flows into operator triage, and Settings audit export can filter by severity, export eligibility, and legal hold recommendation.
-- B8 Huddle sedimentation exists through compact note tabs and SignalHub-local follow-up draft previews; notes keep summaries visible, default to follow-up work, fold decisions/source refs, and can generate reviewable drafts without sending messages.
+- B8 Huddle sedimentation exists through compact note tabs, SignalHub-local follow-up draft previews, and transient insertion into the channel composer; notes keep summaries visible, default to follow-up work, fold decisions/source refs, and can generate editable drafts without auto-sending messages.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.
