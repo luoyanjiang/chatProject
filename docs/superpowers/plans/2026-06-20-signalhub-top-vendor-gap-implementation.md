@@ -1050,6 +1050,94 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Show workflow manager action guard"
 ```
 
+## Task 17: Document Source Summary Disclosure
+
+**Goal:** Continue B9 document context parity by showing a compact, on-demand summary of what the current SignalHub document cites. Notion and Confluence make page context easy to inspect without exposing raw ids; SignalHub should do the same for document block `sourceRefs` while keeping source truth external and avoiding NotebookLM-style research notebook scope.
+
+**Interaction spec:**
+- If the active document's blocks contain `sourceRefs`, show a compact collapsed disclosure above the blocks.
+- The disclosure summary reads `引用来源 N`, where `N` is the number of unique source refs across active document blocks.
+- Expanding the disclosure shows grouped source categories such as `消息`, `文档`, `Agent`, `List`, `频道`, `知识`, `外部`, and `其他`.
+- Each group shows count and the first block title that cites that category, without rendering raw `sourceRefs`.
+- Hide the disclosure when no block-level sources exist.
+- Do not change source persistence, OntoCore knowledge ownership, search ranking, evidence workbench behavior, or document editing semantics.
+
+**Files:**
+- Add: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Test: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasSurface.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(buildChannelCanvasSourceSummary({ blocks })).toEqual(
+  expect.objectContaining({
+    totalRefs: 4,
+    groups: expect.arrayContaining([
+      expect.objectContaining({ label: '消息', count: 1 }),
+      expect.objectContaining({ label: 'Agent', count: 1 }),
+    ]),
+  }),
+);
+```
+
+Integration:
+
+```tsx
+const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+expect(within(sources).getByText('引用来源 3')).toBeTruthy();
+await userEvent.click(within(sources).getByText('引用来源 3'));
+expect(within(sources).getByText('消息')).toBeTruthy();
+expect(within(sources).queryByText('message:message-sales-source-summary')).toBeNull();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement source summary projection and disclosure UI**
+
+Add a pure source-summary helper that dedupes refs by exact value, groups refs by stable prefix, and carries only group labels, counts, and citing block titles to the UI. Render a compact native disclosure in `ChannelCanvasDocumentArticle` and pass the active document block summary from `ChannelCanvasSurface`.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx apps/cognitive-os/src/components/ChannelCanvasSurface.tsx apps/cognitive-os/src/App.css
+git commit -m "Show document source summary disclosure"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1079,4 +1167,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 4 implements compact document backlinks with source-document/block preview and click-to-focus navigation. Verified with `npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 5 implements compact Workflow Dashboard filter summaries and reset behavior for saved workflow filters. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 6 implements a compact Workflow version-details disclosure so managers can inspect changed fields, step/source deltas, trigger change state, and previous save time without expanding the Dashboard by default. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 7 implements compact document source-summary disclosure so active Canvas documents can show grouped block-level citations without rendering raw `sourceRefs` or claiming OntoCore knowledge ownership. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

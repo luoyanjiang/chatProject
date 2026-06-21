@@ -23,6 +23,7 @@ import {
   buildChannelCanvasBacklinks,
   type ChannelCanvasBacklink,
 } from '../domain/channelCanvasBacklinks';
+import { buildChannelCanvasSourceSummary } from '../domain/channelCanvasSourceSummary';
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
@@ -261,6 +262,10 @@ export function ChannelCanvasSurface({
           })
         : [],
     [activeCanvas, workspace.canvasBlocks, workspace.canvases],
+  );
+  const activeCanvasSourceSummary = useMemo(
+    () => buildChannelCanvasSourceSummary({ blocks: activeCanvasBlocks }),
+    [activeCanvasBlocks],
   );
   const isCanvasSidePanelOpen = canvasSidePanelMode !== null;
   const {
@@ -1062,6 +1067,7 @@ export function ChannelCanvasSurface({
                     creatorLabel={activeCanvasCreatorLabel}
                     lastEditorLabel={activeCanvasLastEditorLabel}
                     pathSegments={activeCanvasPathSegments}
+                    sourceSummary={activeCanvasSourceSummary}
                     title={activeCanvasTitle}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
                     onOpenBacklink={handleOpenCanvasBacklink}
