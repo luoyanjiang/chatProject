@@ -1432,6 +1432,93 @@ describe('App channel collaboration suite', () => {
     expect(await within(contextPanel).findByText(/已记录上下文 Agent 改进建议/)).toBeTruthy();
   });
 
+  it('keeps AgentHub reply card actions citations and feedback inside the channel workflow', async () => {
+    const agentHubReply: ChannelMessage = {
+      id: 'message-agenthub-channel-suite-replied',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+      createdAt: '2026-06-20T09:05:00.000Z',
+      kind: 'ai_insight',
+      replyToMessageId: suiteMessage.id,
+      replyToAuthorName: suiteMessage.authorName,
+      replyToContentPreview: suiteMessage.content,
+      sourceRefs: [
+        'agenthub:event:evt-agenthub-channel-suite-replied',
+        'agenthub:execution:exec-agenthub-channel-suite-replied',
+        `channel-message:${suiteMessage.id}`,
+      ],
+      workflowActions: [
+        {
+          description: '把 AgentHub 回复写入频道文档。',
+          kind: 'workflow_action',
+          label: '写入文档',
+          value: 'signalhub:write_canvas_block',
+          variant: 'secondary',
+        },
+      ],
+    };
+
+    await renderChannelSuiteApp({
+      channelMessages: [agentHubReply],
+    });
+
+    const replyArticle = await screen.findByRole('article', { name: `频道消息：${agentHubReply.content}` });
+    const outputCard = within(replyArticle).getByRole('article', {
+      name: `Agent 输出：${agentHubReply.authorName} · ${agentHubReply.id}`,
+    });
+    await userEvent.click(within(outputCard).getByRole('button', { name: '查看详情' }));
+
+    expect(within(outputCard).getByText('agenthub:execution:exec-agenthub-channel-suite-replied')).toBeTruthy();
+    expect(within(outputCard).getByText(`channel-message:${suiteMessage.id}`)).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '评价与改进' }));
+    await userEvent.click(await within(outputCard).findByRole('button', { name: '评价：采纳' }));
+    await userEvent.click(within(outputCard).getByRole('button', { name: '推荐此 Agent' }));
+    expect(within(outputCard).getByText('Agent 推荐已记录')).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '确认动作：写入文档' }));
+    const picker = await screen.findByRole('dialog', { name: `选择文档：${agentHubReply.content}` });
+    await userEvent.click(within(picker).getByRole('button', { name: '写入 Idea 验证文档' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        agentFeedbackRecords?: Array<{ agentId?: string; outputId?: string; sourceRefs?: string[] }>;
+        agentRecommendationProposals?: Array<{ agentId?: string; outputId?: string; sourceRefs?: string[] }>;
+        channelCanvasBlocks?: Array<{ sourceRefs?: string[]; title?: string }>;
+      };
+      const block = saved.channelCanvasBlocks?.find((candidate) => candidate.sourceRefs?.includes(`message:${agentHubReply.id}`));
+
+      expect(block?.sourceRefs).toEqual(
+        expect.arrayContaining([
+          `message:${agentHubReply.id}`,
+          'agenthub:execution:exec-agenthub-channel-suite-replied',
+          `channel-message:${suiteMessage.id}`,
+        ]),
+      );
+      expect(saved.agentFeedbackRecords?.find((record) => record.outputId === agentHubReply.id)).toMatchObject({
+        agentId: 'channel-agent-agenthub',
+        sourceRefs: expect.arrayContaining([
+          'channel:channel-sales',
+          `channel-message:${agentHubReply.id}`,
+          'agenthub:execution:exec-agenthub-channel-suite-replied',
+        ]),
+      });
+      expect(
+        saved.agentRecommendationProposals?.find((proposal) => proposal.agentId === 'channel-agent-agenthub'),
+      ).toMatchObject({
+        sourceRefs: expect.arrayContaining([
+          'channel:channel-sales',
+          `channel-message:${agentHubReply.id}`,
+          'agenthub:execution:exec-agenthub-channel-suite-replied',
+        ]),
+      });
+    });
+  });
+
   it('opens the Context Hub workspace grouped by topic domain opportunity and workflow', async () => {
     const contextSignals: ContextSignalProjection[] = [
       {

@@ -443,11 +443,13 @@ Spec:
 
 AgentHub reply workflow actions now render inside the compact Agent output card and dispatch supported SignalHub-local actions from that card. Channel Agent feedback, recommendation, and improvement flows now call the backend command API in backend mode while preserving local optimistic projections and audit events.
 
-- [ ] **Step 1: Write failing integration tests**
+- [x] **Step 1: Write failing integration tests**
 
 Cover message shortcut trigger, Agent reply card with citations/actions, HITL decision button, follow-up reply, and local feedback capture.
 
-- [ ] **Step 2: Verify RED**
+Added an App channel-suite integration test for an AgentHub reply card that keeps citations/source refs visible, writes the reply into a channel document from the in-card action, and records SignalHub-local feedback/recommendation projections. Existing targeted tests cover selected-message trigger, HITL decision submission, and AgentHub follow-up reply mode.
+
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -455,11 +457,11 @@ Run:
 npm test -- --run src/App.channelSuite.test.tsx -t "AgentHub|agent"
 ```
 
-- [ ] **Step 3: Implement SignalHub-owned UI state**
+- [x] **Step 3: Implement SignalHub-owned UI state**
 
 Persist only local projection, trigger request, feedback, recommendation, and receipt records. Do not write AgentHub runtime truth directly.
 
-- [ ] **Step 4: Verify and commit**
+- [x] **Step 4: Verify and commit**
 
 Run:
 
@@ -475,6 +477,8 @@ Commit:
 git add docs/contracts/agenthub-conversation-loop-v1.md apps/cognitive-os/src/components/ChannelMessageBubble.tsx apps/cognitive-os/src/components/AgentMarketplaceView.tsx apps/cognitive-os/src/domain/agentUsage.ts apps/cognitive-os/src/App.channelSuite.test.tsx
 git commit -m "feat: deepen embedded agenthub usage"
 ```
+
+Verified with `npm test -- --run src/App.channelSuite.test.tsx -t "AgentHub|agent"`, `npm run build`, `npm run lint`, and full `npm test` after preserving AgentHub/citation refs through message-derived document and List artifacts.
 
 ## Task 8: Enterprise Governance And Export Hardening
 
