@@ -30,6 +30,8 @@ const huddleScreenSources = [
   },
 ];
 
+type HuddleNoteDetailTab = 'follow_up' | 'decisions' | 'sources';
+
 function HuddleNoteList({ items, title }: { items: string[]; title: string }) {
   if (items.length === 0) {
     return null;
@@ -69,6 +71,7 @@ export function SignalHubHuddleNotesView({
   const [selectedTargetNames, setSelectedTargetNames] = useState<string[]>([]);
   const [selectedScreenSourceId, setSelectedScreenSourceId] = useState(huddleScreenSources[0].id);
   const [launchStatus, setLaunchStatus] = useState('');
+  const [selectedNoteTabs, setSelectedNoteTabs] = useState<Record<string, HuddleNoteDetailTab>>({});
   const huddleTargets = useMemo(
     () =>
       [
@@ -89,6 +92,12 @@ export function SignalHubHuddleNotesView({
     const noteId = onCreateNote();
     setLaunchStatus(noteId ? `Huddle 已启动，会议记录 ${noteId} 已生成。` : 'Huddle 已启动，等待会议记录生成。');
     setIsLauncherOpen(false);
+  };
+  const selectNoteTab = (noteId: string, tab: HuddleNoteDetailTab) => {
+    setSelectedNoteTabs((current) => ({
+      ...current,
+      [noteId]: tab,
+    }));
   };
 
   return (
@@ -203,6 +212,24 @@ export function SignalHubHuddleNotesView({
             const hasGeneratedListItems = note.generatedListItemIds.length > 0;
             const hasGeneratedOpportunities = note.generatedOpportunityIds.length > 0;
             const hasOpportunityLeads = note.opportunityLeads.length > 0;
+            const selectedNoteTab = selectedNoteTabs[note.id] ?? 'follow_up';
+            const noteTabs: Array<{ count: number; id: HuddleNoteDetailTab; label: string }> = [
+              {
+                count: note.actionRecommendations.length + note.todos.length + note.risks.length,
+                id: 'follow_up',
+                label: '跟进',
+              },
+              {
+                count: note.agenda.length + note.decisions.length + note.opportunityLeads.length,
+                id: 'decisions',
+                label: '决策',
+              },
+              {
+                count: note.sourceRefs.length,
+                id: 'sources',
+                label: '来源',
+              },
+            ];
 
             return (
               <article className="huddle-note-card" key={note.id}>
@@ -217,13 +244,41 @@ export function SignalHubHuddleNotesView({
                   <span>AI 总结</span>
                   <p>{note.summary}</p>
                 </div>
-                <div className="huddle-note-grid">
-                  <HuddleNoteList items={note.actionRecommendations} title="行动建议" />
-                  <HuddleNoteList items={note.agenda} title="议程" />
-                  <HuddleNoteList items={note.decisions} title="决策" />
-                  <HuddleNoteList items={note.todos} title="待办" />
-                  <HuddleNoteList items={note.risks} title="风险" />
-                  {hasOpportunityLeads && <HuddleNoteList items={note.opportunityLeads} title="待确认机会线索" />}
+                <div className="huddle-note-tabs" role="tablist" aria-label={`${note.title} 会议记录分组`}>
+                  {noteTabs.map((tab) => {
+                    const isSelected = selectedNoteTab === tab.id;
+
+                    return (
+                      <button
+                        aria-selected={isSelected}
+                        className={isSelected ? 'active' : undefined}
+                        key={tab.id}
+                        onClick={() => selectNoteTab(note.id, tab.id)}
+                        role="tab"
+                        type="button"
+                      >
+                        {tab.label}
+                        <span>{tab.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="huddle-note-grid" role="tabpanel" aria-label={`${note.title} ${selectedNoteTab}`}>
+                  {selectedNoteTab === 'follow_up' && (
+                    <>
+                      <HuddleNoteList items={note.actionRecommendations} title="行动建议" />
+                      <HuddleNoteList items={note.todos} title="待办" />
+                      <HuddleNoteList items={note.risks} title="风险" />
+                    </>
+                  )}
+                  {selectedNoteTab === 'decisions' && (
+                    <>
+                      <HuddleNoteList items={note.agenda} title="议程" />
+                      <HuddleNoteList items={note.decisions} title="决策" />
+                      {hasOpportunityLeads && <HuddleNoteList items={note.opportunityLeads} title="待确认机会线索" />}
+                    </>
+                  )}
+                  {selectedNoteTab === 'sources' && <HuddleNoteList items={note.sourceRefs} title="来源引用" />}
                 </div>
                 <div className="huddle-note-actions">
                   <button

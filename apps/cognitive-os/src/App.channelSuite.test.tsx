@@ -2170,10 +2170,12 @@ describe('App channel collaboration suite', () => {
     expect(
       within(huddleRegion).getByText('AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。'),
     ).toBeTruthy();
+    expect(within(huddleRegion).getByRole('tab', { name: /跟进/ }).getAttribute('aria-selected')).toBe('true');
     expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据，并标注负责人和截止时间。')).toBeTruthy();
-    expect(within(huddleRegion).getByText('明确 ROI 材料的目标听众和审批阻塞点。')).toBeTruthy();
     expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据')).toBeTruthy();
     expect(within(huddleRegion).getByText('预算委员会可能需要行业同类案例。')).toBeTruthy();
+    await userEvent.click(within(huddleRegion).getByRole('tab', { name: /决策/ }));
+    expect(within(huddleRegion).getByText('明确 ROI 材料的目标听众和审批阻塞点。')).toBeTruthy();
     expect(within(huddleRegion).queryByRole('button', { name: '确认生成机会草稿' })).toBeNull();
 
     await userEvent.click(within(huddleRegion).getByRole('button', { name: '把行动建议生成 List 项' }));
