@@ -1379,6 +1379,7 @@ export interface CognitiveOsBackendResourceApi {
       kind?: ChannelMessage['kind'];
       replyToMessageId?: string;
       sharedPost?: ChannelMessage['sharedPost'];
+      sourceRefs?: string[];
     },
   ) => Promise<CognitiveOsBackendChannelMessageResponse>;
   listAllCognitiveDiffs: () => Promise<CognitiveDiff[]>;

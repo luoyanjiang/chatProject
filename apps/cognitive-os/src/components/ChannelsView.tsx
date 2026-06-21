@@ -417,6 +417,7 @@ export interface ChannelComposerDraftRequest {
   channelId: string;
   id: string;
   sourceLabel?: string;
+  sourceRefs?: string[];
 }
 
 export function ChannelsView({
@@ -629,6 +630,7 @@ export function ChannelsView({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
+    sourceRefs?: string[],
   ) => ChannelSmartLinkKey | undefined;
   onSubmitAgentHubHumanInput?: (
     submission: ChannelMessageHumanInputSubmission,
@@ -691,7 +693,10 @@ export function ChannelsView({
     pendingComposerDraft?.channelId === workspace.channel.id
       ? formatChannelMessageRichTextBody(pendingComposerDraft.body)
       : '';
+  const initialDraftSourceRefs =
+    pendingComposerDraft?.channelId === workspace.channel.id ? (pendingComposerDraft.sourceRefs ?? []) : [];
   const [draftMessage, setDraftMessage] = useState(initialDraftMessage);
+  const [draftSourceRefs, setDraftSourceRefs] = useState<string[]>(initialDraftSourceRefs);
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
   const [composerPopoverLayout, setComposerPopoverLayout] = useState<{
     maxHeight: number;
@@ -1750,10 +1755,11 @@ export function ChannelsView({
     } else if (inferredComposerShortcut?.id === 'poll') {
       smartLink = onSendMessage(`投票：${shortcutPayload || '未命名投票'}`, replyToMessage?.id, sharedPost, pendingAttachments);
     } else {
-      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments);
+      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments, draftSourceRefs);
     }
 
     setDraftMessage('');
+    setDraftSourceRefs([]);
     setActiveComposerToolPanel(null);
     setActiveComposerFormats([]);
     setIsComposerLinkDialogOpen(false);
@@ -1790,6 +1796,7 @@ export function ChannelsView({
 
     if (!plainValue.trim()) {
       setSelectedComposerShortcutId(undefined);
+      setDraftSourceRefs([]);
       return;
     }
 

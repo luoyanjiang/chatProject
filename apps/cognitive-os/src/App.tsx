@@ -172,6 +172,7 @@ function App() {
       channelId,
       id: `huddle-follow-up:${noteId}:${Date.now()}`,
       sourceLabel: draft.title,
+      sourceRefs: draft.sourceRefs,
     });
   };
 

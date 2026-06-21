@@ -11217,6 +11217,7 @@ export function createCognitiveOsBackendService(
           kind?: ChannelMessage['kind'];
           replyToMessageId?: string;
           sharedPost?: ChannelMessage['sharedPost'];
+          sourceRefs?: string[];
         }>(request);
 
         if (!body?.actorId || !body.content) {
@@ -11224,6 +11225,7 @@ export function createCognitiveOsBackendService(
         }
 
         const [workspaceId, channelId] = [channelMessageCreateMatch[1], channelMessageCreateMatch[2]];
+        const sourceRefs = toSignalHubStringArray(body.sourceRefs);
         const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
         const actor = snapshot.channelMembers.find(
@@ -11259,6 +11261,7 @@ export function createCognitiveOsBackendService(
             `channel:${channelId}`,
             `channel-member:${body.actorId}`,
             ...(body.replyToMessageId ? [`channel-message:${body.replyToMessageId}`] : []),
+            ...sourceRefs,
           ],
           workspaceId,
         });
@@ -11294,6 +11297,7 @@ export function createCognitiveOsBackendService(
             now: now(),
             replyToMessage,
             sharedPost: body.sharedPost,
+            sourceRefs,
           });
           const receipt = await persistChannelMessageResources({
             auditEvent: result.auditEvent,

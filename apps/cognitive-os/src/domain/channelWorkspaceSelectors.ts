@@ -219,6 +219,7 @@ export function composeChannelMessage({
   now,
   replyToMessage,
   sharedPost,
+  sourceRefs,
 }: ComposeChannelMessageInput): ChannelMessageCompositionResult {
   const normalizedContent = content.trim();
   const messageNumber = currentMessageCount + 1;
@@ -249,6 +250,9 @@ export function composeChannelMessage({
     messageId,
     now,
   });
+  const normalizedSourceRefs = Array.from(
+    new Set((sourceRefs ?? []).map((sourceRef) => sourceRef.trim()).filter(Boolean)),
+  );
   const humanMessage: ChannelMessage = {
     id: messageId,
     channelId: channel.id,
@@ -262,6 +266,7 @@ export function composeChannelMessage({
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...(mentionedUserIds.length > 0 ? { mentionedUserIds } : {}),
     ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+    ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
     ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);

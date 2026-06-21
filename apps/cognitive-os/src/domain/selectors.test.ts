@@ -1232,6 +1232,19 @@ describe('composeChannelMessage', () => {
     });
   });
 
+  it('preserves source refs on composed human messages', () => {
+    const result = composeChannelMessage({
+      channel,
+      content: '下一步：补充 ROI 决策人反对证据。',
+      currentMessageCount: 2,
+      humanActor: human,
+      now: '2026-05-20T12:03:00.000Z',
+      sourceRefs: ['huddle-note:note-1', 'channel:channel-sales', 'huddle-note:note-1', ''],
+    });
+
+    expect(result.messages[0].sourceRefs).toEqual(['huddle-note:note-1', 'channel:channel-sales']);
+  });
+
   it('adds an AI insight, audit event, and summary jump when the user mentions @AI', () => {
     const result = composeChannelMessage({
       channel,
