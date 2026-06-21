@@ -11,6 +11,8 @@ It supersedes the older `docs/product-modules/*` docs for new planning. Older do
 - [NexaOS Platform Boundary And Naming](../nexaos-platform-boundary-and-naming.md)
 - [SignalHub Opportunity Discovery P0 Overview](../opportunity-management/00-overview-and-boundaries.md)
 - [SignalHub Opportunity Discovery P0 Implementation Plan](../superpowers/plans/2026-06-01-opportunity-management-p0.md)
+- [NexaOS Triad Integration Test Cases](../nexaos-triad-integration-test-cases.md)
+- [Triad Deployment Script Prompt](../triad-deployment-script-prompt.md)
 
 ## 2. Module Map
 
