@@ -17,7 +17,9 @@ import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { parseChannelArtifactPageHash } from './components/channelArtifactPageModel';
+import type { ChannelComposerDraftRequest } from './components/ChannelsView';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
+import type { HuddleFollowUpDraft } from './domain/channelHuddleNotes';
 import {
   createEmptySlackWorkspaceHistory,
   type SlackWorkspaceHistoryEntry,
@@ -31,6 +33,8 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
+    useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
   const [workspaceHistory, setWorkspaceHistory] = useState<SlackWorkspaceHistoryState>(
     createEmptySlackWorkspaceHistory,
@@ -149,6 +153,26 @@ function App() {
     setActiveChannelToolDraft(undefined);
     setPendingChannelThreadRootMessageId(rootMessageId);
     handleChannelSelect(channelId);
+  };
+  const handleInsertHuddleFollowUpDraftToComposer = ({
+    channelId,
+    draft,
+    noteId,
+  }: {
+    channelId: string;
+    draft: HuddleFollowUpDraft;
+    noteId: string;
+  }) => {
+    setActiveChannelToolDraft(undefined);
+    setSelectedChannelId(channelId);
+    setActiveView('channels');
+    setActiveChannelTab('discussion');
+    setPendingChannelComposerDraft({
+      body: draft.body,
+      channelId,
+      id: `huddle-follow-up:${noteId}:${Date.now()}`,
+      sourceLabel: draft.title,
+    });
   };
 
   useEffect(() => {
@@ -352,6 +376,7 @@ function App() {
               channelWorkspaceActions={channelWorkspaceActions}
               globalSearchQuery={globalSearchQuery}
               models={models}
+              onInsertHuddleFollowUpDraftToComposer={handleInsertHuddleFollowUpDraftToComposer}
               onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
               onOpenGlobalSearchFromInbox={handleOpenGlobalSearch}
               runtimeActions={runtimeActions}
@@ -366,12 +391,16 @@ function App() {
             channelWorkspaceActions={channelWorkspaceActions}
             models={models}
             onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
+            onComposerDraftSettled={(draftId) => {
+              setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
+            }}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
             onThreadFocusSettled={(rootMessageId) => {
               setPendingChannelThreadRootMessageId((current) =>
                 current === rootMessageId ? undefined : current,
               );
             }}
+            pendingComposerDraft={pendingChannelComposerDraft}
             pendingThreadRootMessageId={pendingChannelThreadRootMessageId}
             runtimeActions={runtimeActions}
             signalHubActions={signalHubActions}

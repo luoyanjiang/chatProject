@@ -1,4 +1,4 @@
-import { ChannelsView } from '../components/ChannelsView';
+import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
@@ -23,8 +23,10 @@ interface AppChannelsRouteProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   models: ReturnType<typeof useAppWorkspaceModels>;
   onCloseChannelToolDraft?: () => void;
+  onComposerDraftSettled?: (draftId: string) => void;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
+  pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -36,8 +38,10 @@ export function AppChannelsRoute({
   channelWorkspaceActions,
   models,
   onCloseChannelToolDraft,
+  onComposerDraftSettled,
   onOpenChannelToolDraft,
   onThreadFocusSettled,
+  pendingComposerDraft,
   pendingThreadRootMessageId,
   runtimeActions,
   signalHubActions,
@@ -530,6 +534,7 @@ export function AppChannelsRoute({
       pendingCanvasFocusBlockId={pendingChannelCanvasFocusBlockId}
       pendingListFocusListId={pendingChannelListFocusListId}
       pendingListFocusItemId={pendingChannelListFocusItemId}
+      pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
       workflowTemplates={workflowTemplateRegistry}
       onCanvasBlockFocusSettled={(blockId) => {
@@ -538,6 +543,7 @@ export function AppChannelsRoute({
       onCanvasFocusSettled={(canvasId) => {
         setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
       }}
+      onComposerDraftSettled={onComposerDraftSettled}
       onListFocusListSettled={(listId) => {
         setPendingChannelListFocusListId((current) => (current === listId ? undefined : current));
       }}

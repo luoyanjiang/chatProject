@@ -12,6 +12,7 @@ import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import type { HuddleFollowUpDraft } from '../domain/channelHuddleNotes';
 import { buildSignalHubSearchSubscriptionAuditEvent } from '../domain/signalHubSearchSubscriptionAudit';
 import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
 import type {
@@ -32,6 +33,11 @@ interface AppSignalHubRoutesProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   globalSearchQuery?: string;
   models: ReturnType<typeof useAppWorkspaceModels>;
+  onInsertHuddleFollowUpDraftToComposer?: (request: {
+    channelId: string;
+    draft: HuddleFollowUpDraft;
+    noteId: string;
+  }) => void;
   onOpenChannelThreadFromInbox: (channelId: string, rootMessageId: string) => void;
   onOpenGlobalSearchFromInbox: (query: string) => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
@@ -43,6 +49,7 @@ export function AppSignalHubRoutes({
   channelWorkspaceActions,
   globalSearchQuery = '',
   models,
+  onInsertHuddleFollowUpDraftToComposer,
   onOpenChannelThreadFromInbox,
   onOpenGlobalSearchFromInbox,
   runtimeActions,
@@ -271,6 +278,7 @@ export function AppSignalHubRoutes({
           onCreateNote={handleCreateHuddleNote}
           onGenerateListItems={handleGenerateHuddleListItems}
           onGenerateOpportunityDraft={handleGenerateHuddleOpportunityDraft}
+          onInsertFollowUpDraftToComposer={onInsertHuddleFollowUpDraftToComposer}
           onOpenChannel={setSelectedChannelId}
         />
       )}

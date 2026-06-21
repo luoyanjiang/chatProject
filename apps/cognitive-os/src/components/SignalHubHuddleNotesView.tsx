@@ -61,6 +61,7 @@ export function SignalHubHuddleNotesView({
   onCreateNote,
   onGenerateListItems,
   onGenerateOpportunityDraft,
+  onInsertFollowUpDraftToComposer,
   participantNames = [],
 }: {
   activeListCount: number;
@@ -69,6 +70,11 @@ export function SignalHubHuddleNotesView({
   onCreateNote: () => string | undefined;
   onGenerateListItems: (noteId: string) => void;
   onGenerateOpportunityDraft: (noteId: string) => void;
+  onInsertFollowUpDraftToComposer?: (request: {
+    channelId: string;
+    draft: HuddleFollowUpDraft;
+    noteId: string;
+  }) => void;
   participantNames?: string[];
 }) {
   const [isLauncherOpen, setIsLauncherOpen] = useState(false);
@@ -300,7 +306,25 @@ export function SignalHubHuddleNotesView({
                       <strong>{followUpDraft.title}</strong>
                     </div>
                     <p>{followUpDraft.body}</p>
-                    <small>{`引用 ${followUpDraft.sourceRefs.length} 个来源`}</small>
+                    <div className="huddle-follow-up-draft-footer">
+                      <small>{`引用 ${followUpDraft.sourceRefs.length} 个来源`}</small>
+                      {onInsertFollowUpDraftToComposer && (
+                        <button
+                          className="secondary-action compact"
+                          onClick={() =>
+                            onInsertFollowUpDraftToComposer({
+                              channelId: note.channelId,
+                              draft: followUpDraft,
+                              noteId: note.id,
+                            })
+                          }
+                          type="button"
+                        >
+                          <MessageSquareText size={14} aria-hidden="true" />
+                          插入频道输入框
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
                 <div className="huddle-note-actions">
