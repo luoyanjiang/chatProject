@@ -709,7 +709,13 @@ export function createChannelListItemFromMessage({
     };
   }
 
-  const sourceRefs = uniqueStrings([...list.sourceRefs, `channel:${message.channelId}`, `list:${list.id}`, messageRef]);
+  const sourceRefs = uniqueStrings([
+    ...list.sourceRefs,
+    `channel:${message.channelId}`,
+    `list:${list.id}`,
+    messageRef,
+    ...(message.sourceRefs ?? []),
+  ]);
   const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
   const defaultFieldValues: ChannelListItem['fieldValues'] = {
     metric: '待定义成功指标',
@@ -945,7 +951,13 @@ export function createChannelCanvasBlockFromMessage({
     };
   }
 
-  const sourceRefs = uniqueStrings([...canvas.sourceRefs, `channel:${message.channelId}`, `canvas:${canvas.id}`, messageRef]);
+  const sourceRefs = uniqueStrings([
+    ...canvas.sourceRefs,
+    `channel:${message.channelId}`,
+    `canvas:${canvas.id}`,
+    messageRef,
+    ...(message.sourceRefs ?? []),
+  ]);
   const order =
     Math.max(0, ...existingBlocks.filter((block) => block.canvasId === canvas.id).map((block) => block.order)) + 1;
   const block: ChannelCanvasBlock = {

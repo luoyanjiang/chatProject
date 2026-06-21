@@ -6,6 +6,7 @@ import {
   createManualChannelCanvasBlock,
   createManualChannelList,
   createManualChannelListItem,
+  createChannelCanvasBlockFromMessage,
   createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
   materializeChannelWorkArtifactsForTemplate,
@@ -101,6 +102,7 @@ describe('channel work artifacts', () => {
       content: '验证 champion 是否愿意复用一页 ROI 材料推进预算审批。',
       createdAt: '2026-05-28T10:05:00.000Z',
       kind: 'message',
+      sourceRefs: ['agenthub:execution:exec-roi-proof', 'channel-message:message-root-roi'],
     };
 
     const result = createChannelListItemFromMessage({
@@ -140,6 +142,8 @@ describe('channel work artifacts', () => {
         'idea:idea-roi',
         'list:list-channel-sales-experiment_tracker',
         'message:message-roi-proof',
+        'agenthub:execution:exec-roi-proof',
+        'channel-message:message-root-roi',
       ],
     });
     expect(result.auditEvent).toMatchObject({
@@ -151,6 +155,48 @@ describe('channel work artifacts', () => {
       created: false,
       item: result.item,
     });
+  });
+
+  it('turns a channel message into a Canvas block without dropping upstream source refs', () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-28T10:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const canvas = artifacts.canvases[0];
+    const message: ChannelMessage = {
+      id: 'message-agenthub-roi-reply',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+      createdAt: '2026-06-20T09:05:00.000Z',
+      kind: 'ai_insight',
+      sourceRefs: ['agenthub:execution:exec-agenthub-roi-reply', 'channel-message:message-roi-proof'],
+    };
+
+    const result = createChannelCanvasBlockFromMessage({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      canvas,
+      existingBlocks: artifacts.canvasBlocks,
+      message,
+      now: '2026-06-20T09:06:00.000Z',
+    });
+
+    expect(result.block.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        'canvas:canvas-channel-sales-idea_validation',
+        'message:message-agenthub-roi-reply',
+        'agenthub:execution:exec-agenthub-roi-reply',
+        'channel-message:message-roi-proof',
+      ]),
+    );
   });
 
   it('turns a discussion decision into an idempotent Canvas decision block with source refs', () => {
