@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Send, X } from 'lucide-react';
 import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { AgentOutputCard } from './AgentOutputCard';
@@ -54,6 +55,19 @@ export function ChannelCanvasAgentChatPanel({
   onSuggestAgentImprovement?: (payload: { outputId: string; summary: string }) => void;
 }) {
   const documentAgentId = `document-agent-${agentChat.roleKey}`;
+  const [agentFeedbackStatus, setAgentFeedbackStatus] = useState('');
+  const handleEvaluateAgentOutput = (payload: AgentOutputEvaluationPayload) => {
+    onEvaluateAgentOutput(payload);
+    setAgentFeedbackStatus('Agent 反馈已记录');
+  };
+  const handleRecommendAgent = (agentId: string) => {
+    onRecommendAgent(agentId);
+    setAgentFeedbackStatus('Agent 推荐已记录');
+  };
+  const handleSuggestAgentImprovement = (payload: { outputId: string; summary: string }) => {
+    onSuggestAgentImprovement(payload);
+    setAgentFeedbackStatus('Agent 改进建议已记录');
+  };
 
   return (
     <section aria-label={`${agentLabel} 对话`} className="slack-canvas-agent-chat" role="region">
@@ -118,10 +132,11 @@ export function ChannelCanvasAgentChatPanel({
               title: agentChat.latestOutput.title,
             }}
             sourceRefs={agentChat.latestOutput.sourceRefs}
+            statusMessage={agentFeedbackStatus}
             onConfirmAction={() => undefined}
-            onEvaluate={onEvaluateAgentOutput}
-            onRecommend={onRecommendAgent}
-            onSuggestImprovement={onSuggestAgentImprovement}
+            onEvaluate={handleEvaluateAgentOutput}
+            onRecommend={handleRecommendAgent}
+            onSuggestImprovement={handleSuggestAgentImprovement}
           />
         ) : null}
       </div>

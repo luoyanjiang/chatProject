@@ -196,6 +196,38 @@ describe('ChannelListTable detail drawer', () => {
     expect(within(drawer).getByText('需要补一张结论图')).toBeTruthy();
   });
 
+  it('opens a contextual List Agent card from item detail with folded feedback receipts', async () => {
+    render(<StatefulListHarness />);
+
+    await userEvent.click(screen.getByRole('button', { name: '打开项目详情：补齐 ROI 证据' }));
+    const drawer = await screen.findByRole('complementary', { name: /List item detail/ });
+    expect(within(drawer).queryByRole('article', { name: /Agent 输出/ })).toBeNull();
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Ask Agent' }));
+
+    const outputCard = await within(drawer).findByRole('article', {
+      name: 'Agent 输出：List Agent 建议 · 补齐 ROI 证据',
+    });
+    expect(within(outputCard).getByText('List Agent')).toBeTruthy();
+    expect(within(outputCard).getByText('基于增长实验表的补齐 ROI 证据，建议优先补齐证据缺口、负责人和下一步。')).toBeTruthy();
+    await userEvent.click(within(outputCard).getByRole('button', { name: '查看详情' }));
+    expect(within(outputCard).getByText('List：增长实验表')).toBeTruthy();
+    expect(within(outputCard).getByText('list:list-growth')).toBeTruthy();
+    expect(within(outputCard).getByText('list-item:item-roi-evidence')).toBeTruthy();
+    expect(within(outputCard).getByText('message:message-roi')).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '评价与改进' }));
+    await userEvent.click(within(outputCard).getByRole('button', { name: '评价：采纳' }));
+    expect(within(outputCard).getByText('Agent 反馈已记录')).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '推荐此 Agent' }));
+    expect(within(outputCard).getByText('Agent 推荐已记录')).toBeTruthy();
+
+    await userEvent.type(within(outputCard).getByRole('textbox', { name: '改进建议' }), '补充竞品反证');
+    await userEvent.click(within(outputCard).getByRole('button', { name: '提交改进建议' }));
+    expect(within(outputCard).getByText('Agent 改进建议已记录')).toBeTruthy();
+  });
+
   it('switches between saved List views without losing field edits', async () => {
     const list = {
       ...buildList(),

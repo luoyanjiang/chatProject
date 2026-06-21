@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { MessageSquare, X } from 'lucide-react';
+import { Bot, MessageSquare, X } from 'lucide-react';
 
 import type { ChannelList, ChannelListItem } from '../domain/types';
+import { AgentOutputCard } from './AgentOutputCard';
 import {
   formatChannelListEditableValue,
   getChannelListFieldPlaceholder,
@@ -28,9 +29,27 @@ export function ChannelListItemDetailPanel({
   ) => void;
 }) {
   const [commentDraft, setCommentDraft] = useState('');
+  const [isListAgentOpen, setIsListAgentOpen] = useState(false);
+  const [agentFeedbackStatus, setAgentFeedbackStatus] = useState('');
   const itemLabel = getChannelListItemLabel(item);
   const comments = item.comments ?? [];
   const primaryField = getChannelListPrimaryField(list);
+  const listAgentId = 'list-agent-item-review';
+  const listAgentSourceRefs = Array.from(new Set([`list:${list.id}`, `list-item:${item.id}`, ...item.sourceRefs]));
+  const listAgentContext = [
+    `List：${list.title}`,
+    `项目：${itemLabel}`,
+    `状态：${item.status}`,
+  ];
+  const handleEvaluateListAgentOutput = () => {
+    setAgentFeedbackStatus('Agent 反馈已记录');
+  };
+  const handleRecommendListAgent = () => {
+    setAgentFeedbackStatus('Agent 推荐已记录');
+  };
+  const handleSuggestListAgentImprovement = () => {
+    setAgentFeedbackStatus('Agent 改进建议已记录');
+  };
 
   const handleSubmitComment = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -120,6 +139,62 @@ export function ChannelListItemDetailPanel({
         ) : (
           <p className="empty-note">暂无来源引用。</p>
         )}
+      </section>
+
+      <section className="slack-list-item-detail-section" aria-label="List item Agent">
+        <div className="slack-list-item-detail-section-heading">
+          <span>Agent</span>
+          <button
+            className="secondary-action compact-action"
+            onClick={() => setIsListAgentOpen((current) => !current)}
+            type="button"
+          >
+            <Bot size={14} aria-hidden="true" />
+            Ask Agent
+          </button>
+        </div>
+        {isListAgentOpen ? (
+          <AgentOutputCard
+            actionSuggestions={[
+              {
+                description: '把该建议整理为 List 评论或后续负责人动作前仍需人工确认。',
+                id: `${item.id}-organize-next-step`,
+                label: '整理下一步',
+                riskLevel: 'L1',
+                status: 'pending_confirmation',
+              },
+            ]}
+            agent={{
+              capabilities: ['List item 证据缺口', '负责人下一步', '来源引用整理'],
+              dataAccessLevel: 'read_permitted',
+              description: '基于当前 List item 和来源引用生成可审阅建议。',
+              id: listAgentId,
+              maintainerId: 'signalhub-list-agent',
+              name: 'List Agent',
+              permissionScope: listAgentSourceRefs,
+              source: 'internal',
+              status: 'active',
+              supportedActions: ['organize_next_step'],
+              supportedContextTypes: ['channel_list', 'list_item', 'source_refs'],
+              supportedOutputTypes: ['list_item_suggestion'],
+              version: 'signalhub-local',
+            }}
+            confirmationState="pending_human_confirmation"
+            contextUsed={listAgentContext}
+            output={{
+              content: `基于${list.title}的${itemLabel}，建议优先补齐证据缺口、负责人和下一步。`,
+              id: `list-agent-output-${item.id}`,
+              title: `List Agent 建议 · ${itemLabel}`,
+            }}
+            presentation="compact"
+            sourceRefs={listAgentSourceRefs}
+            statusMessage={agentFeedbackStatus}
+            onConfirmAction={() => setAgentFeedbackStatus('Agent 建议动作已记录')}
+            onEvaluate={handleEvaluateListAgentOutput}
+            onRecommend={handleRecommendListAgent}
+            onSuggestImprovement={handleSuggestListAgentImprovement}
+          />
+        ) : null}
       </section>
 
       <section className="slack-list-item-detail-section" aria-label="List item comments">

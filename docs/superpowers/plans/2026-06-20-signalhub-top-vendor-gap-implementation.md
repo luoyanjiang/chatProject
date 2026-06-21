@@ -429,6 +429,10 @@ git commit -m "feat: mature workflow templates and test runs"
 
 Channel Agent output cards now record SignalHub-local feedback and recommendation projections alongside audit events. The card keeps the feedback controls folded by default, shows inline receipt states after evaluate/recommend/improvement actions, and preserves source refs including channel, message, and AgentHub execution refs when present.
 
+- [x] **Slice 2: Document and List context Agent feedback receipts**
+
+Document Agent output cards now show in-card feedback/recommendation/improvement receipts after user action. List item detail drawers expose a quiet `Ask Agent` entry that opens a compact Agent card only on demand, carries `list:*`, `list-item:*`, and inherited source refs, and keeps feedback controls folded until requested.
+
 - [ ] **Step 1: Write failing integration tests**
 
 Cover message shortcut trigger, Agent reply card with citations/actions, HITL decision button, follow-up reply, and local feedback capture.
@@ -532,5 +536,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B4 unified activity routing implementation exists: unresolved document comments, AgentHub HITL events, connector failures, governance findings, and pending outbox approvals route into one low-noise Inbox model, while source refs are folded behind compact row metadata.
 - B5 Workflow template/test-run maturity implementation exists: drafts persist template metadata, dry-run readiness, version deltas, audit metadata, manager summaries, and Dashboard/Builder compact projections.
 - B6 slice 1 implementation exists: channel Agent output feedback/recommendation/improvement actions now write SignalHub-local projection records and show compact in-card receipts without changing AgentHub runtime truth.
-- The next unfinished B6 target is extending the same embedded AgentHub feedback pattern into document/List contexts and broader AgentHub trigger/reply integration tests.
+- B6 slice 2 implementation exists: document Agent output cards show in-card receipts, and List item detail drawers expose a contextual `Ask Agent` compact card with folded feedback and source refs.
+- The next unfinished B6 target is broader AgentHub trigger/reply integration tests and wiring document/List feedback into persisted SignalHub projection records.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

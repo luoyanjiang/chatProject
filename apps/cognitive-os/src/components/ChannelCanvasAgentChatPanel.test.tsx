@@ -63,9 +63,11 @@ describe('ChannelCanvasAgentChatPanel', () => {
         outputId: 'canvas-block-agent-output-1',
       }),
     );
+    expect(within(outputCard).getByText('Agent 反馈已记录')).toBeTruthy();
 
     await userEvent.click(within(outputCard).getByRole('button', { name: '推荐此 Agent' }));
     expect(onRecommendAgent).toHaveBeenCalledWith('document-agent-product_manager');
+    expect(within(outputCard).getByText('Agent 推荐已记录')).toBeTruthy();
 
     await userEvent.type(within(outputCard).getByRole('textbox', { name: '改进建议' }), '补充反证来源');
     await userEvent.click(within(outputCard).getByRole('button', { name: '提交改进建议' }));
@@ -73,5 +75,6 @@ describe('ChannelCanvasAgentChatPanel', () => {
       outputId: 'canvas-block-agent-output-1',
       summary: '补充反证来源',
     });
+    expect(within(outputCard).getByText('Agent 改进建议已记录')).toBeTruthy();
   });
 });

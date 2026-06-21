@@ -369,6 +369,24 @@ UI behavior:
 - Raw evaluation metadata remains folded; the message stream should not become
   an analytics dashboard.
 
+### Document and List Contexts
+
+Document and List feedback follows the same local projection rule, but the
+entry point must be contextual and quiet:
+
+- Document Agent output appears inside the document Agent conversation panel
+  after a user explicitly invokes a role/managed Agent from the document.
+- List Agent output appears inside the List item detail drawer after a user
+  explicitly opens `Ask Agent`; List tables do not render Agent cards inline by
+  default.
+- Source refs should include the work object and item/block refs, for example
+  `canvas:{canvasId}`, `canvas-block:{blockId}`, `list:{listId}`, and
+  `list-item:{itemId}`, plus any inherited message, file, or execution refs.
+- Feedback controls stay folded on compact cards and emit in-card receipts:
+  `Agent 反馈已记录`, `Agent 推荐已记录`, or `Agent 改进建议已记录`.
+- These receipts confirm SignalHub-local capture only. They do not imply the
+  AgentHub execution, agent lifecycle, or external evaluation truth changed.
+
 ## Minimal Stub Timeline
 
 Yes. SignalHub can support a minimal "trigger + reply" stub before full triad
