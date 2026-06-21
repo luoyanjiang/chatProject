@@ -11,7 +11,7 @@ describe('SignalHubWorkflowDashboard', () => {
     cleanup();
   });
 
-  it('shows template dry-run version and manager metadata in the operator panel', () => {
+  it('shows template dry-run version and manager metadata in the operator panel', async () => {
     const members: ChannelMember[] = [
       {
         channelId: 'channel-sales',
@@ -92,6 +92,16 @@ describe('SignalHubWorkflowDashboard', () => {
     expect(within(details).getByText('变量：channel_name、trigger_user')).toBeTruthy();
     expect(within(details).getByText('版本摘要')).toBeTruthy();
     expect(within(details).getByText('步骤 +1 · 来源 +1 · 配置已更新')).toBeTruthy();
+    expect(within(details).queryByRole('region', { name: '每日销售摘要 版本变化' })).toBeNull();
+    await userEvent.click(within(details).getByRole('button', { name: '查看版本变化' }));
+    const versionDetails = within(details).getByRole('region', { name: '每日销售摘要 版本变化' });
+    expect(within(versionDetails).getByText('变更字段：来源引用、步骤配置、步骤列表')).toBeTruthy();
+    expect(within(versionDetails).getByText('步骤变化：+1')).toBeTruthy();
+    expect(within(versionDetails).getByText('来源变化：+1')).toBeTruthy();
+    expect(within(versionDetails).getByText('触发器：未变更')).toBeTruthy();
+    expect(within(versionDetails).getByText('上一版本：2026-06-20T11:05:00.000Z')).toBeTruthy();
+    await userEvent.click(within(details).getByRole('button', { name: '收起版本变化' }));
+    expect(within(details).queryByRole('region', { name: '每日销售摘要 版本变化' })).toBeNull();
     expect(within(details).getAllByText('Managers').length).toBeGreaterThan(0);
     expect(within(details).getAllByText('销售负责人').length).toBeGreaterThan(0);
   });
