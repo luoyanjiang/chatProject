@@ -983,6 +983,73 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Add workflow version detail disclosure"
 ```
 
+## Task 16: Workflow Manager Action Guard
+
+**Goal:** Continue B5 Workflow Builder maturity by making manager-only actions explicit. Today non-managers can read the manager reason, but the destructive management action disappears. The Dashboard should show a disabled, compact action with the permission reason so users understand the workflow is governed by managers without gaining any new capability.
+
+**Interaction spec:**
+- For active workflows, managers still see enabled `禁用工作流`.
+- For active workflows where the current actor is not allowed by `buildChannelWorkflowManagerDecision`, show disabled `禁用工作流（无权限）`.
+- Keep the existing manager reason visible in the operator panel.
+- Do not call `onDisableWorkflow` from the disabled action.
+- Do not change domain permission decisions, draft status, runtime execution, or approval semantics.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing component test**
+
+Component:
+
+```tsx
+const disabledAction = within(details).getByRole('button', { name: '禁用工作流（无权限）' });
+expect(disabledAction).toBeDisabled();
+expect(within(details).getByText('只能由创建者或频道管理员管理此工作流。')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+```
+
+- [x] **Step 3: Implement disabled manager action**
+
+Render the disabled action only for active, not locally disabled workflows where the manager decision denies management. Keep enabled manager behavior unchanged.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx
+git commit -m "Show workflow manager action guard"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
