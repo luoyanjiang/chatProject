@@ -93,4 +93,43 @@ describe('SignalHubHuddleNotesView', () => {
     expect(screen.getByRole('tab', { name: /来源/ }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('message:message-1')).toBeTruthy();
   });
+
+  it('generates a compact local follow-up draft preview from a huddle note', async () => {
+    const note = {
+      id: 'huddle-note-channel-sales-follow-up',
+      actionRecommendations: ['确认预算委员会的 ROI 反对意见 owner。'],
+      agenda: ['沉淀客户会议结论'],
+      attendeeNames: ['销售负责人', '客户成功'],
+      channelId: 'channel-sales',
+      createdAt: '2026-05-25T16:00:00.000Z',
+      createdBy: 'member-sales-owner',
+      decisions: ['先把预算委员会问题整理成一页决策材料。'],
+      generatedListItemIds: [],
+      generatedOpportunityIds: [],
+      opportunityLeads: [],
+      risks: ['缺少安全审查口径。'],
+      sourceRefs: ['channel:channel-sales', 'message:message-1'],
+      status: 'ready',
+      summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料缺口和审批阻塞点。',
+      title: '客户 ROI 对齐会',
+      todos: ['补充安全审查口径'],
+      updatedAt: '2026-05-25T16:00:00.000Z',
+    } as ChannelHuddleNote;
+
+    render(
+      <SignalHubHuddleNotesView
+        activeListCount={1}
+        notes={[note]}
+        onCreateNote={vi.fn()}
+        onGenerateListItems={vi.fn()}
+        onGenerateOpportunityDraft={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '生成跟进草稿' }));
+
+    expect(screen.getByText('跟进草稿')).toBeTruthy();
+    expect(screen.getByText(/下一步：确认预算委员会的 ROI 反对意见 owner。/)).toBeTruthy();
+    expect(screen.getByText('引用 3 个来源')).toBeTruthy();
+  });
 });

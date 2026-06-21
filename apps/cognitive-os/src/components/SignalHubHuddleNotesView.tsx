@@ -4,12 +4,17 @@ import {
   Headphones,
   Lightbulb,
   ListPlus,
+  MessageSquareText,
   Mic2,
   MonitorUp,
   Search,
   UserPlus,
   X,
 } from 'lucide-react';
+import {
+  buildHuddleFollowUpDraftFromNote,
+  type HuddleFollowUpDraft,
+} from '../domain/channelHuddleNotes';
 import type { ChannelHuddleNote } from '../domain/types';
 
 const huddleScreenSources = [
@@ -72,6 +77,7 @@ export function SignalHubHuddleNotesView({
   const [selectedScreenSourceId, setSelectedScreenSourceId] = useState(huddleScreenSources[0].id);
   const [launchStatus, setLaunchStatus] = useState('');
   const [selectedNoteTabs, setSelectedNoteTabs] = useState<Record<string, HuddleNoteDetailTab>>({});
+  const [followUpDraftsByNoteId, setFollowUpDraftsByNoteId] = useState<Record<string, HuddleFollowUpDraft>>({});
   const huddleTargets = useMemo(
     () =>
       [
@@ -97,6 +103,12 @@ export function SignalHubHuddleNotesView({
     setSelectedNoteTabs((current) => ({
       ...current,
       [noteId]: tab,
+    }));
+  };
+  const generateFollowUpDraft = (note: ChannelHuddleNote) => {
+    setFollowUpDraftsByNoteId((current) => ({
+      ...current,
+      [note.id]: buildHuddleFollowUpDraftFromNote(note),
     }));
   };
 
@@ -213,6 +225,7 @@ export function SignalHubHuddleNotesView({
             const hasGeneratedOpportunities = note.generatedOpportunityIds.length > 0;
             const hasOpportunityLeads = note.opportunityLeads.length > 0;
             const selectedNoteTab = selectedNoteTabs[note.id] ?? 'follow_up';
+            const followUpDraft = followUpDraftsByNoteId[note.id];
             const noteTabs: Array<{ count: number; id: HuddleNoteDetailTab; label: string }> = [
               {
                 count: note.actionRecommendations.length + note.todos.length + note.risks.length,
@@ -280,7 +293,25 @@ export function SignalHubHuddleNotesView({
                   )}
                   {selectedNoteTab === 'sources' && <HuddleNoteList items={note.sourceRefs} title="来源引用" />}
                 </div>
+                {followUpDraft && (
+                  <div className="huddle-follow-up-draft">
+                    <div>
+                      <span>跟进草稿</span>
+                      <strong>{followUpDraft.title}</strong>
+                    </div>
+                    <p>{followUpDraft.body}</p>
+                    <small>{`引用 ${followUpDraft.sourceRefs.length} 个来源`}</small>
+                  </div>
+                )}
                 <div className="huddle-note-actions">
+                  <button
+                    className="secondary-action compact"
+                    onClick={() => generateFollowUpDraft(note)}
+                    type="button"
+                  >
+                    <MessageSquareText size={14} aria-hidden="true" />
+                    生成跟进草稿
+                  </button>
                   <button
                     className="secondary-action compact"
                     disabled={hasGeneratedListItems || activeListCount === 0}

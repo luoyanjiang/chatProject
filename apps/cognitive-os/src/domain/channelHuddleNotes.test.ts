@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelHuddleNote,
   buildChannelListItemsFromHuddleNote,
+  buildHuddleFollowUpDraftFromNote,
   buildOpportunitiesFromHuddleNote,
 } from './channelHuddleNotes';
 import type {
@@ -186,5 +187,33 @@ describe('channel huddle notes domain builders', () => {
     });
 
     expect(repeated).toEqual([]);
+  });
+
+  it('builds a compact follow-up draft from a huddle note without sending it', () => {
+    const note = buildChannelHuddleNote({
+      actor,
+      channelId: 'channel-sales',
+      messages,
+      now,
+      temporalIdPart: 'abc123',
+    });
+    const draft = buildHuddleFollowUpDraftFromNote(note);
+
+    expect(draft).toEqual({
+      body: [
+        '本次 Huddle：AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
+        '决策：围绕预算委员会准备一页可转述 ROI 材料。',
+        '下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。',
+        '来源：channel:channel-sales、message:message-2、message:message-3',
+      ].join('\n'),
+      sourceRefs: [
+        `huddle-note:${note.id}`,
+        'channel:channel-sales',
+        'message:message-2',
+        'message:message-3',
+        'message:message-4',
+      ],
+      title: '跟进草稿：客户 ROI 对齐会',
+    });
   });
 });

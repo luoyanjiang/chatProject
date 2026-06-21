@@ -33,6 +33,12 @@ export interface BuildOpportunitiesFromHuddleNoteInput {
   now: string;
 }
 
+export interface HuddleFollowUpDraft {
+  body: string;
+  sourceRefs: string[];
+  title: string;
+}
+
 const normalizeHuddleIdPart = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const nextOrder = (orders: number[], offset: number) => Math.max(0, ...orders) + offset;
@@ -166,4 +172,21 @@ export function buildOpportunitiesFromHuddleNote({
       title: lead,
       updatedAt: now,
     }));
+}
+
+export function buildHuddleFollowUpDraftFromNote(note: ChannelHuddleNote): HuddleFollowUpDraft {
+  const nextStep = note.actionRecommendations[0] ?? note.todos[0];
+  const sourcePreviewRefs = note.sourceRefs.slice(0, 3);
+  const bodyLines = [
+    `本次 Huddle：${note.summary}`,
+    note.decisions[0] ? `决策：${note.decisions[0]}` : undefined,
+    nextStep ? `下一步：${nextStep}` : undefined,
+    sourcePreviewRefs.length > 0 ? `来源：${sourcePreviewRefs.join('、')}` : undefined,
+  ].filter((line): line is string => Boolean(line));
+
+  return {
+    body: bodyLines.join('\n'),
+    sourceRefs: Array.from(new Set([`huddle-note:${note.id}`, ...note.sourceRefs])),
+    title: `跟进草稿：${note.title}`,
+  };
 }
