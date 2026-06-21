@@ -4269,6 +4269,47 @@
   gap: 8px;
 }
 
+.huddle-note-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.huddle-note-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 1px solid #d9e2ef;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.huddle-note-tabs button span {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.huddle-note-tabs button:hover,
+.huddle-note-tabs button:focus-visible,
+.huddle-note-tabs button.active {
+  border-color: #611f69;
+  background: #fbf8fc;
+  color: #611f69;
+}
+
+.huddle-note-tabs button.active span {
+  background: #f4edf7;
+  color: #611f69;
+}
+
 .huddle-note-list {
   min-width: 0;
   display: grid;

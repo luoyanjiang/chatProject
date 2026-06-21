@@ -536,6 +536,68 @@ Slice 2 adds Settings audit export filters for work artifact governance `exportE
 
 Verified with `npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts src/domain/workerOperations.test.ts src/components/GovernanceAuditTracePanel.test.tsx src/components/SettingsAuditPanel.test.tsx`.
 
+## Task 9: Huddle Sedimentation Tabs And Source Trace
+
+**Goal:** Huddle notes should behave like Slack/Teams meeting follow-up sediment rather than a dense note dump. SignalHub owns the post-meeting collaboration surface only: summary, decisions, follow-up actions, source refs, and conversion receipts. Audio/video transport and canonical meeting recordings remain outside SignalHub.
+
+**Interaction spec:**
+- Keep the Huddle note card compact: summary is always visible; detail groups move into in-card tabs.
+- Default tab is `跟进`: action recommendations, todos, and risks for immediate work.
+- Secondary tab is `决策`: agenda, decisions, and opportunity leads.
+- Source tab is `来源`: folded message/channel refs, shown only when the user asks for trace.
+- CTAs remain semantic and local: generate List items or opportunity drafts from the visible note; no raw transport controls.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx`
+- Test: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.test.tsx`
+
+- [x] **Step 1: Write failing component test**
+
+Cover the default low-noise tab state and source trace expansion:
+
+```tsx
+expect(screen.getByRole('tab', { name: /跟进/ })).toHaveAttribute('aria-selected', 'true');
+expect(screen.queryByText('message:message-1')).toBeNull();
+await userEvent.click(screen.getByRole('tab', { name: /来源/ }));
+expect(screen.getByText('message:message-1')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubHuddleNotesView.test.tsx
+```
+
+- [x] **Step 3: Implement compact in-card tabs**
+
+Use a small tablist per Huddle note. Keep summary and conversion CTAs outside the tabpanel; move action/decision/source groups into tabpanels.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubHuddleNotesView.test.tsx
+npm test -- --run src/App.channelSuite.test.tsx src/App.slackHuddlesWorkspaceIntegration.test.tsx src/App.slackHeaderHuddleIntegration.test.tsx src/App.slackWorkflowHuddleIntegration.test.tsx -t "Huddle|huddle|会议记录"
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/App.css apps/cognitive-os/src/App.channelSuite.test.tsx apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx apps/cognitive-os/src/components/SignalHubHuddleNotesView.test.tsx
+git commit -m "Improve huddle note sedimentation tabs"
+```
+
+Slice 1 adds compact in-card Huddle note tabs: `跟进` remains the default for action recommendations, todos, and risks; `决策` unfolds agenda, decisions, and opportunity leads; `来源` shows channel/message refs only on demand.
+
+Verified with `npm test -- --run src/components/SignalHubHuddleNotesView.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx src/App.slackHuddlesWorkspaceIntegration.test.tsx src/App.slackHeaderHuddleIntegration.test.tsx src/App.slackWorkflowHuddleIntegration.test.tsx -t "Huddle|huddle|会议记录"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -558,6 +620,7 @@ After merging back to `main`, run the same commands again and push only after `m
 - B4 unified activity routing implementation exists: unresolved document comments, AgentHub HITL events, connector failures, governance findings, and pending outbox approvals route into one low-noise Inbox model, while source refs are folded behind compact row metadata.
 - B5 Workflow template/test-run maturity implementation exists: drafts persist template metadata, dry-run readiness, version deltas, audit metadata, manager summaries, and Dashboard/Builder compact projections.
 - B6 slice 1 implementation exists: channel Agent output feedback/recommendation/improvement actions now write SignalHub-local projection records and show compact in-card receipts without changing AgentHub runtime truth.
-- B6 slice 2 implementation exists: document Agent output cards show in-card receipts, and List item detail drawers expose a contextual `Ask Agent` compact card with folded feedback and source refs.
-- The next unfinished B6 target is broader AgentHub trigger/reply integration tests and wiring document/List feedback into persisted SignalHub projection records.
+- B6 implementation exists through channel, document, and List AgentHub feedback/recommendation projections plus reply-action coverage for citations, write-to-document action, and local feedback records.
+- B7 governance/export hardening exists: work artifact governance metadata flows into operator triage, and Settings audit export can filter by severity, export eligibility, and legal hold recommendation.
+- B8 Huddle sedimentation slice 1 exists: Huddle note cards keep summaries visible, default to a follow-up tab, and fold decisions/source refs behind compact tabs.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.
