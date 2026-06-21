@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createChannelAgentUsageActions } from './appChannelAgentUsageActions';
 import type { AgentOutputEvaluationPayload } from '../components/AgentOutputCard';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type { BackendResourceMutationApi } from '../domain/backendResourceMutations';
 import type {
   AgentFeedbackRecord,
@@ -64,6 +65,9 @@ describe('createChannelAgentUsageActions', () => {
       persistedEvents.push(row);
       return row;
     });
+    const applySnapshotToState = vi.fn();
+    const submitAgentFeedback = vi.fn(async () => ({ snapshot: { marker: 'feedback-snapshot' } }));
+    const submitAgentRecommendation = vi.fn(async () => ({ snapshot: { marker: 'recommendation-snapshot' } }));
     const persistBackendResourceMutation = vi.fn(
       (mutation: (api: BackendResourceMutationApi) => Promise<unknown>) => {
         const backendApi = {
@@ -82,7 +86,13 @@ describe('createChannelAgentUsageActions', () => {
 
     const actions = createChannelAgentUsageActions({
       addAuditEvent,
+      applySnapshotToState,
       channelActor,
+      commandApi: {
+        submitAgentFeedback,
+        submitAgentRecommendation,
+      } as unknown as Pick<CognitiveOsBackendCommandApi, 'submitAgentFeedback' | 'submitAgentRecommendation'>,
+      isBackendMode: true,
       now: () => nowValues.shift() ?? '2026-06-12T06:03:00.000Z',
       persistBackendResourceMutation,
       selectedChannel,
@@ -102,6 +112,7 @@ describe('createChannelAgentUsageActions', () => {
     });
 
     await Promise.resolve();
+    await Promise.resolve();
 
     expect(addAuditEvent).toHaveBeenCalledTimes(3);
     expect(addAuditEvent).toHaveBeenNthCalledWith(1, expect.any(Object), { openPanel: false });
@@ -117,6 +128,27 @@ describe('createChannelAgentUsageActions', () => {
     expect(upsertResource).toHaveBeenCalledTimes(3);
     expect(upsertResource).toHaveBeenNthCalledWith(1, 'audit_events', addedEvents[0], addedEvents[0].id);
     expect(persistedEvents).toEqual(addedEvents);
+    expect(submitAgentFeedback).toHaveBeenCalledTimes(2);
+    expect(submitAgentFeedback).toHaveBeenNthCalledWith(1, 'channel-agent-ai-role-market-analyst', {
+      actorId: 'member-sales-owner',
+      idempotencyKey: feedbackRecords[1].idempotencyKey,
+      outputId: 'message-ai-roi-gap',
+      rating: 'useful',
+      sourceRefs: ['channel:channel-sales', 'channel-message:message-ai-roi-gap', 'skill:roi-evidence'],
+    });
+    expect(submitAgentRecommendation).toHaveBeenCalledWith('channel-agent-ai-role-market-analyst', {
+      actorId: 'member-sales-owner',
+      confidence: 0.82,
+      idempotencyKey: recommendationProposals[0].idempotencyKey,
+      reason: '销售负责人 recommended Agent from channel B2C业务 after reviewing output message-ai-roi-gap.',
+      sourceRefs: ['channel:channel-sales', 'channel-message:message-ai-roi-gap', 'skill:roi-evidence'],
+      targetScope: {
+        channelIds: ['channel-sales'],
+        topicContext: ['B2C业务'],
+      },
+    });
+    expect(applySnapshotToState).toHaveBeenCalledWith({ marker: 'feedback-snapshot' });
+    expect(applySnapshotToState).toHaveBeenCalledWith({ marker: 'recommendation-snapshot' });
     expect(addedEvents.map((event) => event.action)).toEqual([
       'agent_output.evaluated',
       'agent_output.recommended',

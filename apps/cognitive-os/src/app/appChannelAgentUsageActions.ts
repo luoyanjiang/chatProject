@@ -1,6 +1,8 @@
 import type { AgentOutputEvaluationPayload } from '../components/AgentOutputCard';
 import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
 import type { BackendResourceMutationApi } from '../domain/backendResourceMutations';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import type {
   AgentFeedbackRating,
   AgentFeedbackRecord,
@@ -18,7 +20,10 @@ type PersistBackendResourceMutation = (
 
 interface CreateChannelAgentUsageActionsOptions {
   addAuditEvent: (event: AuditEvent, options?: { openPanel?: boolean }) => void;
+  applySnapshotToState?: (snapshot: CognitiveOsSnapshot) => void;
   channelActor?: ChannelMember;
+  commandApi?: Pick<CognitiveOsBackendCommandApi, 'submitAgentFeedback' | 'submitAgentRecommendation'>;
+  isBackendMode?: boolean;
   persistBackendResourceMutation: PersistBackendResourceMutation;
   selectedChannel?: Channel;
   setAgentFeedbackRecords?: (updater: (current: AgentFeedbackRecord[]) => AgentFeedbackRecord[]) => void;
@@ -62,7 +67,10 @@ const mapAdoptionStatusToFeedbackRating = (
 
 export function createChannelAgentUsageActions({
   addAuditEvent,
+  applySnapshotToState,
   channelActor,
+  commandApi,
+  isBackendMode = false,
   persistBackendResourceMutation,
   selectedChannel,
   setAgentFeedbackRecords,
@@ -107,6 +115,46 @@ export function createChannelAgentUsageActions({
       ...current.filter((candidate) => candidate.idempotencyKey !== proposal.idempotencyKey),
     ]);
   };
+  const persistAgentFeedbackProjection = (record: AgentFeedbackRecord) => {
+    if (!commandApi || !isBackendMode) {
+      return;
+    }
+
+    void commandApi
+      .submitAgentFeedback(record.agentId, {
+        actorId: record.actorId,
+        ...(record.critique ? { critique: record.critique } : {}),
+        idempotencyKey: record.idempotencyKey,
+        ...(record.improvementSuggestion ? { improvementSuggestion: record.improvementSuggestion } : {}),
+        outputId: record.outputId,
+        rating: record.rating,
+        ...(record.sessionId ? { sessionId: record.sessionId } : {}),
+        sourceRefs: record.sourceRefs,
+      })
+      .then((response) => {
+        applySnapshotToState?.(response.snapshot);
+      })
+      .catch(() => undefined);
+  };
+  const persistAgentRecommendationProjection = (proposal: AgentRecommendationProposal) => {
+    if (!commandApi || !isBackendMode) {
+      return;
+    }
+
+    void commandApi
+      .submitAgentRecommendation(proposal.agentId, {
+        actorId: proposal.actorId,
+        confidence: proposal.confidence,
+        idempotencyKey: proposal.idempotencyKey,
+        reason: proposal.reason,
+        sourceRefs: proposal.sourceRefs,
+        targetScope: proposal.targetScope,
+      })
+      .then((response) => {
+        applySnapshotToState?.(response.snapshot);
+      })
+      .catch(() => undefined);
+  };
 
   const handleEvaluateChannelAgentOutput = (
     message: ChannelMessage,
@@ -116,7 +164,7 @@ export function createChannelAgentUsageActions({
     const agentId = createChannelAgentId(message);
     const rating = mapAdoptionStatusToFeedbackRating(payload.adoptionStatus);
     const idempotencyKey = `agent-feedback:${message.channelId}:${agentId}:${actorId}:${payload.outputId}:${rating}`;
-    upsertAgentFeedbackRecord({
+    const feedbackRecord: AgentFeedbackRecord = {
       actorId,
       agentId,
       id: `agent-feedback-${createStableKeySuffix(idempotencyKey)}`,
@@ -126,7 +174,8 @@ export function createChannelAgentUsageActions({
       sourceRefs: buildProjectionSourceRefs(message),
       status: 'recorded',
       submittedAt: createdAt,
-    });
+    };
+    upsertAgentFeedbackRecord(feedbackRecord);
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.evaluated',
@@ -144,6 +193,7 @@ export function createChannelAgentUsageActions({
       },
       '记录频道 Agent 输出评价',
     );
+    persistAgentFeedbackProjection(feedbackRecord);
   };
 
   const handleRecommendChannelAgent = (message: ChannelMessage, agentId: string) => {
@@ -151,7 +201,7 @@ export function createChannelAgentUsageActions({
     const channelId = selectedChannel?.id ?? message.channelId;
     const channelName = selectedChannel?.name ?? message.channelId;
     const idempotencyKey = `agent-recommendation:${message.channelId}:${agentId}:${actorId}:${message.id}`;
-    upsertAgentRecommendationProposal({
+    const recommendationProposal: AgentRecommendationProposal = {
       actorId,
       agentId,
       confidence: 0.82,
@@ -165,7 +215,8 @@ export function createChannelAgentUsageActions({
         channelIds: [channelId],
         topicContext: [channelName],
       },
-    });
+    };
+    upsertAgentRecommendationProposal(recommendationProposal);
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.recommended',
@@ -179,6 +230,7 @@ export function createChannelAgentUsageActions({
       },
       '记录频道 Agent 推荐',
     );
+    persistAgentRecommendationProjection(recommendationProposal);
   };
 
   const handleSuggestChannelAgentImprovement = (
@@ -191,7 +243,7 @@ export function createChannelAgentUsageActions({
     const createdAt = now();
     const agentId = createChannelAgentId(message);
     const idempotencyKey = `agent-feedback:${message.channelId}:${agentId}:${actorId}:${payload.outputId}:improvement:${createStableKeySuffix(payload.summary)}`;
-    upsertAgentFeedbackRecord({
+    const feedbackRecord: AgentFeedbackRecord = {
       actorId,
       agentId,
       id: `agent-feedback-${createStableKeySuffix(idempotencyKey)}`,
@@ -202,7 +254,8 @@ export function createChannelAgentUsageActions({
       sourceRefs: buildProjectionSourceRefs(message),
       status: 'recorded',
       submittedAt: createdAt,
-    });
+    };
+    upsertAgentFeedbackRecord(feedbackRecord);
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.improvement_suggested',
@@ -219,6 +272,7 @@ export function createChannelAgentUsageActions({
       },
       '记录频道 Agent 改进建议',
     );
+    persistAgentFeedbackProjection(feedbackRecord);
   };
 
   return {

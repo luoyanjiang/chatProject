@@ -433,6 +433,16 @@ Channel Agent output cards now record SignalHub-local feedback and recommendatio
 
 Document Agent output cards now show in-card feedback/recommendation/improvement receipts after user action. List item detail drawers expose a quiet `Ask Agent` entry that opens a compact Agent card only on demand, carries `list:*`, `list-item:*`, and inherited source refs, and keeps feedback controls folded until requested.
 
+- [x] **Slice 3: AgentHub reply actions and persisted feedback projections**
+
+Spec:
+
+- `execution.replied.data.actions[]` stays a neutral machine schema from AgentHub, but SignalHub renders those actions inside the Agent output card's compact suggested-action row so the reply behaves like one collaboration card, not a detached transport receipt.
+- The same reply may still expose thread follow-up and HITL controls around the card when `sourceRefs` or `human_input` workflow actions require them.
+- Feedback, recommendation, and improvement actions remain SignalHub-local projections. In backend mode they must call SignalHub's local feedback/recommendation command endpoints and persist audit events; they must not mutate AgentHub registry, runtime, model routing, or evaluation truth.
+
+AgentHub reply workflow actions now render inside the compact Agent output card and dispatch supported SignalHub-local actions from that card. Channel Agent feedback, recommendation, and improvement flows now call the backend command API in backend mode while preserving local optimistic projections and audit events.
+
 - [ ] **Step 1: Write failing integration tests**
 
 Cover message shortcut trigger, Agent reply card with citations/actions, HITL decision button, follow-up reply, and local feedback capture.

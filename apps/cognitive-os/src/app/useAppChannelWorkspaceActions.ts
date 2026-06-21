@@ -243,7 +243,10 @@ export function useAppChannelWorkspaceActions({
 
   const channelAgentUsageActions = createChannelAgentUsageActions({
     addAuditEvent,
+    applySnapshotToState,
     channelActor,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: canUseBackendWrites,
     persistBackendResourceMutation,
     selectedChannel,
     setAgentFeedbackRecords,

@@ -124,6 +124,23 @@ const hasAgentHubExecutionSourceRef = (message: ChannelMessage) =>
     (sourceRef) => sourceRef.startsWith('agenthub:execution:') || sourceRef.startsWith('agenthub-execution:'),
   );
 
+const createAgentOutputWorkflowActionId = (action: ChannelWorkflowStepButton) =>
+  `workflow-action:${action.value || action.label}`;
+
+const getAgentOutputWorkflowActionRiskLevel = (
+  action: ChannelWorkflowStepButton,
+): AgentOutputCardActionSuggestion['riskLevel'] => {
+  if (action.variant === 'danger') {
+    return 'L2';
+  }
+
+  if (action.kind === 'external_link') {
+    return 'L1';
+  }
+
+  return 'L0';
+};
+
 export interface ChannelMessageAgentHubShortcutResult {
   executionId?: string;
   receiptId?: string;
@@ -266,6 +283,12 @@ export function ChannelMessageBubble({
   const canSaveEdit = editDraftText.trim().length > 0 && normalizedEditDraft !== normalizedMessageContent;
   const workflowActions = message.workflowActions ?? [];
   const humanWorkflowAction = workflowActions.find((action) => action.kind === 'human_input');
+  const agentOutputWorkflowActions = isAgentOutputMessage
+    ? workflowActions.filter((action) => action.kind !== 'human_input')
+    : [];
+  const visibleWorkflowActions = isAgentOutputMessage
+    ? workflowActions.filter((action) => action.kind === 'human_input' || Boolean(getWorkflowActionHref(action)))
+    : workflowActions;
   const canFollowUpAgentHubReply = Boolean(onReply) && hasAgentHubExecutionSourceRef(message);
   const hasThread = typeof threadFollowerCount === 'number';
   const hasSecondaryActions =
@@ -307,8 +330,20 @@ export function ChannelMessageBubble({
   const laterTooltip = isMarkedForLater ? '取消稍后处理' : '稍后处理';
   const askAgentTooltip = 'Ask Agent';
   const moreTooltip = '更多操作';
-  const agentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
-    onCreateDiscussion
+  const agentOutputWorkflowActionSuggestions: AgentOutputCardActionSuggestion[] = agentOutputWorkflowActions.map(
+    (action) => ({
+      description: action.description ?? action.label,
+      id: createAgentOutputWorkflowActionId(action),
+      label: action.label,
+      riskLevel: getAgentOutputWorkflowActionRiskLevel(action),
+      status: 'pending_confirmation',
+    }),
+  );
+  const localAgentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
+    onCreateDiscussion &&
+    !agentOutputWorkflowActions.some(
+      (action) => action.value === 'signalhub:create_discussion' || action.label === '创建讨论',
+    )
       ? {
           description: '把这条 Agent 输出转成可跟进的频道讨论。',
           id: 'create-discussion',
@@ -317,7 +352,10 @@ export function ChannelMessageBubble({
           status: 'pending_confirmation',
         }
       : undefined,
-    onCreateCanvasBlock
+    onCreateCanvasBlock &&
+    !agentOutputWorkflowActions.some(
+      (action) => action.value === 'signalhub:write_canvas_block' || action.label === '写入文档',
+    )
       ? {
           description: '把这条 Agent 输出写入频道文档，供人工继续编辑确认。',
           id: 'write-document',
@@ -326,7 +364,10 @@ export function ChannelMessageBubble({
           status: 'pending_confirmation',
         }
       : undefined,
-    onCreateThread
+    onCreateThread &&
+    !agentOutputWorkflowActions.some(
+      (action) => action.value === 'signalhub:create_thread' || action.label === '创建线程' || action.label === '打开线程',
+    )
       ? {
           description: '围绕这条 Agent 输出开启线程，沉淀后续追问和补充证据。',
           id: 'create-thread',
@@ -335,7 +376,10 @@ export function ChannelMessageBubble({
           status: 'pending_confirmation',
         }
       : undefined,
-    onCreateExperimentListItem
+    onCreateExperimentListItem &&
+    !agentOutputWorkflowActions.some(
+      (action) => action.value === 'signalhub:create_list_item' || action.label === experimentListActionLabel,
+    )
       ? {
           description: '把这条 Agent 输出转成 List 条目，进入后续跟踪。',
           id: 'create-list-item',
@@ -345,6 +389,10 @@ export function ChannelMessageBubble({
         }
       : undefined,
   ].filter((action): action is AgentOutputCardActionSuggestion => Boolean(action));
+  const agentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
+    ...agentOutputWorkflowActionSuggestions,
+    ...localAgentOutputActionSuggestions,
+  ];
 
   const handleSlackToolbarAction = (status: string, action?: () => void) => {
     action?.();
@@ -399,6 +447,47 @@ export function ChannelMessageBubble({
     }
   };
   const handleAgentOutputAction = (actionId: string) => {
+    if (actionId.startsWith('workflow-action:')) {
+      const workflowAction = agentOutputWorkflowActions.find(
+        (action) => createAgentOutputWorkflowActionId(action) === actionId,
+      );
+
+      if (!workflowAction) {
+        return;
+      }
+
+      if (workflowAction.value === 'signalhub:create_discussion' || workflowAction.label === '创建讨论') {
+        onCreateDiscussion?.();
+        setSlackToolbarStatus(`已选择动作：${workflowAction.label}`);
+        return;
+      }
+
+      if (workflowAction.value === 'signalhub:write_canvas_block' || workflowAction.label === '写入文档') {
+        onCreateCanvasBlock?.();
+        setSlackToolbarStatus(`已选择动作：${workflowAction.label}`);
+        return;
+      }
+
+      if (
+        workflowAction.value === 'signalhub:create_thread' ||
+        workflowAction.label === '创建线程' ||
+        workflowAction.label === '打开线程'
+      ) {
+        onCreateThread?.();
+        setSlackToolbarStatus(`已选择动作：${workflowAction.label}`);
+        return;
+      }
+
+      if (workflowAction.value === 'signalhub:create_list_item' || workflowAction.label === experimentListActionLabel) {
+        onCreateExperimentListItem?.();
+        setSlackToolbarStatus(`已选择动作：${workflowAction.label}`);
+        return;
+      }
+
+      setSlackToolbarStatus(`已选择动作：${workflowAction.label}`);
+      return;
+    }
+
     if (actionId === 'create-discussion') {
       onCreateDiscussion?.();
       return;
@@ -1060,7 +1149,7 @@ export function ChannelMessageBubble({
             ))}
           </div>
         )}
-        {workflowActions.length > 0 && (
+        {visibleWorkflowActions.length > 0 && (
           <div className="message-workflow-actions" role="group" aria-label="工作流消息动作">
             {humanWorkflowAction && (
               <div className="message-workflow-hitl-status" role="status">
@@ -1080,7 +1169,7 @@ export function ChannelMessageBubble({
               />
             )}
             <div className="message-workflow-action-list">
-              {workflowActions.map((action) => {
+              {visibleWorkflowActions.map((action) => {
                 const href = getWorkflowActionHref(action);
                 const title = action.description ?? (href ? `打开：${action.label}` : action.label);
 

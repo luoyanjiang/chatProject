@@ -248,6 +248,53 @@ describe('ChannelMessageBubble', () => {
     expect(within(outputCard).getByText('Agent 改进建议已记录')).toBeTruthy();
   });
 
+  it('renders AgentHub reply actions inside the compact Agent output card', async () => {
+    const message: ChannelMessage = {
+      id: 'message-agenthub-replied',
+      authorId: 'agenthub',
+      authorKind: 'ai',
+      authorName: 'AgentHub',
+      authorRole: '外部 Agent',
+      channelId: 'channel-sales',
+      content: '预算委员会材料缺口主要是可复述 ROI 证据和反证处理。',
+      createdAt: '2026-06-20T09:00:00.000Z',
+      kind: 'ai_insight',
+      sourceRefs: [
+        'agenthub:event:evt-agenthub-replied',
+        'agenthub:execution:exec-agenthub-reply',
+        'channel-message:message-sales-1',
+      ],
+      workflowActions: [
+        {
+          description: '把 AgentHub 回复写入频道文档。',
+          kind: 'workflow_action',
+          label: '写入文档',
+          value: 'signalhub:write_canvas_block',
+          variant: 'secondary',
+        },
+      ],
+    };
+    const onCreateCanvasBlock = vi.fn();
+
+    render(
+      <ChannelMessageBubble
+        message={message}
+        onCreateCanvasBlock={onCreateCanvasBlock}
+        onOpenSummary={vi.fn()}
+      />,
+    );
+
+    const outputCard = screen.getByRole('article', { name: 'Agent 输出：AgentHub · message-agenthub-replied' });
+    await userEvent.click(within(outputCard).getByRole('button', { name: '查看详情' }));
+
+    expect(within(outputCard).getByRole('button', { name: '确认动作：写入文档' })).toBeTruthy();
+    expect(within(outputCard).getByText('把 AgentHub 回复写入频道文档。')).toBeTruthy();
+    expect(within(outputCard).getByText('channel-message:message-sales-1')).toBeTruthy();
+
+    await userEvent.click(within(outputCard).getByRole('button', { name: '确认动作：写入文档' }));
+    expect(onCreateCanvasBlock).toHaveBeenCalledTimes(1);
+  });
+
   it('renders semantic workflow actions as compact human-in-the-loop and external review CTAs', async () => {
     const message: ChannelMessage = {
       id: 'message-agenthub-paused',
