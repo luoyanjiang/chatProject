@@ -532,6 +532,10 @@ Slice 1 adds SignalHub-local governance metadata for `retentionCategory`, `legal
 
 Verified with `npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts src/domain/workerOperations.test.ts src/components/GovernanceAuditTracePanel.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
 
+Slice 2 adds Settings audit export filters for work artifact governance `exportEligibility` and `legalHoldRecommended`, so operators can narrow Canvas/List governance export previews before exporting audit JSON.
+
+Verified with `npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts src/domain/workerOperations.test.ts src/components/GovernanceAuditTracePanel.test.tsx src/components/SettingsAuditPanel.test.tsx`.
+
 ## Verification Rules
 
 Before merging each task branch:
