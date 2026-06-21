@@ -797,6 +797,74 @@ Slice 3 preserves Huddle follow-up source refs when an inserted draft is sent as
 
 Verified with `npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx`, `npm test -- --run src/domain/selectors.test.ts -t "composeChannelMessage"`, `npm test -- --run server/backendService.test.ts -t "persists channel messages through the backend command boundary"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 
+## Task 13: Document Backlinks Compact Trace
+
+**Goal:** Close a Notion/Confluence document-context gap by showing where the current SignalHub document is referenced from other channel documents. SignalHub owns this as collaboration/source projection metadata; it does not promote the document into OntoCore official knowledge.
+
+**Interaction spec:**
+- When another document block has `sourceRefs` containing `canvas:<activeCanvasId>`, the active document header shows a compact `被引用` section.
+- The section lists source document title, block title, and a short preview of the referring block.
+- Clicking an item opens the referring document tab and focuses the exact referring block.
+- If there are no backlinks, no empty panel is shown.
+- Technical `sourceRefs` stay hidden unless the user opens evidence/source tooling.
+
+**Files:**
+- Add: `apps/cognitive-os/src/domain/channelCanvasBacklinks.ts`
+- Test: `apps/cognitive-os/src/domain/channelCanvasBacklinks.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasSurface.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(buildChannelCanvasBacklinks({ canvasId, canvases, blocks })).toEqual([
+  expect.objectContaining({ canvasTitle: '竞品分析', blockTitle: '引用验证文档' }),
+]);
+```
+
+Integration:
+
+```tsx
+expect(await screen.findByRole('region', { name: 'Idea 验证文档 反向链接' })).toBeTruthy();
+await userEvent.click(within(backlinks).getByRole('button', { name: /竞品分析/ }));
+expect(await within(canvasAction).findByText('已定位引用块')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement backlink projection and compact UI**
+
+Add a pure backlink projection helper. Render the result inside `ChannelCanvasDocumentArticle`, pass a semantic `onOpenBacklink` callback from `ChannelCanvasSurface`, and use existing block focus behavior after switching tabs.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasBacklinks.ts apps/cognitive-os/src/domain/channelCanvasBacklinks.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx apps/cognitive-os/src/components/ChannelCanvasSurface.tsx apps/cognitive-os/src/App.css
+git commit -m "Add compact document backlinks"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -822,4 +890,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B6 implementation exists through channel, document, and List AgentHub feedback/recommendation projections plus reply-action coverage for citations, write-to-document action, and local feedback records.
 - B7 governance/export hardening exists: work artifact governance metadata flows into operator triage, and Settings audit export can filter by severity, export eligibility, and legal hold recommendation.
 - B8 Huddle sedimentation exists through compact note tabs, SignalHub-local follow-up draft previews, and transient insertion into the channel composer; notes keep summaries visible, default to follow-up work, fold decisions/source refs, and can generate editable drafts without auto-sending messages.
+- B9 document context parity is starting with compact backlinks from document block `sourceRefs`, so SignalHub documents can show where they are referenced without becoming official knowledge.
+- Slice 4 implements compact document backlinks with source-document/block preview and click-to-focus navigation. Verified with `npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

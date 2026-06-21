@@ -354,4 +354,74 @@ describe('App Slack canvas and list integration', () => {
 
     expect(within(listsRegion).getAllByRole('tab')[0].getAttribute('aria-label')).toBe('决策记录表');
   }, 10000);
+
+  it('shows compact document backlinks and opens the referring block', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:15:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: [
+          ...snapshot.channelCanvasBlocks,
+          {
+            id: 'canvas-block-sales-competitive-roi-ref',
+            body: '引用 Idea 验证文档补齐预算委员会反对证据，再决定是否进入下一轮客户访谈。',
+            canvasId: 'canvas-sales-competitive',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:15:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 1,
+            sourceRefs: [`canvas:${targetCanvas.id}`, 'message:message-sales-1'],
+            title: '预算委员会证据引用',
+            updatedAt: '2026-06-09T11:15:00.000Z',
+          },
+        ],
+        channelCanvases: [
+          ...snapshot.channelCanvases,
+          {
+            id: 'canvas-sales-competitive',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:15:00.000Z',
+            createdBy: 'member-sales-owner',
+            directoryPath: ['频道文档', '验证档案'],
+            purpose: 'custom',
+            sourceRefs: ['channel:channel-sales'],
+            status: 'active',
+            title: '竞品分析',
+            updatedAt: '2026-06-09T11:15:00.000Z',
+            updatedBy: 'member-sales-owner',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const backlinks = await screen.findByRole('region', { name: 'Idea 验证文档 反向链接' });
+    expect(within(backlinks).getByText('被引用 1')).toBeTruthy();
+    await userEvent.click(within(backlinks).getByRole('button', { name: /竞品分析.*预算委员会证据引用/ }));
+
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    expect(await within(canvasAction).findByText('已定位引用块')).toBeTruthy();
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(await within(canvasRegion).findByRole('group', { name: '文档块：预算委员会证据引用' })).toBeTruthy();
+  }, 10000);
 });

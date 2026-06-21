@@ -19,6 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import {
+  buildChannelCanvasBacklinks,
+  type ChannelCanvasBacklink,
+} from '../domain/channelCanvasBacklinks';
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
@@ -162,6 +166,7 @@ export function ChannelCanvasSurface({
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode | null>(null);
   const [slackCanvasStatus, setSlackCanvasStatus] = useState(() => getInitialCanvasFocusStatus(focusBlockId));
+  const [pendingBacklinkFocusBlockId, setPendingBacklinkFocusBlockId] = useState<string | undefined>();
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
   const [isDirectoryManagerOpen, setIsDirectoryManagerOpen] = useState(false);
   const lastFocusedBlockIdRef = useRef<string | undefined>(undefined);
@@ -245,6 +250,17 @@ export function ChannelCanvasSurface({
   const activeCanvasOutlineItems = useMemo(
     () => buildChannelCanvasDocumentOutlineItems(activeCanvasBlocks),
     [activeCanvasBlocks],
+  );
+  const activeCanvasBacklinks = useMemo(
+    () =>
+      activeCanvas
+        ? buildChannelCanvasBacklinks({
+            blocks: workspace.canvasBlocks,
+            canvasId: activeCanvas.id,
+            canvases: workspace.canvases,
+          })
+        : [],
+    [activeCanvas, workspace.canvasBlocks, workspace.canvases],
   );
   const isCanvasSidePanelOpen = canvasSidePanelMode !== null;
   const {
@@ -359,7 +375,7 @@ export function ChannelCanvasSurface({
     artifactHashRequest?.kind === 'canvas' && artifactHashRequest.artifactId === activeCanvas?.id
       ? artifactHashRequest.blockId
       : undefined;
-  const requestedFocusBlockId = focusBlockId ?? artifactHashBlockId ?? legacyFocusBlockId;
+  const requestedFocusBlockId = pendingBacklinkFocusBlockId ?? focusBlockId ?? artifactHashBlockId ?? legacyFocusBlockId;
   const visibleSelectedBlockIds = useMemo(() => {
     if (!requestedFocusBlockId || !activeCanvasBlocks.some((block) => block.id === requestedFocusBlockId)) {
       return selectedBlockIds;
@@ -393,6 +409,10 @@ export function ChannelCanvasSurface({
       lastFocusedBlockIdRef.current = targetBlockId;
       focusCanvasBlock(targetBlockId);
       onFocusBlockSettled?.(targetBlockId);
+      if (pendingBacklinkFocusBlockId === targetBlockId) {
+        setPendingBacklinkFocusBlockId(undefined);
+        setSlackCanvasStatus('已定位引用块');
+      }
 
       if (legacyFocusBlockId || artifactHashBlockId) {
         window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
@@ -406,6 +426,7 @@ export function ChannelCanvasSurface({
     focusCanvasBlock,
     legacyFocusBlockId,
     onFocusBlockSettled,
+    pendingBacklinkFocusBlockId,
     requestedFocusBlockId,
   ]);
   const {
@@ -498,6 +519,14 @@ export function ChannelCanvasSurface({
     if (canvasId) {
       setOpenCanvasIds((current) => (current.includes(canvasId) ? current : [...current, canvasId]));
     }
+  };
+
+  const handleOpenCanvasBacklink = (backlink: ChannelCanvasBacklink) => {
+    setActiveCanvasId(backlink.canvasId);
+    setOpenCanvasIds((current) => (current.includes(backlink.canvasId) ? current : [...current, backlink.canvasId]));
+    setPendingBacklinkFocusBlockId(backlink.blockId);
+    setIsCanvasOutlineOpen(false);
+    setSlackCanvasStatus('已打开引用文档');
   };
 
   const handleCloseCanvasTab = (canvasId: string) => {
@@ -1027,6 +1056,7 @@ export function ChannelCanvasSurface({
                     />
                   ) : null}
                   <ChannelCanvasDocumentArticle
+                    backlinks={activeCanvasBacklinks}
                     blockCount={activeCanvasBlocks.length}
                     canvas={activeCanvas}
                     creatorLabel={activeCanvasCreatorLabel}
@@ -1034,6 +1064,7 @@ export function ChannelCanvasSurface({
                     pathSegments={activeCanvasPathSegments}
                     title={activeCanvasTitle}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
+                    onOpenBacklink={handleOpenCanvasBacklink}
                     onPaste={handleDocumentPaste}
                   >
 
