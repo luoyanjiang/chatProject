@@ -2,6 +2,11 @@
 
 This document lists SignalHub service dependencies for triad integration with AgentHub and OntoCore. Its purpose is to help the integration session decide which Docker services can be shared and which should stay system-specific.
 
+Related integration handoff docs:
+
+- [NexaOS Triad Integration Test Cases](./nexaos-triad-integration-test-cases.md)
+- [Prompt For Triad Deployment Script Generation](./triad-deployment-script-prompt.md)
+
 ## SignalHub Runtime Scope
 
 Repository path: `apps/cognitive-os`
