@@ -1,7 +1,7 @@
 # NexaOS Triad Integration Test Cases
 
-Status: SignalHub-owned triad integration test plan  
-Last updated: 2026-06-21  
+Status: SignalHub-owned triad integration test plan
+Last updated: 2026-06-21
 Related docs:
 
 - [SignalHub Docker Service Dependencies](./nexaos-triad-docker-service-dependencies.md)
@@ -646,4 +646,3 @@ Store failures with owner routing:
 - Contract mismatch: add the exact expected vs actual payload/status/header.
 - Deploy mismatch: add container name, health result, and env var key.
 - Implementation gap: add owning repo and source contract doc path.
-

@@ -1,7 +1,7 @@
 # Prompt For Triad Deployment Script Generation
 
-Status: handoff prompt for the three-repo integration session  
-Last updated: 2026-06-21  
+Status: handoff prompt for the three-repo integration session
+Last updated: 2026-06-21
 Primary SignalHub inputs:
 
 - [SignalHub Docker Service Dependencies](./nexaos-triad-docker-service-dependencies.md)
