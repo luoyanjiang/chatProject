@@ -20900,13 +20900,18 @@ export function createCognitiveOsBackendService(
           actor?: string;
           actorType?: unknown;
           callback?: unknown;
-        }>(rawBody);
+        } & Record<string, unknown>>(rawBody);
+        const callbackCandidate = isProjectManagementStatusCallback(body?.callback)
+          ? body.callback
+          : isProjectManagementStatusCallback(body)
+            ? body
+            : undefined;
 
-        if (!isProjectManagementStatusCallback(body?.callback)) {
+        if (!callbackCandidate) {
           return jsonResponse({ error: 'A valid project management status callback is required.' }, 400);
         }
 
-        const callback = body.callback;
+        const callback = callbackCandidate;
         const workspaceId = projectManagementStatusCallbackMatch[1];
 
         return handleProjectManagementStatusCallback({

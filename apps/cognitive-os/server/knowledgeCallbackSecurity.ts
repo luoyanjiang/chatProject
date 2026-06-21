@@ -23,6 +23,16 @@ export interface KnowledgeCallbackSignatureVerificationResult {
 
 const defaultToleranceMs = 5 * 60 * 1000;
 
+const parseCallbackTimestampMs = (value: string) => {
+  if (/^\d+$/.test(value.trim())) {
+    const numeric = Number(value);
+
+    return numeric < 1_000_000_000_000 ? numeric * 1000 : numeric;
+  }
+
+  return Date.parse(value);
+};
+
 const normalizeSignature = (value?: string | null) => {
   if (!value) {
     return undefined;
@@ -69,7 +79,7 @@ export function verifyKnowledgeCallbackSignature({
     };
   }
 
-  const timestampMs = Date.parse(timestamp);
+  const timestampMs = parseCallbackTimestampMs(timestamp);
   if (!Number.isFinite(timestampMs)) {
     return {
       ok: false,

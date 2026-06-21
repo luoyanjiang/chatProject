@@ -25,6 +25,26 @@ describe('knowledge callback security', () => {
     ).toEqual({ ok: true });
   });
 
+  it('accepts unix-second timestamps when verifying triad callback signatures', () => {
+    const body = JSON.stringify({ callback: { id: 'callback-unix-seconds' } });
+    const timestamp = `${Math.floor(Date.parse('2026-05-24T09:00:00.000Z') / 1000)}`;
+    const signature = createKnowledgeCallbackSignature({
+      body,
+      secret: 'shared-secret',
+      timestamp,
+    });
+
+    expect(
+      verifyKnowledgeCallbackSignature({
+        body,
+        now: () => '2026-05-24T09:01:00.000Z',
+        secret: 'shared-secret',
+        signatureHeader: signature,
+        timestamp,
+      }),
+    ).toEqual({ ok: true });
+  });
+
   it('rejects tampered bodies and stale timestamps', () => {
     const body = JSON.stringify({ callback: { id: 'callback-1' } });
     const timestamp = '2026-05-24T09:00:00.000Z';

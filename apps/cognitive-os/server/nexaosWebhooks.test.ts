@@ -1,6 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { handleNexaosWebhookRequest, type NexaosWebhookConfig } from './nexaosWebhooks';
+import {
+  createKnowledgeCallbackSignature,
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+} from './knowledgeCallbackSecurity';
 import type { WebhookIdempotencyStore } from './webhookIdempotency';
 
 class MemoryWebhookIdempotencyStore implements WebhookIdempotencyStore {
@@ -113,5 +118,39 @@ describe('nexaos webhook router', () => {
     expect(payload).toMatchObject({ received: true });
     expect(idempotencyStore.markedIds).toEqual([]);
     expect(slackRequests).toHaveLength(1);
+  });
+
+  it('falls through non-fan-out knowledge callbacks so backendService can persist them', async () => {
+    const body = JSON.stringify({
+      id: 'callback-ontology-conflict-budget-approval',
+      kind: 'ontologyConflictDetected',
+      channelId: 'channel-sales',
+      summary: 'Knowledge platform found an ontology conflict.',
+      occurredAt: '2026-05-25T11:05:00.000Z',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+    });
+    const timestamp = `${Math.floor(Date.parse('2026-05-25T11:05:30.000Z') / 1000)}`;
+
+    const response = await handleNexaosWebhookRequest(
+      new Request('http://localhost/api/workspaces/default/commands/knowledge-platform-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'knowledge-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+      {
+        ontocoreCallbackSecret: 'knowledge-secret',
+      },
+    );
+
+    expect(response).toBeNull();
   });
 });

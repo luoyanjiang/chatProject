@@ -336,15 +336,14 @@ function verifyAgentHubSignature(rawBody: string, signatureHeader: string, secre
 // ---- OntoCore knowledge-platform callback ------------------------------------
 // Handles POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 // sent by OntoCore's MemoryIntakeService.notifySignalHub() when an ontology
-// change task is created.  This layer handles outbound Slack + Jira fan-out
-// only; the request is NOT short-circuited here — the handler returns a real
-// Response so nodeServer can skip the duplicate backendService call (backendService
-// handles its own persistence on the same path via the service.handle() fallback).
+// change task is created. This layer handles outbound Slack + Jira fan-out
+// only; non fan-out callbacks must return null so nodeServer continues to
+// backendService, which owns persistence on the same path.
 //
 // HMAC contract: x-cognitive-os-signature: v1=HMAC-SHA256(secret, "${timestamp}.${rawBody}")
 //                x-cognitive-os-timestamp: <Unix seconds>
 
-async function handleOntocoreCallback(request: Request, config: NexaosWebhookConfig): Promise<Response> {
+async function handleOntocoreCallback(request: Request, config: NexaosWebhookConfig): Promise<Response | null> {
   const rawBody = await request.text();
 
   if (config.ontocoreCallbackSecret) {
@@ -362,10 +361,14 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
     return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
   }
 
-  const eventType = payload.event as string | undefined;
+  const eventType =
+    typeof payload.event === 'string'
+      ? payload.event
+      : typeof payload.kind === 'string'
+        ? payload.kind
+        : undefined;
   if (eventType !== 'ontologyChangeTaskCreated') {
-    // Not a fan-out event — let backendService handle it
-    return jsonResponse({ received: true, skipped: true, reason: `event=${eventType ?? 'unknown'} not handled` });
+    return null;
   }
 
   const data = payload.data as

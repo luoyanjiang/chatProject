@@ -10708,6 +10708,121 @@ describe('cognitive os backend service', () => {
     expect(accepted.status).toBe(200);
   });
 
+  it('accepts signed top-level project management callback fixtures with unix-second timestamps', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:jira': job,
+      },
+      connectorRequests: {
+        'idea-roi:jira': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-signed-fixture': workspaceSnapshot,
+      },
+      now: () => '2026-05-25T12:01:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T12:01:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-signed-fixture', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      projectManagementCallbackSharedSecret: 'project-secret',
+      resourceRepository,
+      store,
+      now: () => '2026-05-25T12:01:00.000Z',
+    });
+    const callback = {
+      id: 'jira-status-pip-idea-roi-2026-05-25',
+      targetSystem: 'jira',
+      projectPackageId: projectPackage.packageId,
+      externalProjectId: 'COPS-1024',
+      status: 'needs_review',
+      summary: 'Jira issues are done and the project is ready for post-launch review.',
+      occurredAt: '2026-05-25T12:00:00.000Z',
+      externalItemStatuses: [
+        {
+          externalKey: workOrders[0].taskId,
+          externalId: 'COPS-1025',
+          status: 'done',
+        },
+        {
+          externalKey: workOrders[1].taskId,
+          externalId: 'COPS-1026',
+          status: 'in_progress',
+        },
+      ],
+      externalDocumentIds: [
+        {
+          externalKey: handoff.documents[0].externalKey,
+          externalId: 'COPS-1024#description',
+        },
+      ],
+    };
+    const body = JSON.stringify(callback);
+    const timestamp = `${Math.floor(Date.parse('2026-05-25T12:01:00.000Z') / 1000)}`;
+
+    const response = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-project-signed-fixture/commands/project-management-status-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'project-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string; targetId: string };
+      callback: { id: string; targetSystem: string };
+      receipt: { status: string };
+    }>(response);
+    const resourceConnectorJobs = await resourceRepository.list('ws-project-signed-fixture', 'connector_jobs');
+    const resourceWorkOrders = await resourceRepository.list('ws-project-signed-fixture', 'production_work_orders');
+    const resourceAuditEvents = await resourceRepository.list('ws-project-signed-fixture', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.callback).toMatchObject({
+      id: 'jira-status-pip-idea-roi-2026-05-25',
+      targetSystem: 'jira',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_callback_received',
+      actor: 'jira-webhook',
+      targetId: job.id,
+    });
+    expect(payload.receipt.status).toBe('succeeded');
+    expect(resourceConnectorJobs.find((item) => item.id === job.id)).toMatchObject({
+      status: 'succeeded',
+    });
+    expect(resourceWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
+      status: 'completed',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('project_management.status_callback_received');
+  });
+
   it('replays duplicate project management status callbacks idempotently', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

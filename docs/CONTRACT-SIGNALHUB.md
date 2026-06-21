@@ -111,9 +111,19 @@ Response for all events: `200 OK` with `{"received": true}`.
 ### 2.2 OntoCore Knowledge Callback (existing + extended)
 
 **Endpoint**: `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback`  
-**Auth**: `x-cognitive-os-signature: v1=<hex(HMAC-SHA256(KNOWLEDGE_CALLBACK_SHARED_SECRET, body))>`
+**Auth headers**:
 
-Verify signature. Deduplicate on `id`.
+- `x-cognitive-os-timestamp: <unix seconds | unix milliseconds | ISO-8601 timestamp>`
+- `x-cognitive-os-signature: v1=<hex(HMAC-SHA256(KNOWLEDGE_CALLBACK_SHARED_SECRET, "${timestamp}.${rawBody}"))>`
+
+Verify the signature against the exact raw request body and the timestamp header
+value as sent. Deduplicate on `id`.
+
+SignalHub accepts both `event` and `kind` as the callback type discriminator.
+The compatibility fan-out layer handles only `ontologyChangeTaskCreated`; all
+other valid callback kinds fall through to the backend service and are persisted
+as local knowledge interaction records, review items, source refs, and audit
+events.
 
 #### Handled event: `ontologyChangeTaskCreated` ← NEW
 
@@ -169,7 +179,7 @@ Jira issue fields:
 ```
 
 #### Other handled events
-- `ontologyConflict` — render conflict alert card in SignalHub
+- `ontologyConflictDetected` — render conflict alert card in SignalHub
 - `knowledgeGapConfirmed` — render knowledge gap card
 - `conceptCreated` / `conceptUpdated` — silent acknowledgement (no card unless importance threshold met)
 - `memoryConsolidated` — silent acknowledgement
@@ -211,7 +221,52 @@ Handled Jira events:
 
 **Endpoint**: `POST /api/webhooks/:source` — extensible for Linear, Notion, etc.
 
-### 2.4 Knowledge Integration Query (existing)
+### 2.4 Project Management Status Callback
+
+**Endpoint**: `POST /api/workspaces/:workspaceId/commands/project-management-status-callback`
+
+**Auth headers**:
+
+- `x-cognitive-os-timestamp: <unix seconds | unix milliseconds | ISO-8601 timestamp>`
+- `x-cognitive-os-signature: v1=<hex(HMAC-SHA256(PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET, "${timestamp}.${rawBody}"))>`
+
+`PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET` is the authoritative shared secret
+for DeliveryHub or external project-management status callbacks. Signature input
+is the exact timestamp header value, a literal `.`, and the exact raw request
+body. Bad signatures return `401`; valid duplicate callback ids return an
+idempotent replay response.
+
+Accepted body shapes:
+
+```json
+{
+  "id": "jira-status-pip-idea-roi-2026-05-25",
+  "targetSystem": "jira",
+  "projectPackageId": "pip-idea-roi",
+  "externalProjectId": "COPS-1024",
+  "status": "needs_review",
+  "summary": "Jira issues are done and the project is ready for post-launch review.",
+  "occurredAt": "2026-05-25T12:00:00.000Z",
+  "externalItemStatuses": [
+    { "externalKey": "work-order-idea-roi-1", "externalId": "COPS-1025", "status": "done" }
+  ],
+  "externalDocumentIds": [
+    { "externalKey": "project-requirements-idea-roi", "externalId": "COPS-1024#description" }
+  ]
+}
+```
+
+The backend also accepts the relay envelope `{ "actor": "...", "actorType":
+"service", "callback": <ProjectManagementStatusCallback> }` for internal Jira
+webhook and polling relays.
+
+Action: update the matching connector job receipt, external project/document
+ids, production work-order projection, project package projection, and audit
+event. SignalHub stores projections and receipts only; DeliveryHub or the
+external project-management system remains the project execution source of
+truth.
+
+### 2.5 Knowledge Integration Query (existing)
 
 **Endpoint**: `POST /api/workspaces/:workspaceId/knowledge-integration/query`  
 **Auth**: JWT Bearer (workspace member)
@@ -227,7 +282,7 @@ Request:
 
 Response: passthrough from OntoCore, augmented with workspace metadata.
 
-### 2.5 HITL Human Input Passback
+### 2.6 HITL Human Input Passback
 
 **Endpoint**: `POST /api/executions/:executionId/approve`  
 **Workspace-scoped alias**: `POST /api/workspaces/:workspaceId/agenthub/executions/:executionId/human-input`
@@ -370,6 +425,7 @@ See `CONTRACT-ONTOS.md §2.3`.
 | AgentHub → SignalHub (webhook) | HMAC-SHA256 verify | `SIGNALHUB_WEBHOOK_SECRET` |
 | SignalHub → OntoCore (query) | Service account headers | `COGNITIVE_OS_SERVICE_ACCOUNT_ID`, `COGNITIVE_OS_SERVICE_ACCOUNT_TOKEN` |
 | OntoCore → SignalHub (callback) | HMAC-SHA256 verify | `KNOWLEDGE_CALLBACK_SHARED_SECRET` |
+| DeliveryHub / project-management → SignalHub (status callback) | HMAC-SHA256 verify | `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET` |
 | GitHub → SignalHub (webhook) | HMAC-SHA256 verify | `GITHUB_WEBHOOK_SECRET` |
 | Jira → SignalHub (webhook) | Shared secret / IP allowlist | `JIRA_WEBHOOK_SECRET` |
 | SignalHub → Slack (fan-out) | Slack Bot Token | `SLACK_BOT_TOKEN` |
