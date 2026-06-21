@@ -47,8 +47,14 @@ describe('worker operations deployment artifacts', () => {
     const compose = readText('../ops/docker-compose.production.yml');
     const prometheus = readText('../ops/prometheus.yml');
     const envExample = readText('../.env.production.example');
+    const dockerfile = readText('../Dockerfile');
+    const dockerignore = readText('../.dockerignore');
 
+    expect(compose).toContain('x-cognitive-os-image');
+    expect(compose).toContain('build:');
+    expect(compose).toContain('dockerfile: Dockerfile');
     expect(compose).toContain('api:');
+    expect(compose).toContain('web:');
     expect(compose).toContain('db-release:');
     expect(compose).toContain('outbox-worker:');
     expect(compose).toContain('connector-worker:');
@@ -62,7 +68,15 @@ describe('worker operations deployment artifacts', () => {
     expect(prometheus).toContain('/api/workspaces/default/metrics');
     expect(prometheus).toContain('prometheus-alerts.yml');
     expect(envExample).toContain('DATABASE_URL=');
+    expect(envExample).toContain('COGNITIVE_OS_PREVIEW_PORT=');
+    expect(envExample).toContain('COGNITIVE_OS_PROXY_TARGET=');
     expect(envExample).toContain('WORKER_LOOP_MAX_FAILURES=');
     expect(envExample).toContain('JIRA_BASE_URL=');
+    expect(dockerfile).toContain('FROM deps AS build');
+    expect(dockerfile).toContain('FROM node:24-alpine AS runtime');
+    expect(dockerfile).toContain('RUN npm run build');
+    expect(dockerfile).toContain('CMD ["npm", "run", "backend"]');
+    expect(dockerignore).toContain('node_modules');
+    expect(dockerignore).toContain('dist');
   });
 });

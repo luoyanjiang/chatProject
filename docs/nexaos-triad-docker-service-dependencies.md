@@ -15,7 +15,9 @@ Core runtime entries:
 
 | Runtime | Command | Default port | Required for |
 | --- | --- | --- | --- |
+| Docker image | `docker build -t cognitive-os:latest apps/cognitive-os` | none | API, workers, release job, optional frontend preview |
 | Frontend dev server | `npm run dev` | Vite default `5173` | Local UI development |
+| Frontend preview container | `npm run preview` through Compose `web` profile | `4173` | Optional production-built UI for triad demos |
 | Backend API | `npm run backend` | `4180` | API mode, triad webhooks, Postgres mode, connector callbacks |
 | Postgres migrations/release | `npm run db:migrate`, `npm run db:release` | none | Production-like Postgres setup |
 | Demo seed | `npm run db:seed:demo` | none | Shared demo data in a new SignalHub database |
@@ -82,7 +84,27 @@ For SignalHub, the existing production compose sample is:
 apps/cognitive-os/ops/docker-compose.production.yml
 ```
 
-That sample includes SignalHub `api`, `outbox-worker`, `connector-worker`, `db-release`, `postgres`, `redis`, and `prometheus`. In triad integration, remove or disable its `postgres` and `redis` services if the shared triad compose already provides them.
+That sample builds `apps/cognitive-os/Dockerfile` into
+`${COGNITIVE_OS_IMAGE:-cognitive-os:latest}` and uses the same image for
+SignalHub `api`, `outbox-worker`, `connector-worker`, `db-release`, and the
+optional `web` profile. It also includes `postgres`, `redis`, and `prometheus`.
+In triad integration, remove or disable its `postgres` and `redis` services if
+the shared triad compose already provides them.
+
+SignalHub image build command:
+
+```bash
+docker build -t cognitive-os:latest apps/cognitive-os
+```
+
+SignalHub production compose build:
+
+```bash
+cd apps/cognitive-os
+docker compose -f ops/docker-compose.production.yml build
+docker compose -f ops/docker-compose.production.yml up -d
+docker compose -f ops/docker-compose.production.yml --profile web up -d
+```
 
 ## SignalHub Environment Variables
 
@@ -102,8 +124,9 @@ ENTERPRISE_DEFAULT_ACTOR_ID=system
 Frontend talking to backend:
 
 ```text
-VITE_COGNITIVE_OS_API_BASE_URL=http://127.0.0.1:4180
+VITE_COGNITIVE_OS_API_BASE_URL=/
 VITE_COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_PROXY_TARGET=http://api:4180
 ```
 
 Shared Redis for webhook idempotency:

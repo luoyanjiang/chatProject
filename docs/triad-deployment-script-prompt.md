@@ -38,7 +38,14 @@ docker compose 配置，用于跑通三端联调最小闭环。
 
 SignalHub 仓库事实：
 - 路径：`apps/cognitive-os`
+- Dockerfile：`apps/cognitive-os/Dockerfile`
+- 镜像：默认 `${COGNITIVE_OS_IMAGE:-cognitive-os:latest}`，可通过
+  `docker build -t cognitive-os:latest apps/cognitive-os` 构建。
+- 生产 compose：`apps/cognitive-os/ops/docker-compose.production.yml`，已支持
+  build SignalHub 镜像，并用同一镜像运行 API、db-release、outbox worker、
+  connector worker；可选 `web` profile 运行构建后的前端 preview。
 - 前端：`npm run dev`，Vite 默认端口 5173。
+- 前端 preview：`npm run preview`，默认端口 4173，Compose `web` profile 可用。
 - 后端 API：`npm run backend`，默认端口 4180。
 - 生产式资源模式：`RESOURCE_REPOSITORY_MODE=postgres`。
 - 数据库迁移：`npm run db:migrate`。
@@ -60,9 +67,13 @@ ENTERPRISE_DEFAULT_ACTOR_ID=system
 REDIS_URL=redis://redis:6379
 
 SignalHub 前端环境变量：
-VITE_COGNITIVE_OS_API_BASE_URL=http://127.0.0.1:4180
+VITE_COGNITIVE_OS_API_BASE_URL=/
 VITE_COGNITIVE_OS_WORKSPACE_ID=default
 如果使用 reverse proxy 提供同源 `/api`，也可以留空或使用部署脚本约定的同源地址。
+SignalHub preview 容器需要：
+COGNITIVE_OS_PREVIEW_HOST=0.0.0.0
+COGNITIVE_OS_PREVIEW_PORT=4173
+COGNITIVE_OS_PROXY_TARGET=http://signalhub-api:4180
 
 SignalHub -> AgentHub：
 AGENTHUB_API_URL=http://agenthub:<port>
@@ -124,15 +135,17 @@ JIRA_WEBHOOK_SECRET=
 1. `docker-compose.triad.yml` 或等价 compose 拆分方案。
 2. `.env.triad.example`，按 shared / signalhub / agenthub / ontocore /
    deliveryhub 分组，不写真实 secret。
-3. `scripts/triad-up.sh`：启动共享基础设施、建库、迁移、seed、启动服务。
-4. `scripts/triad-down.sh`：停止服务，默认保留 volume；提供显式清理选项。
-5. `scripts/triad-smoke.sh`：按 SignalHub
+3. `scripts/triad-build.sh`：构建 SignalHub/AgentHub/OntoCore/DeliveryHub
+   镜像；SignalHub 使用 `apps/cognitive-os/Dockerfile`。
+4. `scripts/triad-up.sh`：启动共享基础设施、建库、迁移、seed、启动服务。
+5. `scripts/triad-down.sh`：停止服务，默认保留 volume；提供显式清理选项。
+6. `scripts/triad-smoke.sh`：按 SignalHub
    `docs/nexaos-triad-integration-test-cases.md` 的最小顺序执行 readiness、
    trigger、reply webhook、follow-up、OntoCore callback、project callback、
    metrics/worker-health 检查。
-6. 每个 smoke 步骤失败时打印：请求 URL、HTTP 状态、响应体、owner routing
+7. 每个 smoke 步骤失败时打印：请求 URL、HTTP 状态、响应体、owner routing
    SignalHub/AgentHub/OntoCore/DeliveryHub/deploy。
-7. README 片段：如何启动、如何看日志、如何重跑迁移、如何重置数据、如何替换真实
+8. README 片段：如何启动、如何看日志、如何重跑迁移、如何重置数据、如何替换真实
    外部服务 secret。
 
 重要边界：

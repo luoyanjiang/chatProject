@@ -112,4 +112,32 @@ HOST=0.0.0.0
 
 Postgres production mode 已拆出两个可独立部署的 durable worker：`worker:outbox:postgres` 负责 workflow outbox 的 claim/lease/retry/dead-letter，`worker:connector:postgres` 负责 connector jobs 的 claim/lease、Jira/Plane/Generic adapter 执行、receipt 回写、失败重试、dead-letter 与审计事件。二者都使用 `DATABASE_URL`、`TENANT_ID`、`WORKSPACE_ID` 和各自的 `*_WORKER_ID`/`*_WORKER_LIMIT`/`*_LEASE_SECONDS` 环境变量。
 
+## Docker Image
+
+SignalHub ships a local Docker image definition at `Dockerfile`. The same image
+is used by the API, release job, workers, smoke jobs, and optional frontend
+preview container.
+
+```bash
+cd apps/cognitive-os
+docker build -t cognitive-os:latest .
+docker run --rm -p 4180:4180 --env-file .env.production cognitive-os:latest
+```
+
+Production compose can build the image directly:
+
+```bash
+cd apps/cognitive-os
+docker compose -f ops/docker-compose.production.yml build
+docker compose -f ops/docker-compose.production.yml up -d
+```
+
+To also serve the built frontend with Vite preview, enable the optional `web`
+profile. The preview service serves `dist` and proxies `/api` to the API
+service.
+
+```bash
+docker compose -f ops/docker-compose.production.yml --profile web up -d
+```
+
 更多细节见 `../../docs/cognitive-os-backend-service.md`。
