@@ -11998,6 +11998,87 @@
   font-weight: 680;
 }
 
+.slack-canvas-source-summary {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #dde4ec;
+  border-radius: 8px;
+  background: #fbfcfd;
+}
+
+.slack-canvas-source-summary summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 820;
+  cursor: pointer;
+  list-style: none;
+}
+
+.slack-canvas-source-summary summary::-webkit-details-marker {
+  display: none;
+}
+
+.slack-canvas-source-summary summary span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #334155;
+}
+
+.slack-canvas-source-summary summary small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.slack-canvas-source-summary-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-canvas-source-summary-card {
+  display: grid;
+  gap: 2px;
+  max-width: min(100%, 220px);
+  padding: 7px 9px;
+  border: 1px solid #dce3ea;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.slack-canvas-source-summary-card strong,
+.slack-canvas-source-summary-card span,
+.slack-canvas-source-summary-card small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slack-canvas-source-summary-card strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.slack-canvas-source-summary-card span {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.slack-canvas-source-summary-card small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 680;
+}
+
 .slack-canvas-block-list {
   display: grid;
   gap: 1px;

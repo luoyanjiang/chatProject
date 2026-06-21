@@ -424,4 +424,59 @@ describe('App Slack canvas and list integration', () => {
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     expect(await within(canvasRegion).findByRole('group', { name: '文档块：预算委员会证据引用' })).toBeTruthy();
   }, 10000);
+
+  it('shows a compact document source summary without exposing raw source refs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:30:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
+          if (block.canvasId !== targetCanvas.id) {
+            return block;
+          }
+
+          if (block.title === '验证假设') {
+            return {
+              ...block,
+              sourceRefs: ['message:message-sales-source-summary', 'agenthub:execution:exec-sales-source-summary'],
+            };
+          }
+
+          return {
+            ...block,
+            sourceRefs: ['canvas:canvas-sales-competitive'],
+          };
+        }),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+    expect(within(sources).getByText('引用来源 3')).toBeTruthy();
+    await userEvent.click(within(sources).getByText('引用来源 3'));
+
+    expect(within(sources).getByText('消息')).toBeTruthy();
+    expect(within(sources).getByText('Agent')).toBeTruthy();
+    expect(within(sources).getByText('文档')).toBeTruthy();
+    expect(within(sources).getAllByText(/验证假设/).length).toBeGreaterThan(0);
+    expect(within(sources).queryByText('message:message-sales-source-summary')).toBeNull();
+    expect(within(sources).queryByText('agenthub:execution:exec-sales-source-summary')).toBeNull();
+  }, 10000);
 });

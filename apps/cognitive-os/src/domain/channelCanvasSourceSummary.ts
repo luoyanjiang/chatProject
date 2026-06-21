@@ -1,0 +1,120 @@
+import type { ChannelCanvasBlock } from './types';
+
+export interface ChannelCanvasSourceSummaryGroup {
+  blockTitles: string[];
+  count: number;
+  kind: 'message' | 'document' | 'list' | 'agent' | 'channel' | 'knowledge' | 'external' | 'other';
+  label: string;
+}
+
+export interface ChannelCanvasSourceSummary {
+  groups: ChannelCanvasSourceSummaryGroup[];
+  totalRefs: number;
+}
+
+const sourceGroupOrder: ChannelCanvasSourceSummaryGroup['kind'][] = [
+  'message',
+  'document',
+  'list',
+  'agent',
+  'channel',
+  'knowledge',
+  'external',
+  'other',
+];
+
+const sourceGroupLabelByKind: Record<ChannelCanvasSourceSummaryGroup['kind'], string> = {
+  agent: 'Agent',
+  channel: '频道',
+  document: '文档',
+  external: '外部',
+  knowledge: '知识',
+  list: 'List',
+  message: '消息',
+  other: '其他',
+};
+
+const normalizeBlockTitle = (value: string) => {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : '未命名块';
+};
+
+const getSourceGroupKind = (sourceRef: string): ChannelCanvasSourceSummaryGroup['kind'] => {
+  if (sourceRef.startsWith('message:') || sourceRef.startsWith('channel-message:')) {
+    return 'message';
+  }
+  if (sourceRef.startsWith('canvas:') || sourceRef.startsWith('canvas-block:')) {
+    return 'document';
+  }
+  if (sourceRef.startsWith('list:') || sourceRef.startsWith('list-item:')) {
+    return 'list';
+  }
+  if (sourceRef.startsWith('agenthub:') || sourceRef.startsWith('agent-run:') || sourceRef.startsWith('agent:')) {
+    return 'agent';
+  }
+  if (sourceRef.startsWith('channel:')) {
+    return 'channel';
+  }
+  if (sourceRef.startsWith('knowledge:') || sourceRef.startsWith('ontology:') || sourceRef.startsWith('ontocore:')) {
+    return 'knowledge';
+  }
+  if (
+    sourceRef.startsWith('external-scan-digest:') ||
+    sourceRef.startsWith('external:') ||
+    sourceRef.startsWith('file:') ||
+    sourceRef.startsWith('url:')
+  ) {
+    return 'external';
+  }
+  return 'other';
+};
+
+export function buildChannelCanvasSourceSummary({
+  blocks,
+  blockTitleLimit = 3,
+}: {
+  blocks: ChannelCanvasBlock[];
+  blockTitleLimit?: number;
+}): ChannelCanvasSourceSummary {
+  const seenRefs = new Set<string>();
+  const groupsByKind = new Map<
+    ChannelCanvasSourceSummaryGroup['kind'],
+    { blockTitles: Set<string>; count: number }
+  >();
+
+  for (const block of blocks) {
+    const blockTitle = normalizeBlockTitle(block.title);
+    for (const sourceRef of block.sourceRefs) {
+      const normalizedRef = sourceRef.trim();
+      if (!normalizedRef || seenRefs.has(normalizedRef)) {
+        continue;
+      }
+
+      seenRefs.add(normalizedRef);
+      const kind = getSourceGroupKind(normalizedRef);
+      const group = groupsByKind.get(kind) ?? { blockTitles: new Set<string>(), count: 0 };
+      group.count += 1;
+      group.blockTitles.add(blockTitle);
+      groupsByKind.set(kind, group);
+    }
+  }
+
+  return {
+    groups: sourceGroupOrder.flatMap((kind) => {
+      const group = groupsByKind.get(kind);
+      if (!group) {
+        return [];
+      }
+
+      return [
+        {
+          blockTitles: Array.from(group.blockTitles).slice(0, blockTitleLimit),
+          count: group.count,
+          kind,
+          label: sourceGroupLabelByKind[kind],
+        },
+      ];
+    }),
+    totalRefs: seenRefs.size,
+  };
+}

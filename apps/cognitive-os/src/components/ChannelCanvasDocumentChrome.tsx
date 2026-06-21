@@ -1,6 +1,7 @@
 import type { ClipboardEvent, ReactNode } from 'react';
 import { Link2, Plus } from 'lucide-react';
 import type { ChannelCanvasBacklink } from '../domain/channelCanvasBacklinks';
+import type { ChannelCanvasSourceSummary } from '../domain/channelCanvasSourceSummary';
 import type { ChannelCanvas } from '../domain/types';
 import { Badge } from './commonUi';
 import { normalizeChannelDocumentTitle } from './channelWorkArtifactModel';
@@ -75,6 +76,7 @@ export function ChannelCanvasDocumentArticle({
   children,
   lastEditorLabel,
   pathSegments,
+  sourceSummary,
   title,
   onChangeTitle,
   onOpenBacklink,
@@ -87,6 +89,7 @@ export function ChannelCanvasDocumentArticle({
   children: ReactNode;
   lastEditorLabel: string;
   pathSegments: string[];
+  sourceSummary?: ChannelCanvasSourceSummary;
   title: string;
   onChangeTitle: (title: string) => void;
   onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
@@ -128,6 +131,27 @@ export function ChannelCanvasDocumentArticle({
             ))}
           </div>
         </section>
+      ) : null}
+
+      {sourceSummary && sourceSummary.totalRefs > 0 ? (
+        <details className="slack-canvas-source-summary" aria-label={`${title} 引用来源`}>
+          <summary>
+            <span>
+              <Link2 size={13} aria-hidden="true" />
+              引用来源 {sourceSummary.totalRefs}
+            </span>
+            <small>按上下文折叠</small>
+          </summary>
+          <div className="slack-canvas-source-summary-grid">
+            {sourceSummary.groups.map((group) => (
+              <div className="slack-canvas-source-summary-card" key={group.kind}>
+                <strong>{group.label}</strong>
+                <span>{group.count} 个来源</span>
+                <small>引用块：{group.blockTitles.join('、')}</small>
+              </div>
+            ))}
+          </div>
+        </details>
       ) : null}
 
       {children}
