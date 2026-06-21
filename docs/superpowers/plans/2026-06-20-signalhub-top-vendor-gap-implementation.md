@@ -598,6 +598,68 @@ Slice 1 adds compact in-card Huddle note tabs: `跟进` remains the default for 
 
 Verified with `npm test -- --run src/components/SignalHubHuddleNotesView.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx src/App.slackHuddlesWorkspaceIntegration.test.tsx src/App.slackHeaderHuddleIntegration.test.tsx src/App.slackWorkflowHuddleIntegration.test.tsx -t "Huddle|huddle|会议记录"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 
+## Task 10: Huddle Follow-Up Draft Preview
+
+**Goal:** Huddle notes should produce a compact follow-up draft that can be reviewed before a human posts it back to the channel. This keeps SignalHub aligned with Slack/Teams meeting recap workflows while avoiding automatic message sends or ownership of meeting transport.
+
+**Interaction spec:**
+- Add a semantic `生成跟进草稿` CTA on each Huddle note card.
+- Draft content is SignalHub-local and derived from the note summary, first decision, first action recommendation or todo, and folded source refs.
+- Render the draft as a compact preview/receipt inside the card, not a modal and not a new full-page editor.
+- Do not persist or send the draft in this slice; future slices can route it through channel composer or approval.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelHuddleNotes.ts`
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx`
+- Test: `apps/cognitive-os/src/domain/channelHuddleNotes.test.ts`
+- Test: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.test.tsx`
+
+- [x] **Step 1: Write failing domain and component tests**
+
+Cover deterministic draft construction and the in-card preview:
+
+```tsx
+await userEvent.click(screen.getByRole('button', { name: '生成跟进草稿' }));
+expect(screen.getByText('跟进草稿')).toBeTruthy();
+expect(screen.getByText(/下一步/)).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelHuddleNotes.test.ts src/components/SignalHubHuddleNotesView.test.tsx
+```
+
+- [x] **Step 3: Implement draft builder and compact preview**
+
+Add a pure builder in the Huddle domain module and keep component state local to generated previews. Show source count rather than expanding refs by default.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelHuddleNotes.test.ts src/components/SignalHubHuddleNotesView.test.tsx
+npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelHuddleNotes.ts apps/cognitive-os/src/domain/channelHuddleNotes.test.ts apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx apps/cognitive-os/src/components/SignalHubHuddleNotesView.test.tsx apps/cognitive-os/src/App.css
+git commit -m "Add huddle follow-up draft preview"
+```
+
+Slice 1 adds a SignalHub-local Huddle follow-up draft builder and in-card preview. The preview is derived from summary, decision, next step, and folded source refs; it is not sent or persisted in this slice.
+
+Verified with `npm test -- --run src/domain/channelHuddleNotes.test.ts src/components/SignalHubHuddleNotesView.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -622,5 +684,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - B6 slice 1 implementation exists: channel Agent output feedback/recommendation/improvement actions now write SignalHub-local projection records and show compact in-card receipts without changing AgentHub runtime truth.
 - B6 implementation exists through channel, document, and List AgentHub feedback/recommendation projections plus reply-action coverage for citations, write-to-document action, and local feedback records.
 - B7 governance/export hardening exists: work artifact governance metadata flows into operator triage, and Settings audit export can filter by severity, export eligibility, and legal hold recommendation.
-- B8 Huddle sedimentation slice 1 exists: Huddle note cards keep summaries visible, default to a follow-up tab, and fold decisions/source refs behind compact tabs.
+- B8 Huddle sedimentation exists through compact note tabs and SignalHub-local follow-up draft previews; notes keep summaries visible, default to follow-up work, fold decisions/source refs, and can generate reviewable drafts without sending messages.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.
