@@ -33,6 +33,11 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 
 The reference production topology is in `ops/docker-compose.production.yml`.
 
+The compose file builds the local SignalHub image from `apps/cognitive-os/Dockerfile`
+and tags it as `${COGNITIVE_OS_IMAGE:-cognitive-os:latest}`. The same image runs
+the API, database release job, workflow outbox worker, connector worker, and the
+optional frontend preview service.
+
 It runs:
 
 - `db-release`: one-shot `npm run db:release`, protected by a Postgres advisory lock and completed before services start.
@@ -42,11 +47,14 @@ It runs:
 - `postgres`: durable resource rows and typed worker fact tables.
 - `redis`: queue/cache placeholder for the durable queue layer.
 - `prometheus`: scrapes `/api/workspaces/default/metrics` and loads `ops/prometheus-alerts.yml`.
+- Optional `web` profile: `npm run preview`, serving the built frontend on
+  `COGNITIVE_OS_PREVIEW_PORT` and proxying `/api` to the API service.
 
 Typical bootstrap:
 
 ```bash
 cp .env.production.example .env.production
+docker compose -f ops/docker-compose.production.yml build
 npm run db:release
 npm run db:seed:demo
 docker compose -f ops/docker-compose.production.yml up -d
