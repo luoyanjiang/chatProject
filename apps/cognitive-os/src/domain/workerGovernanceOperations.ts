@@ -81,6 +81,16 @@ const governanceDiscoveryArtifactType = (
 ): WorkerOperationsWorkArtifactGovernanceFinding['artifactType'] =>
   value === 'canvas_block' || value === 'list_item' ? value : 'unknown';
 
+const governanceDiscoveryRetentionCategory = (
+  value: string | undefined,
+): WorkerOperationsWorkArtifactGovernanceFinding['retentionCategory'] =>
+  value === 'evidence' || value === 'regulated' ? value : 'standard';
+
+const governanceDiscoveryExportEligibility = (
+  value: string | undefined,
+): WorkerOperationsWorkArtifactGovernanceFinding['exportEligibility'] =>
+  value === 'blocked' || value === 'review_required' ? value : 'eligible';
+
 const governanceDiscoveryAuditEvents = (auditEvents: AuditEvent[]) =>
   auditEvents
     .filter((event) => event.action === governanceDiscoveryAction)
@@ -98,9 +108,12 @@ const buildWorkArtifactGovernanceFinding = (
     channelId: event.channelId,
     createdAt: event.createdAt,
     evidencePreview: metadataText(event.metadata, 'evidencePreview'),
+    exportEligibility: governanceDiscoveryExportEligibility(metadataText(event.metadata, 'exportEligibility')),
     hook: governanceDiscoveryHook(metadataText(event.metadata, 'hook')),
+    legalHoldRecommended: metadataBoolean(event.metadata, 'legalHoldRecommended'),
     policyId: metadataText(event.metadata, 'policyId') ?? 'unknown',
     recommendedAction: governanceDiscoveryRecommendedAction(metadataText(event.metadata, 'recommendedAction')),
+    retentionCategory: governanceDiscoveryRetentionCategory(metadataText(event.metadata, 'retentionCategory')),
     severity,
     sourceRefs: event.sourceRefs,
     summary: event.summary,
@@ -124,6 +137,23 @@ export const buildWorkArtifactGovernanceSummary = (
       restricted: findings.filter((finding) => finding.severity === 'restricted').length,
       review: findings.filter((finding) => finding.severity === 'review').length,
     },
+    byExportEligibility: {
+      blocked: findings.filter((finding) => finding.exportEligibility === 'blocked').length,
+      eligible: findings.filter((finding) => finding.exportEligibility === 'eligible').length,
+      review_required: findings.filter((finding) => finding.exportEligibility === 'review_required').length,
+    },
+    byRecommendedAction: {
+      preserve_evidence: findings.filter((finding) => finding.recommendedAction === 'preserve_evidence').length,
+      restrict_export: findings.filter((finding) => finding.recommendedAction === 'restrict_export').length,
+      review_before_share: findings.filter((finding) => finding.recommendedAction === 'review_before_share').length,
+      unknown: findings.filter((finding) => finding.recommendedAction === 'unknown').length,
+    },
+    byRetentionCategory: {
+      evidence: findings.filter((finding) => finding.retentionCategory === 'evidence').length,
+      regulated: findings.filter((finding) => finding.retentionCategory === 'regulated').length,
+      standard: findings.filter((finding) => finding.retentionCategory === 'standard').length,
+    },
+    legalHoldRecommendedCount: findings.filter((finding) => finding.legalHoldRecommended).length,
     operatorAttentionCount: findings.filter(
       (finding) => finding.severity === 'restricted' || finding.severity === 'review',
     ).length,

@@ -129,16 +129,109 @@ describe('channel work artifact governance discovery', () => {
       'canvas-block:block-external',
     ]);
     expect(summarizeChannelWorkArtifactGovernanceFindings(result.findings)).toEqual({
+      byExportEligibility: {
+        blocked: 0,
+        eligible: 1,
+        review_required: 0,
+      },
       byHook: {
         discovery: 1,
         dlp: 0,
+      },
+      byRecommendedAction: {
+        preserve_evidence: 1,
+        restrict_export: 0,
+        review_before_share: 0,
+      },
+      byRetentionCategory: {
+        evidence: 1,
+        regulated: 0,
+        standard: 0,
       },
       bySeverity: {
         info: 1,
         restricted: 0,
         review: 0,
       },
+      legalHoldRecommendedCount: 1,
       total: 1,
+    });
+  });
+
+  it('classifies retention legal hold and export eligibility for operator triage', () => {
+    const result = buildChannelWorkArtifactGovernanceDiscovery({
+      actorId: 'governance-bot',
+      canvasBlocks: [
+        canvasBlock({
+          body: '临时凭证 secret://crm/customer-budget-token 不得外发。',
+          id: 'block-secret',
+          title: '预算系统凭证',
+        }),
+      ],
+      listItems: [
+        listItem({
+          fieldValues: {
+            contact: '客户手机号 13800138000',
+          },
+          id: 'item-phone',
+          title: '客户联系人',
+        }),
+        listItem({
+          fieldValues: {
+            source: '外部证据 https://example.com/case',
+          },
+          id: 'item-external-evidence',
+          title: '外部证据',
+        }),
+      ],
+      now: '2026-06-15T10:30:00.000Z',
+    });
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        artifactId: 'block-secret',
+        exportEligibility: 'blocked',
+        legalHoldRecommended: true,
+        recommendedAction: 'restrict_export',
+        retentionCategory: 'regulated',
+      }),
+      expect.objectContaining({
+        artifactId: 'item-phone',
+        exportEligibility: 'review_required',
+        legalHoldRecommended: false,
+        recommendedAction: 'review_before_share',
+        retentionCategory: 'regulated',
+      }),
+      expect.objectContaining({
+        artifactId: 'item-external-evidence',
+        exportEligibility: 'eligible',
+        legalHoldRecommended: true,
+        recommendedAction: 'preserve_evidence',
+        retentionCategory: 'evidence',
+      }),
+    ]);
+    expect(result.auditEvents[0].metadata).toMatchObject({
+      exportEligibility: 'blocked',
+      legalHoldRecommended: true,
+      retentionCategory: 'regulated',
+    });
+    expect(summarizeChannelWorkArtifactGovernanceFindings(result.findings)).toMatchObject({
+      byExportEligibility: {
+        blocked: 1,
+        eligible: 1,
+        review_required: 1,
+      },
+      byRecommendedAction: {
+        preserve_evidence: 1,
+        restrict_export: 1,
+        review_before_share: 1,
+      },
+      byRetentionCategory: {
+        evidence: 1,
+        regulated: 2,
+        standard: 0,
+      },
+      legalHoldRecommendedCount: 2,
     });
   });
 });

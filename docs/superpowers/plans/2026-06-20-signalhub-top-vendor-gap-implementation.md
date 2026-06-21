@@ -491,11 +491,11 @@ Verified with `npm test -- --run src/App.channelSuite.test.tsx -t "AgentHub|agen
 - Modify: `apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx`
 - Test: `apps/cognitive-os/src/domain/channelWorkArtifactGovernance.test.ts`
 
-- [ ] **Step 1: Write failing governance tests**
+- [x] **Step 1: Write failing governance tests**
 
 Cover retention category, legal hold flag, DLP/discovery severity, export eligibility, and recommended action.
 
-- [ ] **Step 2: Verify RED**
+- [x] **Step 2: Verify RED**
 
 Run:
 
@@ -503,15 +503,15 @@ Run:
 npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts
 ```
 
-- [ ] **Step 3: Add governance metadata**
+- [x] **Step 3: Add governance metadata**
 
 Keep metadata as SignalHub-local operator projection. Do not claim canonical legal hold or enterprise DLP ownership unless an external system returns a receipt.
 
-- [ ] **Step 4: Render operator triage**
+- [x] **Step 4: Render operator triage**
 
 Use compact tables, filters, and drawers. Show counts by severity and action; keep raw metadata folded.
 
-- [ ] **Step 5: Verify and commit**
+- [x] **Step 5: Verify and commit**
 
 Run:
 
@@ -527,6 +527,10 @@ Commit:
 git add apps/cognitive-os/src/domain/channelWorkArtifactGovernance.ts apps/cognitive-os/src/domain/workerGovernanceOperations.ts apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/domain/channelWorkArtifactGovernance.test.ts
 git commit -m "feat: harden governance export triage"
 ```
+
+Slice 1 adds SignalHub-local governance metadata for `retentionCategory`, `legalHoldRecommended`, and `exportEligibility`; propagates it into worker operations summaries; and renders compact operator triage in `GovernanceAuditTracePanel` without repeating raw metadata JSON in the generic audit list.
+
+Verified with `npm test -- --run src/domain/channelWorkArtifactGovernance.test.ts src/domain/workerOperations.test.ts src/components/GovernanceAuditTracePanel.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
 
 ## Verification Rules
 

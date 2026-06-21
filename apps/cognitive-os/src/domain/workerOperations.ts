@@ -401,9 +401,12 @@ export interface WorkerOperationsWorkArtifactGovernanceFinding {
   channelId?: string;
   createdAt: string;
   evidencePreview?: string;
+  exportEligibility: 'blocked' | 'eligible' | 'review_required';
   hook: 'discovery' | 'dlp';
+  legalHoldRecommended: boolean;
   policyId: string;
   recommendedAction: 'preserve_evidence' | 'restrict_export' | 'review_before_share' | 'unknown';
+  retentionCategory: 'evidence' | 'regulated' | 'standard';
   severity: 'info' | 'restricted' | 'review';
   sourceRefs?: string[];
   summary: string;
@@ -412,8 +415,12 @@ export interface WorkerOperationsWorkArtifactGovernanceFinding {
 }
 
 export interface WorkerOperationsWorkArtifactGovernanceSummary {
+  byExportEligibility: Record<'blocked' | 'eligible' | 'review_required', number>;
   byHook: Record<'discovery' | 'dlp', number>;
+  byRecommendedAction: Record<'preserve_evidence' | 'restrict_export' | 'review_before_share' | 'unknown', number>;
+  byRetentionCategory: Record<'evidence' | 'regulated' | 'standard', number>;
   bySeverity: Record<'info' | 'restricted' | 'review', number>;
+  legalHoldRecommendedCount: number;
   operatorAttentionCount: number;
   recentFindings: WorkerOperationsWorkArtifactGovernanceFinding[];
   total: number;
