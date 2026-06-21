@@ -5582,6 +5582,27 @@
   font-size: 12px;
 }
 
+.slack-workflow-agent-card-action {
+  width: fit-content;
+  margin-top: 2px;
+}
+
+.slack-workflow-version-details {
+  display: grid;
+  gap: 3px;
+  padding: 7px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.slack-workflow-version-details p {
+  margin: 0;
+  color: var(--text-muted) !important;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .slack-workflow-activity-row-side {
   display: grid;
   align-content: start;

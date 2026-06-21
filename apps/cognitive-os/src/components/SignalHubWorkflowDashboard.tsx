@@ -111,6 +111,21 @@ const dashboardApprovalRoleLabels: Record<NonNullable<ChannelWorkflowDraft['appr
     self: '作者本人',
     super_admin: '超级管理员',
   };
+const workflowVersionFieldLabels: Record<string, string> = {
+  approval: '发布审批',
+  executionPermissions: '执行权限',
+  schedule: '时间表',
+  scope: '治理范围',
+  sourceRefs: '来源引用',
+  stepDetails: '步骤配置',
+  steps: '步骤列表',
+  template: '模板来源',
+  testRunSummary: '测试运行',
+  trigger: '触发器',
+};
+
+const getWorkflowVersionFieldLabel = (field: string) => workflowVersionFieldLabels[field] ?? field;
+const formatWorkflowVersionDelta = (value: number) => (value > 0 ? `+${value}` : String(value));
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -230,6 +245,7 @@ export function SignalHubWorkflowDashboard({
   const [disablingDraftId, setDisablingDraftId] = useState<string | null>(null);
   const [selectedDashboardItem, setSelectedDashboardItem] = useState<WorkflowDashboardSelection | null>(null);
   const [selectedFailedRun, setSelectedFailedRun] = useState<ChannelWorkflowRun | null>(null);
+  const [expandedVersionDraftId, setExpandedVersionDraftId] = useState<string | null>(null);
   const workflowRemediationChecklist = selectedFailedRun
     ? [
         {
@@ -400,6 +416,10 @@ export function SignalHubWorkflowDashboard({
     onOpenBuilder?.(draft, 'duplicate');
   };
 
+  const toggleWorkflowVersionDetails = (draftId: string) => {
+    setExpandedVersionDraftId((current) => (current === draftId ? null : draftId));
+  };
+
   const resetWorkflowDashboardFilters = () => {
     setOwnerFilter('all');
     setTriggerFilter('all');
@@ -450,6 +470,7 @@ export function SignalHubWorkflowDashboard({
       const approvalStatusLabel = getWorkflowApprovalStatusLabel(draft);
       const approvalRoleLabel = getWorkflowApprovalRoleLabel(draft);
       const approvalOwnerLabel = getWorkflowApprovalOwnerLabel(draft, channelMembers);
+      const isVersionDetailsOpen = expandedVersionDraftId === draft.id;
 
       return (
         <aside className="slack-workflow-operator-panel" aria-label="Workflow 运营详情">
@@ -535,6 +556,25 @@ export function SignalHubWorkflowDashboard({
                       ? `上版 ${draft.versionSummary.previousUpdatedAt}`
                       : '首次保存'}
                   </small>
+                  <button
+                    className="ghost-action compact-action slack-workflow-agent-card-action"
+                    onClick={() => toggleWorkflowVersionDetails(draft.id)}
+                    type="button"
+                  >
+                    {isVersionDetailsOpen ? '收起版本变化' : '查看版本变化'}
+                  </button>
+                  {isVersionDetailsOpen ? (
+                    <div className="slack-workflow-version-details" role="region" aria-label={`${draft.title} 版本变化`}>
+                      <p>
+                        变更字段：
+                        {draft.versionSummary.changedFields.map(getWorkflowVersionFieldLabel).join('、') || '无字段变化'}
+                      </p>
+                      <p>步骤变化：{formatWorkflowVersionDelta(draft.versionSummary.stepDelta)}</p>
+                      <p>来源变化：{formatWorkflowVersionDelta(draft.versionSummary.sourceRefDelta)}</p>
+                      <p>触发器：{draft.versionSummary.triggerChanged ? '已变更' : '未变更'}</p>
+                      <p>上一版本：{draft.versionSummary.previousUpdatedAt ?? '首次保存'}</p>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               <div className="slack-workflow-agent-card">

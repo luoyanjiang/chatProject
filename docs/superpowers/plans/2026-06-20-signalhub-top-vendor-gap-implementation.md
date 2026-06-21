@@ -925,6 +925,64 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Add workflow dashboard filter summary"
 ```
 
+## Task 15: Workflow Version Details Disclosure
+
+**Goal:** Continue B5 Workflow Builder maturity by turning the existing version summary into a low-noise review affordance. The Dashboard should keep version history compact by default, but let managers inspect changed fields, step/source deltas, trigger change, and previous save time before editing or duplicating a workflow. This remains a SignalHub-local review surface; rollback and canonical workflow history are not added in this slice.
+
+**Interaction spec:**
+- The Workflow Dashboard operator panel continues to show only `版本摘要` by default.
+- If `versionSummary` exists, the version card includes a compact `查看版本变化` toggle.
+- Opening it reveals a small details region for the selected workflow with changed field labels, step delta, source-ref delta, trigger change state, and previous version timestamp.
+- Closing it collapses details without changing workflow selection, runtime state, or draft data.
+- Raw internal field names are translated into user-facing labels where known.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing component test**
+
+Component:
+
+```tsx
+expect(within(details).queryByRole('region', { name: '每日销售摘要 版本变化' })).toBeNull();
+await userEvent.click(within(details).getByRole('button', { name: '查看版本变化' }));
+expect(within(details).getByRole('region', { name: '每日销售摘要 版本变化' })).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+```
+
+- [x] **Step 3: Implement disclosure and readable field labels**
+
+Add local disclosure state to `SignalHubWorkflowDashboard`, translate known `versionSummary.changedFields`, and render compact details inside the version card only after the user opens it.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx apps/cognitive-os/src/App.css
+git commit -m "Add workflow version detail disclosure"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -953,4 +1011,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - B9 document context parity is starting with compact backlinks from document block `sourceRefs`, so SignalHub documents can show where they are referenced without becoming official knowledge.
 - Slice 4 implements compact document backlinks with source-document/block preview and click-to-focus navigation. Verified with `npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 5 implements compact Workflow Dashboard filter summaries and reset behavior for saved workflow filters. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 6 implements a compact Workflow version-details disclosure so managers can inspect changed fields, step/source deltas, trigger change state, and previous save time without expanding the Dashboard by default. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.
