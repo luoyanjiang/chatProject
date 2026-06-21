@@ -865,6 +865,66 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Add compact document backlinks"
 ```
 
+## Task 14: Workflow Dashboard Filter Summary
+
+**Goal:** Continue B5 Workflow Builder maturity by making saved workflow filters behave like Slack activity filters: visible when active, compact, resettable, and low-noise. This only changes SignalHub dashboard presentation; workflow runtime, triggers, managers, and execution contracts stay unchanged.
+
+**Interaction spec:**
+- When any saved-workflow dashboard filter is active (`负责人`, `触发器`, `状态`, `可见范围`), show a compact `筛选中` summary above the saved workflow list.
+- The summary lists only active filters using human labels and shows matched count versus total saved workflows.
+- The summary includes `清空工作流筛选`, which resets all four filters, clears stale selection if needed, and returns the list to all saved workflows.
+- If active filters produce zero saved workflows, the empty state points to the same visible clear action so the user does not need to hunt through four selects.
+- No runtime data, workflow run status, or external receipt semantics change.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing component test**
+
+Component:
+
+```tsx
+expect(screen.queryByRole('status', { name: '工作流筛选摘要' })).toBeNull();
+await userEvent.selectOptions(within(dashboard).getByLabelText('负责人'), 'member-sales-owner');
+expect(await screen.findByRole('status', { name: '工作流筛选摘要' })).toHaveTextContent('筛选中');
+await userEvent.click(screen.getByRole('button', { name: '清空工作流筛选' }));
+expect(screen.queryByRole('status', { name: '工作流筛选摘要' })).toBeNull();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+```
+
+- [x] **Step 3: Implement compact summary and reset action**
+
+Add derived labels for active owner/trigger/status/visibility filters, a reset helper, and one compact status row reused by the zero-result state.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/components/SignalHubWorkflowDashboard.test.tsx apps/cognitive-os/src/components/SignalHubWorkflowDashboard.tsx apps/cognitive-os/src/App.css
+git commit -m "Add workflow dashboard filter summary"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -892,4 +952,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - B8 Huddle sedimentation exists through compact note tabs, SignalHub-local follow-up draft previews, and transient insertion into the channel composer; notes keep summaries visible, default to follow-up work, fold decisions/source refs, and can generate editable drafts without auto-sending messages.
 - B9 document context parity is starting with compact backlinks from document block `sourceRefs`, so SignalHub documents can show where they are referenced without becoming official knowledge.
 - Slice 4 implements compact document backlinks with source-document/block preview and click-to-focus navigation. Verified with `npm test -- --run src/domain/channelCanvasBacklinks.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 5 implements compact Workflow Dashboard filter summaries and reset behavior for saved workflow filters. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

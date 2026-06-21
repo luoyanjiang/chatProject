@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ChannelMember, ChannelWorkflowDraft } from '../domain/types';
 import { SignalHubWorkflowDashboard } from './SignalHubWorkflowDashboard';
@@ -93,5 +94,98 @@ describe('SignalHubWorkflowDashboard', () => {
     expect(within(details).getByText('步骤 +1 · 来源 +1 · 配置已更新')).toBeTruthy();
     expect(within(details).getAllByText('Managers').length).toBeGreaterThan(0);
     expect(within(details).getAllByText('销售负责人').length).toBeGreaterThan(0);
+  });
+
+  it('shows a compact saved-workflow filter summary and reset action', async () => {
+    const members: ChannelMember[] = [
+      {
+        channelId: 'channel-sales',
+        id: 'member-sales-owner',
+        isAdmin: true,
+        kind: 'human',
+        name: '销售负责人',
+        presence: 'online',
+        role: '频道管理员',
+      },
+      {
+        channelId: 'channel-sales',
+        id: 'member-cs',
+        kind: 'human',
+        name: '客户成功',
+        presence: 'away',
+        role: '频道成员',
+      },
+    ];
+    const createDraft = (patch: Partial<ChannelWorkflowDraft>): ChannelWorkflowDraft => ({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-22T09:00:00.000Z',
+      id: 'workflow-draft-summary',
+      scope: {
+        approvalRequired: false,
+        channelIds: ['channel-sales'],
+        kind: 'channel',
+        label: '频道内工作流',
+        readChannelIds: [],
+        requiredApproverRole: 'channel_admin',
+        visibility: 'channel',
+      },
+      sourceRefs: ['channel:channel-sales'],
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+      updatedAt: '2026-06-22T09:10:00.000Z',
+      ...patch,
+    });
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={members}
+        currentActorId="member-sales-owner"
+        workflowDrafts={[
+          createDraft({ id: 'workflow-draft-daily' }),
+          createDraft({
+            actorId: 'member-cs',
+            id: 'workflow-draft-webhook',
+            scope: {
+              approvalRequired: false,
+              channelIds: ['channel-sales'],
+              kind: 'personal',
+              label: '个人私有工作流',
+              readChannelIds: [],
+              requiredApproverRole: 'self',
+              visibility: 'private',
+            },
+            status: 'draft',
+            title: 'Webhook 客户线索',
+            trigger: 'Webhook 传入',
+          }),
+        ]}
+      />,
+    );
+
+    const dashboard = screen.getByRole('region', { name: '工作流程仪表盘' });
+    const savedWorkflows = within(dashboard).getByRole('region', { name: '已保存工作流' });
+    expect(screen.queryByRole('status', { name: '工作流筛选摘要' })).toBeNull();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('负责人'), 'member-sales-owner');
+    await userEvent.selectOptions(within(dashboard).getByLabelText('触发器'), '按时间表');
+    await userEvent.selectOptions(within(dashboard).getByLabelText('状态'), 'published');
+    await userEvent.selectOptions(within(dashboard).getByLabelText('可见范围'), 'channel');
+
+    const summary = await screen.findByRole('status', { name: '工作流筛选摘要' });
+    expect(summary.textContent).toContain('筛选中：销售负责人 · 按时间表 · 已发布 · 频道内，1/2 个');
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).queryByText('Webhook 客户线索')).toBeNull();
+
+    await userEvent.selectOptions(within(dashboard).getByLabelText('可见范围'), 'private');
+    expect(within(savedWorkflows).getByText('暂无匹配的工作流')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('清空筛选后可查看全部保存的工作流。')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '清空工作流筛选' }));
+    expect(screen.queryByRole('status', { name: '工作流筛选摘要' })).toBeNull();
+    expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
+    expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
   });
 });
