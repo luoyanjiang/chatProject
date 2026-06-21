@@ -412,6 +412,13 @@ const extractComposerShortcutPayload = (
   return trimmedDraft;
 };
 
+export interface ChannelComposerDraftRequest {
+  body: string;
+  channelId: string;
+  id: string;
+  sourceLabel?: string;
+}
+
 export function ChannelsView({
   activeLifecycleStage,
   activeTab,
@@ -513,6 +520,8 @@ export function ChannelsView({
   onListFocusListSettled,
   onListFocusSettled,
   onThreadFocusSettled,
+  pendingComposerDraft,
+  onComposerDraftSettled,
   workflowTemplates,
   showTabbar = true,
 }: {
@@ -652,9 +661,11 @@ export function ChannelsView({
   pendingListFocusListId?: string;
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
+  pendingComposerDraft?: ChannelComposerDraftRequest;
   workflowTemplates: WorkflowTemplateDefinition[];
   onCanvasBlockFocusSettled?: (blockId: string) => void;
   onCanvasFocusSettled?: (canvasId: string) => void;
+  onComposerDraftSettled?: (draftId: string) => void;
   onListFocusListSettled?: (listId: string) => void;
   onListFocusSettled?: (itemId: string) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
@@ -676,7 +687,11 @@ export function ChannelsView({
   const composerInputRef = useRef<HTMLDivElement | null>(null);
   const composerFormRef = useRef<HTMLFormElement | null>(null);
   const composerLinkRangeRef = useRef<Range | null>(null);
-  const [draftMessage, setDraftMessage] = useState('');
+  const initialDraftMessage =
+    pendingComposerDraft?.channelId === workspace.channel.id
+      ? formatChannelMessageRichTextBody(pendingComposerDraft.body)
+      : '';
+  const [draftMessage, setDraftMessage] = useState(initialDraftMessage);
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
   const [composerPopoverLayout, setComposerPopoverLayout] = useState<{
     maxHeight: number;
@@ -1350,6 +1365,15 @@ export function ChannelsView({
 
     composerInput.innerHTML = draftMessageRichText;
   }, [draftMessageRichText]);
+
+  useEffect(() => {
+    if (!pendingComposerDraft || pendingComposerDraft.channelId !== workspace.channel.id) {
+      return;
+    }
+
+    window.requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
+    onComposerDraftSettled?.(pendingComposerDraft.id);
+  }, [onComposerDraftSettled, pendingComposerDraft, workspace.channel.id]);
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';

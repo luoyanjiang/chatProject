@@ -9,6 +9,7 @@ import type {
   ChannelHuddleNote,
   ChannelMember,
 } from '../domain/types';
+import type { HuddleFollowUpDraft } from '../domain/channelHuddleNotes';
 import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 
 export function SignalHubHuddlesView({
@@ -20,6 +21,7 @@ export function SignalHubHuddlesView({
   onCreateNote,
   onGenerateListItems,
   onGenerateOpportunityDraft,
+  onInsertFollowUpDraftToComposer,
   onOpenChannel,
 }: {
   activeListCount: number;
@@ -30,6 +32,11 @@ export function SignalHubHuddlesView({
   onCreateNote: () => string | undefined;
   onGenerateListItems: (noteId: string) => void;
   onGenerateOpportunityDraft: (noteId: string) => void;
+  onInsertFollowUpDraftToComposer?: (request: {
+    channelId: string;
+    draft: HuddleFollowUpDraft;
+    noteId: string;
+  }) => void;
   onOpenChannel: (channelId: string) => void;
 }) {
   const uniqueParticipants = Array.from(new Map(participants.map((participant) => [participant.id, participant])).values());
@@ -132,6 +139,7 @@ export function SignalHubHuddlesView({
           onCreateNote={onCreateNote}
           onGenerateListItems={onGenerateListItems}
           onGenerateOpportunityDraft={onGenerateOpportunityDraft}
+          onInsertFollowUpDraftToComposer={onInsertFollowUpDraftToComposer}
         />
       </section>
     </section>

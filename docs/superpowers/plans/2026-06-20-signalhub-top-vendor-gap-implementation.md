@@ -660,6 +660,73 @@ Slice 1 adds a SignalHub-local Huddle follow-up draft builder and in-card previe
 
 Verified with `npm test -- --run src/domain/channelHuddleNotes.test.ts src/components/SignalHubHuddleNotesView.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 
+## Task 11: Huddle Follow-Up Draft To Channel Composer
+
+**Goal:** Huddle follow-up drafts should be reusable in the channel conversation without automatic sending. SignalHub owns the collaboration handoff: a human can review a generated recap draft in Huddles, insert it into the channel composer, edit it, and then decide whether to send.
+
+**Interaction spec:**
+- After `生成跟进草稿`, show a secondary CTA `插入频道输入框`.
+- Clicking it switches to the current channel discussion and fills the composer with the draft body.
+- The draft remains editable and is not sent until the user clicks `发送`.
+- The handoff is transient UI state, not a persisted message or audit event in this slice.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/App.tsx`
+- Modify: `apps/cognitive-os/src/app/AppChannelsRoute.tsx`
+- Modify: `apps/cognitive-os/src/app/AppSignalHubRoutes.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelsView.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddlesView.tsx`
+- Modify: `apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx`
+- Test: `apps/cognitive-os/src/App.slackHuddlesWorkspaceIntegration.test.tsx`
+
+- [x] **Step 1: Write failing integration test**
+
+Cover the Huddles workspace path:
+
+```tsx
+await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '生成跟进草稿' }));
+await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '插入频道输入框' }));
+const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+expect(composer).toHaveTextContent('下一步：');
+expect(screen.queryByText(/已发送/)).toBeNull();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement transient composer draft bridge**
+
+Use a narrow pending-draft object in `App`. Huddles creates the pending draft and navigates to channel discussion. `ChannelsView` consumes it once into the internal rich-text composer and acknowledges consumption.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx
+npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/App.tsx apps/cognitive-os/src/app/AppChannelsRoute.tsx apps/cognitive-os/src/app/AppSignalHubRoutes.tsx apps/cognitive-os/src/components/ChannelsView.tsx apps/cognitive-os/src/components/SignalHubHuddlesView.tsx apps/cognitive-os/src/components/SignalHubHuddleNotesView.tsx apps/cognitive-os/src/App.slackHuddlesWorkspaceIntegration.test.tsx
+git commit -m "Insert huddle follow-up drafts into channel composer"
+```
+
+Slice 2 adds a transient Huddle follow-up draft handoff from the generated draft preview into the channel composer. It switches to the channel discussion, fills the editable rich-text input, and does not send or persist a message until the human clicks `发送`.
+
+Verified with `npm test -- --run src/App.slackHuddlesWorkspaceIntegration.test.tsx`, `npm test -- --run src/App.channelSuite.test.tsx -t "creates Huddle meeting notes"`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+
 ## Verification Rules
 
 Before merging each task branch:

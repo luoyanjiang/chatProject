@@ -55,4 +55,39 @@ describe('App Slack standalone Huddles workspace integration', () => {
     expect(await within(huddlesWorkspace).findByText(/Huddle 已启动，会议记录/)).toBeTruthy();
     expect(within(huddlesWorkspace).getByRole('heading', { name: /客户 ROI 对齐会|频道 Huddle 纪要/ })).toBeTruthy();
   }, 10000);
+
+  it('inserts a generated Huddle follow-up draft into the channel composer without sending it', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T16:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const initialMessageCount = snapshot.channelMessages.length;
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
+
+    await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '生成会议记录' }));
+    await userEvent.click(await within(huddlesWorkspace).findByRole('button', { name: '生成跟进草稿' }));
+    await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '插入频道输入框' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+    expect(screen.queryByRole('region', { name: 'SignalHub 抱团' })).toBeNull();
+
+    const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+      channelMessages?: unknown[];
+    };
+    expect(saved.channelMessages?.length).toBe(initialMessageCount);
+  }, 10000);
 });
