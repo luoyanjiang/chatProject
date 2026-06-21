@@ -198,4 +198,60 @@ describe('SignalHubWorkflowDashboard', () => {
     expect(within(savedWorkflows).getByText('每日销售摘要')).toBeTruthy();
     expect(within(savedWorkflows).getByText('Webhook 客户线索')).toBeTruthy();
   });
+
+  it('shows disabled manager-only actions with the permission reason for non-managers', () => {
+    const members: ChannelMember[] = [
+      {
+        channelId: 'channel-sales',
+        id: 'member-sales-owner',
+        isAdmin: true,
+        kind: 'human',
+        name: '销售负责人',
+        presence: 'online',
+        role: '频道管理员',
+      },
+      {
+        channelId: 'channel-sales',
+        id: 'member-cs',
+        kind: 'human',
+        name: '客户成功',
+        presence: 'online',
+        role: '频道成员',
+      },
+    ];
+    const draft: ChannelWorkflowDraft = {
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-22T09:00:00.000Z',
+      id: 'workflow-draft-manager-guard',
+      scope: {
+        approvalRequired: false,
+        channelIds: ['channel-sales'],
+        kind: 'channel',
+        label: '频道内工作流',
+        readChannelIds: [],
+        requiredApproverRole: 'channel_admin',
+        visibility: 'channel',
+      },
+      sourceRefs: ['channel:channel-sales'],
+      status: 'published',
+      steps: ['筛选频道消息', '向频道发送消息'],
+      title: '每日销售摘要',
+      trigger: '按时间表',
+      updatedAt: '2026-06-22T09:10:00.000Z',
+    };
+
+    render(
+      <SignalHubWorkflowDashboard
+        channelMembers={members}
+        currentActorId="member-cs"
+        workflowDrafts={[draft]}
+      />,
+    );
+
+    const details = screen.getByRole('complementary', { name: 'Workflow 运营详情' });
+    const disabledAction = within(details).getByRole('button', { name: '禁用工作流（无权限）' });
+    expect((disabledAction as HTMLButtonElement).disabled).toBe(true);
+    expect(within(details).getByText('只能由创建者或频道管理员管理此工作流。')).toBeTruthy();
+  });
 });

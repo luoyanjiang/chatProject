@@ -508,16 +508,29 @@ export function SignalHubWorkflowDashboard({
                 查看修复建议
               </button>
             ) : null}
-            {isWorkflowDraftActive(draft) && !isLocallyDisabled && managerDecision.allowed ? (
-              <button
-                className="ghost-action compact-action"
-                disabled={disablingDraftId === draft.id}
-                onClick={() => handleDisableDraft(draft)}
-                type="button"
-              >
-                <PauseCircle size={14} aria-hidden="true" />
-                禁用工作流
-              </button>
+            {isWorkflowDraftActive(draft) && !isLocallyDisabled ? (
+              managerDecision.allowed ? (
+                <button
+                  className="ghost-action compact-action"
+                  disabled={disablingDraftId === draft.id}
+                  onClick={() => handleDisableDraft(draft)}
+                  type="button"
+                >
+                  <PauseCircle size={14} aria-hidden="true" />
+                  禁用工作流
+                </button>
+              ) : (
+                <button
+                  aria-label="禁用工作流（无权限）"
+                  className="ghost-action compact-action"
+                  disabled
+                  title={managerDecision.reason}
+                  type="button"
+                >
+                  <PauseCircle size={14} aria-hidden="true" />
+                  禁用工作流
+                </button>
+              )
             ) : null}
           </div>
           <section className="slack-workflow-operator-section">
