@@ -334,6 +334,17 @@ export function SignalHubWorkflowDashboard({
       workflowRuns,
     ],
   );
+  const selectedOwnerFilterLabel = ownerOptions.find((owner) => owner.value === ownerFilter)?.label ?? ownerFilter;
+  const selectedVisibilityFilterLabel =
+    dashboardVisibilityFilters.find((filter) => filter.value === visibilityFilter)?.label ?? visibilityFilter;
+  const isDashboardFilterActive =
+    ownerFilter !== 'all' || triggerFilter !== 'all' || statusFilter !== 'all' || visibilityFilter !== 'all';
+  const dashboardFilterSummaryParts = [
+    ...(ownerFilter !== 'all' ? [selectedOwnerFilterLabel] : []),
+    ...(triggerFilter !== 'all' ? [triggerFilter] : []),
+    ...(statusFilter !== 'all' ? [dashboardStatusLabels[statusFilter]] : []),
+    ...(visibilityFilter !== 'all' ? [selectedVisibilityFilterLabel] : []),
+  ];
   const recentRuns = useMemo(
     () => [...workflowRuns].sort((left, right) => right.startedAt.localeCompare(left.startedAt)).slice(0, 5),
     [workflowRuns],
@@ -387,6 +398,15 @@ export function SignalHubWorkflowDashboard({
   const handleDuplicateDraft = (draft: ChannelWorkflowDraft) => {
     setActionStatus(`${draft.title} 已加入复制队列`);
     onOpenBuilder?.(draft, 'duplicate');
+  };
+
+  const resetWorkflowDashboardFilters = () => {
+    setOwnerFilter('all');
+    setTriggerFilter('all');
+    setStatusFilter('all');
+    setVisibilityFilter('all');
+    setSelectedDashboardItem(null);
+    setSelectedFailedRun(null);
   };
 
   const renderDashboardOperatorPanel = () => {
@@ -843,6 +863,16 @@ export function SignalHubWorkflowDashboard({
             </select>
           </label>
         </div>
+        {isDashboardFilterActive ? (
+          <div className="slack-workflow-dashboard-filter-summary" role="status" aria-label="工作流筛选摘要">
+            <span>
+              {`筛选中：${dashboardFilterSummaryParts.join(' · ')}，${filteredDrafts.length}/${workflowDrafts.length} 个`}
+            </span>
+            <button className="ghost-action compact-action" onClick={resetWorkflowDashboardFilters} type="button">
+              清空工作流筛选
+            </button>
+          </div>
+        ) : null}
         <section className="slack-workflow-operator-queue" aria-label="Workflow 运营队列">
           <button
             className="slack-workflow-operator-queue-card"
@@ -999,7 +1029,11 @@ export function SignalHubWorkflowDashboard({
                   <div className="slack-workflow-activity-empty">
                     <LayoutDashboard size={18} aria-hidden="true" />
                     <strong>暂无匹配的工作流</strong>
-                    <span>调整负责人、触发器、状态或可见范围筛选。</span>
+                    <span>
+                      {isDashboardFilterActive
+                        ? '清空筛选后可查看全部保存的工作流。'
+                        : '调整负责人、触发器、状态或可见范围筛选。'}
+                    </span>
                   </div>
                 )}
               </div>

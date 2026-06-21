@@ -5397,7 +5397,8 @@
   outline: none;
 }
 
-.slack-workflow-activity-filter-summary {
+.slack-workflow-activity-filter-summary,
+.slack-workflow-dashboard-filter-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
