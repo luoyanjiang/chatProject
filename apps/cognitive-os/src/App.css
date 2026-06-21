@@ -7161,6 +7161,18 @@
   resize: vertical;
 }
 
+.agent-output-feedback-status {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #b7dbc8;
+  border-radius: 8px;
+  background: #eefaf3;
+  color: #17643a;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .agent-management-form {
   display: grid;
   gap: 12px;

@@ -333,6 +333,42 @@ SignalHub webhook signing. Existing SignalHub local implementation also has a
 service-token path; the triad integration should standardize the exact header
 name before live sandbox proof.
 
+## SignalHub-Local Feedback Projection
+
+AgentHub reply cards should expose a compact feedback surface inside the
+SignalHub message, but feedback truth remains a SignalHub-local collaboration
+projection unless and until an external Agent management system accepts it.
+
+SignalHub stores:
+
+- `agentFeedbackRecords[]` for output usefulness, incomplete/incorrect/unsafe
+  ratings, critique, and improvement suggestions.
+- `agentRecommendationProposals[]` for "recommend this Agent to a channel/team"
+  proposals with target channel, topic context, confidence, and source refs.
+- `audit_events[]` for the operator-readable trail.
+
+Required source refs:
+
+- `channel:{channelId}`
+- `channel-message:{messageId}`
+- `agenthub:execution:{executionId}` when the feedback is attached to an
+  AgentHub reply card.
+
+Idempotency keys are SignalHub-local and content-derived from
+`workspace/channel/agent/output/actor/rating` or
+`workspace/channel/agent/output/actor/recommendation`. They must prevent double
+clicks from creating duplicate local records, but they do not imply AgentHub
+runtime state changes.
+
+UI behavior:
+
+- Default view shows a one-line `评价` affordance on the compact card.
+- Full controls are behind the existing collapsible feedback panel.
+- Submitting feedback or recommendation returns an inline receipt such as
+  `Agent 反馈已记录` or `Agent 推荐已记录`.
+- Raw evaluation metadata remains folded; the message stream should not become
+  an analytics dashboard.
+
 ## Minimal Stub Timeline
 
 Yes. SignalHub can support a minimal "trigger + reply" stub before full triad

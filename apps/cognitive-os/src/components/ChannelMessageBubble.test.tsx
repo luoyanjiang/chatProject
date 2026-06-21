@@ -233,9 +233,11 @@ describe('ChannelMessageBubble', () => {
         outputId: 'message-ai-roi-gap',
       }),
     );
+    expect(within(outputCard).getByText('Agent 反馈已记录')).toBeTruthy();
 
     await userEvent.click(within(outputCard).getByRole('button', { name: '推荐此 Agent' }));
     expect(onRecommendAgent).toHaveBeenCalledWith('channel-agent-ai-role-market-analyst');
+    expect(within(outputCard).getByText('Agent 推荐已记录')).toBeTruthy();
 
     await userEvent.type(within(outputCard).getByRole('textbox', { name: '改进建议' }), '补充预算委员会反证来源');
     await userEvent.click(within(outputCard).getByRole('button', { name: '提交改进建议' }));
@@ -243,6 +245,7 @@ describe('ChannelMessageBubble', () => {
       outputId: 'message-ai-roi-gap',
       summary: '补充预算委员会反证来源',
     });
+    expect(within(outputCard).getByText('Agent 改进建议已记录')).toBeTruthy();
   });
 
   it('renders semantic workflow actions as compact human-in-the-loop and external review CTAs', async () => {

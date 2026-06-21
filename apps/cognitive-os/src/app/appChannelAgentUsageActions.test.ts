@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { createChannelAgentUsageActions } from './appChannelAgentUsageActions';
 import type { AgentOutputEvaluationPayload } from '../components/AgentOutputCard';
 import type { BackendResourceMutationApi } from '../domain/backendResourceMutations';
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from '../domain/types';
+import type {
+  AgentFeedbackRecord,
+  AgentRecommendationProposal,
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+} from '../domain/types';
 
 const message: ChannelMessage = {
   authorId: 'ai-role-market-analyst',
@@ -48,6 +55,8 @@ describe('createChannelAgentUsageActions', () => {
   it('records channel agent output evaluation recommendation and improvement as audit events', async () => {
     const addedEvents: AuditEvent[] = [];
     const persistedEvents: AuditEvent[] = [];
+    let feedbackRecords: AgentFeedbackRecord[] = [];
+    let recommendationProposals: AgentRecommendationProposal[] = [];
     const addAuditEvent = vi.fn((event: AuditEvent) => {
       addedEvents.push(event);
     });
@@ -77,6 +86,12 @@ describe('createChannelAgentUsageActions', () => {
       now: () => nowValues.shift() ?? '2026-06-12T06:03:00.000Z',
       persistBackendResourceMutation,
       selectedChannel,
+      setAgentFeedbackRecords: (updater) => {
+        feedbackRecords = updater(feedbackRecords);
+      },
+      setAgentRecommendationProposals: (updater) => {
+        recommendationProposals = updater(recommendationProposals);
+      },
     });
 
     actions.handleEvaluateChannelAgentOutput(message, evaluationPayload);
@@ -124,6 +139,37 @@ describe('createChannelAgentUsageActions', () => {
     });
     expect(addedEvents[2].metadata).toMatchObject({
       improvementSummary: '补充预算委员会反证来源',
+    });
+    expect(feedbackRecords).toHaveLength(2);
+    expect(feedbackRecords[0]).toMatchObject({
+      actorId: 'member-sales-owner',
+      agentId: 'channel-agent-ai-role-market-analyst',
+      improvementSuggestion: '补充预算委员会反证来源',
+      outputId: 'message-ai-roi-gap',
+      rating: 'other',
+      sourceRefs: ['channel:channel-sales', 'channel-message:message-ai-roi-gap', 'skill:roi-evidence'],
+      status: 'recorded',
+    });
+    expect(feedbackRecords[1]).toMatchObject({
+      actorId: 'member-sales-owner',
+      agentId: 'channel-agent-ai-role-market-analyst',
+      outputId: 'message-ai-roi-gap',
+      rating: 'useful',
+      sourceRefs: ['channel:channel-sales', 'channel-message:message-ai-roi-gap', 'skill:roi-evidence'],
+      status: 'recorded',
+    });
+    expect(recommendationProposals).toHaveLength(1);
+    expect(recommendationProposals[0]).toMatchObject({
+      actorId: 'member-sales-owner',
+      agentId: 'channel-agent-ai-role-market-analyst',
+      confidence: 0.82,
+      reason: '销售负责人 recommended Agent from channel B2C业务 after reviewing output message-ai-roi-gap.',
+      sourceRefs: ['channel:channel-sales', 'channel-message:message-ai-roi-gap', 'skill:roi-evidence'],
+      status: 'candidate',
+      targetScope: {
+        channelIds: ['channel-sales'],
+        topicContext: ['B2C业务'],
+      },
     });
   });
 });

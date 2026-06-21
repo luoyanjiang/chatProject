@@ -418,6 +418,18 @@ export function ChannelMessageBubble({
       onCreateExperimentListItem?.();
     }
   };
+  const handleEvaluateAgentOutput = (payload: AgentOutputEvaluationPayload) => {
+    onEvaluateAgentOutput?.(payload);
+    setSlackToolbarStatus('Agent 反馈已记录');
+  };
+  const handleRecommendAgent = (agentId: string) => {
+    onRecommendAgent?.(agentId);
+    setSlackToolbarStatus('Agent 推荐已记录');
+  };
+  const handleSuggestAgentImprovement = (payload: { outputId: string; summary: string }) => {
+    onSuggestAgentImprovement?.(payload);
+    setSlackToolbarStatus('Agent 改进建议已记录');
+  };
   const handleReactionSelect = (
     reaction: (typeof channelMessageReactionOptions)[number],
     onClose: () => void,
@@ -999,25 +1011,11 @@ export function ChannelMessageBubble({
             }}
             presentation="compact"
             sourceRefs={agentOutputSourceRefs}
+            statusMessage={slackToolbarStatus}
             onConfirmAction={handleAgentOutputAction}
-            onEvaluate={
-              onEvaluateAgentOutput ??
-              (() => {
-                setSlackToolbarStatus('已记录 Agent 输出评价');
-              })
-            }
-            onRecommend={
-              onRecommendAgent ??
-              (() => {
-                setSlackToolbarStatus('已推荐此 Agent');
-              })
-            }
-            onSuggestImprovement={
-              onSuggestAgentImprovement ??
-              (() => {
-                setSlackToolbarStatus('已记录 Agent 改进建议');
-              })
-            }
+            onEvaluate={handleEvaluateAgentOutput}
+            onRecommend={handleRecommendAgent}
+            onSuggestImprovement={handleSuggestAgentImprovement}
           />
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>

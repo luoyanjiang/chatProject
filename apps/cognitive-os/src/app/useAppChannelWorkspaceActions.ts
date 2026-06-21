@@ -57,6 +57,8 @@ export function useAppChannelWorkspaceActions({
     setActions,
     setActiveChannelSmartLink,
     setActiveChannelTab,
+    setAgentFeedbackRecords,
+    setAgentRecommendationProposals,
     setBackendResourceMutationReceipts,
     setChannelCanvasBlocks,
     setChannelCanvases,
@@ -244,6 +246,8 @@ export function useAppChannelWorkspaceActions({
     channelActor,
     persistBackendResourceMutation,
     selectedChannel,
+    setAgentFeedbackRecords,
+    setAgentRecommendationProposals,
   });
 
   const signalHubSearchResultActions = createSignalHubSearchResultActions({

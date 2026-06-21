@@ -425,6 +425,10 @@ git commit -m "feat: mature workflow templates and test runs"
 - Modify: `apps/cognitive-os/src/domain/agentUsage.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
+- [x] **Slice 1: Channel AgentHub reply feedback projection**
+
+Channel Agent output cards now record SignalHub-local feedback and recommendation projections alongside audit events. The card keeps the feedback controls folded by default, shows inline receipt states after evaluate/recommend/improvement actions, and preserves source refs including channel, message, and AgentHub execution refs when present.
+
 - [ ] **Step 1: Write failing integration tests**
 
 Cover message shortcut trigger, Agent reply card with citations/actions, HITL decision button, follow-up reply, and local feedback capture.
@@ -527,5 +531,6 @@ After merging back to `main`, run the same commands again and push only after `m
 - B3 search answer trust trace implementation exists: AI answers expose omitted visible candidates, permission scope summary, missing source reasons, citation quality, and audit metadata in the trace panel.
 - B4 unified activity routing implementation exists: unresolved document comments, AgentHub HITL events, connector failures, governance findings, and pending outbox approvals route into one low-noise Inbox model, while source refs are folded behind compact row metadata.
 - B5 Workflow template/test-run maturity implementation exists: drafts persist template metadata, dry-run readiness, version deltas, audit metadata, manager summaries, and Dashboard/Builder compact projections.
-- The next unfinished implementation target is B6 Embedded AgentHub usage and feedback.
+- B6 slice 1 implementation exists: channel Agent output feedback/recommendation/improvement actions now write SignalHub-local projection records and show compact in-card receipts without changing AgentHub runtime truth.
+- The next unfinished B6 target is extending the same embedded AgentHub feedback pattern into document/List contexts and broader AgentHub trigger/reply integration tests.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

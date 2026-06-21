@@ -92,6 +92,7 @@ export function AgentOutputCard({
   output,
   presentation = 'full',
   sourceRefs,
+  statusMessage,
   onConfirmAction,
   onEvaluate,
   onRecommend,
@@ -104,6 +105,7 @@ export function AgentOutputCard({
   output: AgentOutputCardOutput;
   presentation?: 'compact' | 'full';
   sourceRefs: string[];
+  statusMessage?: string;
   onConfirmAction: (actionId: string) => void;
   onEvaluate: (payload: AgentOutputEvaluationPayload) => void;
   onRecommend: (agentId: string) => void;
@@ -411,6 +413,11 @@ export function AgentOutputCard({
             提交改进建议
             <MessageSquarePlus size={15} aria-hidden="true" />
           </button>
+          {statusMessage && (
+            <div className="agent-output-feedback-status" role="status">
+              {statusMessage}
+            </div>
+          )}
         </section>
       )}
     </article>

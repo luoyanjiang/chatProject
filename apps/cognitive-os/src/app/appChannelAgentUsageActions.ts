@@ -1,7 +1,15 @@
 import type { AgentOutputEvaluationPayload } from '../components/AgentOutputCard';
 import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
 import type { BackendResourceMutationApi } from '../domain/backendResourceMutations';
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from '../domain/types';
+import type {
+  AgentFeedbackRating,
+  AgentFeedbackRecord,
+  AgentRecommendationProposal,
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+} from '../domain/types';
 
 type PersistBackendResourceMutation = (
   mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
@@ -13,6 +21,10 @@ interface CreateChannelAgentUsageActionsOptions {
   channelActor?: ChannelMember;
   persistBackendResourceMutation: PersistBackendResourceMutation;
   selectedChannel?: Channel;
+  setAgentFeedbackRecords?: (updater: (current: AgentFeedbackRecord[]) => AgentFeedbackRecord[]) => void;
+  setAgentRecommendationProposals?: (
+    updater: (current: AgentRecommendationProposal[]) => AgentRecommendationProposal[],
+  ) => void;
   now?: () => string;
 }
 
@@ -21,14 +33,44 @@ const createChannelAgentId = (message: ChannelMessage) => `channel-agent-${messa
 const createChannelAgentUsageAuditEventId = (kind: string, outputId: string, createdAt: string) =>
   `audit-channel-agent-${kind}-${outputId}-${createdAt.replace(/[^a-zA-Z0-9]+/g, '-')}`;
 
+const createStableKeySuffix = (value: string) => {
+  let hash = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) | 0;
+  }
+
+  return Math.abs(hash).toString(36);
+};
+
+const uniqueStrings = (values: string[]) =>
+  values.filter((value, index, allValues) => value.trim().length > 0 && allValues.indexOf(value) === index);
+
+const mapAdoptionStatusToFeedbackRating = (
+  adoptionStatus: AgentOutputEvaluationPayload['adoptionStatus'],
+): AgentFeedbackRating => {
+  if (adoptionStatus === 'accepted' || adoptionStatus === 'modified_accepted') {
+    return 'useful';
+  }
+
+  if (adoptionStatus === 'partial') {
+    return 'incomplete';
+  }
+
+  return 'incorrect';
+};
+
 export function createChannelAgentUsageActions({
   addAuditEvent,
   channelActor,
   persistBackendResourceMutation,
   selectedChannel,
+  setAgentFeedbackRecords,
+  setAgentRecommendationProposals,
   now = () => new Date().toISOString(),
 }: CreateChannelAgentUsageActionsOptions) {
   const actorLabel = channelActor?.name ?? channelActor?.id ?? 'SignalHub User';
+  const actorId = channelActor?.id ?? 'signalhub-user';
 
   const recordAgentUsageAuditEvent = (event: AuditEvent, operation: string) => {
     addAuditEvent(event, { openPanel: false });
@@ -49,12 +91,42 @@ export function createChannelAgentUsageActions({
     sourceRefs: message.sourceRefs ?? [],
   });
 
+  const buildProjectionSourceRefs = (message: ChannelMessage) =>
+    uniqueStrings([`channel:${message.channelId}`, `channel-message:${message.id}`, ...(message.sourceRefs ?? [])]);
+
+  const upsertAgentFeedbackRecord = (record: AgentFeedbackRecord) => {
+    setAgentFeedbackRecords?.((current) => [
+      record,
+      ...current.filter((candidate) => candidate.idempotencyKey !== record.idempotencyKey),
+    ]);
+  };
+
+  const upsertAgentRecommendationProposal = (proposal: AgentRecommendationProposal) => {
+    setAgentRecommendationProposals?.((current) => [
+      proposal,
+      ...current.filter((candidate) => candidate.idempotencyKey !== proposal.idempotencyKey),
+    ]);
+  };
+
   const handleEvaluateChannelAgentOutput = (
     message: ChannelMessage,
     payload: AgentOutputEvaluationPayload,
   ) => {
     const createdAt = now();
     const agentId = createChannelAgentId(message);
+    const rating = mapAdoptionStatusToFeedbackRating(payload.adoptionStatus);
+    const idempotencyKey = `agent-feedback:${message.channelId}:${agentId}:${actorId}:${payload.outputId}:${rating}`;
+    upsertAgentFeedbackRecord({
+      actorId,
+      agentId,
+      id: `agent-feedback-${createStableKeySuffix(idempotencyKey)}`,
+      idempotencyKey,
+      outputId: payload.outputId,
+      rating,
+      sourceRefs: buildProjectionSourceRefs(message),
+      status: 'recorded',
+      submittedAt: createdAt,
+    });
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.evaluated',
@@ -76,6 +148,24 @@ export function createChannelAgentUsageActions({
 
   const handleRecommendChannelAgent = (message: ChannelMessage, agentId: string) => {
     const createdAt = now();
+    const channelId = selectedChannel?.id ?? message.channelId;
+    const channelName = selectedChannel?.name ?? message.channelId;
+    const idempotencyKey = `agent-recommendation:${message.channelId}:${agentId}:${actorId}:${message.id}`;
+    upsertAgentRecommendationProposal({
+      actorId,
+      agentId,
+      confidence: 0.82,
+      createdAt,
+      id: `agent-recommendation-${createStableKeySuffix(idempotencyKey)}`,
+      idempotencyKey,
+      reason: `${actorLabel} recommended Agent from channel ${channelName} after reviewing output ${message.id}.`,
+      sourceRefs: buildProjectionSourceRefs(message),
+      status: 'candidate',
+      targetScope: {
+        channelIds: [channelId],
+        topicContext: [channelName],
+      },
+    });
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.recommended',
@@ -100,6 +190,19 @@ export function createChannelAgentUsageActions({
   ) => {
     const createdAt = now();
     const agentId = createChannelAgentId(message);
+    const idempotencyKey = `agent-feedback:${message.channelId}:${agentId}:${actorId}:${payload.outputId}:improvement:${createStableKeySuffix(payload.summary)}`;
+    upsertAgentFeedbackRecord({
+      actorId,
+      agentId,
+      id: `agent-feedback-${createStableKeySuffix(idempotencyKey)}`,
+      idempotencyKey,
+      improvementSuggestion: payload.summary,
+      outputId: payload.outputId,
+      rating: 'other',
+      sourceRefs: buildProjectionSourceRefs(message),
+      status: 'recorded',
+      submittedAt: createdAt,
+    });
     recordAgentUsageAuditEvent(
       {
         action: 'agent_output.improvement_suggested',
