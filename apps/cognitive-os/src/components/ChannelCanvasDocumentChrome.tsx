@@ -1,5 +1,6 @@
 import type { ClipboardEvent, ReactNode } from 'react';
-import { Plus } from 'lucide-react';
+import { Link2, Plus } from 'lucide-react';
+import type { ChannelCanvasBacklink } from '../domain/channelCanvasBacklinks';
 import type { ChannelCanvas } from '../domain/types';
 import { Badge } from './commonUi';
 import { normalizeChannelDocumentTitle } from './channelWorkArtifactModel';
@@ -67,6 +68,7 @@ export function ChannelCanvasDocumentHeader({
 }
 
 export function ChannelCanvasDocumentArticle({
+  backlinks,
   blockCount,
   canvas,
   creatorLabel,
@@ -75,8 +77,10 @@ export function ChannelCanvasDocumentArticle({
   pathSegments,
   title,
   onChangeTitle,
+  onOpenBacklink,
   onPaste,
 }: {
+  backlinks?: ChannelCanvasBacklink[];
   blockCount: number;
   canvas: ChannelCanvas;
   creatorLabel: string;
@@ -85,6 +89,7 @@ export function ChannelCanvasDocumentArticle({
   pathSegments: string[];
   title: string;
   onChangeTitle: (title: string) => void;
+  onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
   return (
@@ -98,6 +103,32 @@ export function ChannelCanvasDocumentArticle({
         title={title}
         onChangeTitle={onChangeTitle}
       />
+
+      {backlinks && backlinks.length > 0 ? (
+        <section className="slack-canvas-backlinks" aria-label={`${title} 反向链接`}>
+          <div className="slack-canvas-backlinks-heading">
+            <span>
+              <Link2 size={13} aria-hidden="true" />
+              被引用 {backlinks.length}
+            </span>
+            <small>来自频道文档块</small>
+          </div>
+          <div className="slack-canvas-backlink-list">
+            {backlinks.map((backlink) => (
+              <button
+                aria-label={`${backlink.canvasTitle} ${backlink.blockTitle}`}
+                key={`${backlink.canvasId}:${backlink.blockId}`}
+                onClick={() => onOpenBacklink?.(backlink)}
+                type="button"
+              >
+                <strong>{backlink.canvasTitle}</strong>
+                <span>{backlink.blockTitle}</span>
+                <small>{backlink.bodyPreview}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {children}
     </article>
