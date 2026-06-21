@@ -25,9 +25,14 @@ export function SettingsAuditExportPanel({
   const [auditActorFilter, setAuditActorFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState<AuditEvent['action'] | 'all'>('all');
   const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState<AuditEvent['targetType'] | 'all'>('all');
-  const [auditGovernanceFilter, setAuditGovernanceFilter] = useState<NonNullable<AuditExportFilters['governance']>>('all');
+  const [auditGovernanceFilter, setAuditGovernanceFilter] =
+    useState<NonNullable<AuditExportFilters['governance']>>('all');
   const [auditGovernanceSeverityFilter, setAuditGovernanceSeverityFilter] =
     useState<NonNullable<AuditExportFilters['governanceSeverity']>>('all');
+  const [auditGovernanceExportEligibilityFilter, setAuditGovernanceExportEligibilityFilter] =
+    useState<NonNullable<AuditExportFilters['governanceExportEligibility']>>('all');
+  const [auditGovernanceLegalHoldFilter, setAuditGovernanceLegalHoldFilter] =
+    useState<NonNullable<AuditExportFilters['governanceLegalHold']>>('all');
   const [auditFromFilter, setAuditFromFilter] = useState('');
   const [auditToFilter, setAuditToFilter] = useState('');
   const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
@@ -38,6 +43,8 @@ export function SettingsAuditExportPanel({
     actor: auditActorFilter,
     from: auditFromFilter,
     governance: auditGovernanceFilter,
+    governanceExportEligibility: auditGovernanceExportEligibilityFilter,
+    governanceLegalHold: auditGovernanceLegalHoldFilter,
     governanceSeverity: auditGovernanceSeverityFilter,
     targetType: auditTargetTypeFilter,
     to: auditToFilter,
@@ -114,6 +121,39 @@ export function SettingsAuditExportPanel({
           </select>
         </label>
         <label className="channel-create-field">
+          <span>Export</span>
+          <select
+            aria-label="治理导出资格筛选"
+            onChange={(event) =>
+              setAuditGovernanceExportEligibilityFilter(
+                event.target.value as NonNullable<AuditExportFilters['governanceExportEligibility']>,
+              )
+            }
+            value={auditGovernanceExportEligibilityFilter}
+          >
+            <option value="all">全部导出资格</option>
+            <option value="blocked">blocked</option>
+            <option value="review_required">review_required</option>
+            <option value="eligible">eligible</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>Legal Hold</span>
+          <select
+            aria-label="Legal hold 建议筛选"
+            onChange={(event) =>
+              setAuditGovernanceLegalHoldFilter(
+                event.target.value as NonNullable<AuditExportFilters['governanceLegalHold']>,
+              )
+            }
+            value={auditGovernanceLegalHoldFilter}
+          >
+            <option value="all">全部 legal hold</option>
+            <option value="recommended">recommended</option>
+            <option value="not_recommended">not_recommended</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
           <span>Severity</span>
           <select
             aria-label="治理发现严重性筛选"
@@ -172,6 +212,8 @@ export function SettingsAuditExportPanel({
               actor: auditActorFilter,
               from: auditFromFilter,
               governance: auditGovernanceFilter,
+              governanceExportEligibility: auditGovernanceExportEligibilityFilter,
+              governanceLegalHold: auditGovernanceLegalHoldFilter,
               governanceSeverity: auditGovernanceSeverityFilter,
               targetType: auditTargetTypeFilter,
               to: auditToFilter,

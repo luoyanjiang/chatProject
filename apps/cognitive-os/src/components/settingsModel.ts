@@ -6,6 +6,8 @@ export interface AuditExportFilters {
   actor?: string;
   from?: string;
   governance?: 'all' | 'work_artifact';
+  governanceExportEligibility?: 'all' | 'blocked' | 'eligible' | 'review_required';
+  governanceLegalHold?: 'all' | 'recommended' | 'not_recommended';
   governanceSeverity?: 'all' | 'info' | 'restricted' | 'review';
   targetType?: AuditEvent['targetType'] | 'all';
   to?: string;
@@ -128,6 +130,12 @@ const metadataText = (metadata: Record<string, unknown> | undefined, key: string
   return typeof value === 'string' ? value : undefined;
 };
 
+const metadataBoolean = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return value === true || value === 'true';
+};
+
 const isWorkArtifactGovernanceDiscoveryAuditEvent = (event: AuditEvent) =>
   event.action === governanceDiscoveryAuditAction &&
   (event.targetType === 'ChannelCanvasBlock' || event.targetType === 'ChannelListItem');
@@ -236,6 +244,26 @@ export const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditE
       metadataText(event.metadata, 'severity') !== filters.governanceSeverity
     ) {
       return false;
+    }
+
+    if (
+      filters.governanceExportEligibility &&
+      filters.governanceExportEligibility !== 'all' &&
+      metadataText(event.metadata, 'exportEligibility') !== filters.governanceExportEligibility
+    ) {
+      return false;
+    }
+
+    if (filters.governanceLegalHold && filters.governanceLegalHold !== 'all') {
+      const legalHoldRecommended = metadataBoolean(event.metadata, 'legalHoldRecommended');
+
+      if (filters.governanceLegalHold === 'recommended' && !legalHoldRecommended) {
+        return false;
+      }
+
+      if (filters.governanceLegalHold === 'not_recommended' && legalHoldRecommended) {
+        return false;
+      }
     }
 
     const createdAt = parseAuditExportDate(event.createdAt);
