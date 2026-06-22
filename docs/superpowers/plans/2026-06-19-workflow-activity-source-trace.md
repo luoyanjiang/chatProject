@@ -19,9 +19,13 @@
 - Modify: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
   - Add one focused UI test with template, AI, and manual draft activity records.
 
+## Current Status
+
+Status synchronized on current `main`: the source trace helper, row summary, operator source section, and focused `source traces` test are present and passing.
+
 ## Task 1: Test Activity Source Trace
 
-- [ ] **Step 1: Add the failing test**
+- [x] **Step 1: Add the failing test**
 
 Add a direct component test near existing Activity log tests:
 
@@ -129,7 +133,7 @@ it('shows Workflow Builder activity source traces for template AI and manual dra
 }, 10000);
 ```
 
-- [ ] **Step 2: Confirm RED**
+- [x] **Step 2: Confirm RED**
 
 Run:
 
@@ -141,7 +145,7 @@ Expected: FAIL because source trace copy and operator source region do not exist
 
 ## Task 2: Implement Source Trace UI
 
-- [ ] **Step 1: Add a local helper**
+- [x] **Step 1: Add a local helper**
 
 In `SlackWorkflowBuilderWorkspace.tsx`, add a helper that accepts a draft and returns source trace copy:
 
@@ -181,7 +185,7 @@ const getWorkflowDraftSourceTrace = (draft?: Pick<ChannelWorkflowDraft, 'sourceR
 };
 ```
 
-- [ ] **Step 2: Add row summary**
+- [x] **Step 2: Add row summary**
 
 In each Activity log row governance summary, render:
 
@@ -189,11 +193,11 @@ In each Activity log row governance summary, render:
 <p>{draft ? `来源：${sourceTrace.label} · ${sourceTrace.detail}` : '来源：未知'}</p>
 ```
 
-- [ ] **Step 3: Add operator source section**
+- [x] **Step 3: Add operator source section**
 
 For the selected run, render a compact `草稿来源` section with label, detail, primary source ref, and remaining source refs.
 
-- [ ] **Step 4: Confirm GREEN**
+- [x] **Step 4: Confirm GREEN**
 
 Run:
 
@@ -205,9 +209,9 @@ Expected: PASS.
 
 ## Task 3: Verify and Ship
 
-- [ ] Run `npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx`.
-- [ ] Run `git diff --check`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
-- [ ] Run `npm run lint`.
-- [ ] Commit, merge into `main`, rerun main verification, push `origin/main`.
+- [x] Run `npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx`.
+- [x] Run `git diff --check`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Run `npm run lint`.
+- [x] Commit, merge into `main`, rerun main verification, push `origin/main`.

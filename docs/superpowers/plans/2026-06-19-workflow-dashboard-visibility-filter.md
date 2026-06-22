@@ -162,4 +162,4 @@ Change empty state copy to:
 - [x] Run `npm test`.
 - [x] Run `npm run build`.
 - [x] Run `npm run lint`.
-- [ ] Commit, merge to `main`, verify main, push `origin/main`.
+- [x] Commit, merge to `main`, verify main, push `origin/main`.

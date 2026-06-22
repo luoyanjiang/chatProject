@@ -122,4 +122,4 @@ Change the Activity log empty state copy:
 - [x] Run `npm test`.
 - [x] Run `npm run build`.
 - [x] Run `npm run lint`.
-- [ ] Commit, merge to `main`, verify main, push `origin/main`.
+- [x] Commit, merge to `main`, verify main, push `origin/main`.
