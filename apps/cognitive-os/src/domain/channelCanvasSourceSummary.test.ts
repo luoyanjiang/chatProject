@@ -56,6 +56,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
+          blockCount: 1,
           blockOverflowCount: 0,
           count: 1,
           kind: 'message',
@@ -64,6 +65,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
+          blockCount: 1,
           blockOverflowCount: 0,
           count: 1,
           kind: 'document',
@@ -72,6 +74,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
+          blockCount: 1,
           blockOverflowCount: 0,
           count: 1,
           kind: 'list',
@@ -80,6 +83,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
+          blockCount: 1,
           blockOverflowCount: 0,
           count: 1,
           kind: 'agent',
@@ -88,6 +92,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-empty-title'],
           blockTitles: ['未命名块'],
+          blockCount: 1,
           blockOverflowCount: 0,
           count: 1,
           kind: 'knowledge',
@@ -149,6 +154,7 @@ describe('buildChannelCanvasSourceSummary', () => {
 
     expect(summary.groups.find((group) => group.kind === 'message')).toMatchObject({
       blockIds: ['block-message-1', 'block-message-2'],
+      blockCount: 3,
       blockOverflowCount: 1,
       blockTitles: ['客户证据 A', '客户证据 B'],
     });
@@ -212,5 +218,40 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.hasKnowledgeSourceContext).toBe(true);
     expect(summary.sourceContextCount).toBe(2);
     expect(summary.sourceContextLabels).toEqual(['知识', '外部']);
+  });
+
+  it('keeps every citing block when multiple blocks share one source ref', () => {
+    const summary = buildChannelCanvasSourceSummary({
+      blockTitleLimit: 2,
+      blocks: [
+        createBlock({
+          id: 'block-shared-source-1',
+          sourceRefs: ['message:shared-customer-signal', 'message:shared-customer-signal'],
+          title: '客户证据 A',
+        }),
+        createBlock({
+          id: 'block-shared-source-2',
+          sourceRefs: ['message:shared-customer-signal'],
+          title: '客户证据 B',
+        }),
+        createBlock({
+          id: 'block-shared-source-3',
+          sourceRefs: ['message:shared-customer-signal'],
+          title: '客户证据 C',
+        }),
+      ],
+    });
+
+    const messageGroup = summary.groups.find((group) => group.kind === 'message');
+
+    expect(summary.totalRefs).toBe(1);
+    expect(messageGroup).toMatchObject({
+      blockIds: ['block-shared-source-1', 'block-shared-source-2'],
+      blockCount: 3,
+      blockOverflowCount: 1,
+      blockTitles: ['客户证据 A', '客户证据 B'],
+      count: 1,
+      label: '消息',
+    });
   });
 });

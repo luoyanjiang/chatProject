@@ -2,6 +2,7 @@ import type { ChannelCanvasBlock } from './types';
 
 export interface ChannelCanvasSourceSummaryGroup {
   blockIds: string[];
+  blockCount: number;
   blockOverflowCount: number;
   blockTitles: string[];
   count: number;
@@ -114,20 +115,22 @@ export function buildChannelCanvasSourceSummary({
 
     for (const sourceRef of block.sourceRefs) {
       const normalizedRef = sourceRef.trim();
-      if (!normalizedRef || seenRefs.has(normalizedRef)) {
+      if (!normalizedRef) {
         continue;
       }
 
-      seenRefs.add(normalizedRef);
       const kind = getSourceGroupKind(normalizedRef);
       const group = groupsByKind.get(kind) ?? {
         blockIds: new Set<string>(),
         blockTitles: new Set<string>(),
         count: 0,
       };
-      group.count += 1;
       group.blockIds.add(block.id);
       group.blockTitles.add(blockTitle);
+      if (!seenRefs.has(normalizedRef)) {
+        seenRefs.add(normalizedRef);
+        group.count += 1;
+      }
       groupsByKind.set(kind, group);
     }
   }
@@ -141,6 +144,7 @@ export function buildChannelCanvasSourceSummary({
       return [
         {
           blockIds: Array.from(group.blockIds).slice(0, blockTitleLimit),
+          blockCount: group.blockIds.size,
           blockOverflowCount: Math.max(group.blockIds.size - blockTitleLimit, 0),
           blockTitles: Array.from(group.blockTitles).slice(0, blockTitleLimit),
           count: group.count,

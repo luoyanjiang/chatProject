@@ -113,6 +113,7 @@ export function ChannelCanvasDocumentArticle({
       <>
         <strong>{group.label}</strong>
         <span>{group.count} 个来源</span>
+        {group.blockCount > 1 ? <small>跨 {group.blockCount} 个块</small> : null}
         <small>引用块：{group.blockTitles.join('、')}</small>
         {group.blockOverflowCount > 0 ? <small>另 {group.blockOverflowCount} 个块</small> : null}
       </>
