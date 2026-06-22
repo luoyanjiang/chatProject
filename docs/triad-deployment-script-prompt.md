@@ -39,8 +39,8 @@ docker compose 配置，用于跑通三端联调最小闭环。
 SignalHub 仓库事实：
 - 路径：`apps/cognitive-os`
 - Dockerfile：`apps/cognitive-os/Dockerfile`
-- 镜像：默认 `${COGNITIVE_OS_IMAGE:-cognitive-os:latest}`，可通过
-  `docker build -t cognitive-os:latest apps/cognitive-os` 构建。
+- 镜像：默认 `${REGISTRY:-registry.lan:8088}/signalhub/cognitive-os:${TAG:-latest}`，可通过
+  `REGISTRY=registry.lan:8088 TAG=latest docker compose -f apps/cognitive-os/ops/docker-compose.production.yml build` 构建。
 - 生产 compose：`apps/cognitive-os/ops/docker-compose.production.yml`，已支持
   build SignalHub 镜像，并用同一镜像运行 API、db-release、outbox worker、
   connector worker；可选 `web` profile 运行构建后的前端 preview。

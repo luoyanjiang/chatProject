@@ -1,0 +1,50 @@
+name: Build SignalHub images
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - '*'
+  workflow_dispatch:
+
+env:
+  REGISTRY: registry.lan:8088
+  TAG: ${{ github.sha }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-images:
+    runs-on: self-hosted
+    env:
+      COMPOSE_FILE: apps/cognitive-os/ops/docker-compose.production.yml
+      COGNITIVE_OS_SERVICES: api web outbox-worker connector-worker db-release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare compose env file
+        run: touch apps/cognitive-os/.env.production
+
+      - name: Login to Harbor
+        env:
+          ROBOT: ${{ secrets.HARBOR_ROBOT_USERNAME }}
+          TOKEN: ${{ secrets.HARBOR_ROBOT_TOKEN }}
+        run: |
+          if [ -z "$ROBOT" ] || [ -z "$TOKEN" ]; then
+            echo "HARBOR_ROBOT_USERNAME and HARBOR_ROBOT_TOKEN secrets are required."
+            exit 1
+          fi
+          printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$ROBOT" --password-stdin
+
+      - name: Build SignalHub images
+        run: |
+          SHORT_TAG="${TAG::7}"
+          REGISTRY="$REGISTRY" TAG="$SHORT_TAG" docker compose -f "$COMPOSE_FILE" build $COGNITIVE_OS_SERVICES
+
+      - name: Push SignalHub images
+        run: |
+          SHORT_TAG="${TAG::7}"
+          REGISTRY="$REGISTRY" TAG="$SHORT_TAG" docker compose -f "$COMPOSE_FILE" push $COGNITIVE_OS_SERVICES

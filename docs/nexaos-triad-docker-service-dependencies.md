@@ -15,7 +15,7 @@ Core runtime entries:
 
 | Runtime | Command | Default port | Required for |
 | --- | --- | --- | --- |
-| Docker image | `docker build -t cognitive-os:latest apps/cognitive-os` | none | API, workers, release job, optional frontend preview |
+| Docker image | `REGISTRY=registry.lan:8088 TAG=latest docker compose -f apps/cognitive-os/ops/docker-compose.production.yml build` | none | API, workers, release job, optional frontend preview |
 | Frontend dev server | `npm run dev` | Vite default `5173` | Local UI development |
 | Frontend preview container | `npm run preview` through Compose `web` profile | `4173` | Optional production-built UI for triad demos |
 | Backend API | `npm run backend` | `4180` | API mode, triad webhooks, Postgres mode, connector callbacks |
@@ -85,7 +85,7 @@ apps/cognitive-os/ops/docker-compose.production.yml
 ```
 
 That sample builds `apps/cognitive-os/Dockerfile` into
-`${COGNITIVE_OS_IMAGE:-cognitive-os:latest}` and uses the same image for
+`${REGISTRY:-registry.lan:8088}/signalhub/cognitive-os:${TAG:-latest}` and uses the same image for
 SignalHub `api`, `outbox-worker`, `connector-worker`, `db-release`, and the
 optional `web` profile. It also includes `postgres`, `redis`, and `prometheus`.
 In triad integration, remove or disable its `postgres` and `redis` services if
@@ -94,7 +94,7 @@ the shared triad compose already provides them.
 SignalHub image build command:
 
 ```bash
-docker build -t cognitive-os:latest apps/cognitive-os
+REGISTRY=registry.lan:8088 TAG=latest docker compose -f apps/cognitive-os/ops/docker-compose.production.yml build
 ```
 
 SignalHub production compose build:

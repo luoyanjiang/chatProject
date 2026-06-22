@@ -1,5 +1,5 @@
 x-cognitive-os-image: &cognitive-os-image
-  image: ${COGNITIVE_OS_IMAGE:-cognitive-os:latest}
+  image: ${REGISTRY:-registry.lan:8088}/signalhub/cognitive-os:${TAG:-latest}
   build:
     context: ..
     dockerfile: Dockerfile
