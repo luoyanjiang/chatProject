@@ -11,6 +11,7 @@ export interface ChannelCanvasSourceSummaryGroup {
 export interface ChannelCanvasSourceSummary {
   blockCount: number;
   groups: ChannelCanvasSourceSummaryGroup[];
+  sourcedBlockCount: number;
   totalRefs: number;
   unsourcedBlockIds: string[];
   unsourcedBlockCount: number;
@@ -86,6 +87,7 @@ export function buildChannelCanvasSourceSummary({
     ChannelCanvasSourceSummaryGroup['kind'],
     { blockIds: Set<string>; blockTitles: Set<string>; count: number }
   >();
+  let sourcedBlockCount = 0;
   const unsourcedBlockIds: string[] = [];
   const unsourcedBlockTitles: string[] = [];
 
@@ -96,6 +98,8 @@ export function buildChannelCanvasSourceSummary({
       unsourcedBlockTitles.push(blockTitle);
       continue;
     }
+
+    sourcedBlockCount += 1;
 
     for (const sourceRef of block.sourceRefs) {
       const normalizedRef = sourceRef.trim();
@@ -135,6 +139,7 @@ export function buildChannelCanvasSourceSummary({
         },
       ];
     }),
+    sourcedBlockCount,
     totalRefs: seenRefs.size,
     unsourcedBlockIds: unsourcedBlockIds.slice(0, blockTitleLimit),
     unsourcedBlockCount: unsourcedBlockTitles.length,

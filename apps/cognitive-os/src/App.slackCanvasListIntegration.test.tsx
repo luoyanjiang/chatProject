@@ -487,6 +487,7 @@ describe('App Slack canvas and list integration', () => {
 
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('引用来源 3')).toBeTruthy();
+    expect(within(sources).getByText('覆盖 2/3 块')).toBeTruthy();
     expect(within(sources).getByText('待补来源 1')).toBeTruthy();
     await userEvent.click(within(sources).getByText('引用来源 3'));
 

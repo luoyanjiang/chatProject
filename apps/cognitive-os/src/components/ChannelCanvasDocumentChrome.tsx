@@ -205,6 +205,7 @@ export function ChannelCanvasDocumentArticle({
               引用来源 {sourceSummary.totalRefs}
             </span>
             <span className="slack-canvas-source-summary-meta">
+              <small>{`覆盖 ${sourceSummary.sourcedBlockCount}/${sourceSummary.blockCount} 块`}</small>
               {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}
               <small>按上下文折叠</small>
             </span>

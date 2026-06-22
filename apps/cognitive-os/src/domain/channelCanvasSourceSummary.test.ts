@@ -89,6 +89,7 @@ describe('buildChannelCanvasSourceSummary', () => {
           label: '知识',
         },
       ],
+      sourcedBlockCount: 3,
       totalRefs: 5,
       unsourcedBlockIds: ['block-unsourced'],
       unsourcedBlockCount: 1,
