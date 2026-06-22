@@ -56,6 +56,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
+          blockOverflowCount: 0,
           count: 1,
           kind: 'message',
           label: '消息',
@@ -63,6 +64,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
+          blockOverflowCount: 0,
           count: 1,
           kind: 'document',
           label: '文档',
@@ -70,6 +72,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
+          blockOverflowCount: 0,
           count: 1,
           kind: 'list',
           label: 'List',
@@ -77,6 +80,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
+          blockOverflowCount: 0,
           count: 1,
           kind: 'agent',
           label: 'Agent',
@@ -84,6 +88,7 @@ describe('buildChannelCanvasSourceSummary', () => {
         {
           blockIds: ['block-empty-title'],
           blockTitles: ['未命名块'],
+          blockOverflowCount: 0,
           count: 1,
           kind: 'knowledge',
           label: '知识',
@@ -93,7 +98,55 @@ describe('buildChannelCanvasSourceSummary', () => {
       totalRefs: 5,
       unsourcedBlockIds: ['block-unsourced'],
       unsourcedBlockCount: 1,
+      unsourcedBlockOverflowCount: 0,
       unsourcedBlockTitles: ['待补来源'],
     });
+  });
+
+  it('reports compact overflow when source and pending-source block previews are truncated', () => {
+    const summary = buildChannelCanvasSourceSummary({
+      blockTitleLimit: 2,
+      blocks: [
+        createBlock({
+          id: 'block-message-1',
+          sourceRefs: ['message:customer-1'],
+          title: '客户证据 A',
+        }),
+        createBlock({
+          id: 'block-message-2',
+          sourceRefs: ['message:customer-2'],
+          title: '客户证据 B',
+        }),
+        createBlock({
+          id: 'block-message-3',
+          sourceRefs: ['message:customer-3'],
+          title: '客户证据 C',
+        }),
+        createBlock({
+          id: 'block-unsourced-1',
+          sourceRefs: [],
+          title: '待补来源 A',
+        }),
+        createBlock({
+          id: 'block-unsourced-2',
+          sourceRefs: [],
+          title: '待补来源 B',
+        }),
+        createBlock({
+          id: 'block-unsourced-3',
+          sourceRefs: [],
+          title: '待补来源 C',
+        }),
+      ],
+    });
+
+    expect(summary.groups.find((group) => group.kind === 'message')).toMatchObject({
+      blockIds: ['block-message-1', 'block-message-2'],
+      blockOverflowCount: 1,
+      blockTitles: ['客户证据 A', '客户证据 B'],
+    });
+    expect(summary.unsourcedBlockIds).toEqual(['block-unsourced-1', 'block-unsourced-2']);
+    expect(summary.unsourcedBlockOverflowCount).toBe(1);
+    expect(summary.unsourcedBlockTitles).toEqual(['待补来源 A', '待补来源 B']);
   });
 });

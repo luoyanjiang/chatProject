@@ -2,6 +2,7 @@ import type { ChannelCanvasBlock } from './types';
 
 export interface ChannelCanvasSourceSummaryGroup {
   blockIds: string[];
+  blockOverflowCount: number;
   blockTitles: string[];
   count: number;
   kind: 'message' | 'document' | 'list' | 'agent' | 'channel' | 'knowledge' | 'external' | 'other';
@@ -15,6 +16,7 @@ export interface ChannelCanvasSourceSummary {
   totalRefs: number;
   unsourcedBlockIds: string[];
   unsourcedBlockCount: number;
+  unsourcedBlockOverflowCount: number;
   unsourcedBlockTitles: string[];
 }
 
@@ -132,6 +134,7 @@ export function buildChannelCanvasSourceSummary({
       return [
         {
           blockIds: Array.from(group.blockIds).slice(0, blockTitleLimit),
+          blockOverflowCount: Math.max(group.blockIds.size - blockTitleLimit, 0),
           blockTitles: Array.from(group.blockTitles).slice(0, blockTitleLimit),
           count: group.count,
           kind,
@@ -143,6 +146,7 @@ export function buildChannelCanvasSourceSummary({
     totalRefs: seenRefs.size,
     unsourcedBlockIds: unsourcedBlockIds.slice(0, blockTitleLimit),
     unsourcedBlockCount: unsourcedBlockTitles.length,
+    unsourcedBlockOverflowCount: Math.max(unsourcedBlockIds.length - blockTitleLimit, 0),
     unsourcedBlockTitles: unsourcedBlockTitles.slice(0, blockTitleLimit),
   };
 }

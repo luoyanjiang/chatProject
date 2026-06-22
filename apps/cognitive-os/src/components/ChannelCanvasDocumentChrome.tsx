@@ -108,6 +108,7 @@ export function ChannelCanvasDocumentArticle({
         <strong>{group.label}</strong>
         <span>{group.count} 个来源</span>
         <small>引用块：{group.blockTitles.join('、')}</small>
+        {group.blockOverflowCount > 0 ? <small>另 {group.blockOverflowCount} 个块</small> : null}
       </>
     );
 
@@ -140,6 +141,9 @@ export function ChannelCanvasDocumentArticle({
         <strong>待补来源</strong>
         <span>{sourceSummary.unsourcedBlockCount} 个块</span>
         <small>引用块：{sourceSummary.unsourcedBlockTitles.join('、')}</small>
+        {sourceSummary.unsourcedBlockOverflowCount > 0 ? (
+          <small>另 {sourceSummary.unsourcedBlockOverflowCount} 个块</small>
+        ) : null}
       </>
     );
     const firstUnsourcedBlockId = sourceSummary.unsourcedBlockIds[0];
