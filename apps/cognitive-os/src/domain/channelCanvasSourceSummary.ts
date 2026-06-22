@@ -9,8 +9,11 @@ export interface ChannelCanvasSourceSummaryGroup {
 }
 
 export interface ChannelCanvasSourceSummary {
+  blockCount: number;
   groups: ChannelCanvasSourceSummaryGroup[];
   totalRefs: number;
+  unsourcedBlockCount: number;
+  unsourcedBlockTitles: string[];
 }
 
 const sourceGroupOrder: ChannelCanvasSourceSummaryGroup['kind'][] = [
@@ -82,9 +85,15 @@ export function buildChannelCanvasSourceSummary({
     ChannelCanvasSourceSummaryGroup['kind'],
     { blockIds: Set<string>; blockTitles: Set<string>; count: number }
   >();
+  const unsourcedBlockTitles: string[] = [];
 
   for (const block of blocks) {
     const blockTitle = normalizeBlockTitle(block.title);
+    if (!block.sourceRefs.some((sourceRef) => sourceRef.trim().length > 0)) {
+      unsourcedBlockTitles.push(blockTitle);
+      continue;
+    }
+
     for (const sourceRef of block.sourceRefs) {
       const normalizedRef = sourceRef.trim();
       if (!normalizedRef || seenRefs.has(normalizedRef)) {
@@ -106,6 +115,7 @@ export function buildChannelCanvasSourceSummary({
   }
 
   return {
+    blockCount: blocks.length,
     groups: sourceGroupOrder.flatMap((kind) => {
       const group = groupsByKind.get(kind);
       if (!group) {
@@ -123,5 +133,7 @@ export function buildChannelCanvasSourceSummary({
       ];
     }),
     totalRefs: seenRefs.size,
+    unsourcedBlockCount: unsourcedBlockTitles.length,
+    unsourcedBlockTitles: unsourcedBlockTitles.slice(0, blockTitleLimit),
   };
 }

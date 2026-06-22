@@ -42,10 +42,16 @@ describe('buildChannelCanvasSourceSummary', () => {
           sourceRefs: ['knowledge:policy-roi'],
           title: '   ',
         }),
+        createBlock({
+          id: 'block-unsourced',
+          sourceRefs: [],
+          title: '待补来源',
+        }),
       ],
     });
 
     expect(summary).toEqual({
+      blockCount: 4,
       groups: [
         {
           blockIds: ['block-message-agent'],
@@ -84,6 +90,8 @@ describe('buildChannelCanvasSourceSummary', () => {
         },
       ],
       totalRefs: 5,
+      unsourcedBlockCount: 1,
+      unsourcedBlockTitles: ['待补来源'],
     });
   });
 });

@@ -1214,6 +1214,83 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Focus document blocks from source summary"
 ```
 
+## Task 19: Document Source Health Cue
+
+**Goal:** Continue B9 document context parity by surfacing whether a sourced document still has blocks with no source refs. This mirrors Notion/Confluence-style page context confidence without turning SignalHub into canonical knowledge or a research notebook.
+
+**Interaction spec:**
+- Extend the source summary domain projection with `blockCount`, `unsourcedBlockCount`, and compact unsourced block titles.
+- When a document already has source refs and also has unsourced blocks, show a small `待补来源 N` cue inside the existing `引用来源` disclosure summary.
+- Expanding the disclosure shows a compact non-interactive card for `待补来源` with the first unsourced block titles.
+- If there are no source refs at all, preserve the existing hidden disclosure behavior to avoid noisy empty-state warnings.
+- Do not change source persistence, evidence workbench behavior, block editing, search ranking, or OntoCore knowledge ownership.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.unsourcedBlockCount).toBe(1);
+expect(summary.unsourcedBlockTitles).toEqual(['待补来源']);
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('待补来源 1')).toBeTruthy();
+await userEvent.click(within(sources).getByText('引用来源 2'));
+expect(within(sources).getByText('引用块：待补来源')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement source health cue**
+
+Add unsourced block summary fields to the source-summary projection and render the cue only when `totalRefs > 0 && unsourcedBlockCount > 0`.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx apps/cognitive-os/src/App.css
+git commit -m "Show document source health cue"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1245,4 +1322,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 6 implements a compact Workflow version-details disclosure so managers can inspect changed fields, step/source deltas, trigger change state, and previous save time without expanding the Dashboard by default. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 7 implements compact document source-summary disclosure so active Canvas documents can show grouped block-level citations without rendering raw `sourceRefs` or claiming OntoCore knowledge ownership. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 8 makes document source-summary groups actionable: expanded source cards can focus the first citing block with a source-specific status while keeping raw `sourceRefs` hidden. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 9 adds a compact document source-health cue: sourced documents now show `待补来源` counts and unsourced block titles inside the existing source disclosure without changing evidence persistence or OntoCore ownership. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.
