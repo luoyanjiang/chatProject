@@ -9311,6 +9311,7 @@
 }
 
 .slack-list-filter-panel,
+.slack-list-save-view-panel,
 .slack-list-sort-panel {
   display: flex;
   flex-wrap: wrap;
@@ -9324,6 +9325,7 @@
 }
 
 .slack-list-filter-panel label,
+.slack-list-save-view-panel label,
 .slack-list-sort-panel label {
   display: grid;
   gap: 4px;
@@ -9331,6 +9333,7 @@
 }
 
 .slack-list-filter-panel label > span,
+.slack-list-save-view-panel label > span,
 .slack-list-sort-panel label > span,
 .slack-list-filter-panel p {
   margin: 0;
@@ -9340,6 +9343,7 @@
 }
 
 .slack-list-filter-panel select,
+.slack-list-save-view-panel input,
 .slack-list-sort-panel select {
   min-height: 34px;
   padding: 0 10px;
@@ -9353,6 +9357,7 @@
 }
 
 .slack-list-filter-panel select:focus,
+.slack-list-save-view-panel input:focus,
 .slack-list-sort-panel select:focus {
   border-color: #b89cc8;
   outline: 0;

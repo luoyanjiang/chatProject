@@ -275,6 +275,7 @@ export interface ChannelListSavedView {
   title: string;
   filter: 'all' | 'open' | 'done';
   fieldFilters?: Record<string, string>;
+  searchQuery?: string;
   sort?: {
     direction: 'asc' | 'desc';
     fieldId: string;
