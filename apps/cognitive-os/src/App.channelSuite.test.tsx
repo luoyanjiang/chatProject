@@ -6626,6 +6626,57 @@ describe('App channel collaboration suite', () => {
     expect(within(listsRegion).getByText('按名称降序')).toBeTruthy();
   });
 
+  it('saves Lists toolbar state as a reusable view', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await addMessageToChannelList(messageBubble);
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const newItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(newItemInput);
+    await userEvent.type(newItemInput, '处理阻塞实验');
+    await userEvent.selectOptions(
+      within(table).getByRole('combobox', { name: '编辑状态：处理阻塞实验' }),
+      'blocked',
+    );
+
+    const toolbar = within(listsRegion).getByRole('toolbar', { name: 'List 操作' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '搜索列表' }));
+    const searchInput = within(toolbar).getByRole('searchbox', { name: '搜索列表内容' }) as HTMLInputElement;
+    await userEvent.type(searchInput, '阻塞');
+    await userEvent.click(within(toolbar).getByRole('button', { name: '筛选列表' }));
+    const filterPanel = within(listsRegion).getByRole('region', { name: '筛选列表' });
+    await userEvent.selectOptions(within(filterPanel).getByRole('combobox', { name: '状态筛选' }), 'blocked');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '保存当前 List 视图' }));
+    const saveViewPanel = within(listsRegion).getByRole('region', { name: '保存 List 视图' });
+    await userEvent.type(within(saveViewPanel).getByRole('textbox', { name: '视图名称' }), '阻塞实验视图');
+    await userEvent.click(within(saveViewPanel).getByRole('button', { name: '保存视图' }));
+
+    const savedViewTabs = within(listsRegion).getByRole('tablist', { name: 'Saved List views' });
+    expect(within(savedViewTabs).getByRole('tab', { name: '阻塞实验视图', selected: true })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
+    expect(within(table).queryByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeNull();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '清除搜索' }));
+    await userEvent.click(within(filterPanel).getByRole('button', { name: '清除筛选' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '所有项目' }));
+    await userEvent.click(within(listsRegion).getByRole('menuitem', { name: '所有项目' }));
+
+    expect(within(table).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
+
+    await userEvent.click(within(savedViewTabs).getByRole('tab', { name: '阻塞实验视图' }));
+
+    expect(searchInput.value).toBe('阻塞');
+    expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
+    expect(within(table).queryByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeNull();
+  });
+
   it('sorts Lists rows from a field column menu', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

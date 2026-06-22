@@ -24,7 +24,7 @@ import {
   TableProperties,
   X,
 } from 'lucide-react';
-import type { ChannelList, ChannelListItem, ChannelWorkspace } from '../domain/types';
+import type { ChannelList, ChannelListItem, ChannelListSavedView, ChannelWorkspace } from '../domain/types';
 import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelListDirectory } from './ChannelListDirectory';
 import { ChannelListDirectoryManagerDialog } from './ChannelListDirectoryManagerDialog';
@@ -62,6 +62,23 @@ import {
 } from './channelListModel';
 
 type ListSidePanelMode = 'config' | 'sharing';
+
+const createChannelListSavedViewId = (listId: string, savedViews: ChannelListSavedView[]) => {
+  const baseId = `list-view-${listId}-${savedViews.length + 1}`;
+  if (!savedViews.some((view) => view.id === baseId)) {
+    return baseId;
+  }
+
+  let suffix = 2;
+  while (savedViews.some((view) => view.id === `${baseId}-${suffix}`)) {
+    suffix += 1;
+  }
+
+  return `${baseId}-${suffix}`;
+};
+
+const compactChannelListFieldFilters = (fieldFilters: Record<string, string>) =>
+  Object.fromEntries(Object.entries(fieldFilters).filter(([, value]) => value.trim())) as Record<string, string>;
 
 export function ChannelListsSurface({
   focusListId,
@@ -117,6 +134,8 @@ export function ChannelListsSurface({
   const [listViewFilter, setListViewFilter] = useState<ChannelListViewFilter>('all');
   const [isListSearchOpen, setIsListSearchOpen] = useState(false);
   const [listSearchQuery, setListSearchQuery] = useState('');
+  const [isListSaveViewOpen, setIsListSaveViewOpen] = useState(false);
+  const [listSavedViewTitle, setListSavedViewTitle] = useState('');
   const [isListLibraryOpen, setIsListLibraryOpen] = useState(false);
   const [isListFilterOpen, setIsListFilterOpen] = useState(false);
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
@@ -158,13 +177,15 @@ export function ChannelListsSurface({
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
   const savedListViews = activeList?.views ?? [];
-  const activeSavedListView = savedListViews.find((view) => view.id === activeList?.activeViewId) ?? savedListViews[0];
+  const activeSavedListView = activeList?.activeViewId
+    ? savedListViews.find((view) => view.id === activeList.activeViewId)
+    : undefined;
   const effectiveListViewFilter = activeSavedListView?.filter ?? listViewFilter;
   const effectiveListFieldFilters = activeSavedListView?.fieldFilters ?? listFieldFilters;
   const activeListFilterCount = filterableFields.filter((field) => Boolean(effectiveListFieldFilters[field.id])).length;
   const activeListViewLabel =
     activeSavedListView?.title ??
-    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ??
+    channelListViewOptions.find((option) => option.id === effectiveListViewFilter)?.label ??
     channelListViewOptions[0].label;
   const sortableFields = [
     { id: 'completion', label: '完成' },
@@ -178,7 +199,8 @@ export function ChannelListsSurface({
     effectiveListSort && activeListSortFieldLabel
       ? `按${activeListSortFieldLabel}${effectiveListSort.direction === 'asc' ? '升序' : '降序'}`
       : undefined;
-  const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
+  const effectiveListSearchQuery = activeSavedListView?.searchQuery ?? listSearchQuery;
+  const normalizedListSearchQuery = effectiveListSearchQuery.trim().toLowerCase();
   const filteredListRows = activeListRows.filter(({ item }) => {
     if (effectiveListViewFilter === 'done' && item.status !== 'done') {
       return false;
@@ -286,6 +308,13 @@ export function ChannelListsSurface({
     },
     [onUpdateList, workspaceActorId],
   );
+  const clearActiveSavedListView = () => {
+    if (!activeList?.activeViewId) {
+      return;
+    }
+
+    updateListWithActor(activeList.id, { activeViewId: undefined });
+  };
 
   useEffect(() => {
     if (!validTargetFocusListId) {
@@ -447,6 +476,8 @@ export function ChannelListsSurface({
     setActiveListId(createdListId);
     setOpenListIds((current) => (current.includes(createdListId) ? current : [...current, createdListId]));
     setListSearchQuery('');
+    setIsListSaveViewOpen(false);
+    setListSavedViewTitle('');
     setListFieldFilters({});
     setListSort(undefined);
     setListViewFilter('all');
@@ -469,6 +500,8 @@ export function ChannelListsSurface({
     setIsColumnFormOpen(false);
     setColumnFormError(undefined);
     setListSearchQuery('');
+    setIsListSaveViewOpen(false);
+    setListSavedViewTitle('');
     setListFieldFilters({});
     setIsListFilterOpen(false);
     setListSort(undefined);
@@ -497,9 +530,11 @@ export function ChannelListsSurface({
   const handleToggleListViewMenu = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
+    setIsListSaveViewOpen(false);
     setIsListViewMenuOpen((isOpen) => !isOpen);
   };
   const handleSelectListViewFilter = (filter: ChannelListViewFilter) => {
+    clearActiveSavedListView();
     setListViewFilter(filter);
     setIsListViewMenuOpen(false);
   };
@@ -507,25 +542,81 @@ export function ChannelListsSurface({
     if (!activeList) {
       return;
     }
+    const view = savedListViews.find((candidate) => candidate.id === viewId);
+    if (!view) {
+      return;
+    }
 
     updateListWithActor(activeList.id, { activeViewId: viewId });
+    setListViewFilter(view.filter);
+    setListFieldFilters(view.fieldFilters ?? {});
+    setListSearchQuery(view.searchQuery ?? '');
+    setListSort(view.sort);
+    setIsListSearchOpen(Boolean(view.searchQuery));
     setListSidePanelMode(null);
     setSelectedDetailItemId(undefined);
     setIsListViewMenuOpen(false);
+    setIsListSaveViewOpen(false);
+  };
+  const handleToggleListSaveView = () => {
+    closeOpenListMenus();
+    setIsListMoreOpen(false);
+    setIsListSaveViewOpen((isOpen) => !isOpen);
+  };
+  const handleCancelSaveListView = () => {
+    setIsListSaveViewOpen(false);
+    setListSavedViewTitle('');
+  };
+  const handleSaveCurrentListView = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeList) {
+      return;
+    }
+
+    const title = listSavedViewTitle.trim();
+    if (!title) {
+      return;
+    }
+
+    const fieldFilters = compactChannelListFieldFilters(effectiveListFieldFilters);
+    const searchQuery = effectiveListSearchQuery.trim();
+    const nextView: ChannelListSavedView = {
+      filter: effectiveListViewFilter,
+      id: createChannelListSavedViewId(activeList.id, savedListViews),
+      title,
+      ...(Object.keys(fieldFilters).length > 0 ? { fieldFilters } : {}),
+      ...(searchQuery ? { searchQuery } : {}),
+      ...(effectiveListSort ? { sort: effectiveListSort } : {}),
+    };
+
+    updateListWithActor(activeList.id, {
+      activeViewId: nextView.id,
+      views: [...savedListViews, nextView],
+    });
+    setListViewFilter(nextView.filter);
+    setListFieldFilters(nextView.fieldFilters ?? {});
+    setListSearchQuery(nextView.searchQuery ?? '');
+    setListSort(nextView.sort);
+    setListSavedViewTitle('');
+    setIsListSaveViewOpen(false);
+    setListSidePanelMode(null);
   };
   const handleToggleListSearch = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
+    setIsListSaveViewOpen(false);
     setIsListSearchOpen((isOpen) => !isOpen);
   };
   const handleToggleListFilter = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
+    setIsListSaveViewOpen(false);
     setIsListFilterOpen((isOpen) => !isOpen);
   };
   const handleToggleListSort = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
+    setIsListSaveViewOpen(false);
     setIsListSortOpen((isOpen) => !isOpen);
   };
   const handleToggleSlackListConfig = () => {
@@ -615,6 +706,7 @@ export function ChannelListsSurface({
   const handleOpenSlackListSearch = () => {
     closeOpenListMenus();
     setIsListMoreOpen(false);
+    setIsListSaveViewOpen(false);
     setIsListSearchOpen(true);
   };
   const handleRenameList = (listId: string, title: string) => {
@@ -648,21 +740,40 @@ export function ChannelListsSurface({
     setIsListDirectoryOpen(true);
   };
   const handleSetFieldFilter = (fieldId: string, value: string) => {
+    clearActiveSavedListView();
     setListFieldFilters((current) => ({
       ...current,
       [fieldId]: value,
     }));
   };
+  const handleSearchQueryChange = (query: string) => {
+    clearActiveSavedListView();
+    setListSearchQuery(query);
+  };
+  const handleClearSearch = () => {
+    clearActiveSavedListView();
+    setListSearchQuery('');
+  };
+  const handleClearFilters = () => {
+    clearActiveSavedListView();
+    setListFieldFilters({});
+  };
+  const handleClearSort = () => {
+    clearActiveSavedListView();
+    setListSort(undefined);
+  };
   const handleChangeListSortField = (fieldId: string) => {
-    setListSort(fieldId ? { direction: listSort?.direction ?? 'asc', fieldId } : undefined);
+    clearActiveSavedListView();
+    setListSort(fieldId ? { direction: effectiveListSort?.direction ?? 'asc', fieldId } : undefined);
   };
   const handleChangeListSortDirection = (direction: ChannelListSortDirection) => {
-    if (!listSort) {
+    if (!effectiveListSort) {
       return;
     }
 
+    clearActiveSavedListView();
     setListSort({
-      ...listSort,
+      ...effectiveListSort,
       direction,
     });
   };
@@ -713,6 +824,7 @@ export function ChannelListsSurface({
   };
 
   const handleSetColumnSort = (fieldId: string, direction: ChannelListSortDirection) => {
+    clearActiveSavedListView();
     setListSort({ direction, fieldId });
     setActiveColumnMenuFieldId(null);
     setIsListSortOpen(false);
@@ -917,37 +1029,43 @@ export function ChannelListsSurface({
                     isListLibraryOpen={isListLibraryOpen}
                     isListFilterOpen={isListFilterOpen}
                     isListDirectoryOpen={isListDirectoryOpen}
+                    isListSaveViewOpen={isListSaveViewOpen}
                     isListSearchOpen={isListSearchOpen}
                     isListSortOpen={isListSortOpen}
                     isListViewMenuOpen={isListViewMenuOpen}
-                    listFieldFilters={listFieldFilters}
+                    listFieldFilters={effectiveListFieldFilters}
                     listItemCountsById={listItemCountsById}
-                    listSearchQuery={listSearchQuery}
-                    listSort={listSort}
-                    listViewFilter={listViewFilter}
+                    listSavedViewTitle={listSavedViewTitle}
+                    listSearchQuery={effectiveListSearchQuery}
+                    listSort={effectiveListSort}
+                    listViewFilter={effectiveListViewFilter}
                     openLists={visibleOpenListIds
                       .map((listId) => workspace.lists.find((list) => list.id === listId))
                       .filter((list): list is ChannelList => Boolean(list))}
                     normalizedListSearchQuery={normalizedListSearchQuery}
                     sortableFields={sortableFields}
                     visibleListRowCount={visibleListRows.length}
+                    onCancelSaveListView={handleCancelSaveListView}
                     onChangeListSortDirection={handleChangeListSortDirection}
                     onChangeListSortField={handleChangeListSortField}
-                    onClearFilters={() => setListFieldFilters({})}
-                    onClearSearch={() => setListSearchQuery('')}
-                    onClearSort={() => setListSort(undefined)}
+                    onClearFilters={handleClearFilters}
+                    onClearSearch={handleClearSearch}
+                    onClearSort={handleClearSort}
                     onCloseList={handleCloseList}
                     onCreateList={handleCreateList}
                     onOpenListInNewPage={handleOpenListInNewPage}
                     onOpenList={handleSelectList}
                     onReorderOpenLists={handleReorderOpenLists}
-                    onSearchQueryChange={setListSearchQuery}
+                    onSaveListView={handleSaveCurrentListView}
+                    onSavedViewTitleChange={setListSavedViewTitle}
+                    onSearchQueryChange={handleSearchQueryChange}
                     onSelectList={handleSelectList}
                     onSelectListViewFilter={handleSelectListViewFilter}
                     onSetFieldFilter={handleSetFieldFilter}
                     onToggleListLibrary={handleToggleListLibrary}
                     onToggleListFilter={handleToggleListFilter}
                     onToggleListDirectory={() => setIsListDirectoryOpen((current) => !current)}
+                    onToggleListSaveView={handleToggleListSaveView}
                     onToggleListSearch={handleToggleListSearch}
                     onToggleListSort={handleToggleListSort}
                     onToggleListViewMenu={handleToggleListViewMenu}

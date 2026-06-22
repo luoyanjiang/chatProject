@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { ArrowUpDown, ChevronDown, ExternalLink, Gauge, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  ArrowUpDown,
+  BookmarkPlus,
+  ChevronDown,
+  ExternalLink,
+  Gauge,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 
 import type { ChannelList } from '../domain/types';
 import { Badge } from './commonUi';
@@ -41,11 +52,13 @@ export function ChannelListHeaderToolbar({
   isListLibraryOpen,
   isListFilterOpen,
   isListDirectoryOpen,
+  isListSaveViewOpen,
   isListSearchOpen,
   isListSortOpen,
   isListViewMenuOpen,
   listFieldFilters,
   listItemCountsById,
+  listSavedViewTitle,
   listSearchQuery,
   listSort,
   listViewFilter,
@@ -53,6 +66,7 @@ export function ChannelListHeaderToolbar({
   normalizedListSearchQuery,
   sortableFields,
   visibleListRowCount,
+  onCancelSaveListView,
   onChangeListSortDirection,
   onChangeListSortField,
   onClearFilters,
@@ -63,6 +77,8 @@ export function ChannelListHeaderToolbar({
   onOpenListInNewPage,
   onOpenList,
   onReorderOpenLists,
+  onSaveListView,
+  onSavedViewTitleChange,
   onSelectList,
   onSelectListViewFilter,
   onSearchQueryChange,
@@ -70,6 +86,7 @@ export function ChannelListHeaderToolbar({
   onToggleListLibrary,
   onToggleListFilter,
   onToggleListDirectory,
+  onToggleListSaveView,
   onToggleListSearch,
   onToggleListSort,
   onToggleListViewMenu,
@@ -91,11 +108,13 @@ export function ChannelListHeaderToolbar({
   isListLibraryOpen: boolean;
   isListFilterOpen: boolean;
   isListDirectoryOpen: boolean;
+  isListSaveViewOpen: boolean;
   isListSearchOpen: boolean;
   isListSortOpen: boolean;
   isListViewMenuOpen: boolean;
   listFieldFilters: Record<string, string>;
   listItemCountsById: Map<string, number>;
+  listSavedViewTitle: string;
   listSearchQuery: string;
   listSort: ChannelListSortState | undefined;
   listViewFilter: ChannelListViewFilter;
@@ -103,6 +122,7 @@ export function ChannelListHeaderToolbar({
   normalizedListSearchQuery: string;
   sortableFields: ChannelListSortableField[];
   visibleListRowCount: number;
+  onCancelSaveListView: () => void;
   onChangeListSortDirection: (direction: ChannelListSortDirection) => void;
   onChangeListSortField: (fieldId: string) => void;
   onClearFilters: () => void;
@@ -113,6 +133,8 @@ export function ChannelListHeaderToolbar({
   onOpenListInNewPage: (listId: string) => void;
   onOpenList: (listId: string) => void;
   onReorderOpenLists: (sourceListId: string, targetListId: string) => void;
+  onSaveListView: (event: FormEvent<HTMLFormElement>) => void;
+  onSavedViewTitleChange: (title: string) => void;
   onSelectList: (listId: string) => void;
   onSelectListViewFilter: (filter: ChannelListViewFilter) => void;
   onSearchQueryChange: (query: string) => void;
@@ -120,6 +142,7 @@ export function ChannelListHeaderToolbar({
   onToggleListLibrary: () => void;
   onToggleListFilter: () => void;
   onToggleListDirectory: () => void;
+  onToggleListSaveView: () => void;
   onToggleListSearch: () => void;
   onToggleListSort: () => void;
   onToggleListViewMenu: () => void;
@@ -353,6 +376,16 @@ export function ChannelListHeaderToolbar({
         >
           <ArrowUpDown aria-hidden="true" size={16} />
         </button>
+        <button
+          aria-expanded={isListSaveViewOpen}
+          aria-label="保存当前 List 视图"
+          className={`slack-list-icon-button${isListSaveViewOpen ? ' active' : ''}`}
+          onClick={onToggleListSaveView}
+          title="保存当前视图"
+          type="button"
+        >
+          <BookmarkPlus aria-hidden="true" size={16} />
+        </button>
         {activeListFilterCount > 0 && (
           <span className="slack-list-filter-count" aria-live="polite">
             {activeListFilterCount} 个筛选
@@ -369,6 +402,28 @@ export function ChannelListHeaderToolbar({
           </span>
         )}
       </div>
+
+      {isListSaveViewOpen && (
+        <form className="slack-list-save-view-panel" role="region" aria-label="保存 List 视图" onSubmit={onSaveListView}>
+          <label>
+            <span>视图名称</span>
+            <input
+              aria-label="视图名称"
+              autoFocus
+              onChange={(event) => onSavedViewTitleChange(event.target.value)}
+              placeholder="例如：阻塞实验"
+              type="text"
+              value={listSavedViewTitle}
+            />
+          </label>
+          <button className="primary-action compact" disabled={!listSavedViewTitle.trim()} type="submit">
+            保存视图
+          </button>
+          <button className="ghost-action compact-action" onClick={onCancelSaveListView} type="button">
+            取消
+          </button>
+        </form>
+      )}
 
       {isListFilterOpen && (
         <div className="slack-list-filter-panel" role="region" aria-label="筛选列表">
