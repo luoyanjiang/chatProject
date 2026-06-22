@@ -501,5 +501,8 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(sources).getByRole('button', { name: /消息.*验证假设/ }));
     const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
     expect(await within(canvasAction).findByText('已定位引用来源块')).toBeTruthy();
+
+    await userEvent.click(within(sources).getByRole('button', { name: /待补来源.*待补来源/ }));
+    expect(await within(canvasAction).findByText('已定位待补来源块')).toBeTruthy();
   }, 10000);
 });

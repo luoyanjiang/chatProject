@@ -544,6 +544,9 @@ export function ChannelCanvasSurface({
 
     focusCanvasBlock(targetBlockId, '已定位引用来源块');
   };
+  const handleFocusCanvasUnsourcedBlock = (blockId: string) => {
+    focusCanvasBlock(blockId, '已定位待补来源块');
+  };
 
   const handleCloseCanvasTab = (canvasId: string) => {
     setOpenCanvasIds((current) => {
@@ -1082,6 +1085,7 @@ export function ChannelCanvasSurface({
                     title={activeCanvasTitle}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
                     onFocusSourceGroup={handleFocusCanvasSourceGroup}
+                    onFocusUnsourcedBlock={handleFocusCanvasUnsourcedBlock}
                     onOpenBacklink={handleOpenCanvasBacklink}
                     onPaste={handleDocumentPaste}
                   >

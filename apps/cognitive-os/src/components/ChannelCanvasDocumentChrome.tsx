@@ -83,6 +83,7 @@ export function ChannelCanvasDocumentArticle({
   title,
   onChangeTitle,
   onFocusSourceGroup,
+  onFocusUnsourcedBlock,
   onOpenBacklink,
   onPaste,
 }: {
@@ -97,6 +98,7 @@ export function ChannelCanvasDocumentArticle({
   title: string;
   onChangeTitle: (title: string) => void;
   onFocusSourceGroup?: (group: ChannelCanvasSourceSummaryGroup) => void;
+  onFocusUnsourcedBlock?: (blockId: string) => void;
   onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
@@ -127,6 +129,34 @@ export function ChannelCanvasDocumentArticle({
         {content}
       </div>
     );
+  };
+  const renderUnsourcedSummaryCard = () => {
+    if (!sourceSummary || sourceSummary.unsourcedBlockCount <= 0) {
+      return null;
+    }
+
+    const content = (
+      <>
+        <strong>待补来源</strong>
+        <span>{sourceSummary.unsourcedBlockCount} 个块</span>
+        <small>引用块：{sourceSummary.unsourcedBlockTitles.join('、')}</small>
+      </>
+    );
+    const firstUnsourcedBlockId = sourceSummary.unsourcedBlockIds[0];
+
+    if (onFocusUnsourcedBlock && firstUnsourcedBlockId) {
+      return (
+        <button
+          className="slack-canvas-source-summary-card pending"
+          onClick={() => onFocusUnsourcedBlock(firstUnsourcedBlockId)}
+          type="button"
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return <div className="slack-canvas-source-summary-card pending">{content}</div>;
   };
 
   return (
@@ -181,13 +211,7 @@ export function ChannelCanvasDocumentArticle({
           </summary>
           <div className="slack-canvas-source-summary-grid">
             {sourceSummary.groups.map((group) => renderSourceSummaryCard(group))}
-            {sourceSummary.unsourcedBlockCount > 0 ? (
-              <div className="slack-canvas-source-summary-card pending">
-                <strong>待补来源</strong>
-                <span>{sourceSummary.unsourcedBlockCount} 个块</span>
-                <small>引用块：{sourceSummary.unsourcedBlockTitles.join('、')}</small>
-              </div>
-            ) : null}
+            {renderUnsourcedSummaryCard()}
           </div>
         </details>
       ) : null}
