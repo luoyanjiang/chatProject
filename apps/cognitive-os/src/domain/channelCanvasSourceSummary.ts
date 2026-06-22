@@ -13,6 +13,8 @@ export interface ChannelCanvasSourceSummary {
   blockCount: number;
   groups: ChannelCanvasSourceSummaryGroup[];
   sourceContextCount: number;
+  sourceContextLabels: string[];
+  sourceContextOverflowCount: number;
   sourceCoverageStatus: 'empty' | 'partial' | 'complete';
   sourcedBlockCount: number;
   totalRefs: number;
@@ -82,9 +84,11 @@ const getSourceGroupKind = (sourceRef: string): ChannelCanvasSourceSummaryGroup[
 export function buildChannelCanvasSourceSummary({
   blocks,
   blockTitleLimit = 3,
+  sourceContextLabelLimit = 3,
 }: {
   blocks: ChannelCanvasBlock[];
   blockTitleLimit?: number;
+  sourceContextLabelLimit?: number;
 }): ChannelCanvasSourceSummary {
   const seenRefs = new Set<string>();
   const groupsByKind = new Map<
@@ -147,6 +151,8 @@ export function buildChannelCanvasSourceSummary({
     blockCount: blocks.length,
     groups,
     sourceContextCount: groups.length,
+    sourceContextLabels: groups.map((group) => group.label).slice(0, sourceContextLabelLimit),
+    sourceContextOverflowCount: Math.max(groups.length - sourceContextLabelLimit, 0),
     sourceCoverageStatus:
       sourcedBlockCount === 0 ? 'empty' : unsourcedBlockIds.length === 0 && sourcedBlockCount === blocks.length ? 'complete' : 'partial',
     sourcedBlockCount,

@@ -102,6 +102,12 @@ export function ChannelCanvasDocumentArticle({
   onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
+  const sourceContextLabelPreview =
+    sourceSummary && sourceSummary.sourceContextLabels.length > 0
+      ? `${sourceSummary.sourceContextLabels.join('、')}${
+          sourceSummary.sourceContextOverflowCount > 0 ? ` 等 ${sourceSummary.sourceContextOverflowCount} 类` : ''
+        }`
+      : null;
   const renderSourceSummaryCard = (group: ChannelCanvasSourceSummaryGroup) => {
     const content = (
       <>
@@ -210,6 +216,7 @@ export function ChannelCanvasDocumentArticle({
             </span>
             <span className="slack-canvas-source-summary-meta">
               <small>上下文 {sourceSummary.sourceContextCount} 类</small>
+              {sourceContextLabelPreview ? <small>{sourceContextLabelPreview}</small> : null}
               <small>{`覆盖 ${sourceSummary.sourcedBlockCount}/${sourceSummary.blockCount} 块`}</small>
               {sourceSummary.sourceCoverageStatus === 'complete' ? <small>来源完整</small> : null}
               {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}

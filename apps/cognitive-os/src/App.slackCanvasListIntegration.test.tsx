@@ -533,6 +533,7 @@ describe('App Slack canvas and list integration', () => {
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('引用来源 3')).toBeTruthy();
     expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
+    expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
     expect(within(sources).getByText('覆盖 2/6 块')).toBeTruthy();
     expect(within(sources).getByText('待补来源 4')).toBeTruthy();
     await userEvent.click(within(sources).getByText('引用来源 3'));
@@ -599,6 +600,7 @@ describe('App Slack canvas and list integration', () => {
 
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
+    expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
     expect(within(sources).getByText('来源完整')).toBeTruthy();
     expect(within(sources).queryByText(/待补来源/)).toBeNull();
   }, 10000);

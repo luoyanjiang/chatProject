@@ -1670,6 +1670,83 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Show document source context count"
 ```
 
+## Task 25: Document Source Context Label Preview
+
+**Goal:** Continue B9 document context parity by previewing which source context categories are represented before the user expands the source summary.
+
+**Interaction spec:**
+- Extend the source summary domain projection with compact `sourceContextLabels` and `sourceContextOverflowCount`.
+- Derive labels from the ordered source summary groups, not raw source refs.
+- Show up to 3 context labels in the collapsed summary, for example `消息、文档、Agent`.
+- If more context labels exist than the compact preview shows, append `等 N 类`.
+- Keep expanded grouped source cards as the detailed view.
+- Do not render raw `sourceRefs`, create evidence, alter source persistence, or claim OntoCore knowledge ownership.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.sourceContextLabels).toEqual(['消息', '文档', 'List']);
+expect(summary.sourceContextOverflowCount).toBe(2);
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because context labels and compact label preview do not exist yet.
+
+- [x] **Step 3: Implement source context label preview**
+
+Return `sourceContextLabels` and `sourceContextOverflowCount` from the final grouped context list, and render the labels in the collapsed source-summary metadata.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Preview document source context labels"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1707,4 +1784,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 12 adds compact source-summary overflow cues: source cards and pending-source cards now show `另 N 个块` when previewed block titles are truncated, preserving compact disclosure without hiding that more evidence work remains. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 13 adds a complete source-coverage cue: fully sourced documents now show `来源完整` in the compact source disclosure, while partial documents continue to show pending-source counts. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 14 adds a compact source context-count cue: collapsed source summaries now show `上下文 N 类` so users can judge source diversity before expanding grouped cards. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 15 adds compact source context label previews: collapsed source summaries now show ordered labels such as `消息、文档、Agent` without exposing raw source refs. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

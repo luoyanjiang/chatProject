@@ -95,6 +95,8 @@ describe('buildChannelCanvasSourceSummary', () => {
         },
       ],
       sourceContextCount: 5,
+      sourceContextLabels: ['消息', '文档', 'List'],
+      sourceContextOverflowCount: 2,
       sourceCoverageStatus: 'partial',
       sourcedBlockCount: 3,
       totalRefs: 5,
@@ -151,6 +153,8 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.unsourcedBlockOverflowCount).toBe(1);
     expect(summary.unsourcedBlockTitles).toEqual(['待补来源 A', '待补来源 B']);
     expect(summary.sourceContextCount).toBe(1);
+    expect(summary.sourceContextLabels).toEqual(['消息']);
+    expect(summary.sourceContextOverflowCount).toBe(0);
     expect(summary.sourceCoverageStatus).toBe('partial');
   });
 
@@ -172,6 +176,8 @@ describe('buildChannelCanvasSourceSummary', () => {
 
     expect(summary.sourceCoverageStatus).toBe('complete');
     expect(summary.sourceContextCount).toBe(2);
+    expect(summary.sourceContextLabels).toEqual(['消息', 'Agent']);
+    expect(summary.sourceContextOverflowCount).toBe(0);
     expect(summary.sourcedBlockCount).toBe(2);
     expect(summary.unsourcedBlockCount).toBe(0);
   });
