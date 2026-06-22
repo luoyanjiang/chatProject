@@ -51,6 +51,36 @@ groups:
           summary: "Project status polling has failures"
           description: "Workspace {{ $labels.workspace_id }} has project status polling failures. Jira callback/polling reconciliation may be delayed."
 
+      - alert: CognitiveOSNexaOSAgentHubDeadLetters
+        expr: cognitive_os_nexaos_agenthub_operations{status="dead_letter"} > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: cognitive-os
+        annotations:
+          summary: "AgentHub integration has dead-lettered executions"
+          description: "Workspace {{ $labels.workspace_id }} has AgentHub outbound executions in dead-letter. Repair AgentHub credentials or service availability before replay."
+
+      - alert: CognitiveOSNexaOSAgentHubHitlPending
+        expr: cognitive_os_nexaos_agenthub_operations{status="hitl_pending"} > 0
+        for: 30m
+        labels:
+          severity: warning
+          service: cognitive-os
+        annotations:
+          summary: "AgentHub HITL decisions are pending"
+          description: "Workspace {{ $labels.workspace_id }} has AgentHub executions waiting for human input. Check channel HITL cards and AgentHub execution state."
+
+      - alert: CognitiveOSNexaOSOntoCoreFanoutFailures
+        expr: cognitive_os_nexaos_ontocore_fanout{status="failed"} > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: cognitive-os
+        annotations:
+          summary: "OntoCore callback fan-out is failing"
+          description: "Workspace {{ $labels.workspace_id }} has failed OntoCore callback fan-out for {{ $labels.target }}. Check Slack/Jira credentials, routing and field mappings."
+
       - alert: CognitiveOSAuthorizationDeniedSpike
         expr: increase(cognitive_os_authorization_denied_total[15m]) > 10
         for: 5m

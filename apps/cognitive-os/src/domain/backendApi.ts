@@ -253,6 +253,11 @@ export interface CognitiveOsBackendConnectorRemediationResponse {
   job?: ProjectManagementConnectorJob;
 }
 
+export interface CognitiveOsBackendWorkflowOutboxRetryResponse {
+  auditEvent: AuditEvent;
+  item: WorkflowOutboxItem;
+}
+
 export interface CognitiveOsBackendAgentRuntimeRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -814,6 +819,13 @@ export interface CognitiveOsBackendCommandApi {
       reason?: string;
     },
   ) => Promise<CognitiveOsBackendConnectorRemediationResponse>;
+  retryWorkflowOutboxItem: (
+    itemId: string,
+    input?: {
+      reason?: string;
+      triggeredBy?: string;
+    },
+  ) => Promise<CognitiveOsBackendWorkflowOutboxRetryResponse>;
   runAgentRuntimeTask: (task: {
     actor?: string;
     channelId?: string;

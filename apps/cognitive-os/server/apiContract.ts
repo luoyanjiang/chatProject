@@ -122,7 +122,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
             method: 'GET',
             path: '/api/workspaces/:workspaceId/audit/export',
             summary:
-              'Export filtered, paginated audit events through the audit.export permission boundary, including Canvas/List governance discovery filters.',
+              'Export filtered, paginated audit events through the audit.export permission boundary, including Canvas/List governance and NexaOS AgentHub/OntoCore fan-out filters.',
           },
           {
             method: 'POST',

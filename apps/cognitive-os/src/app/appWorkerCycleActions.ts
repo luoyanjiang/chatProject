@@ -48,6 +48,24 @@ export function createWorkerCycleActions({
   setWorkflowOutboxWorkerRuns,
   workflowOutboxItems,
 }: CreateWorkerCycleActionsOptions) {
+  const refreshBackendOperationsFromResources = async () => {
+    let snapshot = await api.loadSnapshot();
+
+    if (resourceApi) {
+      try {
+        const backendResources = await loadBackendResourceHydrationInput(resourceApi);
+        snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
+        setBackendInnovationOperations(backendResources.innovationOperations);
+        setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
+      } catch {
+        setBackendInnovationOperations(undefined);
+        setBackendWorkerOperationsOverview(undefined);
+      }
+    }
+
+    applySnapshotToState(snapshot);
+  };
+
   const handleOutboxTransition = (
     itemId: string,
     transition: WorkflowOutboxTransition,
@@ -86,19 +104,7 @@ export function createWorkerCycleActions({
           workspaceIds: [apiMode.workspaceId],
         })
         .then(async (cycle) => {
-          let snapshot = await api.loadSnapshot();
-          if (resourceApi) {
-            try {
-              const backendResources = await loadBackendResourceHydrationInput(resourceApi);
-              snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
-              setBackendInnovationOperations(backendResources.innovationOperations);
-              setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
-            } catch {
-              setBackendInnovationOperations(undefined);
-              setBackendWorkerOperationsOverview(undefined);
-            }
-          }
-          applySnapshotToState(snapshot);
+          await refreshBackendOperationsFromResources();
           appendBackendWorkerCycle(cycle);
         })
         .catch(() => undefined);
@@ -135,8 +141,30 @@ export function createWorkerCycleActions({
     appendBackendWorkerCycle(cycle);
   };
 
+  const handleReplayWorkflowOutboxItem = (itemId: string, reason: string) => {
+    if (commandApi && apiMode.mode === 'backend') {
+      void commandApi
+        .retryWorkflowOutboxItem(itemId, {
+          reason,
+          triggeredBy: 'worker-console',
+        })
+        .then(async (response) => {
+          setWorkflowOutboxItems((current) => [
+            response.item,
+            ...current.filter((candidate) => candidate.id !== response.item.id),
+          ]);
+          await refreshBackendOperationsFromResources();
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    handleOutboxTransition(itemId, 'retry', reason);
+  };
+
   return {
     handleOutboxTransition,
+    handleReplayWorkflowOutboxItem,
     handleRunBackendWorkerCycle,
     handleRunOutboxWorkerBatch,
   };

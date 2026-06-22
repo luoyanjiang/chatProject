@@ -40,6 +40,9 @@ export const commandPath = (baseUrl: string, workspaceId: string, command: Cogni
 export const connectorJobRunPath = (baseUrl: string, jobId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/connector-jobs/${encodeURIComponent(jobId)}/run`;
 
+export const workflowOutboxRetryPath = (baseUrl: string, itemId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workflow-outbox/${encodeURIComponent(itemId)}/retry`;
+
 export const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
 

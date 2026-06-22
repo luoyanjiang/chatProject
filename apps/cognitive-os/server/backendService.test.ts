@@ -607,8 +607,33 @@ describe('cognitive os backend service', () => {
       summary: 'AI 调研执行',
       targetSystem: 'agent-runtime' as const,
     };
+    const agentHubOutbox = {
+      ...queuedOutbox,
+      id: 'outbox-agent-run-agenthub-metrics',
+      idempotencyKey: 'agenthub-execution:ws-metrics:channel-sales:github:pr-123:high',
+      kind: 'agent_run' as const,
+      sourceId: 'idea-roi',
+      sourceType: 'ActionItem' as const,
+      status: 'queued' as const,
+      summary: 'AgentHub execution queued',
+      targetSystem: 'agenthub' as const,
+    };
     await resourceRepository.seedWorkspace('ws-metrics', {
       ...snapshot,
+      agentRuntimeRuns: [
+        {
+          id: 'agent-run-agenthub-hitl-metrics',
+          actor: 'AgentHub',
+          approvalStatus: 'pending' as const,
+          channelId: 'channel-sales',
+          inputRefs: ['agenthub-execution:exec-agenthub-hitl-metrics'],
+          outputRefs: ['message-agenthub-hitl-metrics'],
+          riskLevel: 'L1' as const,
+          startedAt: '2026-05-25T12:01:00.000Z',
+          status: 'blocked' as const,
+          taskKind: 'discussion_intervention' as const,
+        },
+      ],
       auditEvents: [
         {
           id: 'audit-permission-denied',
@@ -632,8 +657,57 @@ describe('cognitive os backend service', () => {
             projectPackageId: 'pip-idea-roi',
           },
         },
+        {
+          id: 'audit-agenthub-hitl-metrics',
+          action: 'agent.human_input_submitted',
+          actor: 'member-sales-owner',
+          targetId: 'exec-agenthub-hitl-metrics',
+          targetType: 'AgentInvocation',
+          summary: 'member-sales-owner approved AgentHub HITL.',
+          createdAt: '2026-05-25T12:04:00.000Z',
+          sourceRefs: ['agenthub-execution:exec-agenthub-hitl-metrics'],
+        },
+        {
+          id: 'audit-ontology-callback-metrics',
+          action: 'knowledge.callback_received',
+          actor: 'OntoCore',
+          targetId: 'callback-ontology-metrics',
+          targetType: 'KnowledgeInteractionRecord',
+          summary: 'OntoCore callback received.',
+          createdAt: '2026-05-25T12:05:00.000Z',
+          metadata: {
+            callbackKind: 'ontologyChangeTaskCreated',
+          },
+          sourceRefs: ['knowledge-callback:callback-ontology-metrics'],
+        },
+        {
+          id: 'audit-slack-fanout-metrics',
+          action: 'knowledge.callback_fanout_succeeded',
+          actor: 'SignalHub',
+          targetId: 'callback-ontology-metrics',
+          targetType: 'KnowledgeInteractionRecord',
+          summary: 'Slack fan-out succeeded.',
+          createdAt: '2026-05-25T12:05:10.000Z',
+          metadata: {
+            fanoutTarget: 'slack',
+          },
+          sourceRefs: ['knowledge-callback:callback-ontology-metrics'],
+        },
+        {
+          id: 'audit-jira-fanout-metrics',
+          action: 'knowledge.callback_fanout_failed',
+          actor: 'SignalHub',
+          targetId: 'callback-ontology-metrics',
+          targetType: 'KnowledgeInteractionRecord',
+          summary: 'Jira fan-out failed.',
+          createdAt: '2026-05-25T12:05:20.000Z',
+          metadata: {
+            fanoutTarget: 'jira',
+          },
+          sourceRefs: ['knowledge-callback:callback-ontology-metrics'],
+        },
       ],
-      workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+      workflowOutboxItems: [queuedOutbox, deadLetterOutbox, agentHubOutbox],
       workflowOutboxWorkerRuns: [
         {
           id: 'worker-run-stale',
@@ -700,11 +774,26 @@ describe('cognitive os backend service', () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/plain');
-    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 2');
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain(
+      'cognitive_os_nexaos_agenthub_operations{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1',
+    );
+    expect(metrics).toContain(
+      'cognitive_os_nexaos_agenthub_operations{tenant_id="tenant-acme",workspace_id="ws-metrics",status="hitl_pending"} 1',
+    );
+    expect(metrics).toContain(
+      'cognitive_os_nexaos_ontocore_operations{tenant_id="tenant-acme",workspace_id="ws-metrics",kind="callbacks_received"} 1',
+    );
+    expect(metrics).toContain(
+      'cognitive_os_nexaos_ontocore_fanout{tenant_id="tenant-acme",workspace_id="ws-metrics",target="slack",status="succeeded"} 1',
+    );
+    expect(metrics).toContain(
+      'cognitive_os_nexaos_ontocore_fanout{tenant_id="tenant-acme",workspace_id="ws-metrics",target="jira",status="failed"} 1',
+    );
     expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 2');
   });
 
@@ -715,6 +804,48 @@ describe('cognitive os backend service', () => {
     });
     await resourceRepository.seedWorkspace('ws-worker-health', {
       ...snapshot,
+      agentRuntimeRuns: [
+        {
+          id: 'agent-run-agenthub-health-hitl',
+          actor: 'AgentHub',
+          approvalStatus: 'pending',
+          channelId: 'channel-sales',
+          inputRefs: ['agenthub-execution:exec-agenthub-health-hitl'],
+          outputRefs: ['message-agenthub-health-hitl'],
+          riskLevel: 'L1',
+          startedAt: '2026-05-25T12:01:00.000Z',
+          status: 'blocked',
+          taskKind: 'discussion_intervention',
+        },
+      ],
+      auditEvents: [
+        {
+          id: 'audit-ontology-callback-health',
+          action: 'knowledge.callback_received',
+          actor: 'OntoCore',
+          targetId: 'callback-ontology-health',
+          targetType: 'KnowledgeInteractionRecord',
+          summary: 'OntoCore callback received.',
+          createdAt: '2026-05-25T12:02:00.000Z',
+          metadata: {
+            callbackKind: 'ontologyChangeTaskCreated',
+          },
+          sourceRefs: ['knowledge-callback:callback-ontology-health'],
+        },
+        {
+          id: 'audit-jira-fanout-health',
+          action: 'knowledge.callback_fanout_failed',
+          actor: 'SignalHub',
+          targetId: 'callback-ontology-health',
+          targetType: 'KnowledgeInteractionRecord',
+          summary: 'Jira fan-out failed.',
+          createdAt: '2026-05-25T12:02:10.000Z',
+          metadata: {
+            fanoutTarget: 'jira',
+          },
+          sourceRefs: ['knowledge-callback:callback-ontology-health'],
+        },
+      ],
       workflowOutboxItems: [
         {
           id: 'outbox-project-handoff-health',
@@ -730,6 +861,22 @@ describe('cognitive os backend service', () => {
           status: 'dead_letter',
           summary: '推送 Jira 立项包',
           targetSystem: 'project-management-system',
+          updatedAt: '2026-05-25T12:03:00.000Z',
+        },
+        {
+          id: 'outbox-agent-run-agenthub-health-dead',
+          attempts: 3,
+          createdAt: '2026-05-25T12:00:00.000Z',
+          deadLetteredAt: '2026-05-25T12:03:00.000Z',
+          idempotencyKey: 'agenthub-execution:ws-worker-health:channel-sales:github:pr-401:high',
+          kind: 'agent_run',
+          maxAttempts: 3,
+          payload: {},
+          sourceId: 'idea-roi',
+          sourceType: 'ActionItem',
+          status: 'dead_letter',
+          summary: 'AgentHub execution dead-lettered',
+          targetSystem: 'agenthub',
           updatedAt: '2026-05-25T12:03:00.000Z',
         },
       ],
@@ -804,6 +951,14 @@ describe('cognitive os backend service', () => {
           deadLetterCount: number;
           failedRunCount: number;
         };
+        nexaosIntegration: {
+          status: string;
+          agentHubDeadLetter: number;
+          hitlPending: number;
+          callbacksReceived: number;
+          jiraFanoutFailed: number;
+          operatorActionCount: number;
+        };
       };
       summary: {
         deadLetterCount: number;
@@ -821,13 +976,21 @@ describe('cognitive os backend service', () => {
       workspaceId: 'ws-worker-health',
       components: {
         workflowOutbox: {
-          deadLetterCount: 1,
+          deadLetterCount: 2,
           failedRunCount: 1,
+          status: 'unhealthy',
+        },
+        nexaosIntegration: {
+          agentHubDeadLetter: 1,
+          callbacksReceived: 1,
+          hitlPending: 1,
+          jiraFanoutFailed: 1,
+          operatorActionCount: 3,
           status: 'unhealthy',
         },
       },
       summary: {
-        deadLetterCount: 1,
+        deadLetterCount: 2,
       },
     });
   });
@@ -2911,8 +3074,10 @@ describe('cognitive os backend service', () => {
       metadata: {
         artifactType: 'canvas_block',
         evidencePreview: '客户预算系统临时凭证 secret://[redacted]',
+        exportEligibility: 'blocked',
         findingId: 'governance-dlp-credential_secret_reference-canvas_block-canvas-block-secret',
         hook: 'dlp',
+        legalHoldRecommended: true,
         policyId: 'credential_secret_reference',
         recommendedAction: 'restrict_export',
         severity: 'restricted',
@@ -2932,8 +3097,10 @@ describe('cognitive os backend service', () => {
       metadata: {
         artifactType: 'list_item',
         evidencePreview: '外部证据 https://example.com/case',
+        exportEligibility: 'eligible',
         findingId: 'governance-discovery-external_evidence_reference-list_item-list-item-evidence',
         hook: 'discovery',
+        legalHoldRecommended: false,
         policyId: 'external_evidence_reference',
         recommendedAction: 'preserve_evidence',
         severity: 'info',
@@ -2971,7 +3138,7 @@ describe('cognitive os backend service', () => {
 
     const exportResponse = await service.handle(
       jsonRequest(
-        '/api/workspaces/ws-audit-export-governance-discovery/audit/export?governance=work_artifact&governanceSeverity=restricted',
+        '/api/workspaces/ws-audit-export-governance-discovery/audit/export?governance=work_artifact&governanceSeverity=restricted&governanceExportEligibility=blocked&governanceLegalHold=recommended',
       ),
     );
     const exportPayload = await readJson<{
@@ -2986,6 +3153,117 @@ describe('cognitive os backend service', () => {
     expect(exportPayload.eventCount).toBe(1);
     expect(exportPayload.events.map((event) => event.id)).toEqual(['audit-governance-dlp-canvas-secret-export']);
     expect(exportPayload.pagination.totalMatchingEvents).toBe(1);
+  });
+
+  it('filters audit exports by NexaOS AgentHub OntoCore and fan-out integration scopes', async () => {
+    const auditEvents: AuditEvent[] = [
+      {
+        action: 'agent.human_input_submitted',
+        actor: 'member-sales-owner',
+        createdAt: '2026-05-25T20:09:00.000Z',
+        id: 'audit-agenthub-hitl-export',
+        metadata: {
+          decision: 'approve',
+          sourceRefs: ['agenthub-execution:exec-agenthub-hitl'],
+        },
+        sourceRefs: ['agenthub-execution:exec-agenthub-hitl', 'channel:channel-sales'],
+        summary: 'member-sales-owner submitted approve for AgentHub execution exec-agenthub-hitl.',
+        targetId: 'exec-agenthub-hitl',
+        targetType: 'AgentInvocation',
+      },
+      {
+        action: 'knowledge.callback_received',
+        actor: 'OntoCore',
+        createdAt: '2026-05-25T20:08:00.000Z',
+        id: 'audit-ontocore-callback-export',
+        metadata: {
+          callbackKind: 'ontologyChangeTaskCreated',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'OntoCore ontology change callback received.',
+        targetId: 'callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        action: 'knowledge.callback_fanout_succeeded',
+        actor: 'SignalHub',
+        createdAt: '2026-05-25T20:07:00.000Z',
+        id: 'audit-slack-fanout-export',
+        metadata: {
+          callbackKind: 'ontologyChangeTaskCreated',
+          fanoutTarget: 'slack',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'Slack fan-out succeeded.',
+        targetId: 'callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        action: 'knowledge.callback_fanout_failed',
+        actor: 'SignalHub',
+        createdAt: '2026-05-25T20:06:00.000Z',
+        id: 'audit-jira-fanout-export',
+        metadata: {
+          callbackKind: 'ontologyChangeTaskCreated',
+          error: 'Jira issue create failed.',
+          fanoutTarget: 'jira',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'Jira fan-out failed.',
+        targetId: 'callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        action: 'search.answer_generated',
+        actor: 'member-sales-owner',
+        createdAt: '2026-05-25T20:05:00.000Z',
+        id: 'audit-search-answer-unrelated-export',
+        summary: 'Search answer generated.',
+        targetId: 'search-answer-roi',
+        targetType: 'SignalHubSearchAnswer',
+      },
+    ];
+    const service = createCognitiveOsBackendService({
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-audit-export-nexaos-integration': {
+            ...createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+            auditEvents,
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:10:00.000Z',
+    });
+
+    const agentHubResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export-nexaos-integration/audit/export?integration=agenthub'),
+    );
+    const agentHubPayload = await readJson<{ events: AuditEvent[] }>(agentHubResponse);
+    const ontoCoreResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export-nexaos-integration/audit/export?integration=ontocore'),
+    );
+    const ontoCorePayload = await readJson<{ events: AuditEvent[] }>(ontoCoreResponse);
+    const slackResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export-nexaos-integration/audit/export?integration=slack_fanout'),
+    );
+    const slackPayload = await readJson<{ events: AuditEvent[] }>(slackResponse);
+    const jiraResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export-nexaos-integration/audit/export?integration=jira_fanout'),
+    );
+    const jiraPayload = await readJson<{ events: AuditEvent[] }>(jiraResponse);
+
+    expect(agentHubResponse.status).toBe(200);
+    expect(agentHubPayload.events.map((event) => event.id)).toEqual(['audit-agenthub-hitl-export']);
+    expect(ontoCoreResponse.status).toBe(200);
+    expect(ontoCorePayload.events.map((event) => event.id)).toEqual([
+      'audit-ontocore-callback-export',
+      'audit-slack-fanout-export',
+      'audit-jira-fanout-export',
+    ]);
+    expect(slackResponse.status).toBe(200);
+    expect(slackPayload.events.map((event) => event.id)).toEqual(['audit-slack-fanout-export']);
+    expect(jiraResponse.status).toBe(200);
+    expect(jiraPayload.events.map((event) => event.id)).toEqual(['audit-jira-fanout-export']);
   });
 
   it('builds permission-filtered search answers with redacted hidden candidate trace', async () => {
@@ -21392,6 +21670,7 @@ describe('cognitive os backend service', () => {
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const messages = await resourceRepository.list('ws-ontology-change', 'channel_messages');
+    const auditEvents = await resourceRepository.list('ws-ontology-change', 'audit_events');
 
     expect(response.status).toBe(200);
     expect(payload.fanout?.slack).toMatchObject({ ok: true });
@@ -21434,6 +21713,28 @@ describe('cognitive os backend service', () => {
         url: 'https://jira.example.com/rest/api/3/issue',
       }),
     ]);
+    expect(auditEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'knowledge.callback_fanout_succeeded',
+          metadata: expect.objectContaining({
+            fanoutTarget: 'slack',
+            fanoutStatus: 'succeeded',
+          }),
+          sourceRefs: expect.arrayContaining(['knowledge-callback:callback-ontology-task-pr-123']),
+          targetId: 'ontology-task-pr-123',
+        }),
+        expect.objectContaining({
+          action: 'knowledge.callback_fanout_succeeded',
+          metadata: expect.objectContaining({
+            fanoutTarget: 'jira',
+            fanoutStatus: 'succeeded',
+          }),
+          sourceRefs: expect.arrayContaining(['knowledge-callback:callback-ontology-task-pr-123']),
+          targetId: 'ontology-task-pr-123',
+        }),
+      ]),
+    );
   });
 
   it('requires a valid knowledge platform callback signature when a shared secret is configured', async () => {

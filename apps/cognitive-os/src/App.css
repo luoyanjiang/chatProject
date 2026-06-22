@@ -21368,6 +21368,13 @@ meter {
   margin-bottom: 10px;
 }
 
+.nexaos-integration-action-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0;
+}
+
 .worker-remediation-status-block {
   display: grid;
   gap: 8px;

@@ -18,6 +18,12 @@ describe('worker operations deployment artifacts', () => {
     expect(alerts).toContain('cognitive_os_connector_worker_failed_runs > 0');
     expect(alerts).toContain('CognitiveOSProjectStatusPollingFailures');
     expect(alerts).toContain('cognitive_os_project_status_polling_failures > 0');
+    expect(alerts).toContain('CognitiveOSNexaOSAgentHubDeadLetters');
+    expect(alerts).toContain('cognitive_os_nexaos_agenthub_operations{status="dead_letter"} > 0');
+    expect(alerts).toContain('CognitiveOSNexaOSAgentHubHitlPending');
+    expect(alerts).toContain('cognitive_os_nexaos_agenthub_operations{status="hitl_pending"} > 0');
+    expect(alerts).toContain('CognitiveOSNexaOSOntoCoreFanoutFailures');
+    expect(alerts).toContain('cognitive_os_nexaos_ontocore_fanout{status="failed"} > 0');
   });
 
   it('documents worker loop scripts and health probes for operators', () => {
@@ -37,6 +43,12 @@ describe('worker operations deployment artifacts', () => {
     expect(runbook).toContain('workflow_outbox.item_replayed');
     expect(runbook).toContain('POST /api/connector-jobs/:jobId/retry');
     expect(runbook).toContain('connector.job_replayed');
+    expect(runbook).toContain('curl -fsS "$SIGNALHUB_API_BASE_URL/api/workspaces/$WORKSPACE_ID/audit/export?integration=agenthub"');
+    expect(runbook).toContain('curl -fsS -X POST "$SIGNALHUB_API_BASE_URL/api/workflow-outbox/$OUTBOX_ITEM_ID/retry"');
+    expect(runbook).toContain('curl -fsS -X POST "$SIGNALHUB_API_BASE_URL/api/connector-jobs/$CONNECTOR_JOB_ID/retry"');
+    expect(runbook).toContain('SIGNALHUB_AGENTHUB_ESCALATION_CONTACT');
+    expect(runbook).toContain('SIGNALHUB_JIRA_ESCALATION_CONTACT');
+    expect(runbook).toContain('SIGNALHUB_AGENTHUB_HITL_PENDING_SLO_MINUTES');
     expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
     expect(runbook).toContain('SIGTERM');
     expect(runbook).toContain('shutdown_signal');
@@ -71,6 +83,18 @@ describe('worker operations deployment artifacts', () => {
     expect(envExample).toContain('COGNITIVE_OS_PREVIEW_PORT=');
     expect(envExample).toContain('COGNITIVE_OS_PROXY_TARGET=');
     expect(envExample).toContain('WORKER_LOOP_MAX_FAILURES=');
+    expect(envExample).toContain('SIGNALHUB_API_BASE_URL=');
+    expect(envExample).toContain('AGENTHUB_URL=');
+    expect(envExample).toContain('AGENTHUB_SERVICE_JWT=');
+    expect(envExample).toContain('AGENTHUB_WEBHOOK_SECRET=');
+    expect(envExample).toContain('SIGNALHUB_WEBHOOK_SECRET=');
+    expect(envExample).toContain('SLACK_BOT_TOKEN=');
+    expect(envExample).toContain('SLACK_CHANNEL_ID=');
+    expect(envExample).toContain('SIGNALHUB_AGENTHUB_ESCALATION_CONTACT=');
+    expect(envExample).toContain('SIGNALHUB_ONTOCORE_ESCALATION_CONTACT=');
+    expect(envExample).toContain('SIGNALHUB_JIRA_ESCALATION_CONTACT=');
+    expect(envExample).toContain('SIGNALHUB_AGENTHUB_HITL_PENDING_SLO_MINUTES=');
+    expect(envExample).toContain('SIGNALHUB_ONTOCORE_FANOUT_FAILURE_SLO_MINUTES=');
     expect(envExample).toContain('JIRA_BASE_URL=');
     expect(dockerfile).toContain('FROM deps AS build');
     expect(dockerfile).toContain('FROM node:24-alpine AS runtime');

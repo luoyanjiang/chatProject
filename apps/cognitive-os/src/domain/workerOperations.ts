@@ -112,6 +112,40 @@ export interface ResourceMutationAuditTrailEntry {
   idempotencyKey: string;
 }
 
+export interface NexaosIntegrationTargetFanoutSummary {
+  succeeded: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface NexaosIntegrationOperationsSummary {
+  agentHub: {
+    outboundQueued: number;
+    outboundRetrying: number;
+    outboundDeadLetter: number;
+    outboundSucceeded: number;
+    outboundFailed: number;
+    hitlPending: number;
+    hitlSubmitted: number;
+    latestRunId?: string;
+  };
+  ontocore: {
+    callbacksReceived: number;
+    callbackReplays: number;
+    reviewCards: number;
+    latestCallbackAt?: string;
+    fanout: Record<'jira' | 'slack', NexaosIntegrationTargetFanoutSummary>;
+  };
+  operatorActions: string[];
+  operatorTargets: {
+    agentHubDeadLetterOutboxItemId?: string;
+    agentHubHitlRunId?: string;
+    agentHubRetryOutboxItemId?: string;
+    jiraFanoutAuditEventId?: string;
+    slackFanoutAuditEventId?: string;
+  };
+}
+
 export interface ActionOperationsSummary {
   total: number;
   suggested: number;
@@ -247,6 +281,7 @@ export interface WorkerOperationsOverview {
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   workflowRunSummary: WorkflowRunOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
+  nexaosIntegrationSummary: NexaosIntegrationOperationsSummary;
   validationExperimentSummary: ValidationExperimentActionOperationsSummary;
   researchPlaybookTaskSummary: ActionOperationsSummary;
   recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
@@ -287,6 +322,19 @@ export interface WorkerHealthProbe {
       deadLetterCount: number;
       failedRunCount: number;
       queueDepth: number;
+    };
+    nexaosIntegration: WorkerHealthProbeComponent & {
+      agentHubDeadLetter: number;
+      agentHubFailed: number;
+      agentHubQueued: number;
+      agentHubRetrying: number;
+      callbackReplays: number;
+      callbacksReceived: number;
+      hitlPending: number;
+      jiraFanoutFailed: number;
+      operatorActionCount: number;
+      reviewCards: number;
+      slackFanoutFailed: number;
     };
     projectStatus: WorkerHealthProbeComponent & {
       callbackOverdue: number;
@@ -485,9 +533,152 @@ const isOutboxRetryDue = (item: WorkflowOutboxItem, now: string) =>
 const isConnectorRetryDue = (job: ProjectManagementConnectorJob, now: string) =>
   job.status === 'failed' && job.retryable && isPastOrNow(job.nextRunAt, now);
 
+const hasSourceRefPrefix = (sourceRefs: string[] | undefined, prefix: string) =>
+  (sourceRefs ?? []).some((sourceRef) => sourceRef.startsWith(prefix));
 
+const latestOutboxItem = (items: WorkflowOutboxItem[]) =>
+  [...items].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
 
+const latestAuditEvent = (events: AuditEvent[]) =>
+  [...events].sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
 
+const isAgentHubRun = (run: AgentRuntimeRun) =>
+  hasSourceRefPrefix(run.inputRefs, 'agenthub-execution:') ||
+  hasSourceRefPrefix(run.inputRefs, 'agenthub-idempotency:') ||
+  hasSourceRefPrefix(run.outputRefs, 'workflow-outbox:outbox-agent-run-agenthub');
+
+const emptyFanoutSummary = (): NexaosIntegrationTargetFanoutSummary => ({
+  failed: 0,
+  skipped: 0,
+  succeeded: 0,
+});
+
+const buildNexaosIntegrationSummary = ({
+  agentRuntimeRuns,
+  auditEvents,
+  backendResourceMutationReceipts,
+  workflowOutboxItems,
+}: {
+  agentRuntimeRuns: AgentRuntimeRun[];
+  auditEvents: AuditEvent[];
+  backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
+  workflowOutboxItems: WorkflowOutboxItem[];
+}): NexaosIntegrationOperationsSummary => {
+  const agentHubOutboxItems = workflowOutboxItems.filter((item) => item.targetSystem === 'agenthub');
+  const agentHubRuns = agentRuntimeRuns.filter(isAgentHubRun);
+  const latestAgentHubRun = [...agentHubRuns].sort((left, right) =>
+    (right.completedAt ?? right.startedAt).localeCompare(left.completedAt ?? left.startedAt),
+  )[0];
+  const pendingAgentHubHitlRun = [...agentHubRuns]
+    .filter((run) => run.status === 'blocked' && run.approvalStatus === 'pending')
+    .sort((left, right) => right.startedAt.localeCompare(left.startedAt))[0];
+  const knowledgeCallbackEvents = auditEvents.filter((event) => event.action === 'knowledge.callback_received');
+  const ontologyChangeCallbackEvents = knowledgeCallbackEvents.filter(
+    (event) =>
+      event.metadata?.callbackKind === 'ontologyChangeTaskCreated' ||
+      hasSourceRefPrefix(event.sourceRefs, 'knowledge-callback:callback-ontology'),
+  );
+  const fanout = {
+    jira: emptyFanoutSummary(),
+    slack: emptyFanoutSummary(),
+  };
+
+  auditEvents
+    .filter((event) =>
+      [
+        'knowledge.callback_fanout_failed',
+        'knowledge.callback_fanout_skipped',
+        'knowledge.callback_fanout_succeeded',
+      ].includes(event.action),
+    )
+    .forEach((event) => {
+      const target = event.metadata?.fanoutTarget;
+      if (target !== 'jira' && target !== 'slack') {
+        return;
+      }
+
+      if (event.action === 'knowledge.callback_fanout_succeeded') {
+        fanout[target].succeeded += 1;
+        return;
+      }
+
+      if (event.action === 'knowledge.callback_fanout_skipped') {
+        fanout[target].skipped += 1;
+        return;
+      }
+
+      fanout[target].failed += 1;
+    });
+  const failedFanoutEvents = auditEvents.filter((event) => event.action === 'knowledge.callback_fanout_failed');
+  const latestSlackFanoutFailure = latestAuditEvent(
+    failedFanoutEvents.filter((event) => event.metadata?.fanoutTarget === 'slack'),
+  );
+  const latestJiraFanoutFailure = latestAuditEvent(
+    failedFanoutEvents.filter((event) => event.metadata?.fanoutTarget === 'jira'),
+  );
+  const agentHubDeadLetterOutboxItem = latestOutboxItem(
+    agentHubOutboxItems.filter((item) => item.status === 'dead_letter'),
+  );
+  const agentHubRetryOutboxItem = latestOutboxItem(
+    agentHubOutboxItems.filter((item) => item.status === 'failed' && isWorkflowOutboxItemRetryable(item)),
+  );
+
+  const operatorActions = [
+    agentHubOutboxItems.some((item) => item.status === 'dead_letter')
+      ? '修复 AgentHub 凭证或服务可用性后，在 Outbox 面板重放 dead-letter。'
+      : undefined,
+    agentHubOutboxItems.some((item) => item.status === 'failed')
+      ? '检查 AgentHub outbound 失败原因和 nextAttemptAt，必要时运行 Backend Cycle。'
+      : undefined,
+    agentHubRuns.some((run) => run.status === 'blocked' && run.approvalStatus === 'pending')
+      ? '处理 AgentHub HITL 卡片，SignalHub 只提交人工输入，等待 AgentHub webhook 继续流转。'
+      : undefined,
+    fanout.slack.failed > 0
+      ? '检查 Slack bot token/channel 配置，修复后重放 OntoCore fan-out。'
+      : undefined,
+    fanout.jira.failed > 0
+      ? '检查 Jira project/auth/field mapping，修复后重放 OntoCore fan-out。'
+      : undefined,
+  ].filter((action): action is string => Boolean(action));
+
+  return {
+    agentHub: {
+      outboundQueued: agentHubOutboxItems.filter((item) => item.status === 'queued').length,
+      outboundRetrying: agentHubOutboxItems.filter((item) => item.status === 'failed' && isWorkflowOutboxItemRetryable(item)).length,
+      outboundDeadLetter: agentHubOutboxItems.filter((item) => item.status === 'dead_letter').length,
+      outboundSucceeded: agentHubOutboxItems.filter((item) => item.status === 'succeeded').length,
+      outboundFailed: agentHubOutboxItems.filter((item) => item.status === 'failed').length,
+      hitlPending: agentHubRuns.filter((run) => run.status === 'blocked' && run.approvalStatus === 'pending').length,
+      hitlSubmitted: auditEvents.filter((event) => event.action === 'agent.human_input_submitted').length,
+      latestRunId: latestAgentHubRun?.id,
+    },
+    ontocore: {
+      callbacksReceived: ontologyChangeCallbackEvents.length,
+      callbackReplays: backendResourceMutationReceipts.filter((receipt) =>
+        receipt.idempotencyKey.includes('knowledge-platform-callback') && (receipt.replayCount ?? 0) > 0,
+      ).length,
+      reviewCards: auditEvents.filter(
+        (event) =>
+          event.action === 'channel.message_sent' &&
+          event.actor === 'OntoCore' &&
+          hasSourceRefPrefix(event.sourceRefs, 'knowledge-callback:'),
+      ).length,
+      latestCallbackAt: ontologyChangeCallbackEvents
+        .map((event) => event.createdAt)
+        .sort()
+        .at(-1),
+      fanout,
+    },
+    operatorActions: operatorActions.slice(0, 5),
+    operatorTargets: {
+      agentHubDeadLetterOutboxItemId: agentHubDeadLetterOutboxItem?.id,
+      agentHubHitlRunId: pendingAgentHubHitlRun?.id,
+      agentHubRetryOutboxItemId: agentHubRetryOutboxItem?.id,
+      jiraFanoutAuditEventId: latestJiraFanoutFailure?.id,
+      slackFanoutAuditEventId: latestSlackFanoutFailure?.id,
+    },
+  };
+};
 
 export function buildWorkerOperationsOverview({
   actions = [],
@@ -532,6 +723,12 @@ export function buildWorkerOperationsOverview({
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const workflowRunSummary = summarizeChannelWorkflowRuns(channelWorkflowRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
+  const nexaosIntegrationSummary = buildNexaosIntegrationSummary({
+    agentRuntimeRuns,
+    auditEvents,
+    backendResourceMutationReceipts,
+    workflowOutboxItems,
+  });
   const validationExperimentSummary = summarizeActionsByOriginType(actions, 'ValidationExperiment');
   const researchPlaybookTaskSummary = summarizeActionsByOriginType(actions, 'ResearchPlaybookTask');
   const projectStatusSummary = summarizeProjectStatusOperations({
@@ -607,6 +804,7 @@ export function buildWorkerOperationsOverview({
     agentRuntimeSummary,
     workflowRunSummary,
     resourceMutationSummary,
+    nexaosIntegrationSummary,
     validationExperimentSummary,
     researchPlaybookTaskSummary,
     recentResourceMutationReceipts,
@@ -669,12 +867,24 @@ export function buildWorkerHealthProbe(
   const approvalsStatus = statusFromOperationalCounts({
     degradedCount: overview.approvalQueue.length,
   });
+  const nexaosIntegrationStatus = statusFromOperationalCounts({
+    criticalCount:
+      overview.nexaosIntegrationSummary.agentHub.outboundDeadLetter +
+      overview.nexaosIntegrationSummary.agentHub.outboundFailed +
+      overview.nexaosIntegrationSummary.ontocore.fanout.slack.failed +
+      overview.nexaosIntegrationSummary.ontocore.fanout.jira.failed,
+    degradedCount:
+      overview.nexaosIntegrationSummary.agentHub.outboundRetrying +
+      overview.nexaosIntegrationSummary.agentHub.hitlPending +
+      overview.nexaosIntegrationSummary.ontocore.callbackReplays,
+  });
   const status = degradeStatus(
     statusFromOperationsHealth(overview.health),
     workflowOutboxStatus,
     connectorWorkerStatus,
     projectStatusStatus,
     approvalsStatus,
+    nexaosIntegrationStatus,
   );
 
   return {
@@ -693,6 +903,20 @@ export function buildWorkerHealthProbe(
         retryCount: overview.connectorWorkerDeployment.retryCount,
         staleWorkerCount: overview.connectorWorkerDeployment.staleWorkerCount,
         status: connectorWorkerStatus,
+      },
+      nexaosIntegration: {
+        agentHubDeadLetter: overview.nexaosIntegrationSummary.agentHub.outboundDeadLetter,
+        agentHubFailed: overview.nexaosIntegrationSummary.agentHub.outboundFailed,
+        agentHubQueued: overview.nexaosIntegrationSummary.agentHub.outboundQueued,
+        agentHubRetrying: overview.nexaosIntegrationSummary.agentHub.outboundRetrying,
+        callbackReplays: overview.nexaosIntegrationSummary.ontocore.callbackReplays,
+        callbacksReceived: overview.nexaosIntegrationSummary.ontocore.callbacksReceived,
+        hitlPending: overview.nexaosIntegrationSummary.agentHub.hitlPending,
+        jiraFanoutFailed: overview.nexaosIntegrationSummary.ontocore.fanout.jira.failed,
+        operatorActionCount: overview.nexaosIntegrationSummary.operatorActions.length,
+        reviewCards: overview.nexaosIntegrationSummary.ontocore.reviewCards,
+        slackFanoutFailed: overview.nexaosIntegrationSummary.ontocore.fanout.slack.failed,
+        status: nexaosIntegrationStatus,
       },
       projectStatus: {
         callbackOverdue: overview.projectStatusSummary.callbackOverdue,

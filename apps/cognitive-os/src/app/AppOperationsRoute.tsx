@@ -84,6 +84,7 @@ export function AppOperationsRoute({
     handleGovernanceApprovalDecision,
     handleMarkConnectorConfigured,
     handleOutboxTransition,
+    handleReplayWorkflowOutboxItem,
     handleRemoveManagedAgent,
     handleResolveExternalSourcePolicy,
     handleRunBackendWorkerCycle,
@@ -150,6 +151,7 @@ export function AppOperationsRoute({
       onCreateRoleBinding={handleCreateRoleBinding}
       onDecideGovernanceApproval={handleGovernanceApprovalDecision}
       onDeleteRoleBinding={handleDeleteRoleBinding}
+      onExportNexaosAudit={(integration) => handleAuditExport({ integration })}
       onFailJob={handleFailConnectorJob}
       onMarkConfigured={handleMarkConnectorConfigured}
       onOpenOperations={() => openWorkspaceView('jobs')}
@@ -163,6 +165,7 @@ export function AppOperationsRoute({
         });
       }}
       onOutboxTransition={handleOutboxTransition}
+      onReplayWorkflowOutboxItem={handleReplayWorkflowOutboxItem}
       onRemoveManagedAgent={handleRemoveManagedAgent}
       onResolveExternalSourcePolicy={handleResolveExternalSourcePolicy}
       onRetryJob={handleRetryConnectorJob}

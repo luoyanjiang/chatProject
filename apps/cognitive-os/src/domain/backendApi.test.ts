@@ -685,6 +685,71 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('replays workflow outbox items through the backend operations endpoint', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-outbox-replay',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-workflow-outbox-replay-outbox-agenthub-dead',
+            action: 'workflow_outbox.item_replayed',
+            actor: 'operations-admin',
+            targetId: 'outbox-agenthub-dead',
+            targetType: 'WorkflowOutboxItem',
+            summary: 'Replayed workflow outbox item outbox-agenthub-dead.',
+            createdAt: '2026-06-22T12:00:00.000Z',
+          },
+          item: {
+            id: 'outbox-agenthub-dead',
+            kind: 'agent_run',
+            sourceId: 'agent-run-agenthub-dead',
+            sourceType: 'AgentRuntimeRun',
+            targetSystem: 'agenthub',
+            status: 'queued',
+            summary: 'AgentHub execution',
+            payload: {},
+            idempotencyKey: 'agenthub:dead',
+            attempts: 0,
+            maxAttempts: 3,
+            createdAt: '2026-06-22T09:00:00.000Z',
+            updatedAt: '2026-06-22T12:00:00.000Z',
+            replayCount: 1,
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.retryWorkflowOutboxItem('outbox-agenthub-dead', {
+      reason: 'AgentHub credentials repaired',
+      triggeredBy: 'operations-admin',
+    });
+
+    expect(response.item).toMatchObject({
+      id: 'outbox-agenthub-dead',
+      status: 'queued',
+      replayCount: 1,
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workflow-outbox/outbox-agenthub-dead/retry',
+        method: 'POST',
+        body: {
+          workspaceId: 'ws-outbox-replay',
+          reason: 'AgentHub credentials repaired',
+          triggeredBy: 'operations-admin',
+        },
+      },
+    ]);
+  });
+
   it('invites channel members and resolves invitations through backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const invitedSnapshot = {
