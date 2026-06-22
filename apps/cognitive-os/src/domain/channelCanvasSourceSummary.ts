@@ -12,6 +12,7 @@ export interface ChannelCanvasSourceSummaryGroup {
 export interface ChannelCanvasSourceSummary {
   blockCount: number;
   groups: ChannelCanvasSourceSummaryGroup[];
+  sourceContextCount: number;
   sourceCoverageStatus: 'empty' | 'partial' | 'complete';
   sourcedBlockCount: number;
   totalRefs: number;
@@ -124,9 +125,7 @@ export function buildChannelCanvasSourceSummary({
     }
   }
 
-  return {
-    blockCount: blocks.length,
-    groups: sourceGroupOrder.flatMap((kind) => {
+  const groups = sourceGroupOrder.flatMap((kind) => {
       const group = groupsByKind.get(kind);
       if (!group) {
         return [];
@@ -142,7 +141,12 @@ export function buildChannelCanvasSourceSummary({
           label: sourceGroupLabelByKind[kind],
         },
       ];
-    }),
+    });
+
+  return {
+    blockCount: blocks.length,
+    groups,
+    sourceContextCount: groups.length,
     sourceCoverageStatus:
       sourcedBlockCount === 0 ? 'empty' : unsourcedBlockIds.length === 0 && sourcedBlockCount === blocks.length ? 'complete' : 'partial',
     sourcedBlockCount,

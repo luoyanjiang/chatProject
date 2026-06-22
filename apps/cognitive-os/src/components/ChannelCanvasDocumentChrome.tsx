@@ -209,6 +209,7 @@ export function ChannelCanvasDocumentArticle({
               引用来源 {sourceSummary.totalRefs}
             </span>
             <span className="slack-canvas-source-summary-meta">
+              <small>上下文 {sourceSummary.sourceContextCount} 类</small>
               <small>{`覆盖 ${sourceSummary.sourcedBlockCount}/${sourceSummary.blockCount} 块`}</small>
               {sourceSummary.sourceCoverageStatus === 'complete' ? <small>来源完整</small> : null}
               {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}
