@@ -12,6 +12,7 @@ export interface ChannelCanvasSourceSummaryGroup {
 export interface ChannelCanvasSourceSummary {
   blockCount: number;
   groups: ChannelCanvasSourceSummaryGroup[];
+  sourceCoverageStatus: 'empty' | 'partial' | 'complete';
   sourcedBlockCount: number;
   totalRefs: number;
   unsourcedBlockIds: string[];
@@ -142,6 +143,8 @@ export function buildChannelCanvasSourceSummary({
         },
       ];
     }),
+    sourceCoverageStatus:
+      sourcedBlockCount === 0 ? 'empty' : unsourcedBlockIds.length === 0 && sourcedBlockCount === blocks.length ? 'complete' : 'partial',
     sourcedBlockCount,
     totalRefs: seenRefs.size,
     unsourcedBlockIds: unsourcedBlockIds.slice(0, blockTitleLimit),

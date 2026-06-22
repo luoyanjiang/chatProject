@@ -1518,6 +1518,83 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Show document source summary overflow"
 ```
 
+## Task 23: Document Complete Source Coverage Cue
+
+**Goal:** Continue B9 document context parity by making the compact source summary show when all visible document blocks already have source references.
+
+**Interaction spec:**
+- Extend the source summary domain projection with `sourceCoverageStatus: 'empty' | 'partial' | 'complete'`.
+- Mark coverage as `complete` only when the document has at least one block and every block has at least one non-empty source ref.
+- Keep the existing hidden disclosure behavior for `empty` source coverage.
+- Render a compact `来源完整` cue inside the existing `引用来源` summary when coverage is complete.
+- Continue showing `待补来源 N` instead of `来源完整` for partial coverage.
+- Do not create evidence, alter source persistence, render raw `sourceRefs`, or claim OntoCore knowledge ownership.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.sourceCoverageStatus).toBe('complete');
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('来源完整')).toBeTruthy();
+expect(within(sources).queryByText(/待补来源/)).toBeNull();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because coverage status and complete coverage cue do not exist yet.
+
+- [x] **Step 3: Implement complete coverage cue**
+
+Return `sourceCoverageStatus` from `buildChannelCanvasSourceSummary` and render `来源完整` only when the status is `complete`.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show complete document source coverage"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1553,4 +1630,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 10 makes the `待补来源` source-health card actionable: clicking it focuses the first unsourced block with a pending-source-specific status while avoiding automatic source generation. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 11 adds a compact document source-coverage cue: sourced documents now show `覆盖 X/Y 块` in the existing source disclosure so users can judge block-level evidence coverage without creating sources or changing OntoCore ownership. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 12 adds compact source-summary overflow cues: source cards and pending-source cards now show `另 N 个块` when previewed block titles are truncated, preserving compact disclosure without hiding that more evidence work remains. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 13 adds a complete source-coverage cue: fully sourced documents now show `来源完整` in the compact source disclosure, while partial documents continue to show pending-source counts. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

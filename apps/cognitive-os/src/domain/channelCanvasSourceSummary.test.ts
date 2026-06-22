@@ -94,6 +94,7 @@ describe('buildChannelCanvasSourceSummary', () => {
           label: '知识',
         },
       ],
+      sourceCoverageStatus: 'partial',
       sourcedBlockCount: 3,
       totalRefs: 5,
       unsourcedBlockIds: ['block-unsourced'],
@@ -148,5 +149,27 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.unsourcedBlockIds).toEqual(['block-unsourced-1', 'block-unsourced-2']);
     expect(summary.unsourcedBlockOverflowCount).toBe(1);
     expect(summary.unsourcedBlockTitles).toEqual(['待补来源 A', '待补来源 B']);
+    expect(summary.sourceCoverageStatus).toBe('partial');
+  });
+
+  it('marks source coverage complete when every document block has a source ref', () => {
+    const summary = buildChannelCanvasSourceSummary({
+      blocks: [
+        createBlock({
+          id: 'block-message-1',
+          sourceRefs: ['message:customer-1'],
+          title: '客户证据',
+        }),
+        createBlock({
+          id: 'block-agent-1',
+          sourceRefs: ['agenthub:execution:exec-1'],
+          title: 'Agent 结论',
+        }),
+      ],
+    });
+
+    expect(summary.sourceCoverageStatus).toBe('complete');
+    expect(summary.sourcedBlockCount).toBe(2);
+    expect(summary.unsourcedBlockCount).toBe(0);
   });
 });
