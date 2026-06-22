@@ -20,9 +20,13 @@
 - Modify: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
   - Add a focused UI test for template publish readiness and impact drill-down.
 
+## Current Status
+
+Status synchronized on current `main`: template publish readiness, impact drill-down, publish-modal template source, and focused `surfaces template assumptions` test are present and passing.
+
 ## Task 1: Test Template Publish Readiness
 
-- [ ] **Step 1: Add the failing test**
+- [x] **Step 1: Add the failing test**
 
 Add this test near the existing template-library test:
 
@@ -67,7 +71,7 @@ it('surfaces template assumptions in publish readiness before saving', async () 
 }, 10000);
 ```
 
-- [ ] **Step 2: Run the focused test and confirm RED**
+- [x] **Step 2: Run the focused test and confirm RED**
 
 Run:
 
@@ -79,7 +83,7 @@ Expected: FAIL because `模板发布确认` and the template-source publish sect
 
 ## Task 2: Implement Template Publish Readiness
 
-- [ ] **Step 1: Add template source helpers**
+- [x] **Step 1: Add template source helpers**
 
 In `SlackWorkflowBuilderWorkspace.tsx`, derive the active template from `workflowBuilderSourceRefs`:
 
@@ -92,7 +96,7 @@ const workflowPublishTemplate =
   undefined;
 ```
 
-- [ ] **Step 2: Add the checklist action**
+- [x] **Step 2: Add the checklist action**
 
 Add:
 
@@ -106,7 +110,7 @@ const handleOpenWorkflowTemplateImpactReview = () => {
 };
 ```
 
-- [ ] **Step 3: Add one conditional checklist item**
+- [x] **Step 3: Add one conditional checklist item**
 
 Add an attention checklist item when `workflowPublishTemplate` exists:
 
@@ -123,11 +127,11 @@ createWorkflowPublishChecklistItem({
 })
 ```
 
-- [ ] **Step 4: Add publish modal source section**
+- [x] **Step 4: Add publish modal source section**
 
 Render a compact `模板来源` card only when `workflowPublishTemplate` exists, showing label, impact, and source ref.
 
-- [ ] **Step 5: Run focused test and confirm GREEN**
+- [x] **Step 5: Run focused test and confirm GREEN**
 
 Run:
 
@@ -139,7 +143,7 @@ Expected: PASS.
 
 ## Task 3: Verify and Commit
 
-- [ ] **Step 1: Run the full Workflow Builder integration test**
+- [x] **Step 1: Run the full Workflow Builder integration test**
 
 Run:
 
@@ -149,7 +153,7 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx
 
 Expected: all tests in the file pass.
 
-- [ ] **Step 2: Run repo verification**
+- [x] **Step 2: Run repo verification**
 
 Run:
 
@@ -162,7 +166,7 @@ npm run lint
 
 Expected: all pass.
 
-- [ ] **Step 3: Commit, merge, verify main, and push**
+- [x] **Step 3: Commit, merge, verify main, and push**
 
 Use:
 
