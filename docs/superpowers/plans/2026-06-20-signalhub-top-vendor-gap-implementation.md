@@ -1138,6 +1138,82 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Show document source summary disclosure"
 ```
 
+## Task 18: Document Source Summary Focus Action
+
+**Goal:** Continue B9 document context parity by making the compact source summary actionable. Users should be able to expand `引用来源`, click a source category, and jump to the first document block that cites that category without exposing raw `sourceRefs` or changing evidence persistence.
+
+**Interaction spec:**
+- Source summary group cards render as compact buttons only when an `onFocusSourceGroup` callback is available.
+- Clicking a group focuses the first block that cites that source category and shows `已定位引用来源块`.
+- Cards remain visually compact and grouped inside the existing collapsed disclosure.
+- If a group has no focusable block id, it remains a non-interactive summary card.
+- Do not change source grouping semantics, source persistence, evidence workbench behavior, or OntoCore knowledge ownership.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasSurface.tsx`
+- Modify: `apps/cognitive-os/src/App.css`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.groups.find((group) => group.kind === 'message')?.blockIds).toEqual(['block-message-agent']);
+```
+
+Integration:
+
+```tsx
+await userEvent.click(within(sources).getByRole('button', { name: /消息.*验证假设/ }));
+expect(await within(canvasAction).findByText('已定位引用来源块')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+- [x] **Step 3: Implement source group focus action**
+
+Extend source summary groups with ordered `blockIds`, render interactive cards as buttons when focus is available, and call existing Canvas block focus behavior with a source-specific status message.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx apps/cognitive-os/src/components/ChannelCanvasSurface.tsx apps/cognitive-os/src/App.css
+git commit -m "Focus document blocks from source summary"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1168,4 +1244,5 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 5 implements compact Workflow Dashboard filter summaries and reset behavior for saved workflow filters. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 6 implements a compact Workflow version-details disclosure so managers can inspect changed fields, step/source deltas, trigger change state, and previous save time without expanding the Dashboard by default. Verified with `npm test -- --run src/components/SignalHubWorkflowDashboard.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 7 implements compact document source-summary disclosure so active Canvas documents can show grouped block-level citations without rendering raw `sourceRefs` or claiming OntoCore knowledge ownership. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 8 makes document source-summary groups actionable: expanded source cards can focus the first citing block with a source-specific status while keeping raw `sourceRefs` hidden. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

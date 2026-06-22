@@ -48,30 +48,35 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary).toEqual({
       groups: [
         {
+          blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
           count: 1,
           kind: 'message',
           label: '消息',
         },
         {
+          blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
           count: 1,
           kind: 'document',
           label: '文档',
         },
         {
+          blockIds: ['block-canvas-list'],
           blockTitles: ['竞品结论'],
           count: 1,
           kind: 'list',
           label: 'List',
         },
         {
+          blockIds: ['block-message-agent'],
           blockTitles: ['访谈证据'],
           count: 1,
           kind: 'agent',
           label: 'Agent',
         },
         {
+          blockIds: ['block-empty-title'],
           blockTitles: ['未命名块'],
           count: 1,
           kind: 'knowledge',
