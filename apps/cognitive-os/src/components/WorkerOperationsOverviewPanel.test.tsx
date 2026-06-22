@@ -81,6 +81,7 @@ describe('WorkerOperationsOverviewPanel', () => {
     });
 
     const onExportNexaosAudit = vi.fn();
+    const onOpenNexaosAuditEvent = vi.fn();
     const onReplayWorkflowOutboxItem = vi.fn();
 
     render(
@@ -88,6 +89,7 @@ describe('WorkerOperationsOverviewPanel', () => {
         apiMode={{ mode: 'local', workspaceId: 'default' }}
         operationsOverview={operationsOverview}
         onExportNexaosAudit={onExportNexaosAudit}
+        onOpenNexaosAuditEvent={onOpenNexaosAuditEvent}
         onOpenRemediationTarget={vi.fn()}
         onReplayWorkflowOutboxItem={onReplayWorkflowOutboxItem}
         onRunBackendWorkerCycle={vi.fn()}
@@ -108,8 +110,14 @@ describe('WorkerOperationsOverviewPanel', () => {
         name: '重放 AgentHub outbox outbox-agenthub-dead',
       }),
     );
+    await userEvent.click(
+      within(integrationSection as HTMLElement).getByRole('button', {
+        name: '定位 Jira fan-out 审计 audit-fanout-jira-failed',
+      }),
+    );
 
     expect(onExportNexaosAudit).toHaveBeenCalledWith('agenthub');
+    expect(onOpenNexaosAuditEvent).toHaveBeenCalledWith('audit-fanout-jira-failed');
     expect(onReplayWorkflowOutboxItem).toHaveBeenCalledWith(
       'outbox-agenthub-dead',
       'AgentHub integration cause repaired',

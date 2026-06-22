@@ -44,6 +44,7 @@ export function WorkerOperationsOverviewPanel({
   apiMode,
   operationsOverview,
   onExportNexaosAudit,
+  onOpenNexaosAuditEvent,
   onOpenRemediationTarget,
   onReplayWorkflowOutboxItem,
   onRunBackendWorkerCycle,
@@ -51,6 +52,7 @@ export function WorkerOperationsOverviewPanel({
   apiMode: CognitiveOsApiMode;
   operationsOverview: WorkerOperationsOverview;
   onExportNexaosAudit: (integration: AuditExportIntegrationFilter) => void;
+  onOpenNexaosAuditEvent: (auditEventId: string) => void;
   onOpenRemediationTarget: (target: WorkerRemediationTarget) => void;
   onReplayWorkflowOutboxItem: (itemId: string, reason: string) => void;
   onRunBackendWorkerCycle: () => void;
@@ -69,6 +71,8 @@ export function WorkerOperationsOverviewPanel({
   const agentHubReplayOutboxItemId =
     nexaosIntegrationSummary.operatorTargets.agentHubDeadLetterOutboxItemId ??
     nexaosIntegrationSummary.operatorTargets.agentHubRetryOutboxItemId;
+  const slackFanoutAuditEventId = nexaosIntegrationSummary.operatorTargets.slackFanoutAuditEventId;
+  const jiraFanoutAuditEventId = nexaosIntegrationSummary.operatorTargets.jiraFanoutAuditEventId;
   const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
       actionLabel: '定位 Workflow Outbox 处置面板',
@@ -565,9 +569,27 @@ export function WorkerOperationsOverviewPanel({
               导出 Slack fan-out
             </button>
           )}
+          {slackFanoutAuditEventId && (
+            <button
+              className="secondary-action compact"
+              onClick={() => onOpenNexaosAuditEvent(slackFanoutAuditEventId)}
+              type="button"
+            >
+              定位 Slack fan-out 审计 {slackFanoutAuditEventId}
+            </button>
+          )}
           {nexaosIntegrationSummary.ontocore.fanout.jira.failed > 0 && (
             <button className="secondary-action compact" onClick={() => onExportNexaosAudit('jira_fanout')} type="button">
               导出 Jira fan-out
+            </button>
+          )}
+          {jiraFanoutAuditEventId && (
+            <button
+              className="secondary-action compact"
+              onClick={() => onOpenNexaosAuditEvent(jiraFanoutAuditEventId)}
+              type="button"
+            >
+              定位 Jira fan-out 审计 {jiraFanoutAuditEventId}
             </button>
           )}
           {agentHubReplayOutboxItemId && (

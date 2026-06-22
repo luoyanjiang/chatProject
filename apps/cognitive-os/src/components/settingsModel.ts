@@ -5,6 +5,7 @@ import type { ProjectManagementConnectorConfig, AuditEvent, Channel } from '../d
 export interface AuditExportFilters {
   action?: AuditEvent['action'] | 'all';
   actor?: string;
+  auditEventId?: string;
   from?: string;
   governance?: 'all' | 'work_artifact';
   governanceExportEligibility?: 'all' | 'blocked' | 'eligible' | 'review_required';
@@ -220,10 +221,15 @@ export const buildExternalCollaborationGovernanceSummary = (
 
 export const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
   const actorFilter = filters.actor?.trim().toLowerCase();
+  const auditEventIdFilter = filters.auditEventId?.trim();
   const from = parseAuditExportDate(filters.from);
   const to = parseAuditExportDate(filters.to);
 
   return events.filter((event) => {
+    if (auditEventIdFilter && event.id !== auditEventIdFilter) {
+      return false;
+    }
+
     if (actorFilter && !event.actor.toLowerCase().includes(actorFilter)) {
       return false;
     }

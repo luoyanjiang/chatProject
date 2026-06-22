@@ -97,6 +97,20 @@ export function AppOperationsRoute({
     handleValidateJiraConnector,
     handleValidatePlaneConnector,
   } = operationsAdminActions;
+  const nexaosAuditIntegrationFor = (auditEventId: string) => {
+    const auditEvent = auditEvents.find((event) => event.id === auditEventId);
+    const fanoutTarget = auditEvent?.metadata?.fanoutTarget;
+
+    if (fanoutTarget === 'jira') {
+      return 'jira_fanout' as const;
+    }
+
+    if (fanoutTarget === 'slack') {
+      return 'slack_fanout' as const;
+    }
+
+    return undefined;
+  };
 
   return (
     <OperationsAdminViews
@@ -154,6 +168,10 @@ export function AppOperationsRoute({
       onExportNexaosAudit={(integration) => handleAuditExport({ integration })}
       onFailJob={handleFailConnectorJob}
       onMarkConfigured={handleMarkConnectorConfigured}
+      onOpenNexaosAuditEvent={(auditEventId) => {
+        const integration = nexaosAuditIntegrationFor(auditEventId);
+        handleAuditExport(integration ? { auditEventId, integration } : { auditEventId });
+      }}
       onOpenOperations={() => openWorkspaceView('jobs')}
       onOpenPipeline={() => openWorkspaceView('pipeline')}
       onOpenProjectReview={(ideaId) => {

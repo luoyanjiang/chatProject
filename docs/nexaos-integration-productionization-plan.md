@@ -142,6 +142,7 @@ Current implementation progress:
 - Prometheus alert rules cover AgentHub dead-letter, AgentHub HITL pending, and OntoCore Slack/Jira fan-out failures.
 - `apps/cognitive-os/docs/production-worker-runbook.md` now documents NexaOS integration audit export filters, incident command templates, replay calls, SLO placeholders, and triage steps for AgentHub HITL, OntoCore callbacks, and Slack/Jira fan-out failures.
 - `.env.production.example` includes SignalHub API base URL, AgentHub service/webhook secrets, Slack fan-out placeholders, and NexaOS integration SLO/escalation placeholders.
+- Operations UI can locate the persisted Slack/Jira fan-out audit event directly from the NexaOS integration section and show a compact audit row in context. This remains an audit navigation affordance only; replaying Slack/Jira fan-out stays separate until per-target durable receipts exist.
 
 Still required before production:
 
