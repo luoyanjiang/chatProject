@@ -1747,6 +1747,231 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Preview document source context labels"
 ```
 
+## Task 26: Agent Source Context Cue
+
+**Goal:** Continue B9 document context parity by making Agent-derived document sources visible in the compact source summary without exposing raw runtime refs.
+
+**Interaction spec:**
+- Extend the source summary domain projection with `hasAgentSourceContext`.
+- Derive the flag from ordered source summary groups, not from UI string matching.
+- Render `含 Agent 输出` in the collapsed source summary when Agent source context exists.
+- Keep expanded cards grouped by source context and continue hiding raw `sourceRefs`.
+- Do not alter AgentHub runtime truth, feedback records, source persistence, or OntoCore ownership.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.hasAgentSourceContext).toBe(true);
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('含 Agent 输出')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because the Agent context flag and compact cue do not exist yet.
+
+- [x] **Step 3: Implement Agent source cue**
+
+Return `hasAgentSourceContext` from the grouped source context kinds and render `含 Agent 输出` in the collapsed source-summary metadata.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show document source governance cues"
+```
+
+## Task 27: External Source Context Cue
+
+**Goal:** Continue B9 document context parity by surfacing when a document includes external scanner/file/url-derived context.
+
+**Interaction spec:**
+- Extend the source summary domain projection with `hasExternalSourceContext`.
+- Derive the flag from grouped source contexts, including external scanner digest refs.
+- Render `含外部来源` in the collapsed source summary when external context exists.
+- Keep external source identifiers hidden unless the user opens governed details elsewhere.
+- Do not implement scanner internals, change legal review flow, or copy external truth into SignalHub.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.hasExternalSourceContext).toBe(true);
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('含外部来源')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because the external context flag and compact cue do not exist yet.
+
+- [x] **Step 3: Implement external source cue**
+
+Return `hasExternalSourceContext` from the grouped source context kinds and render `含外部来源` in the collapsed source-summary metadata.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show document source governance cues"
+```
+
+## Task 28: Knowledge Source Context Cue
+
+**Goal:** Continue B9 document context parity by surfacing knowledge/OntoCore reference context without implying SignalHub owns official knowledge truth.
+
+**Interaction spec:**
+- Extend the source summary domain projection with `hasKnowledgeSourceContext`.
+- Derive the flag from grouped source contexts for `knowledge:`, `ontology:`, and `ontocore:` refs.
+- Render `含知识引用` in the collapsed source summary when knowledge context exists.
+- Keep raw refs hidden and keep the cue framed as a document source-context hint.
+- Do not promote document content into official knowledge or change OntoCore ownership boundaries.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain and integration tests**
+
+Domain:
+
+```ts
+expect(summary.hasKnowledgeSourceContext).toBe(true);
+```
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('含知识引用')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because the knowledge context flag and compact cue do not exist yet.
+
+- [x] **Step 3: Implement knowledge source cue**
+
+Return `hasKnowledgeSourceContext` from the grouped source context kinds and render `含知识引用` in the collapsed source-summary metadata.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show document source governance cues"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -1785,4 +2010,7 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 13 adds a complete source-coverage cue: fully sourced documents now show `来源完整` in the compact source disclosure, while partial documents continue to show pending-source counts. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 14 adds a compact source context-count cue: collapsed source summaries now show `上下文 N 类` so users can judge source diversity before expanding grouped cards. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 15 adds compact source context label previews: collapsed source summaries now show ordered labels such as `消息、文档、Agent` without exposing raw source refs. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 16 adds compact Agent source-context governance cues: collapsed source summaries now show `含 Agent 输出` when grouped source context includes Agent output, without exposing AgentHub refs or changing runtime truth. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 17 adds compact external source-context governance cues: collapsed source summaries now show `含外部来源` for external scanner/file/url contexts while keeping raw external refs hidden. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 18 adds compact knowledge source-context governance cues: collapsed source summaries now show `含知识引用` for knowledge/OntoCore contexts without implying SignalHub owns official knowledge truth. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

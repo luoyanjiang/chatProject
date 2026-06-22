@@ -217,6 +217,9 @@ export function ChannelCanvasDocumentArticle({
             <span className="slack-canvas-source-summary-meta">
               <small>上下文 {sourceSummary.sourceContextCount} 类</small>
               {sourceContextLabelPreview ? <small>{sourceContextLabelPreview}</small> : null}
+              {sourceSummary.hasAgentSourceContext ? <small>含 Agent 输出</small> : null}
+              {sourceSummary.hasExternalSourceContext ? <small>含外部来源</small> : null}
+              {sourceSummary.hasKnowledgeSourceContext ? <small>含知识引用</small> : null}
               <small>{`覆盖 ${sourceSummary.sourcedBlockCount}/${sourceSummary.blockCount} 块`}</small>
               {sourceSummary.sourceCoverageStatus === 'complete' ? <small>来源完整</small> : null}
               {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}

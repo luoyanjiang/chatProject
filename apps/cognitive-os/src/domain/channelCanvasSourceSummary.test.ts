@@ -94,6 +94,9 @@ describe('buildChannelCanvasSourceSummary', () => {
           label: '知识',
         },
       ],
+      hasAgentSourceContext: true,
+      hasExternalSourceContext: false,
+      hasKnowledgeSourceContext: true,
       sourceContextCount: 5,
       sourceContextLabels: ['消息', '文档', 'List'],
       sourceContextOverflowCount: 2,
@@ -156,6 +159,9 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.sourceContextLabels).toEqual(['消息']);
     expect(summary.sourceContextOverflowCount).toBe(0);
     expect(summary.sourceCoverageStatus).toBe('partial');
+    expect(summary.hasAgentSourceContext).toBe(false);
+    expect(summary.hasExternalSourceContext).toBe(false);
+    expect(summary.hasKnowledgeSourceContext).toBe(false);
   });
 
   it('marks source coverage complete when every document block has a source ref', () => {
@@ -178,7 +184,33 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.sourceContextCount).toBe(2);
     expect(summary.sourceContextLabels).toEqual(['消息', 'Agent']);
     expect(summary.sourceContextOverflowCount).toBe(0);
+    expect(summary.hasAgentSourceContext).toBe(true);
+    expect(summary.hasExternalSourceContext).toBe(false);
+    expect(summary.hasKnowledgeSourceContext).toBe(false);
     expect(summary.sourcedBlockCount).toBe(2);
     expect(summary.unsourcedBlockCount).toBe(0);
+  });
+
+  it('flags external and knowledge source contexts for governance cues', () => {
+    const summary = buildChannelCanvasSourceSummary({
+      blocks: [
+        createBlock({
+          id: 'block-external',
+          sourceRefs: ['external-scan-digest:digest-1'],
+          title: '外部扫描',
+        }),
+        createBlock({
+          id: 'block-knowledge',
+          sourceRefs: ['ontocore:knowledge-page-1'],
+          title: '知识页',
+        }),
+      ],
+    });
+
+    expect(summary.hasAgentSourceContext).toBe(false);
+    expect(summary.hasExternalSourceContext).toBe(true);
+    expect(summary.hasKnowledgeSourceContext).toBe(true);
+    expect(summary.sourceContextCount).toBe(2);
+    expect(summary.sourceContextLabels).toEqual(['知识', '外部']);
   });
 });

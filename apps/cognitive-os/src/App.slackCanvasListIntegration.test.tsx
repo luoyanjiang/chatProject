@@ -534,8 +534,11 @@ describe('App Slack canvas and list integration', () => {
     expect(within(sources).getByText('引用来源 3')).toBeTruthy();
     expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
     expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
+    expect(within(sources).getByText('含 Agent 输出')).toBeTruthy();
     expect(within(sources).getByText('覆盖 2/6 块')).toBeTruthy();
     expect(within(sources).getByText('待补来源 4')).toBeTruthy();
+    expect(within(sources).queryByText('含外部来源')).toBeNull();
+    expect(within(sources).queryByText('含知识引用')).toBeNull();
     await userEvent.click(within(sources).getByText('引用来源 3'));
 
     expect(within(sources).getByText('消息')).toBeTruthy();
@@ -601,7 +604,64 @@ describe('App Slack canvas and list integration', () => {
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
     expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
+    expect(within(sources).getByText('含 Agent 输出')).toBeTruthy();
     expect(within(sources).getByText('来源完整')).toBeTruthy();
+    expect(within(sources).queryByText('含外部来源')).toBeNull();
+    expect(within(sources).queryByText('含知识引用')).toBeNull();
     expect(within(sources).queryByText(/待补来源/)).toBeNull();
+  }, 10000);
+
+  it('shows external and knowledge source governance cues without exposing raw refs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T12:00:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
+          if (block.canvasId !== targetCanvas.id) {
+            return block;
+          }
+
+          if (block.title === '验证假设') {
+            return {
+              ...block,
+              sourceRefs: ['external-scan-digest:sales-digest'],
+            };
+          }
+
+          return {
+            ...block,
+            sourceRefs: ['knowledge:policy-roi'],
+          };
+        }),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+    expect(within(sources).getByText('引用来源 2')).toBeTruthy();
+    expect(within(sources).getByText('上下文 2 类')).toBeTruthy();
+    expect(within(sources).getByText('知识、外部')).toBeTruthy();
+    expect(within(sources).getByText('含外部来源')).toBeTruthy();
+    expect(within(sources).getByText('含知识引用')).toBeTruthy();
+    expect(within(sources).queryByText('含 Agent 输出')).toBeNull();
+    expect(within(sources).queryByText('external-scan-digest:sales-digest')).toBeNull();
+    expect(within(sources).queryByText('knowledge:policy-roi')).toBeNull();
   }, 10000);
 });
