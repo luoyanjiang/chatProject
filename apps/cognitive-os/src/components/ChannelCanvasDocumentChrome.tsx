@@ -174,10 +174,20 @@ export function ChannelCanvasDocumentArticle({
               <Link2 size={13} aria-hidden="true" />
               引用来源 {sourceSummary.totalRefs}
             </span>
-            <small>按上下文折叠</small>
+            <span className="slack-canvas-source-summary-meta">
+              {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}
+              <small>按上下文折叠</small>
+            </span>
           </summary>
           <div className="slack-canvas-source-summary-grid">
             {sourceSummary.groups.map((group) => renderSourceSummaryCard(group))}
+            {sourceSummary.unsourcedBlockCount > 0 ? (
+              <div className="slack-canvas-source-summary-card pending">
+                <strong>待补来源</strong>
+                <span>{sourceSummary.unsourcedBlockCount} 个块</span>
+                <small>引用块：{sourceSummary.unsourcedBlockTitles.join('、')}</small>
+              </div>
+            ) : null}
           </div>
         </details>
       ) : null}

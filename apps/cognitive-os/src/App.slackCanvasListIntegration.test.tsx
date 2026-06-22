@@ -439,23 +439,40 @@ describe('App Slack canvas and list integration', () => {
       COGNITIVE_OS_STORAGE_KEY,
       JSON.stringify({
         ...snapshot,
-        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
-          if (block.canvasId !== targetCanvas.id) {
-            return block;
-          }
+        channelCanvasBlocks: [
+          ...snapshot.channelCanvasBlocks.map((block) => {
+            if (block.canvasId !== targetCanvas.id) {
+              return block;
+            }
 
-          if (block.title === '验证假设') {
+            if (block.title === '验证假设') {
+              return {
+                ...block,
+                sourceRefs: ['message:message-sales-source-summary', 'agenthub:execution:exec-sales-source-summary'],
+              };
+            }
+
             return {
               ...block,
-              sourceRefs: ['message:message-sales-source-summary', 'agenthub:execution:exec-sales-source-summary'],
+              sourceRefs: ['canvas:canvas-sales-competitive'],
             };
-          }
-
-          return {
-            ...block,
-            sourceRefs: ['canvas:canvas-sales-competitive'],
-          };
-        }),
+          }),
+          {
+            id: 'canvas-block-sales-source-gap',
+            body: '这段结论还没有绑定消息、Agent 或文档来源，后续需要补证据。',
+            canvasId: targetCanvas.id,
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:30:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 99,
+            sourceRefs: [],
+            title: '待补来源',
+            updatedAt: '2026-06-09T11:30:00.000Z',
+          },
+        ],
         uiState: {
           ...snapshot.uiState,
           activeChannelTab: 'canvas',
@@ -470,12 +487,14 @@ describe('App Slack canvas and list integration', () => {
 
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('引用来源 3')).toBeTruthy();
+    expect(within(sources).getByText('待补来源 1')).toBeTruthy();
     await userEvent.click(within(sources).getByText('引用来源 3'));
 
     expect(within(sources).getByText('消息')).toBeTruthy();
     expect(within(sources).getByText('Agent')).toBeTruthy();
     expect(within(sources).getByText('文档')).toBeTruthy();
     expect(within(sources).getAllByText(/验证假设/).length).toBeGreaterThan(0);
+    expect(within(sources).getByText('引用块：待补来源')).toBeTruthy();
     expect(within(sources).queryByText('message:message-sales-source-summary')).toBeNull();
     expect(within(sources).queryByText('agenthub:execution:exec-sales-source-summary')).toBeNull();
 

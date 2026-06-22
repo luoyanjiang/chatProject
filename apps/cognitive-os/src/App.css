@@ -12036,6 +12036,15 @@
   font-weight: 760;
 }
 
+.slack-canvas-source-summary-meta {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.slack-canvas-source-summary-meta small:first-child {
+  color: #9a3412;
+}
+
 .slack-canvas-source-summary-grid {
   display: flex;
   flex-wrap: wrap;
@@ -12064,6 +12073,16 @@ button.slack-canvas-source-summary-card:focus-visible {
   border-color: #aebdca;
   background: #f4f8fb;
   outline: none;
+}
+
+.slack-canvas-source-summary-card.pending {
+  border-color: #f3d7be;
+  background: #fffaf5;
+}
+
+.slack-canvas-source-summary-card.pending strong,
+.slack-canvas-source-summary-card.pending span {
+  color: #9a3412;
 }
 
 .slack-canvas-source-summary-card strong,
