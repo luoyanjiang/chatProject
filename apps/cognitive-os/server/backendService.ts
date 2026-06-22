@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../src/domain/auditExportFilters';
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
   authorizeEnterpriseAction,
@@ -2310,9 +2311,26 @@ const auditMetadataText = (metadata: Record<string, unknown> | undefined, key: s
   return typeof value === 'string' ? value : undefined;
 };
 
+const auditMetadataBoolean = (metadata: Record<string, unknown> | undefined, key: string) => {
+  const value = metadata?.[key];
+
+  return value === true || value === 'true';
+};
+
 const isWorkArtifactGovernanceDiscoveryAuditEvent = (event: AuditEvent) =>
   event.action === governanceDiscoveryAuditAction &&
   (event.targetType === 'ChannelCanvasBlock' || event.targetType === 'ChannelListItem');
+
+const parseAuditExportIntegrationFilter = (value: string | null): Exclude<AuditExportIntegrationFilter, 'all'> | undefined => {
+  const normalizedValue = value?.trim();
+
+  return normalizedValue === 'agenthub' ||
+    normalizedValue === 'ontocore' ||
+    normalizedValue === 'slack_fanout' ||
+    normalizedValue === 'jira_fanout'
+    ? normalizedValue
+    : undefined;
+};
 
 const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
   const actor = url.searchParams.get('actor')?.trim().toLowerCase();
@@ -2320,16 +2338,42 @@ const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
   const targetType = url.searchParams.get('targetType')?.trim();
   const governance = url.searchParams.get('governance')?.trim();
   const governanceSeverity = url.searchParams.get('governanceSeverity')?.trim();
+  const governanceExportEligibility = url.searchParams.get('governanceExportEligibility')?.trim();
+  const governanceLegalHold = url.searchParams.get('governanceLegalHold')?.trim();
+  const integration = parseAuditExportIntegrationFilter(url.searchParams.get('integration'));
   const from = parseAuditExportTime(url.searchParams.get('from'));
   const to = parseAuditExportTime(url.searchParams.get('to'));
 
   return events.filter((event) => {
+    if (integration && !isNexaosIntegrationAuditEvent(event, integration)) {
+      return false;
+    }
+
     if (governance === 'work_artifact' && !isWorkArtifactGovernanceDiscoveryAuditEvent(event)) {
       return false;
     }
 
     if (governanceSeverity && auditMetadataText(event.metadata, 'severity') !== governanceSeverity) {
       return false;
+    }
+
+    if (
+      governanceExportEligibility &&
+      auditMetadataText(event.metadata, 'exportEligibility') !== governanceExportEligibility
+    ) {
+      return false;
+    }
+
+    if (governanceLegalHold) {
+      const legalHoldRecommended = auditMetadataBoolean(event.metadata, 'legalHoldRecommended');
+
+      if (governanceLegalHold === 'recommended' && !legalHoldRecommended) {
+        return false;
+      }
+
+      if (governanceLegalHold === 'not_recommended' && legalHoldRecommended) {
+        return false;
+      }
     }
 
     if (actor && !event.actor.toLowerCase().includes(actor)) {
@@ -9025,6 +9069,64 @@ export function createCognitiveOsBackendService(
       reviewUrl: issueInput.reviewUrl,
     };
   };
+  const buildOntologyChangeFanoutAuditEvents = ({
+    callback,
+    fanout,
+    occurredAt,
+    workspaceId,
+  }: {
+    callback: KnowledgePlatformCallback;
+    fanout: Record<
+      'jira' | 'slack',
+      {
+        error?: string;
+        ok?: boolean;
+        responseStatus?: number;
+        reviewUrl?: string;
+        skipped?: boolean;
+      }
+    >;
+    occurredAt: string;
+    workspaceId: string;
+  }): AuditEvent[] =>
+    (['slack', 'jira'] as const).map((target) => {
+      const result = fanout[target];
+      const status = result.ok ? 'succeeded' : result.skipped ? 'skipped' : 'failed';
+      const action: AuditEvent['action'] =
+        status === 'succeeded'
+          ? 'knowledge.callback_fanout_succeeded'
+          : status === 'skipped'
+            ? 'knowledge.callback_fanout_skipped'
+            : 'knowledge.callback_fanout_failed';
+
+      return {
+        id: `audit-knowledge-callback-fanout-${compactSignalHubContractId(callback.id)}-${target}`,
+        action,
+        actor: 'SignalHub',
+        ...(callback.channelId ? { channelId: callback.channelId } : {}),
+        createdAt: occurredAt,
+        metadata: {
+          callbackId: callback.id,
+          callbackKind: callback.kind,
+          fanoutTarget: target,
+          fanoutStatus: status,
+          ...(result.error ? { error: result.error } : {}),
+          ...(result.responseStatus ? { responseStatus: result.responseStatus } : {}),
+          ...(result.reviewUrl ? { reviewUrl: result.reviewUrl } : {}),
+          workspaceId,
+        },
+        result: status,
+        sourceRefs: uniqueStrings([`knowledge-callback:${callback.id}`, ...callback.sourceRefs]),
+        summary:
+          status === 'succeeded'
+            ? `OntoCore 本体变更回调已 fan-out 到 ${target}.`
+            : status === 'skipped'
+              ? `OntoCore 本体变更回调跳过 ${target} fan-out.`
+              : `OntoCore 本体变更回调 ${target} fan-out 失败：${result.error ?? 'unknown error'}`,
+        targetId: callback.taskId ?? callback.id,
+        targetType: 'KnowledgeInteractionRecord',
+      };
+    });
   const dispatchExternalExecutionTrigger = async ({
     fallbackActor,
     trigger,
@@ -19913,12 +20015,53 @@ export function createCognitiveOsBackendService(
                   })(),
                 }
               : undefined;
+          const fanoutAuditEvents = fanout
+            ? buildOntologyChangeFanoutAuditEvents({
+                callback,
+                fanout,
+                occurredAt: now(),
+                workspaceId,
+              })
+            : [];
+          let fanoutAuditReceipt: BackendResourceMutationBatchReceipt | undefined;
+          let fanoutAuditError: string | undefined;
+
+          if (fanoutAuditEvents.length > 0) {
+            try {
+              const fanoutAuditPersistResult = await persistNexaosIntegrationResources({
+                auditEvents: fanoutAuditEvents,
+                batchId: `resource-batch-knowledge-callback-fanout-${compactSignalHubContractId(callback.id)}`,
+                idempotencyKey: `resource-batch:knowledge-callback-fanout:${workspaceId}:${callback.id}`,
+                operation: '记录 OntoCore callback fan-out 结果',
+                repository: resourceRepository,
+                startedAt: now(),
+                workspaceId,
+              });
+              fanoutAuditReceipt = fanoutAuditPersistResult.receipt;
+            } catch (error) {
+              fanoutAuditError =
+                error instanceof Error ? error.message : 'Persisting OntoCore callback fan-out audit events failed.';
+            }
+          }
+          const responseSnapshot =
+            fanoutAuditEvents.length > 0 && !fanoutAuditError
+              ? {
+                  ...updatedSnapshot,
+                  auditEvents: fanoutAuditEvents.reduce(
+                    (events, event) => pushAuditEvent(events, event),
+                    updatedSnapshot.auditEvents,
+                  ),
+                }
+              : updatedSnapshot;
 
           return jsonResponse({
-            snapshot: updatedSnapshot,
+            snapshot: responseSnapshot,
             auditEvent: result.auditEvent,
             effects: result.effects,
             ...(fanout ? { fanout } : {}),
+            ...(fanoutAuditEvents.length > 0 ? { fanoutAuditEvents } : {}),
+            ...(fanoutAuditReceipt ? { fanoutAuditReceipt } : {}),
+            ...(fanoutAuditError ? { fanoutAuditError } : {}),
             idempotentReplay: result.idempotentReplay || persistResult.idempotentReplay || undefined,
             outboxItems: result.idempotentReplay ? replayedOutboxItems : result.outboxItems,
             receipt: persistResult.receipt,

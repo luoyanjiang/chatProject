@@ -3,6 +3,7 @@ import { ConnectorJobsView } from './ConnectorJobsView';
 import { SettingsView } from './SettingsView';
 import type { ConnectorJobRecord } from './connectorOperationsModel';
 import type { AuditExportFilters, JiraConnectorSettings, RoleBindingStatus } from './settingsModel';
+import type { AuditExportIntegrationFilter } from '../domain/auditExportFilters';
 import type {
   CognitiveOsApiContract,
   CognitiveOsApiMode,
@@ -105,12 +106,14 @@ export function OperationsAdminViews({
   onCreateRoleBinding,
   onDecideGovernanceApproval,
   onDeleteRoleBinding,
+  onExportNexaosAudit,
   onFailJob,
   onMarkConfigured,
   onOpenOperations,
   onOpenPipeline,
   onOpenProjectReview,
   onOutboxTransition,
+  onReplayWorkflowOutboxItem,
   onRemoveManagedAgent,
   onResolveExternalSourcePolicy,
   onRetryJob,
@@ -188,12 +191,14 @@ export function OperationsAdminViews({
     rejectionReason?: string,
   ) => void;
   onDeleteRoleBinding: (bindingId: string) => void;
+  onExportNexaosAudit: (integration: AuditExportIntegrationFilter) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
   onOpenOperations: () => void;
   onOpenPipeline: () => void;
   onOpenProjectReview: (ideaId: string) => void;
   onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
+  onReplayWorkflowOutboxItem: (itemId: string, reason: string) => void;
   onRemoveManagedAgent: (agentId: string) => void;
   onResolveExternalSourcePolicy: (sourceId: string, decision: 'approve' | 'keep_blocked') => void;
   onRetryJob: (jobKey: string) => void;
@@ -255,11 +260,13 @@ export function OperationsAdminViews({
         workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
         onConnectorRemediationAction={onConnectorRemediationAction}
         onDecideGovernanceApproval={onDecideGovernanceApproval}
+        onExportNexaosAudit={onExportNexaosAudit}
         onFailJob={onFailJob}
         onMarkConfigured={onMarkConfigured}
         onOpenPipeline={onOpenPipeline}
         onOpenProjectReview={onOpenProjectReview}
         onOutboxTransition={onOutboxTransition}
+        onReplayWorkflowOutboxItem={onReplayWorkflowOutboxItem}
         onResolveExternalSourcePolicy={onResolveExternalSourcePolicy}
         onRetryJob={onRetryJob}
         onRunBackendWorkerCycle={onRunBackendWorkerCycle}

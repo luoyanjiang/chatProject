@@ -46,6 +46,77 @@ describe('SettingsAuditExportPanel', () => {
     });
   });
 
+  it('filters and exports NexaOS integration audit scopes', async () => {
+    const auditEvents: AuditEvent[] = [
+      {
+        id: 'audit-agenthub-hitl-export',
+        action: 'agent.human_input_submitted',
+        actor: 'member-sales-owner',
+        createdAt: '2026-05-21T12:32:00.000Z',
+        metadata: {
+          sourceRefs: ['agenthub-execution:exec-agenthub-hitl'],
+        },
+        sourceRefs: ['agenthub-execution:exec-agenthub-hitl'],
+        summary: 'AgentHub HITL submitted.',
+        targetId: 'exec-agenthub-hitl',
+        targetType: 'AgentInvocation',
+      },
+      {
+        id: 'audit-slack-fanout-export',
+        action: 'knowledge.callback_fanout_succeeded',
+        actor: 'SignalHub',
+        createdAt: '2026-05-21T12:31:00.000Z',
+        metadata: {
+          fanoutTarget: 'slack',
+        },
+        summary: 'Slack fan-out succeeded.',
+        targetId: 'callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        id: 'audit-jira-fanout-export',
+        action: 'knowledge.callback_fanout_failed',
+        actor: 'SignalHub',
+        createdAt: '2026-05-21T12:30:00.000Z',
+        metadata: {
+          fanoutTarget: 'jira',
+        },
+        summary: 'Jira fan-out failed.',
+        targetId: 'callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+    ];
+    const onAuditExport = vi.fn();
+
+    render(
+      <SettingsAuditExportPanel
+        apiMode={{ mode: 'local', workspaceId: 'default' }}
+        auditEvents={auditEvents}
+        onAuditExport={onAuditExport}
+      />,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText('NexaOS 集成筛选'), 'jira_fanout');
+
+    expect(screen.getByText('匹配事件')).toBeTruthy();
+    expect(screen.getByText('1 条')).toBeTruthy();
+    expect(screen.getByText('Jira fan-out failed.')).toBeTruthy();
+    expect(screen.queryByText('Slack fan-out succeeded.')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '导出审计 JSON' }));
+    await userEvent.click(screen.getByRole('button', { name: '导出 AgentHub 审计' }));
+
+    expect(onAuditExport).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        integration: 'jira_fanout',
+      }),
+    );
+    expect(onAuditExport).toHaveBeenNthCalledWith(2, {
+      integration: 'agenthub',
+    });
+  });
+
   it('filters work artifact governance audit export by export eligibility and legal hold recommendation', async () => {
     const auditEvents: AuditEvent[] = [
       {

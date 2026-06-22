@@ -20,6 +20,7 @@ import { WorkerOperationsOverviewPanel, type WorkerRemediationTarget } from './W
 import { WorkflowWorkerRunsPanel } from './WorkflowWorkerRunsPanel';
 import { WorkflowOutboxPanel } from './WorkflowOutboxPanel';
 import { type ConnectorJobRecord } from './connectorOperationsModel';
+import type { AuditExportIntegrationFilter } from '../domain/auditExportFilters';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
 import type { BackendResourceDescriptor } from '../domain/backendResources';
 import type { ConnectorRemediationActionOptions } from '../domain/connectorRemediation';
@@ -67,11 +68,13 @@ export function ConnectorJobsView({
   workflowOutboxWorkerRuns,
   onDecideGovernanceApproval,
   onConnectorRemediationAction,
+  onExportNexaosAudit,
   onFailJob,
   onMarkConfigured,
   onOpenProjectReview,
   onOpenPipeline,
   onOutboxTransition,
+  onReplayWorkflowOutboxItem,
   onRetryJob,
   onRunBackendWorkerCycle,
   onRunJob,
@@ -112,11 +115,13 @@ export function ConnectorJobsView({
     mode: ConnectorRemediationActionOptions['mode'],
     reason?: string,
   ) => void;
+  onExportNexaosAudit: (integration: AuditExportIntegrationFilter) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
   onOpenProjectReview: (ideaId: string) => void;
   onOpenPipeline: () => void;
   onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
+  onReplayWorkflowOutboxItem: (itemId: string, reason: string) => void;
   onRetryJob: (jobKey: string) => void;
   onRunBackendWorkerCycle: () => void;
   onRunJob: (jobKey: string) => void;
@@ -182,7 +187,9 @@ export function ConnectorJobsView({
       <WorkerOperationsOverviewPanel
         apiMode={apiMode}
         operationsOverview={operationsOverview}
+        onExportNexaosAudit={onExportNexaosAudit}
         onOpenRemediationTarget={openWorkerRemediationTarget}
+        onReplayWorkflowOutboxItem={onReplayWorkflowOutboxItem}
         onRunBackendWorkerCycle={onRunBackendWorkerCycle}
       />
 

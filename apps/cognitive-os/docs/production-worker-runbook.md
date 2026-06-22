@@ -71,7 +71,7 @@ For real production, let the Compose `db-release` service or an equivalent deplo
 - `POST /api/workflow-outbox/:itemId/retry`: operator replay for failed, blocked or dead-letter workflow outbox items.
 - `POST /api/connector-jobs/:jobId/retry`: operator replay for failed, blocked or dead-letter project-management connector jobs.
 
-The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
+The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. Components include workflow outbox, connector worker, NexaOS AgentHub/OntoCore integration, project status and approvals. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
 
 ## NexaOS Integration Smoke Lane
 
@@ -83,6 +83,65 @@ Run `npm run smoke:nexaos-integrations` from `apps/cognitive-os` before wiring r
 - `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` accepts `ontologyChangeTaskCreated` and fans out to Slack and Jira adapters.
 
 This is a local contract smoke test, not a live external-system acceptance test. After it passes, repeat the same path against sandbox secrets and real webhook delivery before production rollout.
+
+## NexaOS Integration Audit Export
+
+Use `GET /api/workspaces/:workspaceId/audit/export` with the following query filters when an operator needs evidence for AgentHub, OntoCore, Slack or Jira integration incidents:
+
+- `integration=agenthub`: AgentHub outbound execution and HITL passback evidence recorded by SignalHub.
+- `integration=ontocore`: OntoCore callback receipt, review-card, and callback fan-out audit rows stored locally by SignalHub.
+- `integration=slack_fanout`: Slack notification fan-out outcomes for OntoCore callback review cards.
+- `integration=jira_fanout`: Jira task fan-out outcomes for OntoCore callback review cards.
+
+Canvas/List governance exports also support `governance=work_artifact`, `governanceSeverity=info|review|restricted`, `governanceExportEligibility=blocked|review_required|eligible`, and `governanceLegalHold=recommended|not_recommended`.
+
+These exports are SignalHub-local operational evidence. They do not make SignalHub the owner of AgentHub execution truth, OntoCore ontology truth, Slack delivery truth, or Jira issue truth.
+
+## NexaOS Incident Commands
+
+Set the operator command environment before running incident commands:
+
+```bash
+export SIGNALHUB_API_BASE_URL="${SIGNALHUB_API_BASE_URL:-http://localhost:4180}"
+export WORKSPACE_ID="${WORKSPACE_ID:-default}"
+export OUTBOX_ITEM_ID="outbox-agent-run-agenthub-..."
+export CONNECTOR_JOB_ID="connector-job-jira-..."
+```
+
+Export audit evidence for the failing integration before replaying work:
+
+```bash
+curl -fsS "$SIGNALHUB_API_BASE_URL/api/workspaces/$WORKSPACE_ID/audit/export?integration=agenthub"
+curl -fsS "$SIGNALHUB_API_BASE_URL/api/workspaces/$WORKSPACE_ID/audit/export?integration=ontocore"
+curl -fsS "$SIGNALHUB_API_BASE_URL/api/workspaces/$WORKSPACE_ID/audit/export?integration=slack_fanout"
+curl -fsS "$SIGNALHUB_API_BASE_URL/api/workspaces/$WORKSPACE_ID/audit/export?integration=jira_fanout"
+```
+
+Replay a repaired workflow outbox item after AgentHub credentials, webhook routing, or downstream policy causes are fixed:
+
+```bash
+curl -fsS -X POST "$SIGNALHUB_API_BASE_URL/api/workflow-outbox/$OUTBOX_ITEM_ID/retry" \
+  -H "content-type: application/json" \
+  -d '{"workspaceId":"'"$WORKSPACE_ID"'","triggeredBy":"ops-admin","reason":"AgentHub integration cause repaired"}'
+```
+
+Replay a repaired connector job after Jira auth, project key, issue type, or field mapping causes are fixed:
+
+```bash
+curl -fsS -X POST "$SIGNALHUB_API_BASE_URL/api/connector-jobs/$CONNECTOR_JOB_ID/retry" \
+  -H "content-type: application/json" \
+  -d '{"workspaceId":"'"$WORKSPACE_ID"'","triggeredBy":"ops-admin","reason":"Jira connector cause repaired"}'
+```
+
+Use these production placeholders to route incidents and define local response thresholds until the live on-call service owns paging:
+
+- `SIGNALHUB_AGENTHUB_ESCALATION_CONTACT`: AgentHub/runtime integration owner.
+- `SIGNALHUB_ONTOCORE_ESCALATION_CONTACT`: OntoCore callback, review-card, or ontology fan-out owner.
+- `SIGNALHUB_JIRA_ESCALATION_CONTACT`: Jira connector or delivery handoff integration owner.
+- `SIGNALHUB_AGENTHUB_DEAD_LETTER_SLO_MINUTES`: maximum tolerated AgentHub dead-letter age before escalation.
+- `SIGNALHUB_AGENTHUB_HITL_PENDING_SLO_MINUTES`: maximum tolerated human-input pending window before operator follow-up.
+- `SIGNALHUB_ONTOCORE_FANOUT_FAILURE_SLO_MINUTES`: maximum tolerated Slack/Jira fan-out failure window before escalation.
+- `SIGNALHUB_ONTOCORE_CALLBACK_REPLAY_SLO_COUNT`: callback replay count that should trigger OntoCore delivery investigation.
 
 ## Dead-Letter Replay
 
@@ -105,14 +164,28 @@ Load `ops/prometheus-alerts.yml` into Prometheus or Alertmanager-compatible tool
 - Stale workflow worker heartbeat.
 - Connector worker failed runs.
 - Project status polling failures.
+- AgentHub dead-lettered executions.
+- AgentHub HITL pending longer than the alert window.
+- OntoCore Slack/Jira fan-out failures.
 - Authorization denial spikes.
+
+NexaOS integration dashboards should also chart:
+
+- `cognitive_os_nexaos_agenthub_operations{status="queued|retrying|dead_letter|succeeded|failed|hitl_pending|hitl_submitted"}`.
+- `cognitive_os_nexaos_ontocore_operations{kind="callbacks_received|callback_replays|review_cards"}`.
+- `cognitive_os_nexaos_ontocore_fanout{target="slack|jira",status="succeeded|failed|skipped"}`.
+
+Treat AgentHub `dead_letter > 0`, long-lived `hitl_pending`, OntoCore callback replay spikes, or Slack/Jira fan-out failures as integration incidents. Confirm `components.nexaosIntegration` in worker-health and the matching audit export filter before replaying or escalating.
 
 ## Triage
 
-1. Open `/api/workspaces/:workspaceId/worker-health` and confirm whether the failing component is workflow outbox, connector worker, project status polling or approvals.
+1. Open `/api/workspaces/:workspaceId/worker-health` and confirm whether the failing component is workflow outbox, connector worker, NexaOS integration, project status polling or approvals.
 2. For workflow outbox dead-letter items, inspect `workflow_outbox_items` and `workflow_outbox_worker_runs`; confirm idempotency key, attempts, `lastErrorMessage` and `blockedReason`.
 3. For connector failures, inspect `connector_jobs`, `connector_worker_runs` and persisted receipts. Jira failures usually require checking auth, project key, issue type map or field map.
 4. For stale worker heartbeat, restart the loop process and confirm the latest run updates `heartbeatAt` and `leaseExpiresAt`.
 5. For repeated authorization denials, export audit logs and review service account role bindings.
+6. For AgentHub HITL issues, export `integration=agenthub`, confirm the `agent.human_input_submitted` audit row, then verify the external AgentHub execution before replaying or asking the user to resubmit.
+7. For OntoCore callback review gaps, export `integration=ontocore`, confirm `knowledge.callback_received`, review-card `channel.message_sent`, and the per-target fan-out audit rows.
+8. For Slack/Jira fan-out incidents, export `integration=slack_fanout` or `integration=jira_fanout`, repair credentials, channel mapping, Jira project key, issue type, or field mapping before replaying any queued connector/outbox work.
 
 Do not manually delete dead-letter records. Resolve the root cause, record the operator action in audit notes, then replay or enqueue a corrected intent.

@@ -151,6 +151,67 @@ export function buildWorkerOperationsPrometheusMetrics({
       baseLabels,
       isoTimestampSeconds(overview.projectStatusSummary.latestPollingRunAt),
     ),
+    '# HELP cognitive_os_nexaos_agenthub_operations AgentHub integration operations count by status.',
+    '# TYPE cognitive_os_nexaos_agenthub_operations gauge',
+    metricLine('cognitive_os_nexaos_agenthub_operations', { ...baseLabels, status: 'queued' }, overview.nexaosIntegrationSummary.agentHub.outboundQueued),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'retrying' },
+      overview.nexaosIntegrationSummary.agentHub.outboundRetrying,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'dead_letter' },
+      overview.nexaosIntegrationSummary.agentHub.outboundDeadLetter,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'succeeded' },
+      overview.nexaosIntegrationSummary.agentHub.outboundSucceeded,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'failed' },
+      overview.nexaosIntegrationSummary.agentHub.outboundFailed,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'hitl_pending' },
+      overview.nexaosIntegrationSummary.agentHub.hitlPending,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_agenthub_operations',
+      { ...baseLabels, status: 'hitl_submitted' },
+      overview.nexaosIntegrationSummary.agentHub.hitlSubmitted,
+    ),
+    '# HELP cognitive_os_nexaos_ontocore_operations OntoCore integration operations count by kind.',
+    '# TYPE cognitive_os_nexaos_ontocore_operations gauge',
+    metricLine(
+      'cognitive_os_nexaos_ontocore_operations',
+      { ...baseLabels, kind: 'callbacks_received' },
+      overview.nexaosIntegrationSummary.ontocore.callbacksReceived,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_ontocore_operations',
+      { ...baseLabels, kind: 'callback_replays' },
+      overview.nexaosIntegrationSummary.ontocore.callbackReplays,
+    ),
+    metricLine(
+      'cognitive_os_nexaos_ontocore_operations',
+      { ...baseLabels, kind: 'review_cards' },
+      overview.nexaosIntegrationSummary.ontocore.reviewCards,
+    ),
+    '# HELP cognitive_os_nexaos_ontocore_fanout OntoCore callback fan-out count by target and status.',
+    '# TYPE cognitive_os_nexaos_ontocore_fanout gauge',
+    ...(['slack', 'jira'] as const).flatMap((target) =>
+      (['succeeded', 'failed', 'skipped'] as const).map((status) =>
+        metricLine(
+          'cognitive_os_nexaos_ontocore_fanout',
+          { ...baseLabels, target, status },
+          overview.nexaosIntegrationSummary.ontocore.fanout[target][status],
+        ),
+      ),
+    ),
     '# HELP cognitive_os_failure_signals Worker operations failure signal count.',
     '# TYPE cognitive_os_failure_signals gauge',
     metricLine('cognitive_os_failure_signals', baseLabels, overview.failureSignals.length),

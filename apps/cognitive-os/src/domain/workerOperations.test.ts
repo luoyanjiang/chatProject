@@ -20,12 +20,15 @@ import {
 } from './workflowOutbox';
 import type {
   ActionItem,
+  AgentRuntimeRun,
+  AuditEvent,
   ChannelWorkflowRun,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   Signal,
 } from './types';
+import type { WorkflowOutboxItem } from './workflowOutbox';
 import {
   buildWorkerHealthProbe,
   buildWorkerOperationsOverview,
@@ -34,6 +37,226 @@ import {
 } from './workerOperations';
 
 describe('worker operations overview', () => {
+  it('summarizes NexaOS AgentHub and OntoCore integration operations for operators', () => {
+    const baseOutbox = {
+      kind: 'agent_run',
+      sourceType: 'AgentRuntimeRun',
+      targetSystem: 'agenthub',
+      summary: 'AgentHub execution',
+      payload: {},
+      attempts: 0,
+      maxAttempts: 3,
+      createdAt: '2026-06-22T09:00:00.000Z',
+      updatedAt: '2026-06-22T09:00:00.000Z',
+    } satisfies Partial<WorkflowOutboxItem>;
+    const workflowOutboxItems: WorkflowOutboxItem[] = [
+      {
+        ...baseOutbox,
+        id: 'outbox-agenthub-queued',
+        sourceId: 'agent-run-agenthub-queued',
+        status: 'queued',
+        idempotencyKey: 'agenthub:queued',
+      },
+      {
+        ...baseOutbox,
+        id: 'outbox-agenthub-failed',
+        sourceId: 'agent-run-agenthub-failed',
+        status: 'failed',
+        attempts: 1,
+        idempotencyKey: 'agenthub:failed',
+        lastErrorMessage: 'AgentHub HTTP 503',
+        nextAttemptAt: '2026-06-22T09:05:00.000Z',
+      },
+      {
+        ...baseOutbox,
+        id: 'outbox-agenthub-dead',
+        sourceId: 'agent-run-agenthub-dead',
+        status: 'dead_letter',
+        attempts: 3,
+        idempotencyKey: 'agenthub:dead',
+        lastErrorMessage: 'AgentHub HTTP 401',
+      },
+    ];
+    const agentRuntimeRuns: AgentRuntimeRun[] = [
+      {
+        id: 'agent-run-agenthub-hitl',
+        actor: 'agenthub-agent-default-channel-sales',
+        approvalStatus: 'pending',
+        channelId: 'channel-sales',
+        inputRefs: ['agenthub-execution:exec-hitl'],
+        outputRefs: [],
+        riskLevel: 'L1',
+        startedAt: '2026-06-22T09:10:00.000Z',
+        status: 'blocked',
+        taskKind: 'discussion_intervention',
+      },
+      {
+        id: 'agent-run-agenthub-succeeded',
+        actor: 'agenthub-agent-default-channel-sales',
+        approvalStatus: 'not_required',
+        channelId: 'channel-sales',
+        completedAt: '2026-06-22T09:08:00.000Z',
+        inputRefs: ['agenthub-execution:exec-done'],
+        outputRefs: [],
+        riskLevel: 'L1',
+        startedAt: '2026-06-22T09:06:00.000Z',
+        status: 'succeeded',
+        taskKind: 'discussion_intervention',
+      },
+    ];
+    const auditEvents: AuditEvent[] = [
+      {
+        id: 'audit-knowledge-callback-ontology',
+        action: 'knowledge.callback_received',
+        actor: 'Knowledge OS',
+        createdAt: '2026-06-22T09:01:00.000Z',
+        metadata: {
+          callbackKind: 'ontologyChangeTaskCreated',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'OntoCore callback received',
+        targetId: 'knowledge-interaction-callback-ontology-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        id: 'audit-ontocore-review-card',
+        action: 'channel.message_sent',
+        actor: 'OntoCore',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-22T09:01:01.000Z',
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'Review card created',
+        targetId: 'message-knowledge-callback-callback-ontology-1',
+        targetType: 'ChannelMessage',
+      },
+      {
+        id: 'audit-fanout-slack-ok',
+        action: 'knowledge.callback_fanout_succeeded',
+        actor: 'SignalHub',
+        createdAt: '2026-06-22T09:01:02.000Z',
+        metadata: {
+          fanoutTarget: 'slack',
+          fanoutStatus: 'succeeded',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'Slack fan-out succeeded',
+        targetId: 'ontology-task-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        id: 'audit-fanout-jira-failed',
+        action: 'knowledge.callback_fanout_failed',
+        actor: 'SignalHub',
+        createdAt: '2026-06-22T09:01:03.000Z',
+        metadata: {
+          error: 'Jira fan-out failed with HTTP 400.',
+          fanoutTarget: 'jira',
+          fanoutStatus: 'failed',
+        },
+        sourceRefs: ['knowledge-callback:callback-ontology-1'],
+        summary: 'Jira fan-out failed',
+        targetId: 'ontology-task-1',
+        targetType: 'KnowledgeInteractionRecord',
+      },
+      {
+        id: 'audit-agenthub-hitl',
+        action: 'agent.human_input_submitted',
+        actor: 'member-sales-owner',
+        channelId: 'channel-sales',
+        createdAt: '2026-06-22T09:11:00.000Z',
+        sourceRefs: ['agenthub-execution:exec-hitl'],
+        summary: 'HITL submitted',
+        targetId: 'exec-hitl',
+        targetType: 'AgentInvocation',
+      },
+    ];
+    const backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[] = [
+      {
+        id: 'resource-batch-knowledge-callback',
+        idempotencyKey: 'resource-batch:knowledge-platform-callback:default:callback-ontology-1',
+        operation: 'knowledge callback',
+        status: 'succeeded',
+        startedAt: '2026-06-22T09:01:00.000Z',
+        completedAt: '2026-06-22T09:01:00.000Z',
+        replayCount: 1,
+        succeededCount: 1,
+        failedCount: 0,
+        skippedCount: 0,
+        steps: [],
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      agentRuntimeRuns,
+      auditEvents,
+      backendResourceMutationReceipts,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-06-22T09:12:00.000Z',
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.nexaosIntegrationSummary).toMatchObject({
+      agentHub: {
+        outboundQueued: 1,
+        outboundRetrying: 1,
+        outboundDeadLetter: 1,
+        outboundFailed: 1,
+        hitlPending: 1,
+        hitlSubmitted: 1,
+        latestRunId: 'agent-run-agenthub-hitl',
+      },
+      ontocore: {
+        callbacksReceived: 1,
+        callbackReplays: 1,
+        reviewCards: 1,
+        latestCallbackAt: '2026-06-22T09:01:00.000Z',
+        fanout: {
+          slack: {
+            succeeded: 1,
+          },
+          jira: {
+            failed: 1,
+          },
+        },
+      },
+    });
+    expect(overview.nexaosIntegrationSummary.operatorActions).toEqual(
+      expect.arrayContaining([
+        '修复 AgentHub 凭证或服务可用性后，在 Outbox 面板重放 dead-letter。',
+        '处理 AgentHub HITL 卡片，SignalHub 只提交人工输入，等待 AgentHub webhook 继续流转。',
+        '检查 Jira project/auth/field mapping，修复后重放 OntoCore fan-out。',
+      ]),
+    );
+    expect(overview.nexaosIntegrationSummary.operatorTargets).toMatchObject({
+      agentHubDeadLetterOutboxItemId: 'outbox-agenthub-dead',
+      agentHubRetryOutboxItemId: 'outbox-agenthub-failed',
+      agentHubHitlRunId: 'agent-run-agenthub-hitl',
+      jiraFanoutAuditEventId: 'audit-fanout-jira-failed',
+    });
+
+    const healthProbe = buildWorkerHealthProbe(overview, {
+      checkedAt: '2026-06-22T09:12:00.000Z',
+      workspaceId: 'default',
+    });
+
+    expect(healthProbe.components.nexaosIntegration).toMatchObject({
+      status: 'unhealthy',
+      agentHubDeadLetter: 1,
+      agentHubFailed: 1,
+      agentHubQueued: 1,
+      agentHubRetrying: 1,
+      hitlPending: 1,
+      callbacksReceived: 1,
+      callbackReplays: 1,
+      reviewCards: 1,
+      slackFanoutFailed: 0,
+      jiraFanoutFailed: 1,
+      operatorActionCount: 4,
+    });
+  });
+
   it('surfaces workflow run dashboard facts for operators', () => {
     const workflowRuns: ChannelWorkflowRun[] = [
       {

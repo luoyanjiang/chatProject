@@ -3,6 +3,7 @@ import { FileText } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 import { AuditEventDetailGrid } from './AuditEventDetails';
+import { isNexaosIntegrationAuditEvent } from '../domain/auditExportFilters';
 import {
   buildGovernanceAuditSummary,
   filterAuditEventsForExport,
@@ -33,6 +34,8 @@ export function SettingsAuditExportPanel({
     useState<NonNullable<AuditExportFilters['governanceExportEligibility']>>('all');
   const [auditGovernanceLegalHoldFilter, setAuditGovernanceLegalHoldFilter] =
     useState<NonNullable<AuditExportFilters['governanceLegalHold']>>('all');
+  const [auditIntegrationFilter, setAuditIntegrationFilter] =
+    useState<NonNullable<AuditExportFilters['integration']>>('all');
   const [auditFromFilter, setAuditFromFilter] = useState('');
   const [auditToFilter, setAuditToFilter] = useState('');
   const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
@@ -46,11 +49,18 @@ export function SettingsAuditExportPanel({
     governanceExportEligibility: auditGovernanceExportEligibilityFilter,
     governanceLegalHold: auditGovernanceLegalHoldFilter,
     governanceSeverity: auditGovernanceSeverityFilter,
+    integration: auditIntegrationFilter,
     targetType: auditTargetTypeFilter,
     to: auditToFilter,
   });
   const recentAuditRows = filteredAuditEvents.slice(0, 20);
   const searchAnswerAuditCount = auditEvents.filter((event) => event.action === 'search.answer_generated').length;
+  const agentHubAuditCount = auditEvents.filter((event) => isNexaosIntegrationAuditEvent(event, 'agenthub')).length;
+  const ontoCoreAuditCount = auditEvents.filter((event) => isNexaosIntegrationAuditEvent(event, 'ontocore')).length;
+  const slackFanoutAuditCount = auditEvents.filter((event) =>
+    isNexaosIntegrationAuditEvent(event, 'slack_fanout'),
+  ).length;
+  const jiraFanoutAuditCount = auditEvents.filter((event) => isNexaosIntegrationAuditEvent(event, 'jira_fanout')).length;
 
   return (
     <div className="panel">
@@ -118,6 +128,22 @@ export function SettingsAuditExportPanel({
           >
             <option value="all">全部治理事件</option>
             <option value="work_artifact">Canvas/List 治理发现</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>NexaOS</span>
+          <select
+            aria-label="NexaOS 集成筛选"
+            onChange={(event) =>
+              setAuditIntegrationFilter(event.target.value as NonNullable<AuditExportFilters['integration']>)
+            }
+            value={auditIntegrationFilter}
+          >
+            <option value="all">全部集成事件</option>
+            <option value="agenthub">AgentHub</option>
+            <option value="ontocore">OntoCore</option>
+            <option value="slack_fanout">Slack fan-out</option>
+            <option value="jira_fanout">Jira fan-out</option>
           </select>
         </label>
         <label className="channel-create-field">
@@ -212,17 +238,28 @@ export function SettingsAuditExportPanel({
               actor: auditActorFilter,
               from: auditFromFilter,
               governance: auditGovernanceFilter,
-              governanceExportEligibility: auditGovernanceExportEligibilityFilter,
-              governanceLegalHold: auditGovernanceLegalHoldFilter,
-              governanceSeverity: auditGovernanceSeverityFilter,
-              targetType: auditTargetTypeFilter,
-              to: auditToFilter,
-            })
+                governanceExportEligibility: auditGovernanceExportEligibilityFilter,
+                governanceLegalHold: auditGovernanceLegalHoldFilter,
+                governanceSeverity: auditGovernanceSeverityFilter,
+                integration: auditIntegrationFilter,
+                targetType: auditTargetTypeFilter,
+                to: auditToFilter,
+              })
           }
           type="button"
         >
-          导出审计 JSON
-        </button>
+            导出审计 JSON
+          </button>
+        {agentHubAuditCount > 0 && (
+          <button className="secondary-action" onClick={() => onAuditExport({ integration: 'agenthub' })} type="button">
+            导出 AgentHub 审计
+          </button>
+        )}
+        {ontoCoreAuditCount > 0 && (
+          <button className="secondary-action" onClick={() => onAuditExport({ integration: 'ontocore' })} type="button">
+            导出 OntoCore 审计
+          </button>
+        )}
         {auditExportStatus && <Badge tone="positive">{auditExportStatus}</Badge>}
       </div>
       <section className="settings-audit-governance" role="region" aria-label="外部与跨频道审计">
@@ -233,6 +270,10 @@ export function SettingsAuditExportPanel({
         <div className="connector-config-meta">
           <span>{`外部成员变更 ${governanceAuditSummary.externalMemberChangeCount}`}</span>
           <span>{`跨频道证据审批 ${governanceAuditSummary.crossChannelEvidenceApprovalCount}`}</span>
+          <span>{`AgentHub ${agentHubAuditCount}`}</span>
+          <span>{`OntoCore ${ontoCoreAuditCount}`}</span>
+          <span>{`Slack fan-out ${slackFanoutAuditCount}`}</span>
+          <span>{`Jira fan-out ${jiraFanoutAuditCount}`}</span>
         </div>
         <p className="notice-text">跨频道证据审批需要来源频道和目标频道管理员确认，SignalHub 只展示可追溯审计行。</p>
         {recentAuditRows.length === 0 ? (

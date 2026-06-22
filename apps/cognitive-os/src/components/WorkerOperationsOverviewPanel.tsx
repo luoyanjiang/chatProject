@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowDownToLine, Gauge, RefreshCw, X } from 'lucide-react';
 
 import { PanelHeader, StructuredList } from './commonUi';
+import type { AuditExportIntegrationFilter } from '../domain/auditExportFilters';
 import type { CognitiveOsApiMode } from '../domain/backendApi';
 import type { WorkerOperationsOverview, WorkflowRunOperatorAction } from '../domain/workerOperations';
 
@@ -42,18 +43,32 @@ interface WorkerAttentionRow {
 export function WorkerOperationsOverviewPanel({
   apiMode,
   operationsOverview,
+  onExportNexaosAudit,
   onOpenRemediationTarget,
+  onReplayWorkflowOutboxItem,
   onRunBackendWorkerCycle,
 }: {
   apiMode: CognitiveOsApiMode;
   operationsOverview: WorkerOperationsOverview;
+  onExportNexaosAudit: (integration: AuditExportIntegrationFilter) => void;
   onOpenRemediationTarget: (target: WorkerRemediationTarget) => void;
+  onReplayWorkflowOutboxItem: (itemId: string, reason: string) => void;
   onRunBackendWorkerCycle: () => void;
 }) {
   const [selectedWorkerAttentionKind, setSelectedWorkerAttentionKind] = useState<WorkerAttentionKind | null>(null);
   const [workerAttentionDetailTab, setWorkerAttentionDetailTab] = useState<WorkerAttentionDetailTab>('evidence');
   const latestConnectorRemediation = operationsOverview.connectorRemediationSummary.recentRecords[0];
   const recentConnectorRemediationRecords = operationsOverview.connectorRemediationSummary.recentRecords.slice(0, 3);
+  const nexaosIntegrationSummary = operationsOverview.nexaosIntegrationSummary;
+  const nexaosIntegrationIssueCount =
+    nexaosIntegrationSummary.agentHub.outboundDeadLetter +
+    nexaosIntegrationSummary.agentHub.outboundFailed +
+    nexaosIntegrationSummary.agentHub.hitlPending +
+    nexaosIntegrationSummary.ontocore.fanout.slack.failed +
+    nexaosIntegrationSummary.ontocore.fanout.jira.failed;
+  const agentHubReplayOutboxItemId =
+    nexaosIntegrationSummary.operatorTargets.agentHubDeadLetterOutboxItemId ??
+    nexaosIntegrationSummary.operatorTargets.agentHubRetryOutboxItemId;
   const workerAttentionCandidates: WorkerAttentionRow[] = [
     {
       actionLabel: '定位 Workflow Outbox 处置面板',
@@ -487,6 +502,102 @@ export function WorkerOperationsOverviewPanel({
           <strong>{operationsOverview.connectorWorkerDeployment.retryScheduledCount}</strong>
         </div>
       </div>
+      <details className="worker-attention-queue nexaos-integration-operations" open>
+        <summary>
+          <span>NexaOS 集成运营</span>
+          <strong>{nexaosIntegrationIssueCount > 0 ? `${nexaosIntegrationIssueCount} 项需关注` : '正常'}</strong>
+        </summary>
+        <div className="connector-job-summary worker-summary validation-action-summary">
+          <div>
+            <span>AgentHub 队列</span>
+            <strong>{nexaosIntegrationSummary.agentHub.outboundQueued}</strong>
+          </div>
+          <div>
+            <span>AgentHub 重试</span>
+            <strong>{nexaosIntegrationSummary.agentHub.outboundRetrying}</strong>
+          </div>
+          <div>
+            <span>AgentHub 死信</span>
+            <strong>{nexaosIntegrationSummary.agentHub.outboundDeadLetter}</strong>
+          </div>
+          <div>
+            <span>HITL 待确认</span>
+            <strong>{nexaosIntegrationSummary.agentHub.hitlPending}</strong>
+          </div>
+          <div>
+            <span>OntoCore 回调</span>
+            <strong>{nexaosIntegrationSummary.ontocore.callbacksReceived}</strong>
+          </div>
+          <div>
+            <span>回调重放</span>
+            <strong>{nexaosIntegrationSummary.ontocore.callbackReplays}</strong>
+          </div>
+          <div>
+            <span>Slack fan-out</span>
+            <strong>
+              {nexaosIntegrationSummary.ontocore.fanout.slack.succeeded}/
+              {nexaosIntegrationSummary.ontocore.fanout.slack.failed}
+            </strong>
+          </div>
+          <div>
+            <span>Jira fan-out</span>
+            <strong>
+              {nexaosIntegrationSummary.ontocore.fanout.jira.succeeded}/
+              {nexaosIntegrationSummary.ontocore.fanout.jira.failed}
+            </strong>
+          </div>
+        </div>
+        <div className="connector-job-meta">
+          <span>最新 AgentHub Run {nexaosIntegrationSummary.agentHub.latestRunId ?? '无'}</span>
+          <span>HITL 已提交 {nexaosIntegrationSummary.agentHub.hitlSubmitted}</span>
+          <span>Review Cards {nexaosIntegrationSummary.ontocore.reviewCards}</span>
+          <span>最新 OntoCore 回调 {nexaosIntegrationSummary.ontocore.latestCallbackAt ?? '无'}</span>
+        </div>
+        <div className="nexaos-integration-action-strip" aria-label="NexaOS 集成操作">
+          <button className="secondary-action compact" onClick={() => onExportNexaosAudit('agenthub')} type="button">
+            导出 AgentHub 证据
+          </button>
+          <button className="secondary-action compact" onClick={() => onExportNexaosAudit('ontocore')} type="button">
+            导出 OntoCore 证据
+          </button>
+          {nexaosIntegrationSummary.ontocore.fanout.slack.failed > 0 && (
+            <button className="secondary-action compact" onClick={() => onExportNexaosAudit('slack_fanout')} type="button">
+              导出 Slack fan-out
+            </button>
+          )}
+          {nexaosIntegrationSummary.ontocore.fanout.jira.failed > 0 && (
+            <button className="secondary-action compact" onClick={() => onExportNexaosAudit('jira_fanout')} type="button">
+              导出 Jira fan-out
+            </button>
+          )}
+          {agentHubReplayOutboxItemId && (
+            <button
+              className="primary-action compact"
+              onClick={() => onReplayWorkflowOutboxItem(agentHubReplayOutboxItemId, 'AgentHub integration cause repaired')}
+              type="button"
+            >
+              重放 AgentHub outbox {agentHubReplayOutboxItemId}
+            </button>
+          )}
+          <button className="secondary-action compact" onClick={onRunBackendWorkerCycle} type="button">
+            运行 Backend Cycle
+            <RefreshCw size={15} aria-hidden="true" />
+          </button>
+        </div>
+        {nexaosIntegrationSummary.operatorActions.length > 0 && (
+          <details className="worker-attention-trigger-fold">
+            <summary>
+              <span>推荐处置</span>
+              <strong>{nexaosIntegrationSummary.operatorActions.length} 项</strong>
+            </summary>
+            <ul className="worker-attention-remediation-list">
+              {nexaosIntegrationSummary.operatorActions.map((action) => (
+                <li key={action}>{action}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </details>
       <div className="connector-job-summary worker-summary validation-action-summary">
         <div>
           <span>Workflow Runs</span>

@@ -131,11 +131,23 @@ Acceptance:
 
 Add or verify the following signals before production:
 
-- Metrics: AgentHub outbound queued, retrying, dead-letter, succeeded, failed.
-- Metrics: OntoCore callback received, replayed, fan-out target status by Slack/Jira.
-- Worker health: stale leases, queue depth, due retries, dead-letter count, and last successful run timestamp.
-- Audit export filters: `agenthub`, `ontologyChangeTaskCreated`, `slack-fanout`, `jira-fanout`, and `dead-letter`.
-- Runbook actions: credential repair, field-map repair, replay, and escalation to counterpart teams.
+Current implementation progress:
+
+- OntoCore `ontologyChangeTaskCreated` Slack/Jira fan-out outcomes are persisted as audit events per target with `succeeded`, `failed`, or `skipped` status.
+- Worker operations read model exposes `nexaosIntegrationSummary` for AgentHub outbound queue/retry/dead-letter/success/failure, AgentHub HITL pending/submitted, OntoCore callbacks/replays/review cards, and Slack/Jira fan-out status.
+- Operations UI includes a compact NexaOS integration section with core counters, collapsible recommended remediation actions, audit export shortcuts, and AgentHub outbox replay when a repairable item is present.
+- Audit export supports `integration=agenthub|ontocore|slack_fanout|jira_fanout`, plus backend parity for Canvas/List governance export eligibility and legal hold filters.
+- Prometheus metrics expose `cognitive_os_nexaos_agenthub_operations`, `cognitive_os_nexaos_ontocore_operations`, and `cognitive_os_nexaos_ontocore_fanout` from the same worker operations read model.
+- Worker health exposes `components.nexaosIntegration` so deployment probes can distinguish AgentHub/OntoCore integration issues from generic queue health.
+- Prometheus alert rules cover AgentHub dead-letter, AgentHub HITL pending, and OntoCore Slack/Jira fan-out failures.
+- `apps/cognitive-os/docs/production-worker-runbook.md` now documents NexaOS integration audit export filters, incident command templates, replay calls, SLO placeholders, and triage steps for AgentHub HITL, OntoCore callbacks, and Slack/Jira fan-out failures.
+- `.env.production.example` includes SignalHub API base URL, AgentHub service/webhook secrets, Slack fan-out placeholders, and NexaOS integration SLO/escalation placeholders.
+
+Still required before production:
+
+- Confirm live threshold values for AgentHub dead-letter, HITL pending age, OntoCore callback replay spikes, and Slack/Jira fan-out failure windows.
+- Replace placeholder AgentHub, OntoCore, Slack, Jira, and SignalHub secret/contact names with the real sandbox and production owner values.
+- Attach sandbox evidence for each incident command path once counterpart systems expose their live endpoints.
 
 ## Deployment Runbook Additions
 

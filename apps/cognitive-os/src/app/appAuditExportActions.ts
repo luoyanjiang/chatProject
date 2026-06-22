@@ -38,6 +38,15 @@ export function createAuditExportActions({
       if (filters.governanceSeverity && filters.governanceSeverity !== 'all') {
         endpoint.searchParams.set('governanceSeverity', filters.governanceSeverity);
       }
+      if (filters.governanceExportEligibility && filters.governanceExportEligibility !== 'all') {
+        endpoint.searchParams.set('governanceExportEligibility', filters.governanceExportEligibility);
+      }
+      if (filters.governanceLegalHold && filters.governanceLegalHold !== 'all') {
+        endpoint.searchParams.set('governanceLegalHold', filters.governanceLegalHold);
+      }
+      if (filters.integration && filters.integration !== 'all') {
+        endpoint.searchParams.set('integration', filters.integration);
+      }
       if (filters.from?.trim()) {
         endpoint.searchParams.set('from', filters.from.trim());
       }

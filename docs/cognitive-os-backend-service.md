@@ -494,9 +494,9 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。`overview.workflowRunSummary` 汇总 Workflow Builder 运行数、状态分布、可重试数量、等待外部回执数量、最近运行和 `attentionRuns`，其中 `attentionRuns` 会给 operator 标出下一步动作：收集用户输入、记录外部回执、重试运行或检查失败原因。
 
-`GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、project status polling、approvals 四个 component 状态、队列/死信/重试计数和前 5 个 failure signals。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
+`GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、NexaOS AgentHub/OntoCore integration、project status polling、approvals component 状态、队列/死信/重试计数和前 5 个 failure signals。`components.nexaosIntegration` 汇总 AgentHub queued/retrying/dead-letter/failed、HITL pending、OntoCore callback/replay/review card，以及 Slack/Jira fan-out failed 数。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
 
-`GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId`、`eventCount`、`pagination` 和当前页 `events`。查询参数支持 `actor`、`action`、`targetType`、`from`、`to`、`limit`、`cursor`，并支持 `governance=work_artifact` 与 `governanceSeverity=info|review|restricted` 导出 Canvas/List 治理发现审计行；该过滤只基于 SignalHub-local audit rows，不替代企业 DLP/eDiscovery 系统。
+`GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId`、`eventCount`、`pagination` 和当前页 `events`。查询参数支持 `actor`、`action`、`targetType`、`from`、`to`、`limit`、`cursor`，并支持 `governance=work_artifact`、`governanceSeverity=info|review|restricted`、`governanceExportEligibility=blocked|review_required|eligible`、`governanceLegalHold=recommended|not_recommended` 导出 Canvas/List 治理发现审计行；还支持 `integration=agenthub|ontocore|slack_fanout|jira_fanout` 导出 NexaOS 集成运营切片。该过滤只基于 SignalHub-local audit rows，不替代企业 DLP/eDiscovery、AgentHub runtime 或 OntoCore semantic truth 系统。
 
 `POST /api/workspaces/:workspaceId/search/answer` 生成权限感知的 SignalHub 搜索回答。请求体为 `{ actorId?, query, visibleChannelIds, selectedChannelId?, maxResults? }`。企业模式下，后端会对 `visibleChannelIds` 逐一执行 `channel.read` 授权，返回裁剪后的 `effectiveVisibleChannelIds`；如果没有任何请求频道被允许，会在生成隐藏候选 trace 前返回 403。响应包含可见 `results`、带引用和 permission trace 的 `answer`、`requestedVisibleChannelIds`、`effectiveVisibleChannelIds`，以及 `search.answer_generated` 的 `auditEventDraft`。该端点不直接写入搜索审计，后续运营动作需要通过显式审计写入路径持久化。
 
@@ -521,6 +521,9 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 - `cognitive_os_project_status_polling_runs`
 - `cognitive_os_project_status_polling_failures`
 - `cognitive_os_project_status_latest_polling_run_timestamp_seconds`
+- `cognitive_os_nexaos_agenthub_operations{status=...}`
+- `cognitive_os_nexaos_ontocore_operations{kind=...}`
+- `cognitive_os_nexaos_ontocore_fanout{target=...,status=...}`
 - `cognitive_os_failure_signals`
 - `cognitive_os_authorization_denied_total`
 

@@ -46,6 +46,7 @@ import {
   governanceApprovalDecisionPath,
   personalAgentDraftPath,
   personalAgentDraftSubmissionPath,
+  workflowOutboxRetryPath,
 } from './backendApiPaths';
 import { readJson, writeJson } from './backendHttp';
 import { normalizeCognitiveOsSnapshot } from './mockApi';
@@ -87,6 +88,7 @@ import type {
   CognitiveOsBackendGovernanceApprovalDecisionResponse,
   CognitiveOsBackendPersonalAgentDraftResponse,
   CognitiveOsBackendPersonalAgentDraftSubmissionResponse,
+  CognitiveOsBackendWorkflowOutboxRetryResponse,
   CognitiveOsBackendWorkflowCommandResponse,
 } from './backendApi';
 
@@ -143,6 +145,17 @@ export function createCognitiveOsBackendCommandApi(
         snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
       };
     },
+    retryWorkflowOutboxItem: async (itemId, input = {}) =>
+      readJson<CognitiveOsBackendWorkflowOutboxRetryResponse>(
+        await fetchFn(workflowOutboxRetryPath(options.baseUrl, itemId), {
+          method: 'POST',
+          ...writeJson({
+            workspaceId,
+            reason: input.reason,
+            triggeredBy: input.triggeredBy,
+          }),
+        }),
+      ),
     runBackendWorkerCycle: async (cycleOptions = {}) =>
       readJson<BackendWorkerCycleRun>(
         await fetchFn(backendWorkerRunCyclePath(options.baseUrl), {

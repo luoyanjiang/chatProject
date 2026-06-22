@@ -1,4 +1,5 @@
 import type { EnterpriseRoleBinding } from '../domain/enterpriseAccess';
+import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../domain/auditExportFilters';
 import type { ProjectManagementConnectorConfig, AuditEvent, Channel } from '../domain/types';
 
 export interface AuditExportFilters {
@@ -9,6 +10,7 @@ export interface AuditExportFilters {
   governanceExportEligibility?: 'all' | 'blocked' | 'eligible' | 'review_required';
   governanceLegalHold?: 'all' | 'recommended' | 'not_recommended';
   governanceSeverity?: 'all' | 'info' | 'restricted' | 'review';
+  integration?: AuditExportIntegrationFilter;
   targetType?: AuditEvent['targetType'] | 'all';
   to?: string;
 }
@@ -231,6 +233,10 @@ export const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditE
     }
 
     if (filters.targetType && filters.targetType !== 'all' && event.targetType !== filters.targetType) {
+      return false;
+    }
+
+    if (filters.integration && filters.integration !== 'all' && !isNexaosIntegrationAuditEvent(event, filters.integration)) {
       return false;
     }
 
