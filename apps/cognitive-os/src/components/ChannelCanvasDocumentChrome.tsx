@@ -1,7 +1,10 @@
 import type { ClipboardEvent, ReactNode } from 'react';
 import { Link2, Plus } from 'lucide-react';
 import type { ChannelCanvasBacklink } from '../domain/channelCanvasBacklinks';
-import type { ChannelCanvasSourceSummary } from '../domain/channelCanvasSourceSummary';
+import type {
+  ChannelCanvasSourceSummary,
+  ChannelCanvasSourceSummaryGroup,
+} from '../domain/channelCanvasSourceSummary';
 import type { ChannelCanvas } from '../domain/types';
 import { Badge } from './commonUi';
 import { normalizeChannelDocumentTitle } from './channelWorkArtifactModel';
@@ -79,6 +82,7 @@ export function ChannelCanvasDocumentArticle({
   sourceSummary,
   title,
   onChangeTitle,
+  onFocusSourceGroup,
   onOpenBacklink,
   onPaste,
 }: {
@@ -92,9 +96,39 @@ export function ChannelCanvasDocumentArticle({
   sourceSummary?: ChannelCanvasSourceSummary;
   title: string;
   onChangeTitle: (title: string) => void;
+  onFocusSourceGroup?: (group: ChannelCanvasSourceSummaryGroup) => void;
   onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
+  const renderSourceSummaryCard = (group: ChannelCanvasSourceSummaryGroup) => {
+    const content = (
+      <>
+        <strong>{group.label}</strong>
+        <span>{group.count} 个来源</span>
+        <small>引用块：{group.blockTitles.join('、')}</small>
+      </>
+    );
+
+    if (onFocusSourceGroup && group.blockIds.length > 0) {
+      return (
+        <button
+          className="slack-canvas-source-summary-card"
+          key={group.kind}
+          onClick={() => onFocusSourceGroup(group)}
+          type="button"
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div className="slack-canvas-source-summary-card" key={group.kind}>
+        {content}
+      </div>
+    );
+  };
+
   return (
     <article className="slack-canvas-document wide" aria-label={`${title} 文档`} onPaste={onPaste}>
       <ChannelCanvasDocumentHeader
@@ -143,13 +177,7 @@ export function ChannelCanvasDocumentArticle({
             <small>按上下文折叠</small>
           </summary>
           <div className="slack-canvas-source-summary-grid">
-            {sourceSummary.groups.map((group) => (
-              <div className="slack-canvas-source-summary-card" key={group.kind}>
-                <strong>{group.label}</strong>
-                <span>{group.count} 个来源</span>
-                <small>引用块：{group.blockTitles.join('、')}</small>
-              </div>
-            ))}
+            {sourceSummary.groups.map((group) => renderSourceSummaryCard(group))}
           </div>
         </details>
       ) : null}

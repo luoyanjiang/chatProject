@@ -478,5 +478,9 @@ describe('App Slack canvas and list integration', () => {
     expect(within(sources).getAllByText(/验证假设/).length).toBeGreaterThan(0);
     expect(within(sources).queryByText('message:message-sales-source-summary')).toBeNull();
     expect(within(sources).queryByText('agenthub:execution:exec-sales-source-summary')).toBeNull();
+
+    await userEvent.click(within(sources).getByRole('button', { name: /消息.*验证假设/ }));
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    expect(await within(canvasAction).findByText('已定位引用来源块')).toBeTruthy();
   }, 10000);
 });

@@ -23,7 +23,10 @@ import {
   buildChannelCanvasBacklinks,
   type ChannelCanvasBacklink,
 } from '../domain/channelCanvasBacklinks';
-import { buildChannelCanvasSourceSummary } from '../domain/channelCanvasSourceSummary';
+import {
+  buildChannelCanvasSourceSummary,
+  type ChannelCanvasSourceSummaryGroup,
+} from '../domain/channelCanvasSourceSummary';
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
@@ -337,10 +340,10 @@ export function ChannelCanvasSurface({
     return createdComment;
   };
   const focusCanvasBlock = useCallback(
-    (blockId: string) => {
+    (blockId: string, statusLabel = '已定位文档块') => {
       selectSingleBlock(blockId);
       setIsCanvasOutlineOpen(false);
-      setSlackCanvasStatus('已定位文档块');
+      setSlackCanvasStatus(statusLabel);
 
       if (typeof window === 'undefined') {
         return;
@@ -532,6 +535,14 @@ export function ChannelCanvasSurface({
     setPendingBacklinkFocusBlockId(backlink.blockId);
     setIsCanvasOutlineOpen(false);
     setSlackCanvasStatus('已打开引用文档');
+  };
+  const handleFocusCanvasSourceGroup = (group: ChannelCanvasSourceSummaryGroup) => {
+    const targetBlockId = group.blockIds[0];
+    if (!targetBlockId) {
+      return;
+    }
+
+    focusCanvasBlock(targetBlockId, '已定位引用来源块');
   };
 
   const handleCloseCanvasTab = (canvasId: string) => {
@@ -1070,6 +1081,7 @@ export function ChannelCanvasSurface({
                     sourceSummary={activeCanvasSourceSummary}
                     title={activeCanvasTitle}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
+                    onFocusSourceGroup={handleFocusCanvasSourceGroup}
                     onOpenBacklink={handleOpenCanvasBacklink}
                     onPaste={handleDocumentPaste}
                   >

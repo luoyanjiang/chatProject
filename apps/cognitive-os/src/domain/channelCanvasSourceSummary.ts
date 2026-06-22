@@ -1,6 +1,7 @@
 import type { ChannelCanvasBlock } from './types';
 
 export interface ChannelCanvasSourceSummaryGroup {
+  blockIds: string[];
   blockTitles: string[];
   count: number;
   kind: 'message' | 'document' | 'list' | 'agent' | 'channel' | 'knowledge' | 'external' | 'other';
@@ -79,7 +80,7 @@ export function buildChannelCanvasSourceSummary({
   const seenRefs = new Set<string>();
   const groupsByKind = new Map<
     ChannelCanvasSourceSummaryGroup['kind'],
-    { blockTitles: Set<string>; count: number }
+    { blockIds: Set<string>; blockTitles: Set<string>; count: number }
   >();
 
   for (const block of blocks) {
@@ -92,8 +93,13 @@ export function buildChannelCanvasSourceSummary({
 
       seenRefs.add(normalizedRef);
       const kind = getSourceGroupKind(normalizedRef);
-      const group = groupsByKind.get(kind) ?? { blockTitles: new Set<string>(), count: 0 };
+      const group = groupsByKind.get(kind) ?? {
+        blockIds: new Set<string>(),
+        blockTitles: new Set<string>(),
+        count: 0,
+      };
       group.count += 1;
+      group.blockIds.add(block.id);
       group.blockTitles.add(blockTitle);
       groupsByKind.set(kind, group);
     }
@@ -108,6 +114,7 @@ export function buildChannelCanvasSourceSummary({
 
       return [
         {
+          blockIds: Array.from(group.blockIds).slice(0, blockTitleLimit),
           blockTitles: Array.from(group.blockTitles).slice(0, blockTitleLimit),
           count: group.count,
           kind,

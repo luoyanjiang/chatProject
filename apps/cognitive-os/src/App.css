@@ -12052,6 +12052,20 @@
   background: #ffffff;
 }
 
+button.slack-canvas-source-summary-card {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+button.slack-canvas-source-summary-card:hover,
+button.slack-canvas-source-summary-card:focus-visible {
+  border-color: #aebdca;
+  background: #f4f8fb;
+  outline: none;
+}
+
 .slack-canvas-source-summary-card strong,
 .slack-canvas-source-summary-card span,
 .slack-canvas-source-summary-card small {
