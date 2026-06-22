@@ -20,13 +20,17 @@ jobs:
   build-images:
     runs-on: self-hosted
     env:
-      COMPOSE_FILE: apps/cognitive-os/ops/docker-compose.production.yml
-      COGNITIVE_OS_SERVICES: api web outbox-worker connector-worker db-release
+      COMPOSE_FILE: docker-compose.production.yml
     steps:
       - uses: actions/checkout@v4
 
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
       - name: Prepare compose env file
-        run: touch apps/cognitive-os/.env.production
+        working-directory: apps/cognitive-os/ops
+        run: touch ../.env.production
 
       - name: Login to Harbor
         env:
@@ -39,12 +43,12 @@ jobs:
           fi
           printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$ROBOT" --password-stdin
 
-      - name: Build SignalHub images
+      - name: Build and push SignalHub images
+        working-directory: apps/cognitive-os/ops
         run: |
           SHORT_TAG="${TAG::7}"
-          REGISTRY="$REGISTRY" TAG="$SHORT_TAG" docker compose -f "$COMPOSE_FILE" build $COGNITIVE_OS_SERVICES
-
-      - name: Push SignalHub images
-        run: |
-          SHORT_TAG="${TAG::7}"
-          REGISTRY="$REGISTRY" TAG="$SHORT_TAG" docker compose -f "$COMPOSE_FILE" push $COGNITIVE_OS_SERVICES
+          REGISTRY="$REGISTRY" TAG="$SHORT_TAG" \
+            docker buildx bake -f "$COMPOSE_FILE" \
+              --allow=fs.read=.. \
+              --set "*.platform=linux/amd64,linux/arm64" \
+              --push
