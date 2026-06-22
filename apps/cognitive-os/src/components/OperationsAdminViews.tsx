@@ -109,6 +109,7 @@ export function OperationsAdminViews({
   onExportNexaosAudit,
   onFailJob,
   onMarkConfigured,
+  onOpenNexaosAuditEvent,
   onOpenOperations,
   onOpenPipeline,
   onOpenProjectReview,
@@ -194,6 +195,7 @@ export function OperationsAdminViews({
   onExportNexaosAudit: (integration: AuditExportIntegrationFilter) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
+  onOpenNexaosAuditEvent: (auditEventId: string) => void;
   onOpenOperations: () => void;
   onOpenPipeline: () => void;
   onOpenProjectReview: (ideaId: string) => void;
@@ -263,6 +265,7 @@ export function OperationsAdminViews({
         onExportNexaosAudit={onExportNexaosAudit}
         onFailJob={onFailJob}
         onMarkConfigured={onMarkConfigured}
+        onOpenNexaosAuditEvent={onOpenNexaosAuditEvent}
         onOpenPipeline={onOpenPipeline}
         onOpenProjectReview={onOpenProjectReview}
         onOutboxTransition={onOutboxTransition}

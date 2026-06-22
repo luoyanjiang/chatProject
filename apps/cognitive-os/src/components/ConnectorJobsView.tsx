@@ -9,6 +9,7 @@ import { ConnectorJobsSummaryPanel } from './ConnectorJobsSummaryPanel';
 import { ConnectorWorkerRunsPanel } from './ConnectorWorkerRunsPanel';
 import { ExternalScannerOperationsPanel } from './ExternalScannerOperationsPanel';
 import { FailureRemediationPanel } from './FailureRemediationPanel';
+import { AuditEventDetailGrid } from './AuditEventDetails';
 import { GovernanceAuditTracePanel } from './GovernanceAuditTracePanel';
 import { GovernanceApprovalDetailDrawer } from './GovernanceApprovalDetailDrawer';
 import { GovernanceApprovalHistoryPanel } from './GovernanceApprovalHistoryPanel';
@@ -73,6 +74,7 @@ export function ConnectorJobsView({
   onMarkConfigured,
   onOpenProjectReview,
   onOpenPipeline,
+  onOpenNexaosAuditEvent,
   onOutboxTransition,
   onReplayWorkflowOutboxItem,
   onRetryJob,
@@ -120,6 +122,7 @@ export function ConnectorJobsView({
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
   onOpenProjectReview: (ideaId: string) => void;
   onOpenPipeline: () => void;
+  onOpenNexaosAuditEvent: (auditEventId: string) => void;
   onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
   onReplayWorkflowOutboxItem: (itemId: string, reason: string) => void;
   onRetryJob: (jobKey: string) => void;
@@ -133,11 +136,14 @@ export function ConnectorJobsView({
 }) {
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | undefined>();
   const [approvalReviewMode, setApprovalReviewMode] = useState<'inspect' | 'reject'>('inspect');
+  const [focusedNexaosAuditEventId, setFocusedNexaosAuditEventId] = useState<string | undefined>();
   const [workerRemediationFocus, setWorkerRemediationFocus] = useState<WorkerRemediationTarget | undefined>();
   const failureRemediationTargetRef = useRef<HTMLDivElement | null>(null);
+  const nexaosAuditTargetRef = useRef<HTMLDivElement | null>(null);
   const workflowOutboxTargetRef = useRef<HTMLDivElement | null>(null);
   const approvalRecords = [...operationsOverview.approvalQueue, ...operationsOverview.approvalHistory];
   const selectedApproval = approvalRecords.find((approval) => approval.id === selectedApprovalId);
+  const focusedNexaosAuditEvent = auditEvents.find((event) => event.id === focusedNexaosAuditEventId);
   const externalSourceGovernanceAuditEvents = auditEvents
     .filter((event) =>
       [
@@ -171,6 +177,11 @@ export function ConnectorJobsView({
     }
   };
 
+  const openNexaosAuditEvent = (auditEventId: string) => {
+    setFocusedNexaosAuditEventId(auditEventId);
+    onOpenNexaosAuditEvent(auditEventId);
+  };
+
   useEffect(() => {
     if (!workerRemediationFocus) {
       return;
@@ -181,6 +192,15 @@ export function ConnectorJobsView({
     element?.focus?.({ preventScroll: true });
   }, [workerRemediationFocus]);
 
+  useEffect(() => {
+    if (!focusedNexaosAuditEventId) {
+      return;
+    }
+
+    nexaosAuditTargetRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    nexaosAuditTargetRef.current?.focus?.({ preventScroll: true });
+  }, [focusedNexaosAuditEventId]);
+
   return (
     <>
     <section className="content-grid two-column">
@@ -188,6 +208,7 @@ export function ConnectorJobsView({
         apiMode={apiMode}
         operationsOverview={operationsOverview}
         onExportNexaosAudit={onExportNexaosAudit}
+        onOpenNexaosAuditEvent={openNexaosAuditEvent}
         onOpenRemediationTarget={openWorkerRemediationTarget}
         onReplayWorkflowOutboxItem={onReplayWorkflowOutboxItem}
         onRunBackendWorkerCycle={onRunBackendWorkerCycle}
@@ -232,7 +253,27 @@ export function ConnectorJobsView({
         />
       </div>
 
-      <GovernanceAuditTracePanel operationsOverview={operationsOverview} />
+      <div className="worker-remediation-target wide" ref={nexaosAuditTargetRef} tabIndex={-1}>
+        {focusedNexaosAuditEventId && (
+          <p className="worker-remediation-focus" role="status" aria-label="NexaOS 审计定位">
+            已定位 fan-out 审计：{focusedNexaosAuditEventId}。先核对失败摘要、目标和 metadata，再决定是否修复配置后重放。
+          </p>
+        )}
+        {focusedNexaosAuditEvent ? (
+          <div className="audit-list" aria-label="已定位 fan-out 审计">
+            <article className="audit-row">
+              <strong>{focusedNexaosAuditEvent.action}</strong>
+              <span>
+                {focusedNexaosAuditEvent.targetType} · {focusedNexaosAuditEvent.targetId} · {focusedNexaosAuditEvent.summary}
+              </span>
+              <AuditEventDetailGrid event={focusedNexaosAuditEvent} />
+            </article>
+          </div>
+        ) : focusedNexaosAuditEventId ? (
+          <p className="body-copy">当前快照未包含该审计事件；已按事件 ID 执行审计导出过滤。</p>
+        ) : null}
+        <GovernanceAuditTracePanel operationsOverview={operationsOverview} />
+      </div>
 
       <GovernanceApprovalQueuePanel
         approvalQueue={operationsOverview.approvalQueue}

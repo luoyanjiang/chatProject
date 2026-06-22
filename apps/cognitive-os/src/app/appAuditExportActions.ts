@@ -15,6 +15,9 @@ export function createAuditExportActions({
   auditEvents,
   setAuditExportStatus,
 }: CreateAuditExportActionsOptions) {
+  const auditEventIdSuffix = (filters: AuditExportFilters) =>
+    filters.auditEventId?.trim() ? ` · ${filters.auditEventId.trim()}` : '';
+
   const handleAuditExport = (filters: AuditExportFilters = {}) => {
     if (apiMode.mode === 'backend') {
       const backendBaseUrl = trimTrailingSlash(apiMode.backendBaseUrl);
@@ -64,7 +67,7 @@ export function createAuditExportActions({
         })
         .then((payload) => {
           const filteredEvents = filterAuditEventsForExport(payload.events ?? [], filters);
-          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · backend audit/export`);
+          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件${auditEventIdSuffix(filters)} · backend audit/export`);
         })
         .catch((error: unknown) => {
           setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
@@ -73,7 +76,7 @@ export function createAuditExportActions({
     }
 
     const filteredEvents = filterAuditEventsForExport(auditEvents, filters);
-    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · localStorage mock`);
+    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件${auditEventIdSuffix(filters)} · localStorage mock`);
   };
 
   return {
