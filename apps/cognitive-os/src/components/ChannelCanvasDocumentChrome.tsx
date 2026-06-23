@@ -108,6 +108,14 @@ export function ChannelCanvasDocumentArticle({
           sourceSummary.sourceContextOverflowCount > 0 ? ` 等 ${sourceSummary.sourceContextOverflowCount} 类` : ''
         }`
       : null;
+  const multiBlockSourceContextLabelPreview =
+    sourceSummary && sourceSummary.multiBlockSourceContextLabels.length > 0
+      ? `${sourceSummary.multiBlockSourceContextLabels.join('、')}${
+          sourceSummary.multiBlockSourceContextOverflowCount > 0
+            ? ` 等 ${sourceSummary.multiBlockSourceContextOverflowCount} 类`
+            : ''
+        }`
+      : null;
   const renderSourceSummaryCard = (group: ChannelCanvasSourceSummaryGroup) => {
     const content = (
       <>
@@ -218,6 +226,7 @@ export function ChannelCanvasDocumentArticle({
             <span className="slack-canvas-source-summary-meta">
               <small>上下文 {sourceSummary.sourceContextCount} 类</small>
               {sourceContextLabelPreview ? <small>{sourceContextLabelPreview}</small> : null}
+              {multiBlockSourceContextLabelPreview ? <small>跨块：{multiBlockSourceContextLabelPreview}</small> : null}
               {sourceSummary.hasAgentSourceContext ? <small>含 Agent 输出</small> : null}
               {sourceSummary.hasExternalSourceContext ? <small>含外部来源</small> : null}
               {sourceSummary.hasKnowledgeSourceContext ? <small>含知识引用</small> : null}

@@ -2173,6 +2173,205 @@ git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementatio
 git commit -m "Show document source block coverage"
 ```
 
+## Task 32: Cross-Block Source Context Count
+
+**Goal:** Continue B9 document context parity by reporting how many source context groups are cited across multiple document blocks.
+
+**Interaction spec:**
+- Extend the source summary projection with `multiBlockSourceContextCount`.
+- Count groups whose full `blockCount` is greater than 1.
+- Keep this as a grouped-context count, not a raw source-ref count.
+- Do not render raw `sourceRefs`, create evidence, or change source persistence.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain test**
+
+Domain:
+
+```ts
+expect(summary.multiBlockSourceContextCount).toBe(1);
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because the summary does not expose cross-block context count yet.
+
+- [x] **Step 3: Implement cross-block context count**
+
+Derive `multiBlockSourceContextCount` from final ordered source groups where `blockCount > 1`.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show cross-block source contexts"
+```
+
+## Task 33: Cross-Block Source Context Label Preview
+
+**Goal:** Let compact summaries name which source context categories support multiple document blocks.
+
+**Interaction spec:**
+- Extend the source summary projection with `multiBlockSourceContextLabels` and `multiBlockSourceContextOverflowCount`.
+- Derive labels from final ordered source groups with `blockCount > 1`.
+- Reuse the compact label limit behavior so previews remain dense.
+- Do not expose raw source identifiers or change expanded source-card behavior.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts`
+- Modify: `apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing domain test**
+
+Domain:
+
+```ts
+expect(summary.multiBlockSourceContextLabels).toEqual(['消息']);
+expect(summary.multiBlockSourceContextOverflowCount).toBe(0);
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because cross-block context label previews do not exist yet.
+
+- [x] **Step 3: Implement cross-block label preview**
+
+Return compact labels and overflow count for multi-block source context groups using the ordered source groups.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show cross-block source contexts"
+```
+
+## Task 34: Collapsed Cross-Block Source Cue
+
+**Goal:** Show cross-block source context in the collapsed source summary so users can judge repeated support without expanding details.
+
+**Interaction spec:**
+- Render `跨块：<labels>` when `multiBlockSourceContextLabels` is non-empty.
+- Append `等 N 类` when hidden cross-block context labels exceed the preview limit.
+- Keep expanded source cards and focus behavior unchanged.
+- Do not show this cue for single-block source contexts.
+
+**Files:**
+- Modify: `apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx`
+- Modify: `apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx`
+- Modify: `docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md`
+
+- [x] **Step 1: Write failing integration test**
+
+Integration:
+
+```tsx
+expect(within(sources).getByText('跨块：消息')).toBeTruthy();
+```
+
+- [x] **Step 2: Verify RED**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+```
+
+Expected: FAIL because collapsed summaries do not render cross-block source labels yet.
+
+- [x] **Step 3: Implement collapsed cross-block cue**
+
+Render a compact `跨块：...` metadata chip in the existing source summary metadata when cross-block source context exists.
+
+- [x] **Step 4: Verify and commit**
+
+Run:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Verified on feature branch:
+
+```bash
+npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx
+git diff --check
+npm run build
+npm run lint
+npm test
+```
+
+Commit:
+
+```bash
+git add docs/superpowers/plans/2026-06-20-signalhub-top-vendor-gap-implementation.md apps/cognitive-os/src/domain/channelCanvasSourceSummary.ts apps/cognitive-os/src/domain/channelCanvasSourceSummary.test.ts apps/cognitive-os/src/App.slackCanvasListIntegration.test.tsx apps/cognitive-os/src/components/ChannelCanvasDocumentChrome.tsx
+git commit -m "Show cross-block source contexts"
+```
+
 ## Verification Rules
 
 Before merging each task branch:
@@ -2217,4 +2416,7 @@ After merging back to `main`, run the same commands again and push only after `m
 - Slice 19 adds source group block-count projection: grouped source contexts now retain full citing-block count separately from compact previews and unique source-ref count. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 20 preserves duplicate source-ref block coverage: the same source ref can be deduped for `totalRefs` while every citing block still appears in the matching source context group. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Slice 21 adds multi-block source group cues: expanded source cards show `跨 N 个块` when one source context is cited by multiple document blocks, while raw refs remain hidden. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 22 adds cross-block source context count: source summaries now report how many ordered context groups support multiple document blocks, separately from raw source refs. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 23 adds cross-block source context label previews: compact summaries can name the source context categories that span multiple blocks while preserving preview limits. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
+- Slice 24 adds a collapsed cross-block source cue: source summaries now show `跨块：消息` style metadata when repeated source context supports multiple blocks, without exposing raw refs. Verified with `npm test -- --run src/domain/channelCanvasSourceSummary.test.ts src/App.slackCanvasListIntegration.test.tsx`, `git diff --check`, `npm run build`, `npm run lint`, and full `npm test`.
 - Triad live integration remains deferred until shared services and endpoint ownership are agreed.

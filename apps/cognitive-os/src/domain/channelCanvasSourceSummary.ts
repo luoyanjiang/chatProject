@@ -16,6 +16,9 @@ export interface ChannelCanvasSourceSummary {
   hasAgentSourceContext: boolean;
   hasExternalSourceContext: boolean;
   hasKnowledgeSourceContext: boolean;
+  multiBlockSourceContextCount: number;
+  multiBlockSourceContextLabels: string[];
+  multiBlockSourceContextOverflowCount: number;
   sourceContextCount: number;
   sourceContextLabels: string[];
   sourceContextOverflowCount: number;
@@ -154,6 +157,7 @@ export function buildChannelCanvasSourceSummary({
       ];
     });
   const sourceContextKinds = new Set(groups.map((group) => group.kind));
+  const multiBlockSourceGroups = groups.filter((group) => group.blockCount > 1);
 
   return {
     blockCount: blocks.length,
@@ -161,6 +165,9 @@ export function buildChannelCanvasSourceSummary({
     hasAgentSourceContext: sourceContextKinds.has('agent'),
     hasExternalSourceContext: sourceContextKinds.has('external'),
     hasKnowledgeSourceContext: sourceContextKinds.has('knowledge'),
+    multiBlockSourceContextCount: multiBlockSourceGroups.length,
+    multiBlockSourceContextLabels: multiBlockSourceGroups.map((group) => group.label).slice(0, sourceContextLabelLimit),
+    multiBlockSourceContextOverflowCount: Math.max(multiBlockSourceGroups.length - sourceContextLabelLimit, 0),
     sourceContextCount: groups.length,
     sourceContextLabels: groups.map((group) => group.label).slice(0, sourceContextLabelLimit),
     sourceContextOverflowCount: Math.max(groups.length - sourceContextLabelLimit, 0),
