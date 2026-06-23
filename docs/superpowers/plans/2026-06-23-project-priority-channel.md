@@ -29,7 +29,7 @@
 - Create: `apps/cognitive-os/src/domain/projectPriority.test.ts`
 - Create: `apps/cognitive-os/src/domain/projectPriority.ts`
 
-- [ ] **Step 1: Write failing domain tests**
+- [x] **Step 1: Write failing domain tests**
 
 Add tests that import `createDemoProjectPriorityItems`, `rankProjectPriorityItems`, `reviewProjectPriorityItem`, `deriveProjectPriorityMatrixPoints`, and `updateProjectPriorityItem`.
 
@@ -56,13 +56,13 @@ expect(
 ).toBe('project-priority-partner-api');
 ```
 
-- [ ] **Step 2: Run domain tests and verify RED**
+- [x] **Step 2: Run domain tests and verify RED**
 
 Run: `npm test -- projectPriority.test.ts`
 
 Expected: fail because `projectPriority.ts` does not exist.
 
-- [ ] **Step 3: Implement minimal domain module**
+- [x] **Step 3: Implement minimal domain module**
 
 Create the module with:
 
@@ -103,13 +103,13 @@ export interface ProjectPriorityItem {
 
 Implement deterministic RICE, WSJF, and cost-benefit formulas; rank by score descending and confidence descending; derive matrix coordinates from relative value and effort; and return review findings for missing or vague charter fields.
 
-- [ ] **Step 4: Run domain tests and verify GREEN**
+- [x] **Step 4: Run domain tests and verify GREEN**
 
 Run: `npm test -- projectPriority.test.ts`
 
 Expected: pass.
 
-- [ ] **Step 5: Commit domain batch**
+- [x] **Step 5: Commit domain batch**
 
 Run:
 
