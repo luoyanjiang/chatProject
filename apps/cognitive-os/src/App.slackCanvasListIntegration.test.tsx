@@ -268,7 +268,38 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(
       within(workflowWorkbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' }),
     );
-    expect(await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    const sourceContext = await within(workflowBuilder).findByRole('region', { name: '工作流来源上下文' });
+    expect(within(sourceContext).getByText('正在编辑 Submit ROI evidence request')).toBeTruthy();
+    expect(within(sourceContext).getByText(/channel-canvas:/)).toBeTruthy();
+    expect(within(workflowBuilder).getByDisplayValue('Submit ROI evidence request')).toBeTruthy();
+
+    const workflowStepList = within(workflowBuilder).getByRole('list', { name: '工作流程步骤顺序' });
+    const evidenceStep = within(workflowStepList).getByRole('listitem', { name: '第 1 步：收集证据' });
+    const approvalStep = within(workflowStepList).getByRole('listitem', { name: '第 3 步：请求审批' });
+    const dragDataTransfer = createDragDataTransfer();
+
+    fireEvent.dragStart(evidenceStep, { dataTransfer: dragDataTransfer });
+    fireEvent.dragOver(approvalStep, { dataTransfer: dragDataTransfer });
+    fireEvent.drop(approvalStep, { dataTransfer: dragDataTransfer });
+    fireEvent.dragEnd(evidenceStep, { dataTransfer: dragDataTransfer });
+
+    expect(within(workflowBuilder).getByText('步骤顺序已更新：收集证据 已移动到第 3 步。')).toBeTruthy();
+    const reorderedSteps = within(workflowStepList).getAllByRole('listitem');
+    expect(reorderedSteps[0].textContent).toContain('生成文档段落');
+    expect(reorderedSteps[1].textContent).toContain('请求审批');
+    expect(reorderedSteps[2].textContent).toContain('收集证据');
+
+    await userEvent.click(within(workflowBuilder).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    const versionSummary = within(publishModal).getByRole('region', { name: '版本更新摘要' });
+    expect(within(versionSummary).getByText('更新 Submit ROI evidence request')).toBeTruthy();
+    expect(within(versionSummary).getByText('workflow-workbench-roi')).toBeTruthy();
+    expect(
+      within(versionSummary).getByText(
+        '收集证据 -> 生成文档段落 -> 请求审批 改为 生成文档段落 -> 请求审批 -> 收集证据',
+      ),
+    ).toBeTruthy();
   }, 10000);
 
   it('opens document and List tabs in a new page and restores the correct artifact from hash', async () => {

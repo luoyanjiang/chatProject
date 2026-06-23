@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import type { DragEvent } from 'react';
 import { buildChannelWorkflowSchedulePreviewTicks } from '../domain/channelWorkflowDrafts';
 import type {
   AgentRuntimeRun,
@@ -263,6 +266,76 @@ const workflowBuilderScheduleWeekdays = [
 ] as const;
 
 const getDefaultWorkflowScheduleDate = () => new Date().toISOString().slice(0, 10);
+
+interface WorkflowBuilderScheduleStateDraft {
+  calendarMonth: string;
+  config?: ChannelWorkflowScheduleConfig;
+  cronExpression: string;
+  date: string;
+  daysOfWeek: string[];
+  endDate: string;
+  frequency: WorkflowBuilderScheduleFrequency;
+  holidayCalendar: WorkflowBuilderHolidayCalendar;
+  holidayCalendarSourceRef: string;
+  occurrenceCount: string;
+  skipDate: string;
+  skipDates: string[];
+  time: string;
+  timezone: string;
+  weekOfMonth: string;
+}
+
+const buildWorkflowBuilderScheduleStateDraft = (
+  schedule?: ChannelWorkflowScheduleConfig,
+): WorkflowBuilderScheduleStateDraft => {
+  if (!schedule) {
+    const defaultDate = getDefaultWorkflowScheduleDate();
+
+    return {
+      calendarMonth: defaultDate,
+      config: undefined,
+      cronExpression: '0 9 * * 1-5',
+      date: defaultDate,
+      daysOfWeek: [],
+      endDate: '',
+      frequency: 'daily',
+      holidayCalendar: 'none',
+      holidayCalendarSourceRef: '',
+      occurrenceCount: '',
+      skipDate: '',
+      skipDates: [],
+      time: '09:00',
+      timezone: 'Asia/Shanghai',
+      weekOfMonth: '1',
+    };
+  }
+
+  const startAt = new Date(schedule.startAt);
+  const parsedStartAt = Number.isNaN(startAt.getTime())
+    ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`)
+    : startAt;
+  const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
+  const parsedEndAt = endAt && !Number.isNaN(endAt.getTime()) ? endAt : undefined;
+  const scheduleDate = parsedStartAt.toISOString().slice(0, 10);
+
+  return {
+    calendarMonth: scheduleDate,
+    config: schedule,
+    cronExpression: schedule.cronExpression ?? '0 9 * * 1-5',
+    date: scheduleDate,
+    daysOfWeek: schedule.daysOfWeek?.map((day) => String(day)) ?? [],
+    endDate: parsedEndAt ? parsedEndAt.toISOString().slice(0, 10) : '',
+    frequency: schedule.frequency,
+    holidayCalendar: schedule.holidayCalendar ?? 'none',
+    holidayCalendarSourceRef: schedule.holidayCalendarSourceRef ?? '',
+    occurrenceCount: schedule.occurrenceCount ? String(schedule.occurrenceCount) : '',
+    skipDate: '',
+    skipDates: schedule.skipDates ?? [],
+    time: parsedStartAt.toISOString().slice(11, 16),
+    timezone: schedule.timezone || 'Asia/Shanghai',
+    weekOfMonth: schedule.weekOfMonth ? String(schedule.weekOfMonth) : '1',
+  };
+};
 
 const workflowBuilderTemplatePresets: WorkflowBuilderTemplatePreset[] = [
   {
@@ -752,6 +825,22 @@ const workflowStepExecutionActorIdsFromDetails = (stepDetails: ChannelWorkflowSt
         : [],
     ),
   );
+const moveWorkflowBuilderItem = <T,>(items: T[], sourceIndex: number, targetIndex: number) => {
+  if (
+    sourceIndex === targetIndex ||
+    sourceIndex < 0 ||
+    targetIndex < 0 ||
+    sourceIndex >= items.length ||
+    targetIndex >= items.length
+  ) {
+    return items;
+  }
+
+  const nextItems = [...items];
+  const [movedItem] = nextItems.splice(sourceIndex, 1);
+  nextItems.splice(targetIndex, 0, movedItem);
+  return nextItems;
+};
 
 const isWorkflowGenerationCandidatePreview = (
   value: ChannelWorkflowDraft | WorkflowGenerationCandidatePreview,
@@ -766,6 +855,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   channelMembers?: ChannelMember[];
   channelName: string;
   currentActorId?: string;
+  initialWorkflowDraftId?: string;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -834,6 +924,7 @@ export function SlackWorkflowBuilderWorkspace({
   channelMembers = [],
   channelName,
   currentActorId,
+  initialWorkflowDraftId,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -848,21 +939,58 @@ export function SlackWorkflowBuilderWorkspace({
   onSubmitFormResponse,
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
+  const initialWorkflowDraft = initialWorkflowDraftId
+    ? workflowDrafts.find((draft) => draft.id === initialWorkflowDraftId)
+    : undefined;
+  const initialWorkflowStepDetails = initialWorkflowDraft?.stepDetails ?? [];
+  const initialWorkflowScheduleState = buildWorkflowBuilderScheduleStateDraft(initialWorkflowDraft?.schedule);
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
-  const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(`${channelName} 工作流程草稿`);
-  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
-  const [workflowBuilderScopeKind, setWorkflowBuilderScopeKind] = useState<ChannelWorkflowScopeKind>('channel');
-  const [workflowBuilderReadChannelIdsDraft, setWorkflowBuilderReadChannelIdsDraft] = useState('');
-  const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
-  const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
-  const [workflowBuilderExecutionActorIds, setWorkflowBuilderExecutionActorIds] = useState<string[]>([]);
+  const [workflowBuilderTitle, setWorkflowBuilderTitle] = useState(
+    initialWorkflowDraft?.title ?? `${channelName} 工作流程草稿`,
+  );
+  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(
+    initialWorkflowDraft?.trigger ?? workflowBuilderTriggerOptions[0],
+  );
+  const [workflowBuilderScopeKind, setWorkflowBuilderScopeKind] = useState<ChannelWorkflowScopeKind>(
+    initialWorkflowDraft?.scope?.kind ?? 'channel',
+  );
+  const [workflowBuilderReadChannelIdsDraft, setWorkflowBuilderReadChannelIdsDraft] = useState(
+    initialWorkflowDraft?.scope?.readChannelIds.join(' ') ?? '',
+  );
+  const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(
+    initialWorkflowDraft?.steps ?? ['筛选频道消息', '写入审批队列'],
+  );
+  const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] =
+    useState<ChannelWorkflowStepDetail[]>(initialWorkflowStepDetails);
+  const [draggedWorkflowStepIndex, setDraggedWorkflowStepIndex] = useState<number | null>(null);
+  const [workflowStepDragOverIndex, setWorkflowStepDragOverIndex] = useState<number | null>(null);
+  const [workflowStepReorderStatus, setWorkflowStepReorderStatus] = useState('');
+  const [workflowBuilderExecutionActorIds, setWorkflowBuilderExecutionActorIds] = useState<string[]>(
+    initialWorkflowDraft?.executionPermissions?.allowedActorIds ?? [],
+  );
   const [workflowBuilderStepExecutionActorIds, setWorkflowBuilderStepExecutionActorIds] = useState<
     Record<string, string[]>
-  >({});
-  const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
-  const [workflowBuilderSourceContext, setWorkflowBuilderSourceContext] = useState<WorkflowBuilderSourceContext | null>(
-    null,
+  >(workflowStepExecutionActorIdsFromDetails(initialWorkflowStepDetails));
+  const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState(
+    initialWorkflowDraft ? `${initialWorkflowDraft.title} 已载入构建器，可继续编辑后保存。` : '',
   );
+  const [workflowBuilderSourceContext, setWorkflowBuilderSourceContext] =
+    useState<WorkflowBuilderSourceContext | null>(
+      initialWorkflowDraft
+        ? {
+            draft: {
+              id: initialWorkflowDraft.id,
+              scope: initialWorkflowDraft.scope,
+              sourceRefs: initialWorkflowDraft.sourceRefs ?? [],
+              status: initialWorkflowDraft.status,
+              title: initialWorkflowDraft.title,
+              trigger: initialWorkflowDraft.trigger,
+            },
+            kind: 'draft',
+            mode: 'edit',
+          }
+        : null,
+    );
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
   const [workflowActivitySourceFilter, setWorkflowActivitySourceFilter] =
     useState<WorkflowActivitySourceFilter>('all');
@@ -875,23 +1003,39 @@ export function SlackWorkflowBuilderWorkspace({
   const [selectedWorkflowTemplateId, setSelectedWorkflowTemplateId] = useState(workflowBuilderTemplatePresets[0].id);
   const [workflowTestRunTab, setWorkflowTestRunTab] = useState<WorkflowTestRunTab>('scenario');
   const [workflowTestRunVariables, setWorkflowTestRunVariables] = useState<Record<string, string>>({});
-  const [workflowScheduleDate, setWorkflowScheduleDate] = useState(getDefaultWorkflowScheduleDate);
-  const [workflowScheduleCalendarMonth, setWorkflowScheduleCalendarMonth] = useState('');
-  const [workflowScheduleTime, setWorkflowScheduleTime] = useState('09:00');
-  const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState('');
+  const [workflowScheduleDate, setWorkflowScheduleDate] = useState(initialWorkflowScheduleState.date);
+  const [workflowScheduleCalendarMonth, setWorkflowScheduleCalendarMonth] = useState(
+    initialWorkflowScheduleState.calendarMonth,
+  );
+  const [workflowScheduleTime, setWorkflowScheduleTime] = useState(initialWorkflowScheduleState.time);
+  const [workflowScheduleEndDate, setWorkflowScheduleEndDate] = useState(initialWorkflowScheduleState.endDate);
   const [workflowScheduleFrequency, setWorkflowScheduleFrequency] =
-    useState<WorkflowBuilderScheduleFrequency>('daily');
-  const [workflowScheduleCronExpression, setWorkflowScheduleCronExpression] = useState('0 9 * * 1-5');
-  const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState('');
-  const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>([]);
+    useState<WorkflowBuilderScheduleFrequency>(initialWorkflowScheduleState.frequency);
+  const [workflowScheduleCronExpression, setWorkflowScheduleCronExpression] = useState(
+    initialWorkflowScheduleState.cronExpression,
+  );
+  const [workflowScheduleOccurrenceCount, setWorkflowScheduleOccurrenceCount] = useState(
+    initialWorkflowScheduleState.occurrenceCount,
+  );
+  const [workflowScheduleDaysOfWeek, setWorkflowScheduleDaysOfWeek] = useState<string[]>(
+    initialWorkflowScheduleState.daysOfWeek,
+  );
   const [workflowScheduleHolidayCalendar, setWorkflowScheduleHolidayCalendar] =
-    useState<WorkflowBuilderHolidayCalendar>('none');
-  const [workflowScheduleHolidayCalendarSourceRef, setWorkflowScheduleHolidayCalendarSourceRef] = useState('');
-  const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState('');
-  const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>([]);
-  const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState('1');
-  const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState('Asia/Shanghai');
-  const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>();
+    useState<WorkflowBuilderHolidayCalendar>(initialWorkflowScheduleState.holidayCalendar);
+  const [workflowScheduleHolidayCalendarSourceRef, setWorkflowScheduleHolidayCalendarSourceRef] = useState(
+    initialWorkflowScheduleState.holidayCalendarSourceRef,
+  );
+  const [workflowScheduleSkipDate, setWorkflowScheduleSkipDate] = useState(initialWorkflowScheduleState.skipDate);
+  const [workflowScheduleSkipDates, setWorkflowScheduleSkipDates] = useState<string[]>(
+    initialWorkflowScheduleState.skipDates,
+  );
+  const [workflowScheduleWeekOfMonth, setWorkflowScheduleWeekOfMonth] = useState(
+    initialWorkflowScheduleState.weekOfMonth,
+  );
+  const [workflowScheduleTimezone, setWorkflowScheduleTimezone] = useState(initialWorkflowScheduleState.timezone);
+  const [workflowScheduleConfig, setWorkflowScheduleConfig] = useState<ChannelWorkflowScheduleConfig | undefined>(
+    initialWorkflowScheduleState.config,
+  );
   const [sendMessageBody, setSendMessageBody] = useState('');
   const [sendMessageVariables, setSendMessageVariables] = useState<string[]>([]);
   const [sendMessageButtonAdded, setSendMessageButtonAdded] = useState(false);
@@ -918,7 +1062,9 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowEvaluationRecommendToChannel, setWorkflowEvaluationRecommendToChannel] = useState(false);
   const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
   const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
-  const [workflowBuilderSourceRefs, setWorkflowBuilderSourceRefs] = useState<string[]>([]);
+  const [workflowBuilderSourceRefs, setWorkflowBuilderSourceRefs] = useState<string[]>(
+    initialWorkflowDraft?.sourceRefs ?? [],
+  );
   const [workflowGenerationPrompt, setWorkflowGenerationPrompt] = useState('');
   const [workflowGenerationCandidate, setWorkflowGenerationCandidate] =
     useState<WorkflowGenerationCandidatePreview | null>(null);
@@ -1433,49 +1579,23 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const applyWorkflowScheduleState = (schedule?: ChannelWorkflowScheduleConfig) => {
-    if (!schedule) {
-      const defaultDate = getDefaultWorkflowScheduleDate();
+    const nextScheduleState = buildWorkflowBuilderScheduleStateDraft(schedule);
 
-      setWorkflowScheduleConfig(undefined);
-      setWorkflowScheduleDate(defaultDate);
-      setWorkflowScheduleCalendarMonth(defaultDate);
-      setWorkflowScheduleTime('09:00');
-      setWorkflowScheduleEndDate('');
-      setWorkflowScheduleFrequency('daily');
-      setWorkflowScheduleCronExpression('0 9 * * 1-5');
-      setWorkflowScheduleOccurrenceCount('');
-      setWorkflowScheduleDaysOfWeek([]);
-      setWorkflowScheduleHolidayCalendar('none');
-      setWorkflowScheduleHolidayCalendarSourceRef('');
-      setWorkflowScheduleSkipDate('');
-      setWorkflowScheduleSkipDates([]);
-      setWorkflowScheduleWeekOfMonth('1');
-      setWorkflowScheduleTimezone('Asia/Shanghai');
-      return;
-    }
-
-    const startAt = new Date(schedule.startAt);
-    const parsedStartAt = Number.isNaN(startAt.getTime()) ? new Date(`${getDefaultWorkflowScheduleDate()}T09:00:00.000Z`) : startAt;
-    const endAt = schedule.endAt ? new Date(schedule.endAt) : undefined;
-    const parsedEndAt =
-      endAt && !Number.isNaN(endAt.getTime()) ? endAt : undefined;
-    const scheduleDate = parsedStartAt.toISOString().slice(0, 10);
-
-    setWorkflowScheduleConfig(schedule);
-    setWorkflowScheduleDate(scheduleDate);
-    setWorkflowScheduleCalendarMonth(scheduleDate);
-    setWorkflowScheduleTime(parsedStartAt.toISOString().slice(11, 16));
-    setWorkflowScheduleEndDate(parsedEndAt ? parsedEndAt.toISOString().slice(0, 10) : '');
-    setWorkflowScheduleFrequency(schedule.frequency);
-    setWorkflowScheduleCronExpression(schedule.cronExpression ?? '0 9 * * 1-5');
-    setWorkflowScheduleOccurrenceCount(schedule.occurrenceCount ? String(schedule.occurrenceCount) : '');
-    setWorkflowScheduleDaysOfWeek(schedule.daysOfWeek?.map((day) => String(day)) ?? []);
-    setWorkflowScheduleHolidayCalendar(schedule.holidayCalendar ?? 'none');
-    setWorkflowScheduleHolidayCalendarSourceRef(schedule.holidayCalendarSourceRef ?? '');
-    setWorkflowScheduleSkipDate('');
-    setWorkflowScheduleSkipDates(schedule.skipDates ?? []);
-    setWorkflowScheduleWeekOfMonth(schedule.weekOfMonth ? String(schedule.weekOfMonth) : '1');
-    setWorkflowScheduleTimezone(schedule.timezone || 'Asia/Shanghai');
+    setWorkflowScheduleConfig(nextScheduleState.config);
+    setWorkflowScheduleDate(nextScheduleState.date);
+    setWorkflowScheduleCalendarMonth(nextScheduleState.calendarMonth);
+    setWorkflowScheduleTime(nextScheduleState.time);
+    setWorkflowScheduleEndDate(nextScheduleState.endDate);
+    setWorkflowScheduleFrequency(nextScheduleState.frequency);
+    setWorkflowScheduleCronExpression(nextScheduleState.cronExpression);
+    setWorkflowScheduleOccurrenceCount(nextScheduleState.occurrenceCount);
+    setWorkflowScheduleDaysOfWeek(nextScheduleState.daysOfWeek);
+    setWorkflowScheduleHolidayCalendar(nextScheduleState.holidayCalendar);
+    setWorkflowScheduleHolidayCalendarSourceRef(nextScheduleState.holidayCalendarSourceRef);
+    setWorkflowScheduleSkipDate(nextScheduleState.skipDate);
+    setWorkflowScheduleSkipDates(nextScheduleState.skipDates);
+    setWorkflowScheduleWeekOfMonth(nextScheduleState.weekOfMonth);
+    setWorkflowScheduleTimezone(nextScheduleState.timezone);
   };
 
   const applyWorkflowBuilderSource = (
@@ -1532,6 +1652,59 @@ export function SlackWorkflowBuilderWorkspace({
     );
     setActiveWorkflowBuilderModal(null);
     setActiveWorkflowBuilderView('workflow');
+  };
+
+  const clearWorkflowStepDragState = () => {
+    setDraggedWorkflowStepIndex(null);
+    setWorkflowStepDragOverIndex(null);
+  };
+
+  const handleMoveWorkflowBuilderStep = (sourceIndex: number, targetIndex: number) => {
+    const sourceStepLabel = workflowBuilderSteps[sourceIndex];
+
+    if (
+      !sourceStepLabel ||
+      sourceIndex === targetIndex ||
+      sourceIndex < 0 ||
+      targetIndex < 0 ||
+      targetIndex >= workflowBuilderSteps.length
+    ) {
+      clearWorkflowStepDragState();
+      return;
+    }
+
+    const reorderStatus = `步骤顺序已更新：${sourceStepLabel} 已移动到第 ${targetIndex + 1} 步。`;
+
+    setWorkflowBuilderSteps((current) => moveWorkflowBuilderItem(current, sourceIndex, targetIndex));
+    setWorkflowBuilderStepDetails((current) =>
+      current.length === workflowBuilderSteps.length ? moveWorkflowBuilderItem(current, sourceIndex, targetIndex) : current,
+    );
+    setWorkflowStepReorderStatus(reorderStatus);
+    clearWorkflowStepDragState();
+  };
+
+  const handleWorkflowStepDragStart = (event: DragEvent<HTMLLIElement>, index: number) => {
+    setDraggedWorkflowStepIndex(index);
+    setWorkflowStepDragOverIndex(index);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', workflowBuilderSteps[index] ?? '');
+  };
+
+  const handleWorkflowStepDragOver = (event: DragEvent<HTMLLIElement>, index: number) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setWorkflowStepDragOverIndex(index);
+  };
+
+  const handleWorkflowStepDrop = (event: DragEvent<HTMLLIElement>, targetIndex: number) => {
+    event.preventDefault();
+
+    if (draggedWorkflowStepIndex === null) {
+      clearWorkflowStepDragState();
+      return;
+    }
+
+    handleMoveWorkflowBuilderStep(draggedWorkflowStepIndex, targetIndex);
   };
 
   const handleOpenWorkflowTemplateLibrary = () => {
@@ -2551,6 +2724,27 @@ export function SlackWorkflowBuilderWorkspace({
         : '频道管理员审批';
   const workflowPublishCandidateSourceContext =
     workflowBuilderSourceContext?.kind === 'candidate' ? workflowBuilderSourceContext.candidate : undefined;
+  const workflowPublishDraftSourceContext =
+    workflowBuilderSourceContext?.kind === 'draft' && workflowBuilderSourceContext.mode === 'edit'
+      ? workflowBuilderSourceContext.draft
+      : undefined;
+  const workflowPublishOriginalDraft = workflowPublishDraftSourceContext
+    ? workflowDrafts.find((draft) => draft.id === workflowPublishDraftSourceContext.id)
+    : undefined;
+  const workflowPublishOriginalStepOrder = workflowPublishOriginalDraft?.steps.join(' -> ');
+  const workflowPublishCurrentStepOrder = workflowBuilderSteps.join(' -> ');
+  const workflowPublishStepOrderSummary =
+    workflowPublishOriginalStepOrder && workflowPublishOriginalStepOrder !== workflowPublishCurrentStepOrder
+      ? `${workflowPublishOriginalStepOrder} 改为 ${workflowPublishCurrentStepOrder}`
+      : workflowPublishCurrentStepOrder
+        ? `未改变：${workflowPublishCurrentStepOrder}`
+        : '尚未配置步骤';
+  const workflowPublishTitleSummary =
+    workflowPublishOriginalDraft && workflowPublishOriginalDraft.title.trim() !== workflowBuilderTitle.trim()
+      ? `${workflowPublishOriginalDraft.title} 改为 ${workflowBuilderTitle.trim()}`
+      : workflowBuilderTitle.trim();
+  const workflowPublishSourceRefsSummary =
+    workflowBuilderSourceRefs.length > 0 ? workflowBuilderSourceRefs.join('、') : '无来源引用';
   const workflowPublishCandidateValidationIssues = workflowPublishCandidateSourceContext?.validationIssues ?? [];
   const workflowPublishBlockingCandidateValidationIssues = workflowPublishCandidateValidationIssues.filter(
     (issue) => issue.severity === 'error',
@@ -4075,6 +4269,33 @@ export function SlackWorkflowBuilderWorkspace({
                   <p>只读频道：{workflowPublishReadChannelIds.join('、')}</p>
                 ) : null}
               </section>
+              {workflowPublishDraftSourceContext ? (
+                <section
+                  aria-label="版本更新摘要"
+                  className="slack-workflow-detail-card"
+                  role="region"
+                >
+                  <span>版本更新摘要</span>
+                  <strong>更新 {workflowPublishDraftSourceContext.title}</strong>
+                  <p>这次提交会更新已有工作流，当前已发布版本会保留到审核通过。</p>
+                  <div className="slack-workflow-variable-row">
+                    <strong>workflow draft</strong>
+                    <small>{workflowPublishDraftSourceContext.id}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <strong>标题</strong>
+                    <small>{workflowPublishTitleSummary}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <strong>步骤顺序</strong>
+                    <small>{workflowPublishStepOrderSummary}</small>
+                  </div>
+                  <div className="slack-workflow-variable-row">
+                    <strong>source refs</strong>
+                    <small>{workflowPublishSourceRefsSummary}</small>
+                  </div>
+                </section>
+              ) : null}
               {workflowPublishChecklistItems.length > 0 ? (
                 <section
                   aria-label="发布审核清单"
@@ -5426,13 +5647,31 @@ export function SlackWorkflowBuilderWorkspace({
                 <span>步骤</span>
                 <h2>频道自动化动作</h2>
               </div>
-              <ol className="channel-workflow-step-list">
+              <ol className="channel-workflow-step-list" aria-label="工作流程步骤顺序">
                 {workflowBuilderSteps.map((step, index) => {
                   const jumpTargetStatus = getWorkflowBuilderStepJumpTargetStatus(step);
+                  const stepItemClassName = [
+                    draggedWorkflowStepIndex === index ? 'dragging' : '',
+                    workflowStepDragOverIndex === index && draggedWorkflowStepIndex !== index ? 'drag-over' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
 
                   return (
-                    <li key={`${step}-${index}`}>
-                      <span>{index + 1}</span>
+                    <li
+                      aria-label={`第 ${index + 1} 步：${step}`}
+                      className={stepItemClassName || undefined}
+                      draggable
+                      key={`${step}-${index}`}
+                      onDragEnd={clearWorkflowStepDragState}
+                      onDragLeave={() =>
+                        setWorkflowStepDragOverIndex((current) => (current === index ? null : current))
+                      }
+                      onDragOver={(event) => handleWorkflowStepDragOver(event, index)}
+                      onDragStart={(event) => handleWorkflowStepDragStart(event, index)}
+                      onDrop={(event) => handleWorkflowStepDrop(event, index)}
+                    >
+                      <span className="channel-workflow-step-index">{index + 1}</span>
                       <div className="channel-workflow-step-body">
                         <strong>{step}</strong>
                         {jumpTargetStatus ? (
@@ -5450,10 +5689,39 @@ export function SlackWorkflowBuilderWorkspace({
                           )
                         ) : null}
                       </div>
+                      <div
+                        className="channel-workflow-step-actions"
+                        aria-label={`调整步骤：${step}`}
+                        role="group"
+                      >
+                        <button
+                          aria-label={`上移步骤：${step}`}
+                          disabled={index === 0}
+                          onClick={() => handleMoveWorkflowBuilderStep(index, index - 1)}
+                          title="上移步骤"
+                          type="button"
+                        >
+                          <ArrowUp size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          aria-label={`下移步骤：${step}`}
+                          disabled={index === workflowBuilderSteps.length - 1}
+                          onClick={() => handleMoveWorkflowBuilderStep(index, index + 1)}
+                          title="下移步骤"
+                          type="button"
+                        >
+                          <ArrowDown size={14} aria-hidden="true" />
+                        </button>
+                      </div>
                     </li>
                   );
                 })}
               </ol>
+              {workflowStepReorderStatus ? (
+                <p className="channel-tool-draft-status" role="status">
+                  {workflowStepReorderStatus}
+                </p>
+              ) : null}
               {workflowBuilderJumpRouteHints.length > 0 ? (
                 <section className="channel-workflow-jump-routes" aria-label="跳转路径">
                   <div className="channel-workflow-jump-routes-heading">

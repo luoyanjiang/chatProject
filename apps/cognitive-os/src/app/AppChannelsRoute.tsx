@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
@@ -47,6 +48,7 @@ export function AppChannelsRoute({
   signalHubActions,
   snapshotState,
 }: AppChannelsRouteProps) {
+  const [pendingWorkflowBuilderDraftId, setPendingWorkflowBuilderDraftId] = useState<string | undefined>();
   const {
     actions,
     activeChannelLifecycleStage,
@@ -147,6 +149,21 @@ export function AppChannelsRoute({
   const workflowRuns = snapshotState.channelWorkflowRuns.filter(
     (run) => run.channelId === channelWorkspace.channel.id,
   );
+  const handleCloseChannelToolDraft = () => {
+    setPendingWorkflowBuilderDraftId(undefined);
+    onCloseChannelToolDraft?.();
+  };
+  const handleOpenChannelToolDraft = (draft: ChannelToolDraftKey) => {
+    if (draft === 'workflow') {
+      setPendingWorkflowBuilderDraftId(undefined);
+    }
+
+    onOpenChannelToolDraft?.(draft);
+  };
+  const handleOpenWorkflowDraft = (workflowDraftId?: string) => {
+    setPendingWorkflowBuilderDraftId(workflowDraftId);
+    onOpenChannelToolDraft?.('workflow');
+  };
   const channelNotificationLevel =
     snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationLevel ?? 'all';
   const channelNotificationKeywords =
@@ -400,10 +417,12 @@ export function AppChannelsRoute({
         channelMembers={channelWorkspace.participants}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
         currentActorId={workflowDraftActor?.id}
+        initialWorkflowDraftId={pendingWorkflowBuilderDraftId}
+        key={pendingWorkflowBuilderDraftId ?? `${channelWorkspace.channel.id}:new-workflow`}
         workflowOutboxItems={snapshotState.workflowOutboxItems}
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}
-        onClose={onCloseChannelToolDraft}
+        onClose={handleCloseChannelToolDraft}
         onCollectAgentEvaluation={handleCollectWorkflowAgentEvaluation}
         onDecideCheckpoint={handleDecideWorkflowCheckpoint}
         onGenerateWorkflowCandidate={handleGenerateWorkflowCandidate}
@@ -499,8 +518,9 @@ export function AppChannelsRoute({
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onRemoveMember={handleRemoveChannelMember}
-      onCloseToolDraft={onCloseChannelToolDraft}
-      onOpenToolDraft={onOpenChannelToolDraft}
+      onCloseToolDraft={handleCloseChannelToolDraft}
+      onOpenToolDraft={handleOpenChannelToolDraft}
+      onOpenWorkflowDraft={handleOpenWorkflowDraft}
       onSelectTab={handleChannelTabSelect}
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}

@@ -498,6 +498,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onRemoveMember,
   onCloseToolDraft,
+  onOpenWorkflowDraft,
   onOpenToolDraft,
   onSelectTab,
   onReviewIdeaCandidate,
@@ -629,6 +630,7 @@ export function ChannelsView({
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -802,7 +804,12 @@ export function ChannelsView({
     setLocalPendingListFocusListId(listId);
     onSelectTab('lists');
   };
-  const handleOpenWorkflowFromWorkbench = () => {
+  const handleOpenWorkflowFromWorkbench = (workflowDraftId?: string) => {
+    if (onOpenWorkflowDraft) {
+      onOpenWorkflowDraft(workflowDraftId);
+      return;
+    }
+
     onOpenToolDraft?.('workflow');
   };
   const handleOpenBlockLinkPreview = useCallback((preview: ChannelMessageBlockLinkPreview) => {
