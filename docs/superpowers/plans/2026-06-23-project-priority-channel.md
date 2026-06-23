@@ -49,7 +49,7 @@ expect(deriveProjectPriorityMatrixPoints(createDemoProjectPriorityItems('channel
 expect(
   rankProjectPriorityItems([
     updateProjectPriorityItem(createDemoProjectPriorityItems('channel-sales')[0], {
-      inputs: { effort: 10 },
+      inputs: { effort: 40 },
     }),
     createDemoProjectPriorityItems('channel-sales')[1],
   ])[0].item.id,
