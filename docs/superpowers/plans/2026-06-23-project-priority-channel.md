@@ -185,7 +185,7 @@ git commit -m "feat: add project priority workbench"
 - Modify: `apps/cognitive-os/src/components/ChannelsView.tsx`
 - Create: `apps/cognitive-os/src/App.projectPriorityChannel.test.tsx`
 
-- [ ] **Step 1: Write failing integration test**
+- [x] **Step 1: Write failing integration test**
 
 Create an app test that initializes local storage with:
 
@@ -199,13 +199,13 @@ uiState: {
 
 Assert that the `优先级` button is visible and the project priority workbench renders. Edit the selected project's effort input and assert the displayed rank or score changes.
 
-- [ ] **Step 2: Run integration test and verify RED**
+- [x] **Step 2: Run integration test and verify RED**
 
 Run: `npm test -- App.projectPriorityChannel.test.tsx`
 
 Expected: fail because `priority` is not a valid tab and `ChannelsView` has no workbench route.
 
-- [ ] **Step 3: Wire navigation**
+- [x] **Step 3: Wire navigation**
 
 Update:
 
@@ -216,13 +216,13 @@ Update:
 - `ChannelWorkspaceTabs` to show `优先级` in the project stage group or a dedicated management group for project channels.
 - `ChannelsView` to import and render `ProjectPriorityWorkbench` when `activeTab === 'priority'`.
 
-- [ ] **Step 4: Run integration test and verify GREEN**
+- [x] **Step 4: Run integration test and verify GREEN**
 
 Run: `npm test -- App.projectPriorityChannel.test.tsx`
 
 Expected: pass.
 
-- [ ] **Step 5: Run focused regression tests**
+- [x] **Step 5: Run focused regression tests**
 
 Run:
 
@@ -233,7 +233,7 @@ npm test -- App.slackCanvasListIntegration.test.tsx
 
 Expected: pass.
 
-- [ ] **Step 6: Commit integration batch**
+- [x] **Step 6: Commit integration batch**
 
 Run:
 

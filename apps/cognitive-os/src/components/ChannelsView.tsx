@@ -70,6 +70,7 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
+import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
@@ -2709,6 +2710,8 @@ export function ChannelsView({
             onOpenList={handleOpenListFromWorkbench}
             onOpenWorkflow={handleOpenWorkflowFromWorkbench}
           />
+        ) : activeTab === 'priority' ? (
+          <ProjectPriorityWorkbench channelId={workspace.channel.id} channelName={channelDisplayName} />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}

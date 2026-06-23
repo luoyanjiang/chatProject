@@ -337,6 +337,7 @@ const channelTabs: ChannelWorkspaceTabKey[] = [
   'summary',
   'canvas',
   'lists',
+  'priority',
   'ideas',
   'validation',
   'package',
@@ -349,6 +350,7 @@ const channelTabs: ChannelWorkspaceTabKey[] = [
 
 const channelLifecycleStages: ChannelLifecycleStageKey[] = [
   'summary',
+  'priority',
   'ideas',
   'validation',
   'package',

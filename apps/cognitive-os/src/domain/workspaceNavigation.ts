@@ -28,6 +28,7 @@ export type ChannelWorkspaceTabKey =
   | 'summary'
   | 'canvas'
   | 'lists'
+  | 'priority'
   | 'ideas'
   | 'validation'
   | 'package'
@@ -160,6 +161,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     view: 'channels',
   },
   {
+    key: 'priority',
+    label: '优先级',
+    description: '用 RICE、WSJF 和成本收益模型管理项目立项优先级。',
+    view: 'channels',
+  },
+  {
     key: 'ideas',
     label: 'Idea 池',
     description: '本频道机会、候选 Idea、调研、评估和可行性论证。',
@@ -228,6 +235,7 @@ export const channelLifecycleStages: ChannelLifecycleStage[] = channelWorkspaceT
   (item): item is ChannelLifecycleStage =>
     item.key === 'summary' ||
     item.key === 'ideas' ||
+    item.key === 'priority' ||
     item.key === 'validation' ||
     item.key === 'package' ||
     item.key === 'handoff' ||

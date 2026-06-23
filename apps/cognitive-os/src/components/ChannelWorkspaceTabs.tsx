@@ -33,6 +33,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   summary: FileText,
   canvas: FileText,
   lists: ListChecks,
+  priority: ListChecks,
   knowledge: DatabaseZap,
   ideas: Lightbulb,
   validation: Search,
