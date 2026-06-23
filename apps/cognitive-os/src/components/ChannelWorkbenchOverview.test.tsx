@@ -76,6 +76,10 @@ describe('ChannelWorkbenchOverview', () => {
     );
 
     const overview = screen.getByRole('region', { name: '频道工作台' });
+    expect(overview.className).toContain('channel-workbench-overview');
+    expect(within(overview).getByRole('region', { name: '工作台关注事项' }).className).toContain(
+      'channel-workbench-attention',
+    );
     expect(within(overview).getByText('工作流待审批')).toBeTruthy();
     expect(within(overview).getByRole('button', { name: '新建文档' })).toBeTruthy();
     expect(within(overview).getByRole('button', { name: '新建 List' })).toBeTruthy();
