@@ -116,6 +116,12 @@ export function ChannelCanvasDocumentArticle({
             : ''
         }`
       : null;
+  const reusedSourceContextLabelPreview =
+    sourceSummary && sourceSummary.reusedSourceContextLabels.length > 0
+      ? `${sourceSummary.reusedSourceContextLabels.join('、')}${
+          sourceSummary.reusedSourceContextOverflowCount > 0 ? ` 等 ${sourceSummary.reusedSourceContextOverflowCount} 类` : ''
+        }`
+      : null;
   const renderSourceSummaryCard = (group: ChannelCanvasSourceSummaryGroup) => {
     const content = (
       <>
@@ -227,6 +233,8 @@ export function ChannelCanvasDocumentArticle({
               <small>上下文 {sourceSummary.sourceContextCount} 类</small>
               {sourceContextLabelPreview ? <small>{sourceContextLabelPreview}</small> : null}
               {multiBlockSourceContextLabelPreview ? <small>跨块：{multiBlockSourceContextLabelPreview}</small> : null}
+              {sourceSummary.reusedSourceRefCount > 0 ? <small>复用来源 {sourceSummary.reusedSourceRefCount}</small> : null}
+              {reusedSourceContextLabelPreview ? <small>复用：{reusedSourceContextLabelPreview}</small> : null}
               {sourceSummary.hasAgentSourceContext ? <small>含 Agent 输出</small> : null}
               {sourceSummary.hasExternalSourceContext ? <small>含外部来源</small> : null}
               {sourceSummary.hasKnowledgeSourceContext ? <small>含知识引用</small> : null}

@@ -705,6 +705,8 @@ describe('App Slack canvas and list integration', () => {
     expect(within(sources).getByText('引用来源 1')).toBeTruthy();
     expect(within(sources).getByText('上下文 1 类')).toBeTruthy();
     expect(within(sources).getByText('跨块：消息')).toBeTruthy();
+    expect(within(sources).getByText('复用来源 1')).toBeTruthy();
+    expect(within(sources).getByText('复用：消息')).toBeTruthy();
     expect(within(sources).getByText('覆盖 2/2 块')).toBeTruthy();
     await userEvent.click(within(sources).getByText('引用来源 1'));
 

@@ -105,6 +105,9 @@ describe('buildChannelCanvasSourceSummary', () => {
       multiBlockSourceContextCount: 0,
       multiBlockSourceContextLabels: [],
       multiBlockSourceContextOverflowCount: 0,
+      reusedSourceContextLabels: [],
+      reusedSourceContextOverflowCount: 0,
+      reusedSourceRefCount: 0,
       sourceContextCount: 5,
       sourceContextLabels: ['消息', '文档', 'List'],
       sourceContextOverflowCount: 2,
@@ -171,6 +174,9 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.multiBlockSourceContextCount).toBe(1);
     expect(summary.multiBlockSourceContextLabels).toEqual(['消息']);
     expect(summary.multiBlockSourceContextOverflowCount).toBe(0);
+    expect(summary.reusedSourceRefCount).toBe(0);
+    expect(summary.reusedSourceContextLabels).toEqual([]);
+    expect(summary.reusedSourceContextOverflowCount).toBe(0);
     expect(summary.hasAgentSourceContext).toBe(false);
     expect(summary.hasExternalSourceContext).toBe(false);
     expect(summary.hasKnowledgeSourceContext).toBe(false);
@@ -262,5 +268,8 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.multiBlockSourceContextCount).toBe(1);
     expect(summary.multiBlockSourceContextLabels).toEqual(['消息']);
     expect(summary.multiBlockSourceContextOverflowCount).toBe(0);
+    expect(summary.reusedSourceRefCount).toBe(1);
+    expect(summary.reusedSourceContextLabels).toEqual(['消息']);
+    expect(summary.reusedSourceContextOverflowCount).toBe(0);
   });
 });

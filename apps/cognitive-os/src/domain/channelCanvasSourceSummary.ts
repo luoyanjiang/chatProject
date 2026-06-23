@@ -19,6 +19,9 @@ export interface ChannelCanvasSourceSummary {
   multiBlockSourceContextCount: number;
   multiBlockSourceContextLabels: string[];
   multiBlockSourceContextOverflowCount: number;
+  reusedSourceContextLabels: string[];
+  reusedSourceContextOverflowCount: number;
+  reusedSourceRefCount: number;
   sourceContextCount: number;
   sourceContextLabels: string[];
   sourceContextOverflowCount: number;
@@ -102,6 +105,7 @@ export function buildChannelCanvasSourceSummary({
     ChannelCanvasSourceSummaryGroup['kind'],
     { blockIds: Set<string>; blockTitles: Set<string>; count: number }
   >();
+  const refBlocksByRef = new Map<string, { blockIds: Set<string>; kind: ChannelCanvasSourceSummaryGroup['kind'] }>();
   let sourcedBlockCount = 0;
   const unsourcedBlockIds: string[] = [];
   const unsourcedBlockTitles: string[] = [];
@@ -123,6 +127,12 @@ export function buildChannelCanvasSourceSummary({
       }
 
       const kind = getSourceGroupKind(normalizedRef);
+      const refBlocks = refBlocksByRef.get(normalizedRef) ?? {
+        blockIds: new Set<string>(),
+        kind,
+      };
+      refBlocks.blockIds.add(block.id);
+      refBlocksByRef.set(normalizedRef, refBlocks);
       const group = groupsByKind.get(kind) ?? {
         blockIds: new Set<string>(),
         blockTitles: new Set<string>(),
@@ -158,6 +168,20 @@ export function buildChannelCanvasSourceSummary({
     });
   const sourceContextKinds = new Set(groups.map((group) => group.kind));
   const multiBlockSourceGroups = groups.filter((group) => group.blockCount > 1);
+  const reusedSourceContextKinds = new Set<ChannelCanvasSourceSummaryGroup['kind']>();
+  let reusedSourceRefCount = 0;
+
+  for (const refBlocks of refBlocksByRef.values()) {
+    if (refBlocks.blockIds.size <= 1) {
+      continue;
+    }
+
+    reusedSourceRefCount += 1;
+    reusedSourceContextKinds.add(refBlocks.kind);
+  }
+  const reusedSourceContextLabels = sourceGroupOrder
+    .filter((kind) => reusedSourceContextKinds.has(kind))
+    .map((kind) => sourceGroupLabelByKind[kind]);
 
   return {
     blockCount: blocks.length,
@@ -168,6 +192,9 @@ export function buildChannelCanvasSourceSummary({
     multiBlockSourceContextCount: multiBlockSourceGroups.length,
     multiBlockSourceContextLabels: multiBlockSourceGroups.map((group) => group.label).slice(0, sourceContextLabelLimit),
     multiBlockSourceContextOverflowCount: Math.max(multiBlockSourceGroups.length - sourceContextLabelLimit, 0),
+    reusedSourceContextLabels: reusedSourceContextLabels.slice(0, sourceContextLabelLimit),
+    reusedSourceContextOverflowCount: Math.max(reusedSourceContextLabels.length - sourceContextLabelLimit, 0),
+    reusedSourceRefCount,
     sourceContextCount: groups.length,
     sourceContextLabels: groups.map((group) => group.label).slice(0, sourceContextLabelLimit),
     sourceContextOverflowCount: Math.max(groups.length - sourceContextLabelLimit, 0),
