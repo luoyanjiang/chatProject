@@ -465,6 +465,29 @@ describe('App Slack canvas and list integration', () => {
     fireEvent.dragEnd(decisionListTab, { dataTransfer: listDrag });
 
     expect(within(listsRegion).getAllByRole('tab')[0].getAttribute('aria-label')).toBe('决策记录表');
+
+    const listTable = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const getEditableColumnHeaders = () => within(listTable).getAllByRole('columnheader').slice(2, -2);
+    const editableColumnHeaders = getEditableColumnHeaders();
+    const firstColumn = editableColumnHeaders[0];
+    const secondColumn = editableColumnHeaders[1];
+    const firstColumnLabel = firstColumn.getAttribute('aria-label') ?? '';
+    const secondColumnLabel = secondColumn.getAttribute('aria-label') ?? '';
+    const secondColumnButton = within(secondColumn).getByRole('button', { name: secondColumnLabel });
+
+    fireEvent.mouseDown(secondColumnButton, { button: 0 });
+    expect(getEditableColumnHeaders()[1].className).toContain('dragging');
+    const targetColumn = getEditableColumnHeaders()[0];
+    fireEvent.mouseEnter(targetColumn, { buttons: 1 });
+    expect(getEditableColumnHeaders()[0].className).toContain('drag-over');
+    fireEvent.mouseUp(getEditableColumnHeaders()[0], { button: 0 });
+
+    expect(
+      await within(listsRegion).findByText(`列顺序已更新：${secondColumnLabel} 已移动到第 1 个字段。`),
+    ).toBeTruthy();
+    const reorderedColumnHeaders = within(listTable).getAllByRole('columnheader');
+    expect(reorderedColumnHeaders[2].getAttribute('aria-label')).toBe(secondColumnLabel);
+    expect(reorderedColumnHeaders[3].getAttribute('aria-label')).toBe(firstColumnLabel);
   }, 10000);
 
   it('shows compact document backlinks and opens the referring block', async () => {

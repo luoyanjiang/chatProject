@@ -9091,6 +9091,28 @@
   font-weight: 800;
 }
 
+.channel-list-table th.slack-list-column-draggable {
+  cursor: grab;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.channel-list-table th.slack-list-column-draggable:active {
+  cursor: grabbing;
+}
+
+.channel-list-table th.slack-list-column-draggable.dragging {
+  opacity: 0.62;
+}
+
+.channel-list-table th.slack-list-column-draggable.drag-over {
+  background: #ecfeff;
+  box-shadow: inset 2px 0 0 #0d9488;
+}
+
 .channel-list-table td {
   color: var(--text);
   font-size: 12px;
@@ -9579,6 +9601,13 @@
   border-color: #b89cc8;
   background: #f4edf7;
   color: #611f69;
+}
+
+.slack-list-inline-status {
+  margin: 0 0 8px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .slack-list-action-strip {

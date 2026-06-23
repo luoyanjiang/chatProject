@@ -130,6 +130,7 @@ export function ChannelListsSurface({
   const [newColumnLabel, setNewColumnLabel] = useState('');
   const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
+  const [listColumnReorderStatus, setListColumnReorderStatus] = useState('');
   const [isListViewMenuOpen, setIsListViewMenuOpen] = useState(false);
   const [listViewFilter, setListViewFilter] = useState<ChannelListViewFilter>('all');
   const [isListSearchOpen, setIsListSearchOpen] = useState(false);
@@ -830,6 +831,30 @@ export function ChannelListsSurface({
     setIsListSortOpen(false);
   };
 
+  const handleReorderColumn = (sourceFieldId: string, targetFieldId: string) => {
+    if (!activeList || sourceFieldId === targetFieldId) {
+      return;
+    }
+
+    const sourceIndex = activeList.fields.findIndex((field) => field.id === sourceFieldId);
+    const targetIndex = activeList.fields.findIndex((field) => field.id === targetFieldId);
+
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
+      return;
+    }
+
+    const nextFields = [...activeList.fields];
+    const [movedField] = nextFields.splice(sourceIndex, 1);
+    nextFields.splice(targetIndex, 0, movedField);
+    clearActiveSavedListView();
+    updateListWithActor(activeList.id, { fields: nextFields });
+    setActiveColumnMenuFieldId(null);
+    const visibleFieldPosition =
+      nextFields.filter((field) => field.id !== primaryField?.id).findIndex((field) => field.id === movedField.id) +
+      1;
+    setListColumnReorderStatus(`列顺序已更新：${movedField.label} 已移动到第 ${visibleFieldPosition} 个字段。`);
+  };
+
   const handleRequestDeleteColumn = (field: ChannelList['fields'][number]) => {
     setDeleteColumnCandidate(field);
     setActiveColumnMenuFieldId(null);
@@ -1175,36 +1200,42 @@ export function ChannelListsSurface({
                     role="region"
                     aria-label="List 编辑区"
                   >
+                    {listColumnReorderStatus ? (
+                      <p className="slack-list-inline-status" role="status">
+                        {listColumnReorderStatus}
+                      </p>
+                    ) : null}
                     <ChannelListTable
-                  activeColumnMenuFieldId={activeColumnMenuFieldId}
-                  activeRowMenuItemId={activeRowMenuItemId}
-                  columnFormError={columnFormError}
-                  editableFields={editableFields}
-                  isColumnFormOpen={isColumnFormOpen}
-                  newColumnLabel={newColumnLabel}
-                  newColumnType={newColumnType}
-                  normalizedListSearchQuery={normalizedListSearchQuery}
-                  pendingFocusInputRef={pendingFocusInputRef}
-                  renderedTableColumnCount={renderedTableColumnCount}
-                  targetFocusItemId={targetFocusItemId}
-                  visibleListRows={visibleListRows}
-                  onAddColumn={handleAddColumn}
-                  onAddItem={handleAddItem}
-                  onCancelColumnForm={handleCancelColumnForm}
-                  onChangeNewColumnLabel={handleNewColumnLabelChange}
-                  onChangeNewColumnType={setNewColumnType}
-                  onNameInputKeyDown={handleNameInputKeyDown}
-                  onOpenItemDetail={handleOpenItemDetail}
-                  onOpenEditColumnDialog={openEditColumnDialog}
-                  onRequestDeleteColumn={handleRequestDeleteColumn}
-                  onRequestDeleteItem={handleRequestDeleteItem}
-                  onSetColumnSort={handleSetColumnSort}
-                  onTitleChange={handleTitleChange}
-                  onToggleColumnForm={handleToggleColumnForm}
-                  onToggleColumnMenu={handleToggleColumnMenu}
-                  onToggleRowMenu={handleToggleRowMenu}
-                  onUpdateItem={onUpdateItem}
-                />
+                      activeColumnMenuFieldId={activeColumnMenuFieldId}
+                      activeRowMenuItemId={activeRowMenuItemId}
+                      columnFormError={columnFormError}
+                      editableFields={editableFields}
+                      isColumnFormOpen={isColumnFormOpen}
+                      newColumnLabel={newColumnLabel}
+                      newColumnType={newColumnType}
+                      normalizedListSearchQuery={normalizedListSearchQuery}
+                      pendingFocusInputRef={pendingFocusInputRef}
+                      renderedTableColumnCount={renderedTableColumnCount}
+                      targetFocusItemId={targetFocusItemId}
+                      visibleListRows={visibleListRows}
+                      onAddColumn={handleAddColumn}
+                      onAddItem={handleAddItem}
+                      onCancelColumnForm={handleCancelColumnForm}
+                      onChangeNewColumnLabel={handleNewColumnLabelChange}
+                      onChangeNewColumnType={setNewColumnType}
+                      onNameInputKeyDown={handleNameInputKeyDown}
+                      onOpenItemDetail={handleOpenItemDetail}
+                      onOpenEditColumnDialog={openEditColumnDialog}
+                      onRequestDeleteColumn={handleRequestDeleteColumn}
+                      onRequestDeleteItem={handleRequestDeleteItem}
+                      onReorderColumn={handleReorderColumn}
+                      onSetColumnSort={handleSetColumnSort}
+                      onTitleChange={handleTitleChange}
+                      onToggleColumnForm={handleToggleColumnForm}
+                      onToggleColumnMenu={handleToggleColumnMenu}
+                      onToggleRowMenu={handleToggleRowMenu}
+                      onUpdateItem={onUpdateItem}
+                    />
                     {selectedDetailItem && activeList ? (
                       <ChannelListItemDetailPanel
                         item={selectedDetailItem}
