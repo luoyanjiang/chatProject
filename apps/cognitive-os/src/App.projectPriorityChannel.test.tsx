@@ -33,7 +33,7 @@ describe('App project priority channel integration', () => {
           ...snapshot.uiState,
           activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
           activeView: 'channels',
-          selectedChannelId: 'channel-car-purchase',
+          selectedChannelId: 'channel-project-management',
         },
       }),
     );
@@ -41,9 +41,9 @@ describe('App project priority channel integration', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('button', { name: '优先级' })).toBeTruthy();
-    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
-    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    expect(await screen.findByRole('button', { name: '需求优先级' })).toBeTruthy();
+    const workbench = await screen.findByRole('region', { name: '需求优先级工作台' });
+    const inspector = within(workbench).getByRole('complementary', { name: '需求优先级详情' });
     const scoreBefore = within(inspector).getByLabelText('当前优先级分数').textContent;
     const effortInput = within(inspector).getByRole('spinbutton', { name: 'Effort' });
 
@@ -52,7 +52,7 @@ describe('App project priority channel integration', () => {
 
     expect(within(inspector).getByLabelText('当前优先级分数').textContent).not.toBe(scoreBefore);
     expect(within(workbench).getByRole('button', { name: '矩阵选择项目：Enterprise onboarding signal loop' })).toBeTruthy();
-    expect(within(workbench).getByRole('table', { name: '项目优先级表' }).querySelector('tbody tr')?.textContent).toContain(
+    expect(within(workbench).getByRole('table', { name: '需求优先级表' }).querySelector('tbody tr')?.textContent).toContain(
       'Partner API billing bridge',
     );
   });

@@ -46,6 +46,18 @@ const formatScore = (score: number) =>
 
 const formatInputValue = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) ? value : '');
 
+const getMatrixPointEdgeClass = (xPercent: number) => {
+  if (xPercent >= 78) {
+    return 'edge-right';
+  }
+
+  if (xPercent <= 22) {
+    return 'edge-left';
+  }
+
+  return '';
+};
+
 const getDefaultInputsForModel = (modelId: ProjectPriorityModelId): ProjectPriorityItem['inputs'] => {
   if (modelId === 'wsjf') {
     return {
@@ -150,8 +162,8 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
 
   if (!selectedItem || !selectedScore) {
     return (
-      <section aria-label="项目优先级工作台" className="project-priority-workbench empty">
-        <p>当前频道还没有项目立项草案。</p>
+      <section aria-label="需求优先级工作台" className="project-priority-workbench empty">
+        <p>当前频道还没有需求立项草案。</p>
         <button onClick={handleCreateProject} type="button">
           新建立项
         </button>
@@ -160,15 +172,15 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
   }
 
   return (
-    <section aria-label="项目优先级工作台" className="project-priority-workbench">
+    <section aria-label="需求优先级工作台" className="project-priority-workbench">
       <header className="project-priority-header">
         <div>
-          <span>SignalHub Project Priority</span>
-          <h2>{channelName} 优先级</h2>
-          <p>用本地模型和可解释评审管理项目立项排序，交接前不写入 DeliveryHub 执行真相。</p>
+          <span>SignalHub Requirement Priority</span>
+          <h2>{channelName} 需求优先级</h2>
+          <p>用本地模型和可解释评审管理需求与立项排序，交接前不写入 DeliveryHub 执行真相。</p>
         </div>
         <div className="project-priority-header-actions">
-          <strong>{rankedItems.length} 个项目</strong>
+          <strong>{rankedItems.length} 个需求</strong>
           <small>{enabledModelCount} 个模型启用</small>
           <button onClick={handleCreateProject} type="button">
             + 新建立项
@@ -181,14 +193,14 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
           <section className="project-priority-panel">
             <div className="project-priority-section-heading">
               <div>
-                <h3>项目优先级表</h3>
+                <h3>需求优先级表</h3>
                 <p>按模型分数降序排序；编辑右侧详情后会实时重排。</p>
               </div>
               <span>{selectedModel.shortLabel}</span>
             </div>
 
             <div className="project-priority-table-scroll">
-              <table aria-label="项目优先级表" className="project-priority-table">
+              <table aria-label="需求优先级表" className="project-priority-table">
                 <thead>
                   <tr>
                     <th>Rank</th>
@@ -228,11 +240,11 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
             </div>
           </section>
 
-          <section aria-label="项目优先级矩阵" className="project-priority-panel project-priority-matrix-panel">
+          <section aria-label="需求优先级矩阵" className="project-priority-panel project-priority-matrix-panel">
             <div className="project-priority-section-heading">
               <div>
                 <h3>二象限 / 四象限判断图</h3>
-                <p>点击项目名称即可打开右侧详情；Y 轴代表价值，X 轴代表投入。</p>
+                <p>点击需求名称即可打开右侧详情；Y 轴代表价值，X 轴代表投入。</p>
               </div>
             </div>
             <div className="project-priority-matrix">
@@ -245,7 +257,7 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
               {matrixPoints.map((point) => (
                 <button
                   aria-label={`矩阵选择项目：${point.label}`}
-                  className={`project-priority-matrix-point ${point.reviewStatus} ${
+                  className={`project-priority-matrix-point ${point.reviewStatus} ${getMatrixPointEdgeClass(point.xPercent)} ${
                     point.id === selectedItem.id ? 'selected' : ''
                   }`}
                   key={point.id}
@@ -264,16 +276,16 @@ export function ProjectPriorityWorkbench({ channelId, channelName }: ProjectPrio
           </section>
         </main>
 
-        <aside aria-label="项目优先级详情" className="project-priority-inspector">
+        <aside aria-label="需求优先级详情" className="project-priority-inspector">
           <section className="project-priority-inspector-section">
             <div className="project-priority-inspector-heading">
               <span>Selected project</span>
               <strong>#{selectedEntry.rank}</strong>
             </div>
             <label>
-              项目名称
+              需求名称
               <input
-                aria-label="项目名称"
+                aria-label="需求名称"
                 value={selectedItem.title}
                 onChange={(event) => patchSelectedProject({ title: event.currentTarget.value })}
               />

@@ -14,6 +14,7 @@ describe('channel navigation grouping', () => {
   it('builds the requested tree navigation under the channel root', () => {
     expect(channelNavigationGroups.map((group) => group.label)).toEqual([
       '领域频道',
+      '项目频道',
       '部门频道',
       '个人频道',
       '频道管理',
@@ -23,6 +24,11 @@ describe('channel navigation grouping', () => {
     const groups = buildChannelNavigationGroups(channels);
 
     expect(groups.domain.map((channel) => channel.id)).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
+    expect(groups.project.map((channel) => channel.id)).toEqual([
+      'channel-project-management',
+      'channel-car-purchase',
+      'channel-franchise',
+    ]);
     expect(groups.department.map((channel) => channel.id)).toEqual([
       'channel-tech',
       'channel-llm',
@@ -38,22 +44,32 @@ describe('channel navigation grouping', () => {
       department: true,
       domain: true,
       personal: true,
+      project: true,
     });
 
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'domain')).toEqual({
       department: true,
       domain: false,
       personal: true,
+      project: true,
     });
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'department')).toEqual({
       department: false,
       domain: true,
       personal: true,
+      project: true,
     });
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'personal')).toEqual({
       department: true,
       domain: true,
       personal: false,
+      project: true,
+    });
+    expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'project')).toEqual({
+      department: true,
+      domain: true,
+      personal: true,
+      project: false,
     });
   });
 
@@ -140,11 +156,12 @@ describe('channel navigation grouping', () => {
     expect(tree.personal.map((node) => node.label)).toEqual(['个人频道']);
     const salesNode = tree.domain.find((node) => node.channelId === 'channel-sales');
     const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
+    const projectNodeLabels = tree.project.map((node) => node.label);
 
     expect(salesNode?.unreadBadgeCount).toBe(2);
-    expect(salesNode?.children?.map((child) => child.label)).toEqual(['收车专项']);
-    expect(salesNode?.children?.map((child) => child.unreadBadgeCount)).toEqual([undefined]);
-    expect(ownedNode?.children?.map((child) => child.label)).toEqual(['加盟商专项']);
+    expect(salesNode?.children).toBeUndefined();
+    expect(ownedNode?.children).toBeUndefined();
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
+    expect(projectNodeLabels).toEqual(['项目管理', '收车专项', '加盟商专项']);
   });
 });

@@ -20,6 +20,13 @@ describe('AppSidebar', () => {
               unreadBadgeCount: 2,
             },
           ],
+          project: [
+            {
+              channelId: 'channel-project-management',
+              id: 'nav-channel-project-management',
+              label: '项目管理',
+            },
+          ],
           personal: [
             {
               channelId: 'channel-personal-member-sales-owner',
@@ -28,7 +35,7 @@ describe('AppSidebar', () => {
             },
           ],
         }}
-        channelTreeExpansion={{ department: true, domain: true, personal: true }}
+        channelTreeExpansion={{ department: true, domain: true, personal: true, project: true }}
         isCollapsed={false}
         selectedChannelId="channel-sales"
         onChannelSelect={vi.fn()}
@@ -42,6 +49,8 @@ describe('AppSidebar', () => {
     const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
 
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: /项目频道/ })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目管理' })).toBeTruthy();
     expect(within(channelTree).getAllByRole('button', { name: '个人频道' }).length).toBeGreaterThanOrEqual(2);
     expect(within(channelTree).getByLabelText('B2C业务 未读 2 条线程').textContent).toBe('2');
   });
@@ -55,8 +64,9 @@ describe('AppSidebar', () => {
           department: [],
           domain: [],
           personal: [],
+          project: [],
         }}
-        channelTreeExpansion={{ department: true, domain: true, personal: true }}
+        channelTreeExpansion={{ department: true, domain: true, personal: true, project: true }}
         isCollapsed
         selectedChannelId="channel-sales"
         onChannelSelect={vi.fn()}

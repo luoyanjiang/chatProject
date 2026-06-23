@@ -1,6 +1,6 @@
 import type { Channel, ChannelThread } from './types';
 
-export type ChannelNavigationGroupKey = 'domain' | 'department' | 'personal' | 'management';
+export type ChannelNavigationGroupKey = 'domain' | 'project' | 'department' | 'personal' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
 export type CollapsibleChannelNavigationGroupKey = ChannelListNavigationGroupKey;
 export type ChannelTreeExpansionState = Record<CollapsibleChannelNavigationGroupKey, boolean>;
@@ -28,6 +28,11 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
     description: '业务、产品、技术等长期领域讨论频道。',
   },
   {
+    key: 'project',
+    label: '项目频道',
+    description: '跨领域项目、立项评估、优先级排序和交接准备频道。',
+  },
+  {
     key: 'department',
     label: '部门频道',
     description: '围绕职能团队、职责边界和跨领域协作形成的部门频道。',
@@ -48,6 +53,7 @@ export const defaultChannelTreeExpansion: ChannelTreeExpansionState = {
   department: true,
   domain: true,
   personal: true,
+  project: true,
 };
 
 export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[]>;
@@ -96,21 +102,21 @@ const channelNavigationDisplayById: Record<
     group: 'personal',
     label: '个人频道',
   },
+  'channel-project-management': {
+    group: 'project',
+    label: '项目管理',
+  },
+  'channel-car-purchase': {
+    group: 'project',
+    label: '收车专项',
+  },
+  'channel-franchise': {
+    group: 'project',
+    label: '加盟商专项',
+  },
 };
-
-const projectParentDomainByChannelId: Record<string, string> = {
-  'channel-car-purchase': 'channel-sales',
-  'channel-franchise': 'channel-owned',
-};
-
-const defaultProjectParentDomainId = 'channel-sales';
-
-const isProjectChannel = (channel: Pick<Channel, 'type'>) => channel.type === '项目型';
 
 const isVisibleNavigationChannel = (channel: Channel) => channel.status !== 'Archived';
-
-const isTopLevelNavigationChannel = (channel: Channel) =>
-  isVisibleNavigationChannel(channel) && !isProjectChannel(channel);
 
 export function getChannelNavigationLabel(channel: Pick<Channel, 'id' | 'name'>): string {
   return channelNavigationDisplayById[channel.id]?.label ?? channel.name;
@@ -125,6 +131,10 @@ export function resolveChannelNavigationGroup(
   }
 
   const searchable = `${channel.name} ${channel.type} ${channel.status}`.toLocaleLowerCase();
+
+  if (channel.type === '项目型') {
+    return 'project';
+  }
 
   if (channel.id.startsWith('channel-personal-') || searchable.includes('个人')) {
     return 'personal';
@@ -143,7 +153,7 @@ export function resolveChannelNavigationGroup(
 }
 
 export function buildChannelNavigationGroups(channels: Channel[]): ChannelNavigationGroups {
-  return channels.filter(isTopLevelNavigationChannel).reduce<ChannelNavigationGroups>(
+  return channels.filter(isVisibleNavigationChannel).reduce<ChannelNavigationGroups>(
     (groups, channel) => {
       groups[resolveChannelNavigationGroup(channel)].push(channel);
       return groups;
@@ -153,6 +163,7 @@ export function buildChannelNavigationGroups(channels: Channel[]): ChannelNaviga
       domain: [],
       management: [],
       personal: [],
+      project: [],
     },
   );
 }
@@ -197,96 +208,55 @@ export function buildChannelNavigationTree(
 ): ChannelNavigationTree {
   const activeChannels = channels.filter(isVisibleNavigationChannel);
   const channelById = new Map(activeChannels.map((channel) => [channel.id, channel]));
-  const topLevelChannels = activeChannels.filter((channel) => !isProjectChannel(channel));
-  const activeTopLevelChannelIds = new Set(topLevelChannels.map((channel) => channel.id));
+  const activeChannelIds = new Set(activeChannels.map((channel) => channel.id));
   const unreadBadgeCounts = buildChannelUnreadBadgeCounts({
     activeActorId: options.activeActorId,
     channels,
     threads: options.threads,
   });
-  const projectChildrenByParentId = activeChannels.filter(isProjectChannel).reduce<Map<string, Channel[]>>(
-    (childrenByParentId, channel) => {
-      const parentDomainId = projectParentDomainByChannelId[channel.id] ?? defaultProjectParentDomainId;
 
-      if (!activeTopLevelChannelIds.has(parentDomainId)) {
-        return childrenByParentId;
-      }
+  const createChannelNode = (channelId: string): ChannelNavigationNode => {
+    const channel = channelById.get(channelId)!;
+    return {
+      id: `nav-${channelId}`,
+      channelId,
+      label: getChannelNavigationLabel(channel),
+      unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
+    };
+  };
 
-      const children = childrenByParentId.get(parentDomainId) ?? [];
-      children.push(channel);
-      childrenByParentId.set(parentDomainId, children);
-      return childrenByParentId;
-    },
-    new Map(),
+  const buildOrderedNodes = (
+    orderedChannelIds: string[],
+    group: ChannelListNavigationGroupKey,
+  ): ChannelNavigationNode[] => {
+    const orderedChannelIdSet = new Set(orderedChannelIds);
+    const configuredNodes = orderedChannelIds.filter((channelId) => activeChannelIds.has(channelId)).map(createChannelNode);
+    const appendedNodes = activeChannels
+      .filter((channel) => !orderedChannelIdSet.has(channel.id) && resolveChannelNavigationGroup(channel) === group)
+      .map((channel) => createChannelNode(channel.id));
+
+    return [...configuredNodes, ...appendedNodes];
+  };
+
+  const domainNodes = buildOrderedNodes(['channel-sales', 'channel-owned', 'channel-c2b'], 'domain');
+
+  const projectNodes = buildOrderedNodes(
+    ['channel-project-management', 'channel-car-purchase', 'channel-franchise'],
+    'project',
   );
 
-  const domainNodes = ['channel-sales', 'channel-owned', 'channel-c2b']
-    .filter((channelId) => activeTopLevelChannelIds.has(channelId))
-    .map((channelId): ChannelNavigationNode => {
-      const channel = channelById.get(channelId)!;
-      return {
-        id: `nav-${channelId}`,
-        channelId,
-        children: (projectChildrenByParentId.get(channelId) ?? []).map((projectChannel) => ({
-          id: `nav-${projectChannel.id}`,
-          channelId: projectChannel.id,
-          label: getChannelNavigationLabel(projectChannel),
-          unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, projectChannel.id),
-        })),
-        label: getChannelNavigationLabel(channel),
-        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
-      };
-    });
+  const departmentNodes = buildOrderedNodes(
+    ['channel-review', 'channel-customer-insight', 'channel-llm', 'channel-tech'],
+    'department',
+  );
 
-  const departmentNodes = ['channel-review', 'channel-customer-insight', 'channel-llm', 'channel-tech']
-    .filter((channelId) => activeTopLevelChannelIds.has(channelId))
-    .map((channelId): ChannelNavigationNode => {
-      const channel = channelById.get(channelId)!;
-      return {
-        id: `nav-${channelId}`,
-        channelId,
-        label: getChannelNavigationLabel(channel),
-        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
-      };
-    });
-  const personalNodes = ['channel-personal-member-sales-owner']
-    .filter((channelId) => activeTopLevelChannelIds.has(channelId))
-    .map((channelId): ChannelNavigationNode => {
-      const channel = channelById.get(channelId)!;
-      return {
-        id: `nav-${channelId}`,
-        channelId,
-        label: getChannelNavigationLabel(channel),
-        unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channelId),
-      };
-    });
-
-  for (const channel of topLevelChannels) {
-    const configured = channelNavigationDisplayById[channel.id];
-    if (configured) {
-      continue;
-    }
-
-    const group = resolveChannelNavigationGroup(channel);
-    const node = {
-      id: `nav-${channel.id}`,
-      channelId: channel.id,
-      label: getChannelNavigationLabel(channel),
-      unreadBadgeCount: resolveUnreadBadgeCount(unreadBadgeCounts, channel.id),
-    };
-    if (group === 'department') {
-      departmentNodes.push(node);
-    } else if (group === 'personal') {
-      personalNodes.push(node);
-    } else {
-      domainNodes.push(node);
-    }
-  }
+  const personalNodes = buildOrderedNodes(['channel-personal-member-sales-owner'], 'personal');
 
   return {
     department: departmentNodes,
     domain: domainNodes,
     personal: personalNodes,
+    project: projectNodes,
   };
 }
 

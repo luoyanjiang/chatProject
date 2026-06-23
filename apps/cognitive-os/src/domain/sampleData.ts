@@ -65,6 +65,15 @@ export const channels: Channel[] = [
     summary: '长期沉淀产品策略、用户体验、需求结构和产品化机会。',
   },
   {
+    id: 'channel-project-management',
+    name: '项目管理',
+    type: '项目型',
+    status: 'Active',
+    aiMode: '协作',
+    members: 9,
+    summary: '集中管理跨项目立项、需求优先级、资源取舍、项目组合判断和交接准备。',
+  },
+  {
     id: 'channel-car-purchase',
     name: '收车专项',
     type: '项目型',

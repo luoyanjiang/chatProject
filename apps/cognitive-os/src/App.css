@@ -25039,7 +25039,7 @@ button:focus-visible {
   gap: 6px;
   padding: 5px 7px;
   text-align: left;
-  transform: translate(-12px, 50%);
+  transform: translate(-50%, 50%);
 }
 
 .project-priority-matrix-point > span {
@@ -25058,6 +25058,14 @@ button:focus-visible {
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.project-priority-matrix-point.edge-left {
+  transform: translate(0, 50%);
+}
+
+.project-priority-matrix-point.edge-right {
+  transform: translate(calc(-100% + 12px), 50%);
 }
 
 .project-priority-matrix-point.ready > span {

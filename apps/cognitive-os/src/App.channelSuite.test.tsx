@@ -258,16 +258,17 @@ describe('App channel collaboration suite', () => {
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '收车专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '自营业务' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: /项目频道/ })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '收车专项' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /部门频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '增长策略' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '用户产品' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '中台产品' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '技术部' })).toBeTruthy();
-    expect(within(channelTree).queryByRole('button', { name: /项目频道/ })).toBeNull();
   });
 
   it('opens global search with grouped results and AI citations', async () => {
