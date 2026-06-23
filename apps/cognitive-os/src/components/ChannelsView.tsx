@@ -708,8 +708,11 @@ export function ChannelsView({
       : '';
   const initialDraftSourceRefs =
     pendingComposerDraft?.channelId === workspace.channel.id ? (pendingComposerDraft.sourceRefs ?? []) : [];
+  const initialDraftSourceLabel =
+    pendingComposerDraft?.channelId === workspace.channel.id ? pendingComposerDraft.sourceLabel : undefined;
   const [draftMessage, setDraftMessage] = useState(initialDraftMessage);
   const [draftSourceRefs, setDraftSourceRefs] = useState<string[]>(initialDraftSourceRefs);
+  const [draftSourceLabel, setDraftSourceLabel] = useState(initialDraftSourceLabel);
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
   const [composerPopoverLayout, setComposerPopoverLayout] = useState<{
     maxHeight: number;
@@ -1412,8 +1415,16 @@ export function ChannelsView({
       return;
     }
 
-    window.requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
-    onComposerDraftSettled?.(pendingComposerDraft.id);
+    const nextDraftMessage = formatChannelMessageRichTextBody(pendingComposerDraft.body);
+    const nextDraftSourceRefs = pendingComposerDraft.sourceRefs ?? [];
+    const nextDraftSourceLabel = pendingComposerDraft.sourceLabel;
+    window.requestAnimationFrame(() => {
+      setDraftMessage(nextDraftMessage);
+      setDraftSourceRefs(nextDraftSourceRefs);
+      setDraftSourceLabel(nextDraftSourceLabel);
+      focusComposerInputEnd(composerInputRef.current);
+      onComposerDraftSettled?.(pendingComposerDraft.id);
+    });
   }, [onComposerDraftSettled, pendingComposerDraft, workspace.channel.id]);
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
@@ -1796,6 +1807,7 @@ export function ChannelsView({
 
     setDraftMessage('');
     setDraftSourceRefs([]);
+    setDraftSourceLabel(undefined);
     setActiveComposerToolPanel(null);
     setActiveComposerFormats([]);
     setIsComposerLinkDialogOpen(false);
@@ -3185,6 +3197,29 @@ export function ChannelsView({
                     ))}
                   </div>
                 </section>
+              )}
+              {draftSourceLabel && (
+                <div className="composer-source-preview" role="note" aria-label="频道草稿来源">
+                  <MessageSquareText size={15} aria-hidden="true" />
+                  <div>
+                    <span>来自</span>
+                    <strong>{draftSourceLabel}</strong>
+                    <small>
+                      {draftSourceRefs.length > 0 ? `引用 ${draftSourceRefs.length} 个来源` : '无来源引用'}
+                    </small>
+                  </div>
+                  <button
+                    aria-label="移除草稿来源"
+                    className="icon-button composer-source-dismiss"
+                    onClick={() => {
+                      setDraftSourceLabel(undefined);
+                      setDraftSourceRefs([]);
+                    }}
+                    type="button"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
               )}
               {selectedComposerShortcut && (
                 <div className="composer-shortcut-preview" role="status" aria-label="消息快捷组件预览">

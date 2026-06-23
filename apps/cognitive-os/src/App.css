@@ -15146,6 +15146,46 @@ button.slack-canvas-source-summary-card:focus-visible {
   box-sizing: border-box;
 }
 
+.composer-source-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #a7f3d0;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.composer-source-preview > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.composer-source-preview span,
+.composer-source-preview small {
+  color: #0f766e;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.composer-source-preview strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-source-dismiss {
+  margin-left: auto;
+  color: #0f766e;
+}
+
 .composer-shortcut-preview {
   grid-column: 1 / -1;
   display: flex;

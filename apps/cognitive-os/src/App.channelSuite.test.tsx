@@ -2204,6 +2204,30 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('inserts a Huddle follow-up draft into the channel discussion composer', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    const huddleRegion = await screen.findByRole('region', { name: 'Huddle 会议记录' });
+
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '生成会议记录' }));
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '生成跟进草稿' }));
+    await userEvent.click(await within(huddleRegion).findByRole('button', { name: '插入频道输入框' }));
+
+    expect(await screen.findByRole('region', { name: '频道讨论' })).toBeTruthy();
+    const sourcePreview = await screen.findByRole('note', { name: '频道草稿来源' });
+    expect(within(sourcePreview).getByText('跟进草稿：客户 ROI 对齐会')).toBeTruthy();
+    expect(within(sourcePreview).getByText('引用 5 个来源')).toBeTruthy();
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('本次 Huddle：AI 总结：本次 Huddle 聚焦 ROI 材料口径');
+    expect(composer.textContent).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+
+    await userEvent.click(within(sourcePreview).getByRole('button', { name: '移除草稿来源' }));
+
+    expect(screen.queryByRole('note', { name: '频道草稿来源' })).toBeNull();
+    expect(composer.textContent).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+  });
+
   it('creates an external collaboration channel and shows sharing governance summaries', async () => {
     await renderChannelSuiteShell();
 
