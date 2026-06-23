@@ -76,11 +76,14 @@ describe('workspace navigation model', () => {
     expect(channelLifecycleStages.map((item) => item.label)).not.toContain('文档');
     expect(channelLifecycleStages.map((item) => item.label)).not.toContain('Lists');
     expect(channelLifecycleStages.map((item) => item.label)).not.toContain('频道治理');
+    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('工作台');
+    expect(channelTools.map((item) => item.label)).not.toContain('工作台');
     expect(channelTools.every((item) => item.view === 'channels')).toBe(true);
   });
 
   it('keeps a compatibility list for resolving channel surfaces', () => {
     expect(channelWorkspaceTabs.map((item) => item.label)).toEqual([
+      '工作台',
       '讨论',
       '每日洞察',
       '文档',
@@ -100,6 +103,7 @@ describe('workspace navigation model', () => {
       'channels',
       'channels',
       'channels',
+      'channels',
       'ideas',
       'ideas',
       'package',
@@ -110,9 +114,11 @@ describe('workspace navigation model', () => {
       'channels',
     ]);
 
+    expect(resolveWorkspaceViewForChannelTab('workbench')).toBe('channels');
     expect(resolveWorkspaceViewForChannelTab('package')).toBe('package');
     expect(resolveWorkspaceViewForChannelTab('handoff')).toBe('pipeline');
     expect(resolveWorkspaceViewForChannelTab('workOrders')).toBe('workOrders');
+    expect(resolveChannelTabFromView('channels')).toBe('discussion');
   });
 
   it('maps legacy channel views and smart links into the channel workspace tab strip', () => {
