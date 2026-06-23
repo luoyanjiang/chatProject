@@ -536,6 +536,9 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      workflowDrafts={workflowDrafts}
+      workflowOutboxItems={snapshotState.workflowOutboxItems}
+      workflowRuns={workflowRuns}
       workflowTemplates={workflowTemplateRegistry}
       onCanvasBlockFocusSettled={(blockId) => {
         setPendingChannelCanvasFocusBlockId((current) => (current === blockId ? undefined : current));

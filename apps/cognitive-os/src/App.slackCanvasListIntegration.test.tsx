@@ -190,6 +190,87 @@ describe('App Slack canvas and list integration', () => {
     expect(await screen.findByLabelText(/编辑列：/)).toBeTruthy();
   }, 10000);
 
+  it('opens the channel workbench and routes cards into documents lists and workflow builder', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:15:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+    const targetList = snapshot.channelLists.find(
+      (list) => list.channelId === 'channel-sales' && list.title === '项目任务表',
+    );
+
+    if (!targetCanvas || !targetList) {
+      throw new Error('Expected target canvas and list in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelWorkflowDrafts: [
+          {
+            actorId: 'member-sales-lead',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T10:50:00.000Z',
+            id: 'workflow-workbench-roi',
+            sourceRefs: ['channel:channel-sales', `channel-canvas:${targetCanvas.id}`],
+            status: 'published',
+            steps: ['收集证据', '生成文档段落', '请求审批'],
+            title: 'Submit ROI evidence request',
+            trigger: 'List item status changed',
+            updatedAt: '2026-06-09T11:00:00.000Z',
+          },
+        ],
+        channelWorkflowRuns: [
+          {
+            actorId: 'member-sales-lead',
+            channelId: 'channel-sales',
+            draftId: 'workflow-workbench-roi',
+            id: 'run-workbench-roi',
+            retryAvailable: true,
+            retryCount: 0,
+            sourceRefs: ['channel-workflow-draft:workflow-workbench-roi'],
+            startedAt: '2026-06-09T11:05:00.000Z',
+            status: 'awaiting_user_action',
+            stepResults: [{ status: 'awaiting_user_action', step: '请求审批' }],
+            title: 'Submit ROI evidence request',
+            trigger: 'List item status changed',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'workbench',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const workbench = await screen.findByRole('region', { name: '频道工作台' });
+    expect(within(workbench).getByRole('button', { name: `打开文档：${targetCanvas.title}` })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: `打开 List：${targetList.title}` })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' })).toBeTruthy();
+
+    await userEvent.click(within(workbench).getByRole('button', { name: `打开文档：${targetCanvas.title}` }));
+    expect(await screen.findByRole('region', { name: '频道文档' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '工作台' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    const reopenedWorkbench = await screen.findByRole('region', { name: '频道工作台' });
+    await userEvent.click(within(reopenedWorkbench).getByRole('button', { name: `打开 List：${targetList.title}` }));
+    expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    const workflowWorkbench = await screen.findByRole('region', { name: '频道工作台' });
+    await userEvent.click(
+      within(workflowWorkbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' }),
+    );
+    expect(await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+  }, 10000);
+
   it('opens document and List tabs in a new page and restores the correct artifact from hash', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:45:00.000Z');
     const targetCanvas = snapshot.channelCanvases.find(

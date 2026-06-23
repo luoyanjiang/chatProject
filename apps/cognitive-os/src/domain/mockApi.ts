@@ -332,6 +332,7 @@ const workspaceViews: CognitiveOsWorkspaceView[] = [
 const smartLinks: ChannelSmartLinkKey[] = ['summary', 'diff', 'radar', 'actions', 'knowledge', 'review', 'governance'];
 
 const channelTabs: ChannelWorkspaceTabKey[] = [
+  'workbench',
   'discussion',
   'summary',
   'canvas',
