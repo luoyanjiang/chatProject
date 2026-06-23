@@ -247,7 +247,7 @@ git commit -m "feat: wire project priority channel tab"
 **Files:**
 - No new files expected unless verification exposes failures.
 
-- [ ] **Step 1: Run full verification**
+- [x] **Step 1: Run full verification**
 
 Run:
 
@@ -260,7 +260,7 @@ git diff --check
 
 Expected: all pass.
 
-- [ ] **Step 2: Inspect git status**
+- [x] **Step 2: Inspect git status**
 
 Run: `git status --short --branch`
 
