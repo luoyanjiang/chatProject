@@ -228,10 +228,13 @@ const normalizeConfidence = (value: number | undefined) => {
 export const getProjectPriorityModel = (modelId: ProjectPriorityModelId): ProjectPriorityModelDefinition =>
   projectPriorityModels.find((model) => model.id === modelId) ?? projectPriorityModels[0];
 
-export function calculateProjectPriorityScore(item: ProjectPriorityItem): ProjectPriorityScore {
-  const model = getProjectPriorityModel(item.modelId);
+export function calculateProjectPriorityScore(
+  item: ProjectPriorityItem,
+  modelId: ProjectPriorityModelId = item.modelId,
+): ProjectPriorityScore {
+  const model = getProjectPriorityModel(modelId);
 
-  if (item.modelId === 'wsjf') {
+  if (modelId === 'wsjf') {
     const businessValue = readInput(item, 'businessValue');
     const timeCriticality = readInput(item, 'timeCriticality');
     const riskReduction = readInput(item, 'riskReduction');
@@ -253,7 +256,7 @@ export function calculateProjectPriorityScore(item: ProjectPriorityItem): Projec
     };
   }
 
-  if (item.modelId === 'cost_benefit') {
+  if (modelId === 'cost_benefit') {
     const expectedBenefit = readInput(item, 'expectedBenefit');
     const implementationCost = readInput(item, 'implementationCost');
     const strategicAlignment = readInput(item, 'strategicAlignment');
@@ -296,8 +299,11 @@ export function calculateProjectPriorityScore(item: ProjectPriorityItem): Projec
   };
 }
 
-export function reviewProjectPriorityItem(item: ProjectPriorityItem): ProjectPriorityReview {
-  const score = calculateProjectPriorityScore(item);
+export function reviewProjectPriorityItem(
+  item: ProjectPriorityItem,
+  modelId: ProjectPriorityModelId = item.modelId,
+): ProjectPriorityReview {
+  const score = calculateProjectPriorityScore(item, modelId);
   const findings: ProjectPriorityReviewFinding[] = [];
 
   if (item.problem.trim().length < 20) {
@@ -382,12 +388,15 @@ export function reviewProjectPriorityItem(item: ProjectPriorityItem): ProjectPri
   };
 }
 
-export function rankProjectPriorityItems(items: ProjectPriorityItem[]): RankedProjectPriorityItem[] {
+export function rankProjectPriorityItems(
+  items: ProjectPriorityItem[],
+  modelId?: ProjectPriorityModelId,
+): RankedProjectPriorityItem[] {
   return items
     .map((item) => ({
       item,
-      score: calculateProjectPriorityScore(item),
-      review: reviewProjectPriorityItem(item),
+      score: calculateProjectPriorityScore(item, modelId),
+      review: reviewProjectPriorityItem(item, modelId),
     }))
     .sort((first, second) => {
       const scoreDelta = second.score.score - first.score.score;
@@ -410,8 +419,11 @@ export function rankProjectPriorityItems(items: ProjectPriorityItem[]): RankedPr
     }));
 }
 
-export function deriveProjectPriorityMatrixPoints(items: ProjectPriorityItem[]): ProjectPriorityMatrixPoint[] {
-  const rankedItems = rankProjectPriorityItems(items);
+export function deriveProjectPriorityMatrixPoints(
+  items: ProjectPriorityItem[],
+  modelId?: ProjectPriorityModelId,
+): ProjectPriorityMatrixPoint[] {
+  const rankedItems = rankProjectPriorityItems(items, modelId);
   const maxValue = Math.max(...rankedItems.map((entry) => entry.score.valueAxis), 1);
   const maxEffort = Math.max(...rankedItems.map((entry) => entry.score.effortAxis), 1);
 
@@ -424,7 +436,7 @@ export function deriveProjectPriorityMatrixPoints(items: ProjectPriorityItem[]):
     return {
       id: entry.item.id,
       label: entry.item.title,
-      modelId: entry.item.modelId,
+      modelId: modelId ?? entry.item.modelId,
       score: entry.score.score,
       xPercent,
       yPercent,
@@ -459,69 +471,206 @@ export function updateProjectPriorityItem(
 export function createDemoProjectPriorityItems(channelId: string): ProjectPriorityItem[] {
   return [
     {
-      id: 'project-priority-onboarding',
+      id: 'project-priority-owned-car-purchase',
       channelId,
-      title: 'Enterprise onboarding signal loop',
-      owner: '增长产品负责人',
+      title: '自营收车',
+      owner: '自营业务负责人',
       status: 'submitted',
       modelId: 'rice',
-      problem: '企业客户激活过程中，关键风险信号分散在频道、CRM 和支持记录里，账户团队难以及时形成下一步行动。',
-      goal: '在 Q3 将企业客户首月激活率提升 12%，并让每日账户评审覆盖 620 个季度触达对象。',
-      targetUsers: '企业客户成功、销售工程师、增长产品经理',
-      expectedOutcome: '账户团队每天收到可追踪的 onboarding 信号摘要，并能把高风险账户转入行动清单。',
-      assumptions: ['CRM 阶段变更和支持标签能稳定反映客户阻塞点。', '账户团队愿意在每日例会中处理 SignalHub 推荐行动。'],
-      implementationStrategy: '先连接 CRM cohort 与支持标签，生成频道每日摘要，再把高风险账户写入 Lists 供负责人确认。',
-      completionCriteria: 'Q3 结束前，首月激活率提升 12%，每日评审使用率达到 80%，高风险账户处理 SLA 小于 2 个工作日。',
-      evidenceRefs: ['channel:channel-sales', 'crm:enterprise-onboarding-cohort', 'support-tag:onboarding-risk'],
+      problem: '自营门店收车线索分散在门店系统、销售反馈和估价记录中，导致高价值车源响应慢且履约成本不稳定。',
+      goal: '在 Q3 将自营收车有效线索响应时长降低 30%，并覆盖 920 个季度车源机会。',
+      targetUsers: '自营业务、门店销售、估价运营',
+      expectedOutcome: '门店可以按车源价值和履约确定性处理线索，减少人工筛选和重复沟通。',
+      assumptions: ['估价记录和门店跟进状态能稳定反映车源质量。', '门店愿意按照 SignalHub 生成的优先级清单处理线索。'],
+      implementationStrategy: '先聚合估价、门店跟进和成交回溯数据，生成高价值车源清单，再通过 Lists 进入负责人确认。',
+      completionCriteria: 'Q3 结束前，响应时长降低 30%，高价值车源处理覆盖率达到 85%，履约异常率降低 10%。',
+      evidenceRefs: ['channel:channel-project-management', 'store:owned-car-leads', 'pricing:valuation-history'],
       inputs: {
-        reach: 620,
+        reach: 920,
         impact: 3,
-        confidence: 0.87,
-        effort: 2,
+        confidence: 0.82,
+        effort: 3,
+        businessValue: 95,
+        timeCriticality: 88,
+        riskReduction: 70,
+        jobSize: 4,
+        expectedBenefit: 92,
+        implementationCost: 36,
+        strategicAlignment: 86,
       },
     },
     {
-      id: 'project-priority-partner-api',
+      id: 'project-priority-category-motion',
       channelId,
-      title: 'Partner API billing bridge',
-      owner: '平台集成负责人',
+      title: '品类动效',
+      owner: '体验设计负责人',
       status: 'draft',
-      modelId: 'wsjf',
-      problem: '合作伙伴账单数据进入财务系统存在人工同步，影响季度结算窗口和客户扩容沟通。',
-      goal: '在下个季度结算窗口前，把合作伙伴账单同步延迟从 5 天降低到 1 天。',
-      targetUsers: '合作伙伴运营、财务系统管理员、平台集成团队',
-      expectedOutcome: '财务和运营团队可以在 SignalHub 看到同步状态和异常回执，并减少人工对账。',
-      assumptions: ['合作伙伴 API 字段稳定。', '财务系统能接受中间状态回执。'],
-      implementationStrategy: '先实现只读同步和异常回执，再通过审批将确认后的同步意图交给外部项目系统。',
-      completionCriteria: '季度结算窗口前完成 3 个核心合作伙伴接入，同步延迟 P90 小于 1 天。',
-      evidenceRefs: ['jira:PAY-100', 'channel:channel-sales'],
+      modelId: 'rice',
+      problem: '品类页和关键商品卡片缺少一致动效反馈，用户在浏览、筛选和切换时难以形成稳定预期。',
+      goal: '在 6 周内让核心品类页点击转化率提升 8%，并覆盖 460 个关键品类流量入口。',
+      targetUsers: 'C 端用户、体验设计、前端工程',
+      expectedOutcome: '核心品类页形成可复用动效规范，减少体验割裂和重复设计。',
+      assumptions: ['动效可以改善品类切换的感知速度。', '前端组件库能够承载统一动效 token。'],
+      implementationStrategy: '先选取 3 个高流量品类试点，统一卡片、筛选和切换动效，再回收指标后扩展组件库。',
+      completionCriteria: '6 周内完成 3 个品类试点，点击转化率提升 8%，动效组件复用率达到 70%。',
+      evidenceRefs: ['analytics:category-clickstream', 'design:motion-audit'],
       inputs: {
-        businessValue: 90,
-        timeCriticality: 80,
-        riskReduction: 52,
-        jobSize: 3,
-      },
-    },
-    {
-      id: 'project-priority-docs-refresh',
-      channelId,
-      title: 'Internal docs quality refresh',
-      owner: '知识运营负责人',
-      status: 'draft',
-      modelId: 'cost_benefit',
-      problem: '内部项目交接文档质量不稳定，导致重复提问和立项包返工。',
-      goal: '在 6 周内让核心立项模板的返工率降低 20%。',
-      targetUsers: '产品经理、项目负责人、知识运营',
-      expectedOutcome: '立项模板包含统一完成标准、证据引用和 AI 评审建议。',
-      assumptions: ['现有频道文档足够抽取常见返工模式。'],
-      implementationStrategy: '从高频返工模板开始，先改造文档块结构，再加入本地质量检查。',
-      completionCriteria: '6 周内 5 个高频模板完成改造，立项包返工率降低 20%。',
-      evidenceRefs: ['channel-canvas:idea-validation-doc'],
-      inputs: {
-        expectedBenefit: 60,
-        implementationCost: 30,
-        strategicAlignment: 35,
+        reach: 460,
+        impact: 2,
         confidence: 0.75,
+        effort: 2,
+        businessValue: 62,
+        timeCriticality: 45,
+        riskReduction: 28,
+        jobSize: 3,
+        expectedBenefit: 58,
+        implementationCost: 24,
+        strategicAlignment: 50,
+      },
+    },
+    {
+      id: 'project-priority-dcn',
+      channelId,
+      title: 'DCN',
+      owner: '平台工程负责人',
+      status: 'draft',
+      modelId: 'rice',
+      problem: '数据协同网络缺少统一事件口径，跨系统项目复盘时难以定位真实影响范围和回滚路径。',
+      goal: '在 Q3 建立 300 个核心事件映射，关键项目复盘取数时间降低 40%。',
+      targetUsers: '数据平台、业务分析、项目负责人',
+      expectedOutcome: '管理者可以在项目优先级评审中看到统一口径的数据影响和风险证据。',
+      assumptions: ['核心事件口径可以在业务、数据和工程之间达成共识。', '现有数据链路具备补齐元数据的入口。'],
+      implementationStrategy: '先覆盖自营、门店和加盟商三条链路的核心事件，再把映射关系沉淀到 OntoCore 合同。',
+      completionCriteria: 'Q3 结束前完成 300 个事件映射，复盘取数时间降低 40%，核心链路口径争议低于 5%。',
+      evidenceRefs: ['data:event-lineage', 'ontocore:event-contract-draft'],
+      inputs: {
+        reach: 300,
+        impact: 3,
+        confidence: 0.68,
+        effort: 5,
+        businessValue: 78,
+        timeCriticality: 70,
+        riskReduction: 86,
+        jobSize: 6,
+        expectedBenefit: 75,
+        implementationCost: 58,
+        strategicAlignment: 90,
+      },
+    },
+    {
+      id: 'project-priority-store-sales',
+      channelId,
+      title: '门店销售',
+      owner: '门店运营负责人',
+      status: 'submitted',
+      modelId: 'rice',
+      problem: '门店销售过程中的客户意向、库存推荐和跟进动作割裂，导致高意向客户转化窗口被错过。',
+      goal: '在 Q3 将门店高意向客户跟进完成率提升 18%，并覆盖 760 个季度销售机会。',
+      targetUsers: '门店销售、区域经理、销售运营',
+      expectedOutcome: '门店销售能够按客户意向和库存匹配结果获得下一步行动建议。',
+      assumptions: ['销售跟进记录足够反映客户意向。', '区域经理愿意使用统一指标检查门店执行。'],
+      implementationStrategy: '先在 5 家门店建立客户意向清单和库存推荐联动，再将高意向客户同步到日报评审。',
+      completionCriteria: 'Q3 结束前高意向客户跟进完成率提升 18%，试点门店成交转化率提升 6%。',
+      evidenceRefs: ['store:sales-follow-up', 'inventory:recommendation-match'],
+      inputs: {
+        reach: 760,
+        impact: 2,
+        confidence: 0.78,
+        effort: 4,
+        businessValue: 82,
+        timeCriticality: 74,
+        riskReduction: 48,
+        jobSize: 4,
+        expectedBenefit: 80,
+        implementationCost: 42,
+        strategicAlignment: 72,
+      },
+    },
+    {
+      id: 'project-priority-franchise',
+      channelId,
+      title: '加盟商专项',
+      owner: '加盟商运营负责人',
+      status: 'submitted',
+      modelId: 'rice',
+      problem: '加盟商协作链路中的活动、库存、培训和问题反馈散落在多个渠道，管理者难以判断优先支持对象。',
+      goal: '在 8 周内将加盟商问题响应 SLA 达标率提升 20%，覆盖 640 个季度协作对象。',
+      targetUsers: '加盟商运营、区域经理、客服支持',
+      expectedOutcome: '加盟商问题按影响范围、时效和风险自动聚合，形成优先处理清单。',
+      assumptions: ['加盟商反馈和工单能映射到统一问题分类。', '区域经理愿意按优先级表组织周会。'],
+      implementationStrategy: '先对接加盟商反馈、培训记录和客服工单，生成问题聚类，再把高优先级对象进入区域周会。',
+      completionCriteria: '8 周内 SLA 达标率提升 20%，高风险加盟商问题关闭周期缩短 25%。',
+      evidenceRefs: ['franchise:feedback', 'support:franchise-ticket'],
+      inputs: {
+        reach: 640,
+        impact: 2.5,
+        confidence: 0.76,
+        effort: 4,
+        businessValue: 86,
+        timeCriticality: 78,
+        riskReduction: 68,
+        jobSize: 5,
+        expectedBenefit: 84,
+        implementationCost: 48,
+        strategicAlignment: 78,
+      },
+    },
+    {
+      id: 'project-priority-dealer-mode',
+      channelId,
+      title: '经销模式专项',
+      owner: '渠道策略负责人',
+      status: 'draft',
+      modelId: 'rice',
+      problem: '经销模式试点中的价格、返利和线索分配规则缺少统一评估，导致策略讨论依赖人工经验。',
+      goal: '在 Q3 完成 520 个经销线索样本评估，并将试点策略复盘周期缩短 30%。',
+      targetUsers: '渠道策略、财务、区域销售',
+      expectedOutcome: '经销模式试点能够按收益、风险和执行成本形成可比较的策略组合。',
+      assumptions: ['线索分配和返利数据可以合并到统一评估样本。', '财务可以提供试点成本边界。'],
+      implementationStrategy: '先抽取三个区域的经销线索样本，建立成本收益评估，再输出策略组合排序。',
+      completionCriteria: 'Q3 结束前完成 520 个样本评估，策略复盘周期缩短 30%，试点毛利偏差低于 8%。',
+      evidenceRefs: ['dealer:lead-samples', 'finance:rebate-policy'],
+      inputs: {
+        reach: 520,
+        impact: 2.2,
+        confidence: 0.7,
+        effort: 4,
+        businessValue: 76,
+        timeCriticality: 66,
+        riskReduction: 62,
+        jobSize: 5,
+        expectedBenefit: 78,
+        implementationCost: 50,
+        strategicAlignment: 74,
+      },
+    },
+    {
+      id: 'project-priority-c2c',
+      channelId,
+      title: 'C2C专项',
+      owner: 'C2C业务负责人',
+      status: 'draft',
+      modelId: 'rice',
+      problem: 'C2C 交易链路中卖家意愿、买家匹配和履约风险信号未形成闭环，影响撮合效率。',
+      goal: '在 Q3 将 C2C 高意向撮合成功率提升 10%，覆盖 880 个季度交易机会。',
+      targetUsers: 'C2C 运营、撮合顾问、风控支持',
+      expectedOutcome: 'C2C 运营能够按交易机会价值和履约风险进行优先跟进。',
+      assumptions: ['卖家意愿和买家匹配行为可以形成稳定评分。', '风控规则能在撮合前提供风险提示。'],
+      implementationStrategy: '先整合买卖双方行为和风控标签，生成高意向撮合清单，再进入运营确认流程。',
+      completionCriteria: 'Q3 结束前高意向撮合成功率提升 10%，高风险交易提前识别率达到 75%。',
+      evidenceRefs: ['c2c:match-events', 'risk:transaction-flags'],
+      inputs: {
+        reach: 880,
+        impact: 2.3,
+        confidence: 0.72,
+        effort: 5,
+        businessValue: 84,
+        timeCriticality: 80,
+        riskReduction: 72,
+        jobSize: 6,
+        expectedBenefit: 88,
+        implementationCost: 56,
+        strategicAlignment: 82,
       },
     },
   ];

@@ -13,6 +13,7 @@ import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
 import type { HuddleFollowUpDraft } from '../domain/channelHuddleNotes';
+import type { ProjectPriorityModelId } from '../domain/projectPriority';
 import { buildSignalHubSearchSubscriptionAuditEvent } from '../domain/signalHubSearchSubscriptionAudit';
 import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
 import type {
@@ -33,6 +34,7 @@ interface AppSignalHubRoutesProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   globalSearchQuery?: string;
   models: ReturnType<typeof useAppWorkspaceModels>;
+  projectPriorityModelId: ProjectPriorityModelId;
   onInsertHuddleFollowUpDraftToComposer?: (request: {
     channelId: string;
     draft: HuddleFollowUpDraft;
@@ -40,6 +42,7 @@ interface AppSignalHubRoutesProps {
   }) => void;
   onOpenChannelThreadFromInbox: (channelId: string, rootMessageId: string) => void;
   onOpenGlobalSearchFromInbox: (query: string) => void;
+  onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -49,9 +52,11 @@ export function AppSignalHubRoutes({
   channelWorkspaceActions,
   globalSearchQuery = '',
   models,
+  projectPriorityModelId,
   onInsertHuddleFollowUpDraftToComposer,
   onOpenChannelThreadFromInbox,
   onOpenGlobalSearchFromInbox,
+  onProjectPriorityModelChange,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -342,12 +347,14 @@ export function AppSignalHubRoutes({
           archiveCandidates={channelArchiveCandidates}
           channels={channelRows}
           members={channelMemberRows}
+          projectPriorityModelId={projectPriorityModelId}
           userChannelPreferences={userChannelPreferences}
           onArchiveChannel={handleArchiveManagedChannel}
           onArchiveInactiveChannels={handleArchiveInactiveManagedChannels}
           onCreateChannel={handleCreateManagedChannel}
           onJoinChannel={handleJoinChannel}
           onOpenChannel={handleChannelSelect}
+          onProjectPriorityModelChange={onProjectPriorityModelChange}
           onRestoreChannel={handleRestoreManagedChannel}
           onToggleFollowChannel={handleToggleFollowChannel}
         />

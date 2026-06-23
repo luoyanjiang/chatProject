@@ -71,7 +71,7 @@ export const channels: Channel[] = [
     status: 'Active',
     aiMode: '协作',
     members: 9,
-    summary: '集中管理跨项目立项、需求优先级、资源取舍、项目组合判断和交接准备。',
+    summary: '集中管理跨项目立项、项目优先级、资源取舍、项目组合判断和交接准备。',
   },
   {
     id: 'channel-car-purchase',

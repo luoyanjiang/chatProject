@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Archive, ArrowRight, Cog, MessageSquareText, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Archive, ArrowRight, Cog, MessageSquareText, Plus, RotateCcw, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 import { type ChannelCreationGroup } from '../domain/channelCreation';
@@ -9,6 +9,11 @@ import {
   channelNavigationGroups as channelNavigationGroupDefinitions,
   resolveChannelNavigationGroup,
 } from '../domain/channelNavigation';
+import {
+  getProjectPriorityModel,
+  projectPriorityModels,
+  type ProjectPriorityModelId,
+} from '../domain/projectPriority';
 import { createDefaultChannelPreference, type UserChannelPreference } from '../domain/workspaceNavigation';
 import type { Channel, ChannelMember } from '../domain/types';
 
@@ -36,18 +41,21 @@ export function ChannelManagementView({
   archiveCandidates,
   channels,
   members,
+  projectPriorityModelId,
   userChannelPreferences,
   onArchiveChannel,
   onArchiveInactiveChannels,
   onCreateChannel,
   onJoinChannel,
   onOpenChannel,
+  onProjectPriorityModelChange,
   onRestoreChannel,
   onToggleFollowChannel,
 }: {
   archiveCandidates: ChannelInactivityCandidate[];
   channels: Channel[];
   members: ChannelMember[];
+  projectPriorityModelId: ProjectPriorityModelId;
   userChannelPreferences: Record<string, UserChannelPreference>;
   onArchiveChannel: (channelId: string) => void;
   onArchiveInactiveChannels: () => void;
@@ -59,6 +67,7 @@ export function ChannelManagementView({
   }) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenChannel: (channelId: string) => void;
+  onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onRestoreChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
 }) {
@@ -93,6 +102,7 @@ export function ChannelManagementView({
   });
   const trimmedDraftName = draftName.trim();
   const canCreateChannel = trimmedDraftName.length > 0;
+  const selectedProjectPriorityModel = getProjectPriorityModel(projectPriorityModelId);
 
   const handleCreateChannelSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -149,6 +159,32 @@ export function ChannelManagementView({
             <strong>归档与恢复</strong>
             <span>90 天无更新或发言的频道自动归档；系统管理员可恢复全部频道，频道管理员可恢复自己管理的频道。</span>
           </article>
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={SlidersHorizontal} title="项目优先级模型" detail="频道管理端统一配置" />
+        <div className="channel-management-priority-model">
+          <label className="project-priority-model-picker">
+            <span>当前评估模型</span>
+            <select
+              aria-label="项目优先级模型"
+              value={projectPriorityModelId}
+              onChange={(event) => onProjectPriorityModelChange(event.currentTarget.value as ProjectPriorityModelId)}
+            >
+              {projectPriorityModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>{selectedProjectPriorityModel.description}</p>
+          <div className="connector-job-meta">
+            {selectedProjectPriorityModel.fields.map((field) => (
+              <span key={field.key}>{field.label}</span>
+            ))}
+          </div>
         </div>
       </div>
 

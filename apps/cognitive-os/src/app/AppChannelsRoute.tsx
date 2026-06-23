@@ -4,6 +4,7 @@ import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilde
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
+import type { ProjectPriorityModelId } from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
   ChannelWorkflowDraft,
@@ -29,6 +30,7 @@ interface AppChannelsRouteProps {
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
+  projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -44,6 +46,7 @@ export function AppChannelsRoute({
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
+  projectPriorityModelId,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -556,6 +559,7 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      projectPriorityModelId={projectPriorityModelId}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}

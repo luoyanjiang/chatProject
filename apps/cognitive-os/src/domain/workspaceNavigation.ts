@@ -162,8 +162,8 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
   },
   {
     key: 'priority',
-    label: '需求优先级',
-    description: '用 RICE、WSJF 和成本收益模型管理需求与立项优先级。',
+    label: '项目优先级',
+    description: '用 RICE、WSJF 和成本收益模型管理项目立项优先级。',
     view: 'channels',
   },
   {

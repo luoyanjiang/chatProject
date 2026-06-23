@@ -12,21 +12,29 @@ describe('project priority model', () => {
   it('ranks demo projects by deterministic model score', () => {
     const rankedItems = rankProjectPriorityItems(createDemoProjectPriorityItems('channel-sales'));
 
-    expect(rankedItems[0].item.title).toBe('Enterprise onboarding signal loop');
-    expect(rankedItems[0].score.score).toBeGreaterThan(800);
-    expect(rankedItems.map((entry) => entry.rank)).toEqual([1, 2, 3]);
+    expect(rankedItems.map((entry) => entry.item.title)).toEqual(
+      expect.arrayContaining(['自营收车', '品类动效', 'DCN', '门店销售', '加盟商专项', '经销模式专项', 'C2C专项']),
+    );
+    expect(rankedItems).toHaveLength(7);
+    expect(rankedItems.map((entry) => entry.rank)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it('recalculates rank when scoring inputs are edited', () => {
+  it('recalculates rank with the channel-selected priority model', () => {
     const demoItems = createDemoProjectPriorityItems('channel-sales');
     const updatedItems = [
       updateProjectPriorityItem(demoItems[0], {
         inputs: { effort: 40 },
       }),
-      demoItems[1],
+      ...demoItems.slice(1),
     ];
 
-    expect(rankProjectPriorityItems(updatedItems)[0].item.id).toBe('project-priority-partner-api');
+    expect(rankProjectPriorityItems(updatedItems, 'rice')[0].item.id).not.toBe(demoItems[0].id);
+    expect(rankProjectPriorityItems(demoItems, 'wsjf')[0].score.breakdown.map((part) => part.label)).toEqual([
+      'Business value',
+      'Time criticality',
+      'Risk reduction',
+      'Job size',
+    ]);
   });
 
   it('flags weak charter content with local AI-style review findings', () => {
@@ -57,13 +65,14 @@ describe('project priority model', () => {
   });
 
   it('derives labeled matrix points for each project', () => {
-    const points = deriveProjectPriorityMatrixPoints(createDemoProjectPriorityItems('channel-sales'));
+    const points = deriveProjectPriorityMatrixPoints(createDemoProjectPriorityItems('channel-sales'), 'wsjf');
 
     expect(points).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          id: 'project-priority-onboarding',
-          label: 'Enterprise onboarding signal loop',
+          id: 'project-priority-owned-car-purchase',
+          label: '自营收车',
+          modelId: 'wsjf',
         }),
       ]),
     );

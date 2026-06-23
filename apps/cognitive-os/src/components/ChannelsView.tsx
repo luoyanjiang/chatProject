@@ -101,6 +101,7 @@ import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
+import type { ProjectPriorityModelId } from '../domain/projectPriority';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -530,6 +531,7 @@ export function ChannelsView({
   onThreadFocusSettled,
   pendingComposerDraft,
   onComposerDraftSettled,
+  projectPriorityModelId,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -675,6 +677,7 @@ export function ChannelsView({
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
+  projectPriorityModelId: ProjectPriorityModelId;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -2711,7 +2714,11 @@ export function ChannelsView({
             onOpenWorkflow={handleOpenWorkflowFromWorkbench}
           />
         ) : activeTab === 'priority' ? (
-          <ProjectPriorityWorkbench channelId={workspace.channel.id} channelName={channelDisplayName} />
+          <ProjectPriorityWorkbench
+            channelId={workspace.channel.id}
+            channelName={channelDisplayName}
+            selectedModelId={projectPriorityModelId}
+          />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}

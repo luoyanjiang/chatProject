@@ -24798,6 +24798,25 @@ button:focus-visible {
   font-size: 0.8rem;
 }
 
+.project-priority-model-picker {
+  display: grid;
+  gap: 3px;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-align: left;
+}
+
+.project-priority-model-picker select {
+  min-width: 128px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  padding: 6px 8px;
+}
+
 .project-priority-header-actions button,
 .project-priority-workbench.empty button {
   border: 1px solid #1f6fb7;
@@ -24878,6 +24897,12 @@ button:focus-visible {
   padding: 8px;
   text-align: left;
   vertical-align: middle;
+}
+
+.project-priority-evaluation-values {
+  max-width: 260px;
+  color: #475569;
+  line-height: 1.35;
 }
 
 .project-priority-table th {
