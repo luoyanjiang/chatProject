@@ -125,7 +125,7 @@ git commit -m "feat: add project priority scoring model"
 - Create: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 - Modify: `apps/cognitive-os/src/App.css`
 
-- [ ] **Step 1: Write failing component tests**
+- [x] **Step 1: Write failing component tests**
 
 Add tests that render `<ProjectPriorityWorkbench channelId="channel-sales" channelName="销售增长项目" />`.
 
@@ -141,13 +141,13 @@ expect(screen.getByText('Enterprise onboarding signal loop')).toBeTruthy();
 
 Then select `Partner API billing bridge` from the table and assert the inspector title changes. Click the same project in the matrix and assert the inspector still shows it. Edit the `Job size` or `Effort` field and assert the displayed score changes.
 
-- [ ] **Step 2: Run component tests and verify RED**
+- [x] **Step 2: Run component tests and verify RED**
 
 Run: `npm test -- ProjectPriorityWorkbench.test.tsx`
 
 Expected: fail because the component does not exist.
 
-- [ ] **Step 3: Implement the workbench**
+- [x] **Step 3: Implement the workbench**
 
 Use `useState` for project items, enabled models, selected project id, and create counter. Use the domain helpers to compute ranked rows, review status, and matrix points after every edit. Render:
 
@@ -157,17 +157,17 @@ Use `useState` for project items, enabled models, selected project id, and creat
 - Matrix with project-name buttons at their calculated coordinates.
 - Right inspector with editable charter text fields, model selector, model-specific numeric inputs, score, and review findings.
 
-- [ ] **Step 4: Add restrained enterprise CSS**
+- [x] **Step 4: Add restrained enterprise CSS**
 
 Add `.project-priority-*` classes in `App.css` with stable grid dimensions, compact table rows, labeled matrix points, right inspector layout, and responsive collapse for narrow screens.
 
-- [ ] **Step 5: Run component tests and verify GREEN**
+- [x] **Step 5: Run component tests and verify GREEN**
 
 Run: `npm test -- ProjectPriorityWorkbench.test.tsx`
 
 Expected: pass.
 
-- [ ] **Step 6: Commit component batch**
+- [x] **Step 6: Commit component batch**
 
 Run:
 

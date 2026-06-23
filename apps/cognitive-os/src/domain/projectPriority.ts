@@ -443,7 +443,7 @@ export function deriveProjectPriorityMatrixPoints(items: ProjectPriorityItem[]):
 export function updateProjectPriorityItem(
   item: ProjectPriorityItem,
   patch: Partial<Omit<ProjectPriorityItem, 'inputs'>> & {
-    inputs?: Partial<Record<ProjectPriorityFieldKey, number>>;
+    inputs?: Partial<Record<ProjectPriorityFieldKey, number | undefined>>;
   },
 ): ProjectPriorityItem {
   return {
