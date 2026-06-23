@@ -1,6 +1,8 @@
 import type {
   ClipboardEvent,
+  DragEvent,
   KeyboardEvent,
+  MouseEvent,
   PointerEvent,
   ReactNode,
   Ref,
@@ -34,6 +36,8 @@ export function ChannelCanvasDocumentBlock({
   inlineSlashCommandValue,
   isInlineSlashAgentRoleMenuOpen,
   isInlineSlashCommandMenuOpen,
+  isDragging,
+  isDragOver,
   isNativeSelectionMode,
   lineSelectionSegment,
   listItems,
@@ -47,6 +51,13 @@ export function ChannelCanvasDocumentBlock({
   onAddBlock,
   onAddComment,
   onBackToBlockTypes,
+  onBlockDragEnd,
+  onBlockDragHandleMouseDown,
+  onBlockDragOver,
+  onBlockDragStart,
+  onBlockDrop,
+  onBlockMouseEnter,
+  onBlockMouseUp,
   onChangeInlineSlashValue,
   onCloseInlineSlash,
   onCreateList,
@@ -74,6 +85,8 @@ export function ChannelCanvasDocumentBlock({
   inlineSlashCommandValue: string;
   isInlineSlashAgentRoleMenuOpen: boolean;
   isInlineSlashCommandMenuOpen: boolean;
+  isDragging?: boolean;
+  isDragOver?: boolean;
   isNativeSelectionMode: boolean;
   lineSelectionSegment?: ChannelCanvasBlockLineSelectionSegment;
   listItems: ChannelListItem[];
@@ -87,6 +100,13 @@ export function ChannelCanvasDocumentBlock({
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onBackToBlockTypes: () => void;
+  onBlockDragEnd: () => void;
+  onBlockDragHandleMouseDown: (event: MouseEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => void;
+  onBlockDragOver: (event: DragEvent<HTMLElement>, blockId: string) => void;
+  onBlockDragStart: (event: DragEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => void;
+  onBlockDrop: (event: DragEvent<HTMLElement>, blockId: string) => void;
+  onBlockMouseEnter: (blockId: string) => void;
+  onBlockMouseUp: (blockId: string) => void;
   onChangeInlineSlashValue: (value: string) => void;
   onCloseInlineSlash: () => void;
   onCreateList: () => string | undefined;
@@ -111,7 +131,9 @@ export function ChannelCanvasDocumentBlock({
   const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
   const blockClassName = `${isDocumentVariant ? 'slack-canvas-block-shell' : 'slack-canvas-maximized-block'}${
     selectedBlockIds.includes(block.id) ? ' selected' : ''
-  }${hasLineSelection ? ' line-selected' : ''}${hasTableLineSelection ? ' table-line-selected' : ''}`;
+  }${hasLineSelection ? ' line-selected' : ''}${hasTableLineSelection ? ' table-line-selected' : ''}${
+    isDragging ? ' dragging' : ''
+  }${isDragOver ? ' drag-over' : ''}`;
 
   return (
     <>
@@ -119,7 +141,11 @@ export function ChannelCanvasDocumentBlock({
         aria-label={`文档块：${blockTitle}`}
         className={blockClassName}
         data-canvas-block-id={block.id}
+        onDragOver={(event) => onBlockDragOver(event, block.id)}
+        onDrop={(event) => onBlockDrop(event, block.id)}
         onKeyDown={(event) => onShortcutKeyDown(event, block)}
+        onMouseEnter={() => onBlockMouseEnter(block.id)}
+        onMouseUp={() => onBlockMouseUp(block.id)}
         onPointerDown={(event) => onSelect(event, block)}
         role="group"
         tabIndex={0}
@@ -139,7 +165,15 @@ export function ChannelCanvasDocumentBlock({
             >
               <Plus size={14} aria-hidden="true" />
             </button>
-            <button aria-label={`拖拽块：${blockTitle}`} type="button">
+            <button
+              aria-label={`拖拽块：${blockTitle}`}
+              draggable
+              onDragEnd={onBlockDragEnd}
+              onDragStart={(event) => onBlockDragStart(event, block)}
+              onMouseDown={(event) => onBlockDragHandleMouseDown(event, block)}
+              title="拖拽调整块顺序"
+              type="button"
+            >
               <GripVertical size={14} aria-hidden="true" />
             </button>
           </div>

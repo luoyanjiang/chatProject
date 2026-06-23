@@ -209,6 +209,37 @@ export function useChannelCanvasBlockOperations({
     onStatusChange(direction === 'up' ? '已上移块' : '已下移块');
   };
 
+  const handleReorderBlock = (sourceBlockId: string, targetBlockId: string) => {
+    if (sourceBlockId === targetBlockId) {
+      return;
+    }
+
+    const sourceIndex = sortedActiveCanvasBlocks.findIndex((block) => block.id === sourceBlockId);
+    const targetIndex = sortedActiveCanvasBlocks.findIndex((block) => block.id === targetBlockId);
+    const sourceBlock = sortedActiveCanvasBlocks[sourceIndex];
+    if (!sourceBlock || sourceIndex < 0 || targetIndex < 0) {
+      return;
+    }
+
+    const nextBlocks = sortedActiveCanvasBlocks.filter((block) => block.id !== sourceBlockId);
+    const adjustedTargetIndex = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
+    nextBlocks.splice(adjustedTargetIndex, 0, sourceBlock);
+    const orderedValues = sortedActiveCanvasBlocks.map((block) => block.order);
+
+    nextBlocks.forEach((block, index) => {
+      const nextOrder = orderedValues[index];
+      if (typeof nextOrder === 'number' && block.order !== nextOrder) {
+        onUpdateBlock(block.id, { order: nextOrder });
+      }
+    });
+    selectSingleBlock(sourceBlock.id);
+    onStatusChange(
+      `已移动块：${sourceBlock.title.trim() || '无标题块'} 到第 ${
+        nextBlocks.findIndex((block) => block.id === sourceBlock.id) + 1
+      } 个位置`,
+    );
+  };
+
   const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
     if (block.id !== selectedBlockId) {
       return null;
@@ -281,6 +312,7 @@ export function useChannelCanvasBlockOperations({
     handleCancelDeleteBlocks: () => setDeleteBlockCandidate(undefined),
     handleDeleteBlocks,
     handleDismissDeletedBlocks: () => setRecentlyDeletedBlocks(undefined),
+    handleReorderBlock,
     handleRestoreDeletedBlocks,
     recentlyDeletedBlocks,
     renderBlockOperationToolbar,

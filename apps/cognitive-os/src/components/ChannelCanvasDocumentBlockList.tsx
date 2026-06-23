@@ -1,10 +1,13 @@
 import type {
   ClipboardEvent,
+  DragEvent,
   KeyboardEvent,
+  MouseEvent,
   PointerEvent,
   ReactNode,
   Ref,
 } from 'react';
+import { useRef, useState } from 'react';
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
@@ -53,6 +56,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashPaste,
   onInviteAgent,
   onRenderOperationToolbar,
+  onReorderBlock,
   onSelectBlock,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
@@ -94,6 +98,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onRenderOperationToolbar: (block: ChannelCanvasBlock, blockTitle: string) => ReactNode;
+  onReorderBlock: (sourceBlockId: string, targetBlockId: string) => void;
   onSelectBlock: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
@@ -103,6 +108,60 @@ export function ChannelCanvasDocumentBlockList({
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
+  const draggedBlockIdRef = useRef<string | undefined>(undefined);
+  const [draggedBlockId, setDraggedBlockId] = useState<string | undefined>();
+  const [dragOverBlockId, setDragOverBlockId] = useState<string | undefined>();
+  const clearBlockDragState = () => {
+    draggedBlockIdRef.current = undefined;
+    setDraggedBlockId(undefined);
+    setDragOverBlockId(undefined);
+  };
+  const startBlockDrag = (blockId: string) => {
+    draggedBlockIdRef.current = blockId;
+    setDraggedBlockId(blockId);
+    setDragOverBlockId(blockId);
+  };
+  const handleBlockDragStart = (event: DragEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => {
+    startBlockDrag(block.id);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', block.id);
+  };
+  const handleBlockDragOver = (event: DragEvent<HTMLElement>, blockId: string) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverBlockId(blockId);
+  };
+  const handleBlockDrop = (event: DragEvent<HTMLElement>, targetBlockId: string) => {
+    event.preventDefault();
+    const sourceBlockId = draggedBlockIdRef.current ?? draggedBlockId ?? event.dataTransfer.getData('text/plain');
+    if (sourceBlockId && sourceBlockId !== targetBlockId) {
+      onReorderBlock(sourceBlockId, targetBlockId);
+    }
+    clearBlockDragState();
+  };
+  const handleBlockDragHandleMouseDown = (event: MouseEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.preventDefault();
+    startBlockDrag(block.id);
+  };
+  const handleBlockMouseEnter = (blockId: string) => {
+    if (!draggedBlockIdRef.current) {
+      return;
+    }
+
+    setDragOverBlockId(blockId);
+  };
+  const handleBlockMouseUp = (targetBlockId: string) => {
+    const sourceBlockId = draggedBlockIdRef.current;
+    if (sourceBlockId && sourceBlockId !== targetBlockId) {
+      onReorderBlock(sourceBlockId, targetBlockId);
+    }
+    clearBlockDragState();
+  };
+
   return (
     <div
       className={`slack-canvas-block-list${dragSelectionScope === variant ? ' drag-selecting' : ''}`}
@@ -122,6 +181,8 @@ export function ChannelCanvasDocumentBlockList({
             inlineSlashCommandValue={inlineSlashCommandValue}
             isInlineSlashAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
             isInlineSlashCommandMenuOpen={isInlineSlashCommandMenuOpen}
+            isDragging={draggedBlockId === block.id}
+            isDragOver={dragOverBlockId === block.id && draggedBlockId !== block.id}
             isNativeSelectionMode={isNativeSelectionMode}
             key={block.id}
             lineSelectionSegment={lineSelectionSegment}
@@ -136,6 +197,13 @@ export function ChannelCanvasDocumentBlockList({
             onAddBlock={onAddBlock}
             onAddComment={onAddComment}
             onBackToBlockTypes={onBackToBlockTypes}
+            onBlockDragEnd={clearBlockDragState}
+            onBlockDragHandleMouseDown={handleBlockDragHandleMouseDown}
+            onBlockDragOver={handleBlockDragOver}
+            onBlockDragStart={handleBlockDragStart}
+            onBlockDrop={handleBlockDrop}
+            onBlockMouseEnter={handleBlockMouseEnter}
+            onBlockMouseUp={handleBlockMouseUp}
             onChangeInlineSlashValue={onChangeInlineSlashValue}
             onCloseInlineSlash={onCloseInlineSlash}
             onCreateList={onCreateList}

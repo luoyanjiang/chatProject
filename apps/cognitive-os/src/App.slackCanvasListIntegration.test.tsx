@@ -158,6 +158,48 @@ describe('App Slack canvas and list integration', () => {
     expect(await within(listsRegion).findByDisplayValue(/补证据：/)).toBeTruthy();
   }, 10000);
 
+  it('reorders document blocks with the drag handle', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:20:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const blockList = canvasRegion.querySelector('.slack-canvas-block-list') as HTMLElement;
+    const getOrderedBlockLabels = () =>
+      Array.from(blockList.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).map((block) =>
+        block.getAttribute('aria-label'),
+      );
+
+    expect(getOrderedBlockLabels().slice(0, 2)).toEqual(['文档块：验证假设', '文档块：实验闭环']);
+
+    const targetBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    const movedBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    const dragHandle = within(movedBlock).getByRole('button', { name: '拖拽块：实验闭环' });
+
+    fireEvent.mouseDown(dragHandle, { button: 0 });
+    expect(movedBlock.className).toContain('dragging');
+    fireEvent.mouseEnter(targetBlock, { buttons: 1 });
+    expect(targetBlock.className).toContain('drag-over');
+    fireEvent.mouseUp(targetBlock, { button: 0 });
+
+    expect(await within(canvasAction).findByText('已移动块：实验闭环 到第 1 个位置')).toBeTruthy();
+    expect(getOrderedBlockLabels().slice(0, 2)).toEqual(['文档块：实验闭环', '文档块：验证假设']);
+  });
+
   it('opens Slack-style list configuration while preserving table search and field editing', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:30:00.000Z');
     window.localStorage.setItem(

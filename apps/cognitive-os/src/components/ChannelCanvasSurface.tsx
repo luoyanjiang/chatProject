@@ -443,6 +443,7 @@ export function ChannelCanvasSurface({
     handleCancelDeleteBlocks,
     handleDeleteBlocks,
     handleDismissDeletedBlocks,
+    handleReorderBlock,
     handleRestoreDeletedBlocks,
     recentlyDeletedBlocks,
     renderBlockOperationToolbar,
@@ -1123,6 +1124,7 @@ export function ChannelCanvasSurface({
                 onInlineSlashPaste={handleDocumentPaste}
                 onInviteAgent={handleInviteAgentFromSlashCommand}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
+                onReorderBlock={handleReorderBlock}
                 onSelectBlock={handleSelectBlock}
                 onSelectFromEditorFocus={selectBlockFromEditorFocus}
                 onSelectInlineSlashOption={handleCreateBlockByOption}
@@ -1366,6 +1368,7 @@ export function ChannelCanvasSurface({
               onInlineSlashPaste={handleDocumentPaste}
               onInviteAgent={handleInviteAgentFromSlashCommand}
               onRenderOperationToolbar={renderBlockOperationToolbar}
+              onReorderBlock={handleReorderBlock}
               onSelectBlock={handleSelectBlock}
               onSelectFromEditorFocus={selectBlockFromEditorFocus}
               onSelectInlineSlashOption={handleCreateBlockByOption}

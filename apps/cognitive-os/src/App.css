@@ -12378,6 +12378,15 @@ button.slack-canvas-source-summary-card:focus-visible {
   background: transparent;
 }
 
+.slack-canvas-block-shell.dragging {
+  opacity: 0.62;
+}
+
+.slack-canvas-block-shell.drag-over {
+  background: #ecfeff;
+  box-shadow: inset 3px 0 0 #0d9488;
+}
+
 .slack-canvas-maximized-block {
   position: relative;
   isolation: isolate;
@@ -12396,6 +12405,15 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .slack-canvas-maximized-block.line-selected {
   background: transparent;
+}
+
+.slack-canvas-maximized-block.dragging {
+  opacity: 0.62;
+}
+
+.slack-canvas-maximized-block.drag-over {
+  background: #ecfeff;
+  box-shadow: inset 3px 0 0 #0d9488;
 }
 
 .slack-canvas-block-controls {
