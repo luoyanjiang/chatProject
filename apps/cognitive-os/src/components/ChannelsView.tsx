@@ -66,6 +66,7 @@ import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { ChannelParticipantsCard } from './ChannelParticipantsCard';
 import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
 import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './ChannelThreadDrawer';
+import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
@@ -89,6 +90,7 @@ import {
   type ChannelMessageBlockLinkPreview,
 } from './channelMessageArtifactPreviewModel';
 import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
+import { buildChannelWorkbenchModel } from './channelWorkbenchModel';
 import {
   buildChannelDailyInsight,
   type IdeaCandidateFeedbackCounts,
@@ -109,6 +111,7 @@ import {
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
+import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type {
   ActionItem,
@@ -124,6 +127,8 @@ import type {
   ChannelSmartLinkKey,
   ChannelSummarySnapshot,
   ChannelThread,
+  ChannelWorkflowDraft,
+  ChannelWorkflowRun,
   ChannelWorkspace,
   ContextSignalProjection,
   ContextSnapshotProjection,
@@ -523,6 +528,9 @@ export function ChannelsView({
   onThreadFocusSettled,
   pendingComposerDraft,
   onComposerDraftSettled,
+  workflowDrafts = [],
+  workflowOutboxItems = [],
+  workflowRuns = [],
   workflowTemplates,
   showTabbar = true,
 }: {
@@ -664,6 +672,9 @@ export function ChannelsView({
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
+  workflowDrafts?: ChannelWorkflowDraft[];
+  workflowOutboxItems?: WorkflowOutboxItem[];
+  workflowRuns?: ChannelWorkflowRun[];
   workflowTemplates: WorkflowTemplateDefinition[];
   onCanvasBlockFocusSettled?: (blockId: string) => void;
   onCanvasFocusSettled?: (canvasId: string) => void;
@@ -776,6 +787,24 @@ export function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
   const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
+  const channelWorkbenchModel = useMemo(
+    () =>
+      buildChannelWorkbenchModel({
+        currentActorId,
+        workflowDrafts,
+        workflowOutboxItems,
+        workflowRuns,
+        workspace,
+      }),
+    [currentActorId, workflowDrafts, workflowOutboxItems, workflowRuns, workspace],
+  );
+  const handleOpenListFromWorkbench = (listId: string) => {
+    setLocalPendingListFocusListId(listId);
+    onSelectTab('lists');
+  };
+  const handleOpenWorkflowFromWorkbench = () => {
+    onOpenToolDraft?.('workflow');
+  };
   const handleOpenBlockLinkPreview = useCallback((preview: ChannelMessageBlockLinkPreview) => {
     if (typeof window === 'undefined') {
       return;
@@ -2632,7 +2661,36 @@ export function ChannelsView({
           </>
         )}
 
-        {activeTab === 'canvas' ? (
+        {activeTab === 'workbench' ? (
+          <ChannelWorkbenchOverview
+            model={channelWorkbenchModel}
+            onCreateCanvas={() => {
+              const canvasId = onCreateCanvas();
+              if (canvasId) {
+                onOpenCanvasArtifact(canvasId);
+                return;
+              }
+
+              onSelectTab('canvas');
+            }}
+            onCreateHuddleNote={() => {
+              onCreateHuddleNote();
+            }}
+            onCreateList={() => {
+              const listId = onCreateList();
+              if (listId) {
+                handleOpenListFromWorkbench(listId);
+                return;
+              }
+
+              onSelectTab('lists');
+            }}
+            onOpenCanvas={onOpenCanvasArtifact}
+            onOpenDiscussion={() => onSelectTab('discussion')}
+            onOpenList={handleOpenListFromWorkbench}
+            onOpenWorkflow={handleOpenWorkflowFromWorkbench}
+          />
+        ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}
             focusBlockId={pendingCanvasFocusBlockId}

@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   GitBranch,
+  LayoutDashboard,
   Lightbulb,
   ListChecks,
   MessageSquareText,
@@ -27,6 +28,7 @@ import {
 } from '../domain/workspaceNavigation';
 
 const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
+  workbench: LayoutDashboard,
   discussion: MessageSquareText,
   summary: FileText,
   canvas: FileText,
@@ -230,6 +232,17 @@ export function ChannelWorkspaceTabs({
       className={embedded ? 'channel-workspace-navigation compact embedded' : 'channel-workspace-navigation compact'}
       aria-label="频道工作区导航"
     >
+      <button
+        aria-label="工作台"
+        className={activeTab === 'workbench' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
+        onClick={() => onSelectTab('workbench')}
+        title="频道运行概览、待处理事项、最近文档、Lists、工作流和抱团 follow-up。"
+        type="button"
+      >
+        <LayoutDashboard size={16} aria-hidden="true" />
+        <span>工作台</span>
+      </button>
+
       <button
         aria-label="讨论"
         className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}

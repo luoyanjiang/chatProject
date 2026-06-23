@@ -123,3 +123,5 @@ Latest known verified state before this handoff:
 - Branch: `main`
 - Verification: `npm test`, `npm run build`, and `npm run lint` passed.
 - Recent work included Jira auth/secret settings and worker queue-depth telemetry fixes.
+
+## Imported Claude Cowork project instructions

@@ -8207,6 +8207,154 @@
   flex-wrap: wrap;
 }
 
+.channel-workbench-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 18px 20px 28px;
+}
+
+.channel-workbench-header,
+.channel-workbench-attention,
+.channel-workbench-starters,
+.channel-workbench-panel {
+  border: 1px solid #d8dee8;
+  background: #ffffff;
+  border-radius: 8px;
+}
+
+.channel-workbench-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+}
+
+.channel-workbench-header p,
+.channel-workbench-header h2,
+.channel-workbench-panel h3 {
+  margin: 0;
+}
+
+.channel-workbench-header p {
+  color: #5f6b7a;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.channel-workbench-header h2 {
+  color: #18202f;
+  font-size: 20px;
+  letter-spacing: 0;
+}
+
+.channel-workbench-attention,
+.channel-workbench-starters {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  padding: 12px;
+}
+
+.channel-workbench-attention-item,
+.channel-workbench-starters button,
+.channel-workbench-object {
+  border: 1px solid #d8dee8;
+  background: #f8fafc;
+  border-radius: 8px;
+  color: #18202f;
+  cursor: pointer;
+  min-width: 0;
+  text-align: left;
+}
+
+.channel-workbench-attention-item {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: 1fr auto;
+  padding: 12px;
+}
+
+.channel-workbench-attention-item small {
+  color: #5f6b7a;
+  grid-column: 1 / -1;
+}
+
+.channel-workbench-starters button {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-start;
+  padding: 11px 12px;
+}
+
+.channel-workbench-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.channel-workbench-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.channel-workbench-panel header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.channel-workbench-panel header small,
+.channel-workbench-object small,
+.channel-workbench-empty {
+  color: #5f6b7a;
+}
+
+.channel-workbench-object {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+}
+
+.channel-workbench-object.static {
+  cursor: default;
+}
+
+.channel-workbench-object:hover,
+.channel-workbench-object:focus-visible,
+.channel-workbench-attention-item:hover,
+.channel-workbench-attention-item:focus-visible,
+.channel-workbench-starters button:hover,
+.channel-workbench-starters button:focus-visible {
+  background: #eef4ff;
+  border-color: #8fb5ff;
+  outline: none;
+}
+
+.channel-workbench-empty {
+  margin: 0;
+  padding: 8px 0;
+}
+
+@media (max-width: 900px) {
+  .channel-workbench-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .channel-workbench-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .channel-attention-rail {
   display: flex;
   align-items: center;

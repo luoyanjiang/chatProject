@@ -102,12 +102,34 @@ export function ChannelCanvasDocumentArticle({
   onOpenBacklink?: (backlink: ChannelCanvasBacklink) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
+  const sourceContextLabelPreview =
+    sourceSummary && sourceSummary.sourceContextLabels.length > 0
+      ? `${sourceSummary.sourceContextLabels.join('、')}${
+          sourceSummary.sourceContextOverflowCount > 0 ? ` 等 ${sourceSummary.sourceContextOverflowCount} 类` : ''
+        }`
+      : null;
+  const multiBlockSourceContextLabelPreview =
+    sourceSummary && sourceSummary.multiBlockSourceContextLabels.length > 0
+      ? `${sourceSummary.multiBlockSourceContextLabels.join('、')}${
+          sourceSummary.multiBlockSourceContextOverflowCount > 0
+            ? ` 等 ${sourceSummary.multiBlockSourceContextOverflowCount} 类`
+            : ''
+        }`
+      : null;
+  const reusedSourceContextLabelPreview =
+    sourceSummary && sourceSummary.reusedSourceContextLabels.length > 0
+      ? `${sourceSummary.reusedSourceContextLabels.join('、')}${
+          sourceSummary.reusedSourceContextOverflowCount > 0 ? ` 等 ${sourceSummary.reusedSourceContextOverflowCount} 类` : ''
+        }`
+      : null;
   const renderSourceSummaryCard = (group: ChannelCanvasSourceSummaryGroup) => {
     const content = (
       <>
         <strong>{group.label}</strong>
         <span>{group.count} 个来源</span>
+        {group.blockCount > 1 ? <small>跨 {group.blockCount} 个块</small> : null}
         <small>引用块：{group.blockTitles.join('、')}</small>
+        {group.blockOverflowCount > 0 ? <small>另 {group.blockOverflowCount} 个块</small> : null}
       </>
     );
 
@@ -140,6 +162,9 @@ export function ChannelCanvasDocumentArticle({
         <strong>待补来源</strong>
         <span>{sourceSummary.unsourcedBlockCount} 个块</span>
         <small>引用块：{sourceSummary.unsourcedBlockTitles.join('、')}</small>
+        {sourceSummary.unsourcedBlockOverflowCount > 0 ? (
+          <small>另 {sourceSummary.unsourcedBlockOverflowCount} 个块</small>
+        ) : null}
       </>
     );
     const firstUnsourcedBlockId = sourceSummary.unsourcedBlockIds[0];
@@ -205,7 +230,16 @@ export function ChannelCanvasDocumentArticle({
               引用来源 {sourceSummary.totalRefs}
             </span>
             <span className="slack-canvas-source-summary-meta">
+              <small>上下文 {sourceSummary.sourceContextCount} 类</small>
+              {sourceContextLabelPreview ? <small>{sourceContextLabelPreview}</small> : null}
+              {multiBlockSourceContextLabelPreview ? <small>跨块：{multiBlockSourceContextLabelPreview}</small> : null}
+              {sourceSummary.reusedSourceRefCount > 0 ? <small>复用来源 {sourceSummary.reusedSourceRefCount}</small> : null}
+              {reusedSourceContextLabelPreview ? <small>复用：{reusedSourceContextLabelPreview}</small> : null}
+              {sourceSummary.hasAgentSourceContext ? <small>含 Agent 输出</small> : null}
+              {sourceSummary.hasExternalSourceContext ? <small>含外部来源</small> : null}
+              {sourceSummary.hasKnowledgeSourceContext ? <small>含知识引用</small> : null}
               <small>{`覆盖 ${sourceSummary.sourcedBlockCount}/${sourceSummary.blockCount} 块`}</small>
+              {sourceSummary.sourceCoverageStatus === 'complete' ? <small>来源完整</small> : null}
               {sourceSummary.unsourcedBlockCount > 0 ? <small>待补来源 {sourceSummary.unsourcedBlockCount}</small> : null}
               <small>按上下文折叠</small>
             </span>

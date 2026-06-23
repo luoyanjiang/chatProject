@@ -190,6 +190,87 @@ describe('App Slack canvas and list integration', () => {
     expect(await screen.findByLabelText(/编辑列：/)).toBeTruthy();
   }, 10000);
 
+  it('opens the channel workbench and routes cards into documents lists and workflow builder', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:15:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+    const targetList = snapshot.channelLists.find(
+      (list) => list.channelId === 'channel-sales' && list.title === '项目任务表',
+    );
+
+    if (!targetCanvas || !targetList) {
+      throw new Error('Expected target canvas and list in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelWorkflowDrafts: [
+          {
+            actorId: 'member-sales-lead',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T10:50:00.000Z',
+            id: 'workflow-workbench-roi',
+            sourceRefs: ['channel:channel-sales', `channel-canvas:${targetCanvas.id}`],
+            status: 'published',
+            steps: ['收集证据', '生成文档段落', '请求审批'],
+            title: 'Submit ROI evidence request',
+            trigger: 'List item status changed',
+            updatedAt: '2026-06-09T11:00:00.000Z',
+          },
+        ],
+        channelWorkflowRuns: [
+          {
+            actorId: 'member-sales-lead',
+            channelId: 'channel-sales',
+            draftId: 'workflow-workbench-roi',
+            id: 'run-workbench-roi',
+            retryAvailable: true,
+            retryCount: 0,
+            sourceRefs: ['channel-workflow-draft:workflow-workbench-roi'],
+            startedAt: '2026-06-09T11:05:00.000Z',
+            status: 'awaiting_user_action',
+            stepResults: [{ status: 'awaiting_user_action', step: '请求审批' }],
+            title: 'Submit ROI evidence request',
+            trigger: 'List item status changed',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'workbench',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const workbench = await screen.findByRole('region', { name: '频道工作台' });
+    expect(within(workbench).getByRole('button', { name: `打开文档：${targetCanvas.title}` })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: `打开 List：${targetList.title}` })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' })).toBeTruthy();
+
+    await userEvent.click(within(workbench).getByRole('button', { name: `打开文档：${targetCanvas.title}` }));
+    expect(await screen.findByRole('region', { name: '频道文档' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '工作台' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    const reopenedWorkbench = await screen.findByRole('region', { name: '频道工作台' });
+    await userEvent.click(within(reopenedWorkbench).getByRole('button', { name: `打开 List：${targetList.title}` }));
+    expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    const workflowWorkbench = await screen.findByRole('region', { name: '频道工作台' });
+    await userEvent.click(
+      within(workflowWorkbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' }),
+    );
+    expect(await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+  }, 10000);
+
   it('opens document and List tabs in a new page and restores the correct artifact from hash', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:45:00.000Z');
     const targetCanvas = snapshot.channelCanvases.find(
@@ -472,6 +553,51 @@ describe('App Slack canvas and list integration', () => {
             title: '待补来源',
             updatedAt: '2026-06-09T11:30:00.000Z',
           },
+          {
+            id: 'canvas-block-sales-source-gap-2',
+            body: '这段风险说明也需要后续补充来源。',
+            canvasId: targetCanvas.id,
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:35:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 100,
+            sourceRefs: [],
+            title: '风险待补',
+            updatedAt: '2026-06-09T11:35:00.000Z',
+          },
+          {
+            id: 'canvas-block-sales-source-gap-3',
+            body: '这段上线条件也需要后续补充来源。',
+            canvasId: targetCanvas.id,
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:40:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 101,
+            sourceRefs: [],
+            title: '上线条件待补',
+            updatedAt: '2026-06-09T11:40:00.000Z',
+          },
+          {
+            id: 'canvas-block-sales-source-gap-4',
+            body: '这段复盘约束也需要后续补充来源。',
+            canvasId: targetCanvas.id,
+            channelId: 'channel-sales',
+            createdAt: '2026-06-09T11:45:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 102,
+            sourceRefs: [],
+            title: '复盘待补',
+            updatedAt: '2026-06-09T11:45:00.000Z',
+          },
         ],
         uiState: {
           ...snapshot.uiState,
@@ -487,15 +613,21 @@ describe('App Slack canvas and list integration', () => {
 
     const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
     expect(within(sources).getByText('引用来源 3')).toBeTruthy();
-    expect(within(sources).getByText('覆盖 2/3 块')).toBeTruthy();
-    expect(within(sources).getByText('待补来源 1')).toBeTruthy();
+    expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
+    expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
+    expect(within(sources).getByText('含 Agent 输出')).toBeTruthy();
+    expect(within(sources).getByText('覆盖 2/6 块')).toBeTruthy();
+    expect(within(sources).getByText('待补来源 4')).toBeTruthy();
+    expect(within(sources).queryByText('含外部来源')).toBeNull();
+    expect(within(sources).queryByText('含知识引用')).toBeNull();
     await userEvent.click(within(sources).getByText('引用来源 3'));
 
     expect(within(sources).getByText('消息')).toBeTruthy();
     expect(within(sources).getByText('Agent')).toBeTruthy();
     expect(within(sources).getByText('文档')).toBeTruthy();
     expect(within(sources).getAllByText(/验证假设/).length).toBeGreaterThan(0);
-    expect(within(sources).getByText('引用块：待补来源')).toBeTruthy();
+    expect(within(sources).getByText(/引用块：待补来源/)).toBeTruthy();
+    expect(within(sources).getByText('另 1 个块')).toBeTruthy();
     expect(within(sources).queryByText('message:message-sales-source-summary')).toBeNull();
     expect(within(sources).queryByText('agenthub:execution:exec-sales-source-summary')).toBeNull();
 
@@ -505,5 +637,162 @@ describe('App Slack canvas and list integration', () => {
 
     await userEvent.click(within(sources).getByRole('button', { name: /待补来源.*待补来源/ }));
     expect(await within(canvasAction).findByText('已定位待补来源块')).toBeTruthy();
+  }, 10000);
+
+  it('shows a complete source coverage cue when every document block has source refs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T11:50:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
+          if (block.canvasId !== targetCanvas.id) {
+            return block;
+          }
+
+          if (block.title === '验证假设') {
+            return {
+              ...block,
+              sourceRefs: ['message:message-sales-source-summary', 'agenthub:execution:exec-sales-source-summary'],
+            };
+          }
+
+          return {
+            ...block,
+            sourceRefs: ['canvas:canvas-sales-competitive'],
+          };
+        }),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+    expect(within(sources).getByText('上下文 3 类')).toBeTruthy();
+    expect(within(sources).getByText('消息、文档、Agent')).toBeTruthy();
+    expect(within(sources).getByText('含 Agent 输出')).toBeTruthy();
+    expect(within(sources).getByText('来源完整')).toBeTruthy();
+    expect(within(sources).queryByText('含外部来源')).toBeNull();
+    expect(within(sources).queryByText('含知识引用')).toBeNull();
+    expect(within(sources).queryByText(/待补来源/)).toBeNull();
+  }, 10000);
+
+  it('shows external and knowledge source governance cues without exposing raw refs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T12:00:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
+          if (block.canvasId !== targetCanvas.id) {
+            return block;
+          }
+
+          if (block.title === '验证假设') {
+            return {
+              ...block,
+              sourceRefs: ['external-scan-digest:sales-digest'],
+            };
+          }
+
+          return {
+            ...block,
+            sourceRefs: ['knowledge:policy-roi'],
+          };
+        }),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+    expect(within(sources).getByText('引用来源 2')).toBeTruthy();
+    expect(within(sources).getByText('上下文 2 类')).toBeTruthy();
+    expect(within(sources).getByText('知识、外部')).toBeTruthy();
+    expect(within(sources).getByText('含外部来源')).toBeTruthy();
+    expect(within(sources).getByText('含知识引用')).toBeTruthy();
+    expect(within(sources).queryByText('含 Agent 输出')).toBeNull();
+    expect(within(sources).queryByText('external-scan-digest:sales-digest')).toBeNull();
+    expect(within(sources).queryByText('knowledge:policy-roi')).toBeNull();
+  }, 10000);
+
+  it('shows when one source context is cited across multiple document blocks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T12:10:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) => {
+          if (block.canvasId !== targetCanvas.id) {
+            return block;
+          }
+
+          return {
+            ...block,
+            sourceRefs: ['message:shared-customer-signal'],
+          };
+        }),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const sources = await screen.findByRole('group', { name: 'Idea 验证文档 引用来源' });
+    expect(within(sources).getByText('引用来源 1')).toBeTruthy();
+    expect(within(sources).getByText('上下文 1 类')).toBeTruthy();
+    expect(within(sources).getByText('跨块：消息')).toBeTruthy();
+    expect(within(sources).getByText('复用来源 1')).toBeTruthy();
+    expect(within(sources).getByText('复用：消息')).toBeTruthy();
+    expect(within(sources).getByText('覆盖 2/2 块')).toBeTruthy();
+    await userEvent.click(within(sources).getByText('引用来源 1'));
+
+    expect(within(sources).getByText('跨 2 个块')).toBeTruthy();
+    expect(within(sources).getByText(/引用块：验证假设、实验闭环/)).toBeTruthy();
+    expect(within(sources).queryByText('message:shared-customer-signal')).toBeNull();
   }, 10000);
 });
