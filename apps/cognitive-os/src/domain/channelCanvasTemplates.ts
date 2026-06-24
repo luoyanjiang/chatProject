@@ -1,10 +1,11 @@
 import { createManualChannelCanvas } from './channelWorkArtifacts';
+import { fixedProjectBrdSections } from './projectChannelGovernance';
 import type {
   ChannelCanvas,
   ChannelCanvasBlock,
 } from './types';
 
-export type ChannelCanvasTemplateId = 'opportunity_brief' | 'decision_record' | 'retro_note';
+export type ChannelCanvasTemplateId = 'opportunity_brief' | 'decision_record' | 'project_brd' | 'retro_note';
 
 export interface ChannelCanvasTemplate {
   blocks: Array<{
@@ -80,6 +81,18 @@ export const channelCanvasTemplates: readonly ChannelCanvasTemplate[] = [
     id: 'decision_record',
     purpose: 'custom',
     title: '决策记录',
+  },
+  {
+    blocks: fixedProjectBrdSections.map((section, index) => ({
+      body: `${section.prompt}\n\nAI 可根据频道讨论、已有 Canvas 文档、List、数据分析、用户调研、市场调研和竞对调研辅助补齐。本模板块为项目立项固定块，不建议删除。`,
+      kind: (index === 3 ? 'evidence' : index === 9 ? 'experiment' : index === 10 ? 'assumption' : 'note') as ChannelCanvasBlock['kind'],
+      title: section.title,
+    })),
+    description: '在项目频道 Canvas 中沉淀业务需求文档，提交后映射到项目管理频道立项池。',
+    directoryPath: ['频道文档', '项目立项'],
+    id: 'project_brd',
+    purpose: 'custom',
+    title: '项目业务需求文档',
   },
   {
     blocks: [

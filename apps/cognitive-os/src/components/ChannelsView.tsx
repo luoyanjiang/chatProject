@@ -2760,9 +2760,13 @@ export function ChannelsView({
           </div>
         ) : activeTab === 'canvas' && isProjectWorkChannel ? (
           <ProjectChannelWorkspace
+            channelCanvasBlocks={workspace.canvasBlocks}
+            channelCanvases={workspace.canvases}
             channelId={workspace.channel.id}
             channelName={channelDisplayName}
+            onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
             onSubmitInitiation={onProjectInitiationSubmit}
+            onUpdateCanvasBlock={onUpdateCanvasBlock}
           />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface

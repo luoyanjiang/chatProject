@@ -22,6 +22,7 @@ import {
 } from '../domain/projectPriority';
 import {
   buildProjectOverview,
+  resolveTenantExecutionModeLabel,
   type ProjectChannelStage,
   type ProjectInitiationSnapshot,
   type ProjectPriorityGrade,
@@ -48,6 +49,33 @@ const reviewLabelByStatus: Record<ProjectPriorityReviewStatus, string> = {
   blocked: '阻塞',
   needs_review: '需修订',
   ready: '就绪',
+};
+
+const projectStageLabelByStage: Record<ProjectChannelStage, string> = {
+  brd_drafting: 'BRD 编写',
+  closed: '已关闭',
+  discussion: '讨论中',
+  executing: '执行中',
+  initiation_approved: '已立项',
+  paused: '暂停',
+  prioritized: '已排序',
+  priority_review: '优先级评审',
+  retrospective: '复盘',
+  revision_requested: '退回修订',
+  submitted_for_initiation: '已提交立项',
+  under_committee_review: '委员会评审',
+};
+
+const projectRiskLabelByLevel: Record<ProjectRiskLevel, string> = {
+  critical: '关键风险',
+  normal: '正常',
+  warning: '需关注',
+};
+
+const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, string> = {
+  high: '高压力',
+  low: '低压力',
+  medium: '中压力',
 };
 
 const projectManagementScenarios: Array<{
@@ -422,6 +450,7 @@ export function ProjectPriorityWorkbench({
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
     : projectInspectorSections;
+  const shouldShowProjectInspector = !isProjectManagementChannel || activeScenario === 'priority';
   const focusedAiInsights = useMemo(() => {
     const activeStages = aiInsightStagesByScenario[activeScenario];
     const focusedInsights = scenarioModel.aiInsights.filter((insight) => activeStages.includes(insight.stage));
@@ -912,6 +941,19 @@ export function ProjectPriorityWorkbench({
 
   const renderProjectOverviewPanel = () => {
     const statusEntries = Object.entries(projectOverview.statusDistribution).filter(([, count]) => count > 0);
+    const resourceEntries = (['high', 'medium', 'low'] as ProjectResourcePressure[]).map((pressure) => ({
+      count: projectOverview.resourcePressure[pressure],
+      key: pressure,
+      label: projectResourcePressureLabelByLevel[pressure],
+    }));
+    const riskEntries = (['critical', 'warning', 'normal'] as ProjectRiskLevel[]).map((riskLevel) => ({
+      count: overviewItems.filter((project) => project.riskLevel === riskLevel).length,
+      key: riskLevel,
+      label: projectRiskLabelByLevel[riskLevel],
+    }));
+    const maxStatusCount = Math.max(1, ...statusEntries.map(([, count]) => count));
+    const maxResourceCount = Math.max(1, ...resourceEntries.map((entry) => entry.count));
+    const maxRiskCount = Math.max(1, ...riskEntries.map((entry) => entry.count));
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -941,7 +983,24 @@ export function ProjectPriorityWorkbench({
             </small>
           </article>
         </div>
-        <section aria-label="S级项目进展" className="project-management-overview-section">
+        <section aria-label="项目状态分布图" className="project-management-overview-chart">
+          <div>
+            <h3>项目状态分布</h3>
+            <span>按项目生命周期阶段聚合，用于例会前扫描。</span>
+          </div>
+          <div className="project-management-chart-bars">
+            {statusEntries.map(([stage, count]) => (
+              <div aria-label={`${projectStageLabelByStage[stage as ProjectChannelStage]} ${count} 个项目`} key={stage}>
+                <span>{projectStageLabelByStage[stage as ProjectChannelStage]}</span>
+                <i>
+                  <b style={{ width: `${Math.max(8, (count / maxStatusCount) * 100)}%` }} />
+                </i>
+                <strong>{count}</strong>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section aria-label="S级项目进展图" className="project-management-overview-section">
           <div>
             <h3>S级项目进展</h3>
             <span>优先关注组织级关键项目的问题和风险。</span>
@@ -951,7 +1010,7 @@ export function ProjectPriorityWorkbench({
               <article key={project.projectChannelId}>
                 <div>
                   <strong>{project.title}</strong>
-                  <span>{project.stage}</span>
+                  <span>{projectStageLabelByStage[project.stage]}</span>
                 </div>
                 <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
                   <b style={{ width: `${project.progressPercent}%` }} />
@@ -971,19 +1030,84 @@ export function ProjectPriorityWorkbench({
             ))}
           </div>
         </section>
-        <section className="project-management-overview-section">
+        <section aria-label="风险警示图" className="project-management-overview-chart">
           <div>
-            <h3>项目状态分布</h3>
-            <span>按项目生命周期阶段聚合，用于例会前扫描。</span>
+            <h3>风险警示</h3>
+            <span>把需要委员会或 Owner 处理的问题集中暴露。</span>
           </div>
-          <div className="project-management-status-chips">
-            {statusEntries.map(([stage, count]) => (
-              <span key={stage}>
-                {stage}
-                <strong>{count}</strong>
-              </span>
+          <div className="project-management-chart-bars">
+            {riskEntries.map((entry) => (
+              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`risk-${entry.key}`} key={entry.key}>
+                <span>{entry.label}</span>
+                <i>
+                  <b style={{ width: `${Math.max(8, (entry.count / maxRiskCount) * 100)}%` }} />
+                </i>
+                <strong>{entry.count}</strong>
+              </div>
             ))}
           </div>
+        </section>
+        <section aria-label="资源压力图" className="project-management-overview-chart">
+          <div>
+            <h3>资源压力</h3>
+            <span>用于判断本期资源是否被高优项目挤占。</span>
+          </div>
+          <div className="project-management-chart-bars">
+            {resourceEntries.map((entry) => (
+              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`pressure-${entry.key}`} key={entry.key}>
+                <span>{entry.label}</span>
+                <i>
+                  <b style={{ width: `${Math.max(8, (entry.count / maxResourceCount) * 100)}%` }} />
+                </i>
+                <strong>{entry.count}</strong>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section aria-label="项目组合表" className="project-management-overview-table-section">
+          <div>
+            <h3>项目组合表</h3>
+            <span>按当前优先级排序查看状态、进展、风险和执行模式。</span>
+          </div>
+          <table aria-label="项目组合表">
+            <thead>
+              <tr>
+                <th>项目</th>
+                <th>等级</th>
+                <th>阶段</th>
+                <th>进度</th>
+                <th>风险</th>
+                <th>资源压力</th>
+                <th>执行模式</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {overviewItems.map((project) => (
+                <tr key={project.projectChannelId}>
+                  <td>
+                    <strong>{project.title}</strong>
+                  </td>
+                  <td>{project.grade}</td>
+                  <td>{projectStageLabelByStage[project.stage]}</td>
+                  <td>{project.progressPercent}%</td>
+                  <td>{projectRiskLabelByLevel[project.riskLevel]}</td>
+                  <td>{projectResourcePressureLabelByLevel[project.resourcePressure]}</td>
+                  <td>{resolveTenantExecutionModeLabel(project.executionMode)}</td>
+                  <td>
+                    <button
+                      aria-label={`从项目组合表打开项目频道：${project.title}`}
+                      className="secondary-action compact"
+                      onClick={() => handleOpenProjectChannel(project.title, project.projectChannelId)}
+                      type="button"
+                    >
+                      打开
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       </section>
     );
@@ -1562,7 +1686,7 @@ export function ProjectPriorityWorkbench({
           ))}
         </section>
       </div>
-      <div className={activeScenario === 'intake' ? 'project-priority-layout intake-expanded' : 'project-priority-layout'}>
+      <div className={shouldShowProjectInspector ? 'project-priority-layout' : 'project-priority-layout scenario-expanded'}>
         <main className="project-priority-main">
           {activeScenario === 'priority' ? (
             <>
@@ -1665,7 +1789,7 @@ export function ProjectPriorityWorkbench({
           )}
         </main>
 
-        {activeScenario === 'intake' ? null : (
+        {shouldShowProjectInspector ? (
           <aside aria-label="项目优先级详情" className="project-priority-inspector">
             <div aria-label="项目详情分区" className="project-priority-inspector-tabs" role="tablist">
               {visibleProjectInspectorSections.map((section) => (
@@ -1683,7 +1807,7 @@ export function ProjectPriorityWorkbench({
             </div>
             {renderInspectorSection()}
           </aside>
-        )}
+        ) : null}
       </div>
       {isProjectManagementChannel ? null : renderBusinessPlanWindow()}
     </section>

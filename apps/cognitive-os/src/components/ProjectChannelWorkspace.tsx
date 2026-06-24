@@ -4,17 +4,25 @@ import {
   calculateRequirementCompletion,
   createProjectInitiationSnapshot,
   defaultProjectRequirementFields,
+  fixedProjectBrdSections,
   reviewProjectBrdReadiness,
   type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
   type ProjectRequirementStatus,
   type ProjectType,
 } from '../domain/projectChannelGovernance';
+import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
+import type { ChannelCanvasBlockPatch } from './channelWorkArtifactTypes';
 
 export interface ProjectChannelWorkspaceProps {
+  channelCanvasBlocks?: ChannelCanvasBlock[];
+  channelCanvases?: ChannelCanvas[];
   channelId: string;
   channelName: string;
+  onCreateCanvasFromTemplate?: (templateId: ChannelCanvasTemplateId) => string | undefined;
   onSubmitInitiation?: (snapshot: ProjectInitiationSnapshot) => void;
+  onUpdateCanvasBlock?: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }
 
 const projectTypeLabelByValue: Array<{
@@ -34,6 +42,10 @@ const projectTypeLabelByValue: Array<{
 const initialSectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {
   marketOpportunity: '待补充市场窗口、业务机会、竞品或渠道变化。',
 };
+
+const projectBrdSectionKeyByTitle = new Map(
+  fixedProjectBrdSections.map((section) => [section.title, section.key] as const),
+);
 
 type ProjectRequirementPreviewRow = Record<string, string> & {
   key: string;
@@ -90,7 +102,15 @@ const buildDefaultRequirementRows = (channelName: string, brdId: string): Projec
   },
 ];
 
-export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitiation }: ProjectChannelWorkspaceProps) {
+export function ProjectChannelWorkspace({
+  channelCanvasBlocks = [],
+  channelCanvases = [],
+  channelId,
+  channelName,
+  onCreateCanvasFromTemplate,
+  onSubmitInitiation,
+  onUpdateCanvasBlock,
+}: ProjectChannelWorkspaceProps) {
   const [activeSectionKey, setActiveSectionKey] = useState<ProjectBrdSectionKey>('marketOpportunity');
   const [isSubmissionDialogOpen, setIsSubmissionDialogOpen] = useState(false);
   const [submittedSnapshot, setSubmittedSnapshot] = useState<ProjectInitiationSnapshot | null>(null);
@@ -101,7 +121,46 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
   const [resourceEstimate, setResourceEstimate] = useState('产品 1、研发 3、测试 1');
   const [projectType, setProjectType] = useState<ProjectType>('scale_growth');
   const [sectionContentByKey, setSectionContentByKey] =
-    useState<Partial<Record<ProjectBrdSectionKey, string>>>(initialSectionContent);
+    useState<Partial<Record<ProjectBrdSectionKey, string>>>({});
+
+  const projectBrdCanvas = useMemo(
+    () =>
+      channelCanvases.find(
+        (canvas) =>
+          canvas.channelId === channelId &&
+          canvas.status === 'active' &&
+          (canvas.sourceRefs.includes('template:channel_canvas:project_brd') ||
+            canvas.directoryPath?.join('/') === '频道文档/项目立项' ||
+            canvas.title.includes('业务需求文档')),
+      ),
+    [channelCanvases, channelId],
+  );
+  const projectBrdCanvasBlocks = useMemo(
+    () =>
+      channelCanvasBlocks
+        .filter((block) => block.canvasId === projectBrdCanvas?.id)
+        .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt)),
+    [channelCanvasBlocks, projectBrdCanvas?.id],
+  );
+  const canvasSectionContentByKey = useMemo(() => {
+    const contentByKey: Partial<Record<ProjectBrdSectionKey, string>> = {};
+
+    for (const block of projectBrdCanvasBlocks) {
+      const sectionKey = projectBrdSectionKeyByTitle.get(block.title);
+      if (sectionKey) {
+        contentByKey[sectionKey] = block.body;
+      }
+    }
+
+    return contentByKey;
+  }, [projectBrdCanvasBlocks]);
+  const resolvedSectionContentByKey = useMemo(
+    () => ({
+      ...(projectBrdCanvas ? canvasSectionContentByKey : initialSectionContent),
+      ...sectionContentByKey,
+    }),
+    [canvasSectionContentByKey, projectBrdCanvas, sectionContentByKey],
+  );
 
   const brd = useMemo(
     () =>
@@ -109,9 +168,12 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
         channelId,
         createdAt: '2026-06-24T08:00:00.000Z',
         projectTitle: channelName,
-        sectionContent: sectionContentByKey,
+        sectionContent: resolvedSectionContentByKey,
+        sourceRefs: projectBrdCanvas
+          ? [`canvas:${projectBrdCanvas.id}`, 'template:channel_canvas:project_brd']
+          : undefined,
       }),
-    [channelId, channelName, sectionContentByKey],
+    [channelId, channelName, projectBrdCanvas, resolvedSectionContentByKey],
   );
   const readiness = reviewProjectBrdReadiness(brd);
   const activeSection = brd.sections.find((section) => section.key === activeSectionKey) ?? brd.sections[0];
@@ -159,46 +221,78 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
   const handleSectionContentChange =
     (sectionKey: ProjectBrdSectionKey) => (event: ChangeEvent<HTMLTextAreaElement>) => {
       const { value } = event.currentTarget;
+      const canvasBlock = projectBrdCanvasBlocks.find((block) => projectBrdSectionKeyByTitle.get(block.title) === sectionKey);
 
       setSectionContentByKey((current) => ({
         ...current,
         [sectionKey]: value,
       }));
+      if (canvasBlock) {
+        onUpdateCanvasBlock?.(canvasBlock.id, {
+          body: value,
+          sourceRefs: Array.from(
+            new Set([...canvasBlock.sourceRefs, `canvas:${canvasBlock.canvasId}`, 'template:channel_canvas:project_brd']),
+          ),
+        });
+      }
     };
 
   const handleDraftActiveSection = () => {
+    const draft = buildLocalAiSectionDraft({
+      projectTitle: channelName,
+      sectionKey: activeSection.key,
+    });
+    const canvasBlock = projectBrdCanvasBlocks.find(
+      (block) => projectBrdSectionKeyByTitle.get(block.title) === activeSection.key,
+    );
+
     setSectionContentByKey((current) => ({
       ...current,
-      [activeSection.key]: buildLocalAiSectionDraft({
-        projectTitle: channelName,
-        sectionKey: activeSection.key,
-      }),
+      [activeSection.key]: draft,
     }));
+    if (canvasBlock) {
+      onUpdateCanvasBlock?.(canvasBlock.id, { body: draft });
+    }
   };
 
   const handleDraftMissingSections = () => {
-    setSectionContentByKey((current) => {
-      const nextContent = { ...current };
-
-      for (const section of brd.sections) {
-        if (nextContent[section.key]?.trim()) {
-          continue;
-        }
-
-        nextContent[section.key] = buildLocalAiSectionDraft({
-          projectTitle: channelName,
-          sectionKey: section.key,
-        });
+    const draftUpdates = brd.sections.reduce<Partial<Record<ProjectBrdSectionKey, string>>>((updates, section) => {
+      if (section.content.trim()) {
+        return updates;
       }
 
-      return nextContent;
-    });
+      updates[section.key] = buildLocalAiSectionDraft({
+        projectTitle: channelName,
+        sectionKey: section.key,
+      });
+
+      return updates;
+    }, {});
+
+    setSectionContentByKey((current) => ({
+      ...current,
+      ...draftUpdates,
+    }));
+
+    for (const [sectionKey, draft] of Object.entries(draftUpdates) as Array<[ProjectBrdSectionKey, string]>) {
+      const canvasBlock = projectBrdCanvasBlocks.find((block) => projectBrdSectionKeyByTitle.get(block.title) === sectionKey);
+      if (canvasBlock) {
+        onUpdateCanvasBlock?.(canvasBlock.id, { body: draft });
+      }
+    }
   };
 
   const handleRequirementStatusChange = (requirementKey: string, status: ProjectRequirementStatus) => {
     setRequirementRows((currentRows) =>
       currentRows.map((row) => (row.key === requirementKey ? { ...row, status } : row)),
     );
+  };
+
+  const handleCreateProjectBrdCanvas = () => {
+    const canvasId = onCreateCanvasFromTemplate?.('project_brd');
+    if (canvasId) {
+      setActiveSectionKey('marketOpportunity');
+    }
   };
 
   return (
@@ -227,11 +321,22 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
         <section aria-label="业务需求文档 Canvas" className="project-channel-brd-canvas">
           <div className="project-channel-brd-heading">
             <div>
-              <span>业务需求文档</span>
+              <span>{projectBrdCanvas ? '复用频道 Canvas 文档' : '业务需求文档'}</span>
               <h3>{channelName} BRD</h3>
             </div>
             <strong>固定模板块不可删除</strong>
           </div>
+          {!projectBrdCanvas ? (
+            <div className="project-channel-brd-template-callout">
+              <div>
+                <strong>未检测到项目业务需求文档 Canvas</strong>
+                <span>优先从频道 Canvas 模板生成，保留已有文档、目录、评论、证据和协作能力。</span>
+              </div>
+              <button className="primary-action compact" onClick={handleCreateProjectBrdCanvas} type="button">
+                基于 Canvas 模板创建 BRD
+              </button>
+            </div>
+          ) : null}
           <div className="project-channel-brd-grid">
             <nav aria-label="BRD 固定模板块" className="project-channel-brd-section-list">
               {brd.sections.map((section) => (
