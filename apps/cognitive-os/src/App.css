@@ -26779,6 +26779,16 @@ button:focus-visible {
   text-transform: uppercase;
 }
 
+.project-channel-requirements-preview select {
+  min-width: 88px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  padding: 5px 7px;
+}
+
 .project-channel-dialog-backdrop {
   position: fixed;
   z-index: 80;

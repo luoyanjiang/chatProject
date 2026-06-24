@@ -66,6 +66,30 @@ const buildLocalAiSectionDraft = ({
   return draftBySection[sectionKey];
 };
 
+const requirementStatusOptions: Array<{ label: string; value: ProjectRequirementStatus }> = [
+  { label: '未开始', value: 'open' },
+  { label: '进行中', value: 'in_progress' },
+  { label: '已完成', value: 'done' },
+  { label: '已归档', value: 'archived' },
+];
+
+const buildDefaultRequirementRows = (channelName: string, brdId: string): ProjectRequirementPreviewRow[] => [
+  {
+    brdLink: brdId,
+    completionDate: '待排期',
+    description: '从 BRD 需求轮廓生成',
+    developmentLead: '开发负责人',
+    key: `${channelName.slice(0, 3).toUpperCase()}-REQ-001`,
+    priority: 'P1',
+    productManager: '产品负责人',
+    startDate: '待排期',
+    status: 'open',
+    tags: '立项 / BRD',
+    testLead: '测试负责人',
+    title: '待拆解核心需求',
+  },
+];
+
 export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitiation }: ProjectChannelWorkspaceProps) {
   const [activeSectionKey, setActiveSectionKey] = useState<ProjectBrdSectionKey>('marketOpportunity');
   const [isSubmissionDialogOpen, setIsSubmissionDialogOpen] = useState(false);
@@ -91,24 +115,8 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
   );
   const readiness = reviewProjectBrdReadiness(brd);
   const activeSection = brd.sections.find((section) => section.key === activeSectionKey) ?? brd.sections[0];
-  const requirementRows = useMemo<ProjectRequirementPreviewRow[]>(
-    () => [
-      {
-        brdLink: brd.id,
-        completionDate: '待排期',
-        description: '从 BRD 需求轮廓生成',
-        developmentLead: '开发负责人',
-        key: `${channelName.slice(0, 3).toUpperCase()}-REQ-001`,
-        priority: 'P1',
-        productManager: '产品负责人',
-        startDate: '待排期',
-        status: 'open',
-        tags: '立项 / BRD',
-        testLead: '测试负责人',
-        title: '待拆解核心需求',
-      },
-    ],
-    [brd.id, channelName],
+  const [requirementRows, setRequirementRows] = useState<ProjectRequirementPreviewRow[]>(() =>
+    buildDefaultRequirementRows(channelName, brd.id),
   );
   const requirementCompletion = calculateRequirementCompletion(
     requirementRows.map((requirement) => ({ key: requirement.key, status: requirement.status })),
@@ -185,6 +193,12 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
 
       return nextContent;
     });
+  };
+
+  const handleRequirementStatusChange = (requirementKey: string, status: ProjectRequirementStatus) => {
+    setRequirementRows((currentRows) =>
+      currentRows.map((row) => (row.key === requirementKey ? { ...row, status } : row)),
+    );
   };
 
   return (
@@ -306,7 +320,25 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
             {requirementRows.map((row) => (
               <tr key={row.key}>
                 {defaultProjectRequirementFields.map((field) => (
-                  <td key={field.id}>{row[field.id] ?? ''}</td>
+                  <td key={field.id}>
+                    {field.id === 'status' ? (
+                      <select
+                        aria-label={`状态：${row.key}`}
+                        onChange={(event) =>
+                          handleRequirementStatusChange(row.key, event.currentTarget.value as ProjectRequirementStatus)
+                        }
+                        value={row.status}
+                      >
+                        {requirementStatusOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      (row[field.id] ?? '')
+                    )}
+                  </td>
                 ))}
               </tr>
             ))}

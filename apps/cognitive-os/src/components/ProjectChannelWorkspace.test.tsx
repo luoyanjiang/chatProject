@@ -34,6 +34,23 @@ describe('ProjectChannelWorkspace', () => {
     expect(screen.getByText(/完成度/)).toBeTruthy();
   });
 
+  it('updates requirement status and completion summary inside the project List', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectChannelWorkspace channelId="channel-project-owned-cars" channelName="自营收车" />);
+
+    const list = screen.getByRole('region', { name: '项目需求 List' });
+    expect(within(list).getByText(/完成度 0%/)).toBeTruthy();
+
+    const statusSelect = within(list).getByLabelText('状态：自营收-REQ-001') as HTMLSelectElement;
+    expect(statusSelect.value).toBe('open');
+
+    await user.selectOptions(statusSelect, 'done');
+
+    expect(statusSelect.value).toBe('done');
+    expect(within(list).getByText(/完成度 100% · 1\/1/)).toBeTruthy();
+  });
+
   it('lets users edit fixed BRD sections and updates AI readiness immediately', async () => {
     const user = userEvent.setup();
 
