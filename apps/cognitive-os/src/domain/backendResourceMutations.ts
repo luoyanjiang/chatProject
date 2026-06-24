@@ -280,6 +280,29 @@ export async function persistChannelCreationResources(
     startedAt: options.startedAt,
     steps: [
       createUpsertResourceStep(`upsert-channel-${result.channel.id}`, 'channels', result.channel, result.channel.id),
+      ...(result.defaultCanvas
+        ? [
+            createUpsertResourceStep(
+              `upsert-channel-canvas-${result.defaultCanvas.id}`,
+              'channel_canvases',
+              result.defaultCanvas,
+              result.defaultCanvas.id,
+            ),
+          ]
+        : []),
+      ...(result.defaultCanvasBlocks ?? []).map((block) =>
+        createUpsertResourceStep(`upsert-channel-canvas-block-${block.id}`, 'channel_canvas_blocks', block, block.id),
+      ),
+      ...(result.defaultPinnedItem
+        ? [
+            createUpsertResourceStep(
+              `upsert-channel-pinned-item-${result.defaultPinnedItem.id}`,
+              'channel_pinned_items',
+              result.defaultPinnedItem,
+              result.defaultPinnedItem.id,
+            ),
+          ]
+        : []),
       createUpsertResourceStep(
         `upsert-channel-member-${result.adminMember.id}`,
         'channel_members',

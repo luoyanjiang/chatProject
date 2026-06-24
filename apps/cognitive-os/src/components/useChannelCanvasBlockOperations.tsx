@@ -36,6 +36,7 @@ type UseChannelCanvasBlockOperationsOptions = {
   onDeleteBlock: (blockId: string) => void;
   onStatusChange?: (message: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  isBlockDeletionLocked?: (block: ChannelCanvasBlock) => boolean;
   selectSingleBlock: (blockId?: string) => void;
   selectedBlockId?: string;
   selectedBlockIds: string[];
@@ -52,6 +53,7 @@ export function useChannelCanvasBlockOperations({
   onDeleteBlock,
   onStatusChange = () => undefined,
   onUpdateBlock,
+  isBlockDeletionLocked = () => false,
   selectSingleBlock,
   selectedBlockId,
   selectedBlockIds,
@@ -67,6 +69,10 @@ export function useChannelCanvasBlockOperations({
     const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
 
     return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
+  };
+  const hasLockedBlocks = (blocks: ChannelCanvasBlock[]) => blocks.some(isBlockDeletionLocked);
+  const notifyLockedBlocks = () => {
+    onStatusChange('项目立项模板固定块不能删除，可编辑内容或新增补充块。');
   };
 
   const getAdjacentBlock = (block: ChannelCanvasBlock, direction: 'down' | 'up') => {
@@ -98,6 +104,10 @@ export function useChannelCanvasBlockOperations({
 
   const handleCutBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
     if (operationBlocks.length === 0) {
+      return;
+    }
+    if (hasLockedBlocks(operationBlocks)) {
+      notifyLockedBlocks();
       return;
     }
 
@@ -193,7 +203,12 @@ export function useChannelCanvasBlockOperations({
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      setDeleteBlockCandidate(getSelectedOperationBlocks(block));
+      const operationBlocks = getSelectedOperationBlocks(block);
+      if (hasLockedBlocks(operationBlocks)) {
+        notifyLockedBlocks();
+        return;
+      }
+      setDeleteBlockCandidate(operationBlocks);
     }
   };
 
@@ -247,10 +262,13 @@ export function useChannelCanvasBlockOperations({
 
     const operationBlocks = getSelectedOperationBlocks(block);
     const isSingleBlockOperation = operationBlocks.length === 1;
+    const hasLockedOperationBlocks = hasLockedBlocks(operationBlocks);
     return (
       <ChannelCanvasBlockOperationToolbar
         blockTitle={blockTitle}
         clipboardBlocks={blockClipboard?.blocks}
+        canCut={!hasLockedOperationBlocks}
+        canDelete={!hasLockedOperationBlocks}
         canMoveDown={isSingleBlockOperation && Boolean(getAdjacentBlock(block, 'down'))}
         canMoveUp={isSingleBlockOperation && Boolean(getAdjacentBlock(block, 'up'))}
         operationBlocks={operationBlocks}
@@ -258,7 +276,13 @@ export function useChannelCanvasBlockOperations({
         onCopy={() => handleCopyBlocks(operationBlocks)}
         onCopyLink={() => onCopyBlockLink(block)}
         onCut={() => handleCutBlocks(operationBlocks)}
-        onDelete={() => setDeleteBlockCandidate(operationBlocks)}
+        onDelete={() => {
+          if (hasLockedOperationBlocks) {
+            notifyLockedBlocks();
+            return;
+          }
+          setDeleteBlockCandidate(operationBlocks);
+        }}
         onMoveDown={() => handleMoveBlock(block, 'down')}
         onMoveUp={() => handleMoveBlock(block, 'up')}
         onPaste={() => handlePasteBlockBelow(block)}
@@ -268,9 +292,15 @@ export function useChannelCanvasBlockOperations({
   };
 
   const handleDeleteBlocks = (blockIds: string[]) => {
-    const deletedBlockIds = new Set(blockIds);
-    const deletedBlocks = sortedActiveCanvasBlocks.filter((block) => deletedBlockIds.has(block.id));
-    blockIds.forEach((blockId) => onDeleteBlock(blockId));
+    const requestedBlockIds = new Set(blockIds);
+    const requestedBlocks = sortedActiveCanvasBlocks.filter((block) => requestedBlockIds.has(block.id));
+    const deletedBlocks = requestedBlocks.filter((block) => !isBlockDeletionLocked(block));
+    const deletedBlockIds = new Set(deletedBlocks.map((block) => block.id));
+
+    if (deletedBlocks.length < requestedBlocks.length) {
+      notifyLockedBlocks();
+    }
+    deletedBlocks.forEach((block) => onDeleteBlock(block.id));
     setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
     setBlockLineSelectionSegments((current) => current.filter((segment) => !deletedBlockIds.has(segment.blockId)));
     if (deletedBlocks.length > 0) {

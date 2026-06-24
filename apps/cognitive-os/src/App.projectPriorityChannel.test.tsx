@@ -182,6 +182,23 @@ describe('App project priority channel integration', () => {
     const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
 
     expect(within(canvasSurface).getByRole('tab', { name: '项目业务需求文档' })).toBeTruthy();
+    expect(within(canvasSurface).getByRole('button', { name: '申请立项' })).toBeTruthy();
+    const fixedMarketOpportunityBlock = within(canvasSurface).getByRole('group', { name: '文档块：市场机会' });
+    await user.click(fixedMarketOpportunityBlock);
+    expect(
+      (within(fixedMarketOpportunityBlock).getByRole('button', { name: '删除块：市场机会' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await user.click(within(fixedMarketOpportunityBlock).getByRole('button', { name: '添加块：市场机会' }));
+    const userAddedBlock = await within(canvasSurface).findByRole('group', { name: '文档块：无标题块' });
+    expect(
+      (within(userAddedBlock).getByRole('button', { name: '删除块：无标题块' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    await user.click(within(userAddedBlock).getByRole('button', { name: '删除块：无标题块' }));
+    await user.click(within(await screen.findByRole('dialog', { name: '确认删除块：无标题块' })).getByRole('button', {
+      name: '确认删除',
+    }));
+    expect(within(canvasSurface).queryByRole('group', { name: '文档块：无标题块' })).toBeNull();
     await user.click(within(canvasSurface).getByRole('button', { name: '模板' }));
     const templateCenter = await within(canvasSurface).findByRole('dialog', { name: '文档模板中心' });
     expect(within(templateCenter).getByRole('button', { name: '使用模板：项目业务需求文档' })).toBeTruthy();

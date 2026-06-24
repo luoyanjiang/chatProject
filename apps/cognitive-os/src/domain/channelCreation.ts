@@ -1,4 +1,15 @@
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from './types';
+import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
+import { buildChannelPinnedItem } from './channelPins';
+import type {
+  AuditEvent,
+  Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
+  ChannelMember,
+  ChannelMessage,
+  ChannelPinnedItem,
+} from './types';
 import type { UserChannelPreference } from './workspaceNavigation';
 
 export type ChannelCreationGroup = 'domain' | 'department' | 'external';
@@ -18,6 +29,9 @@ export interface ChannelCreationResult {
   adminMember: ChannelMember;
   auditEvent: AuditEvent;
   channel: Channel;
+  defaultCanvas?: ChannelCanvas;
+  defaultCanvasBlocks?: ChannelCanvasBlock[];
+  defaultPinnedItem?: ChannelPinnedItem;
   message: ChannelMessage;
   preference: UserChannelPreference;
 }
@@ -82,6 +96,45 @@ function buildProjectChannelId(existingChannels: Channel[]): string {
   }
 
   return candidate;
+}
+
+function buildDefaultProjectBrdResources({
+  actorId,
+  channelId,
+  now,
+}: {
+  actorId: string;
+  channelId: string;
+  now: string;
+}): Pick<ChannelCreationResult, 'defaultCanvas' | 'defaultCanvasBlocks' | 'defaultPinnedItem'> {
+  const defaultBrd = createChannelCanvasFromTemplate({
+    actorId,
+    channelId,
+    now,
+    templateId: 'project_brd',
+  });
+  const defaultCanvas = defaultBrd
+    ? {
+        ...defaultBrd.canvas,
+        sourceRefs: Array.from(new Set([...defaultBrd.canvas.sourceRefs, getChannelDefaultCanvasSourceRef(channelId)])),
+      }
+    : undefined;
+  const defaultPinnedItem = defaultCanvas
+    ? buildChannelPinnedItem({
+        channelId,
+        kind: 'canvas',
+        label: defaultCanvas.title,
+        pinnedAt: now,
+        pinnedBy: actorId,
+        sourceRef: `canvas:${defaultCanvas.id}`,
+      })
+    : undefined;
+
+  return {
+    defaultCanvas,
+    defaultCanvasBlocks: defaultBrd?.blocks,
+    defaultPinnedItem,
+  };
 }
 
 export function createChannelFromManagement({
@@ -210,6 +263,7 @@ export function createProjectChannelFromDomain({
     id: `message-${channelId}-created-${compactTimestamp(now)}`,
     kind: 'action_card',
   };
+  const defaultProjectBrdResources = buildDefaultProjectBrdResources({ actorId, channelId, now });
 
   return {
     adminMember,
@@ -223,6 +277,7 @@ export function createProjectChannelFromDomain({
       targetType: 'Channel',
     },
     channel,
+    ...defaultProjectBrdResources,
     message,
     preference: {
       channelId,

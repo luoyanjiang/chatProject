@@ -229,6 +229,42 @@ export const channelMembers: ChannelMember[] = [
     presence: 'online',
     aiMode: '主持',
   },
+  {
+    id: 'member-project-management-admin',
+    channelId: 'channel-project-management',
+    name: '项目管理委员会',
+    kind: 'human',
+    role: '项目管理委员会',
+    presence: 'online',
+    isAdmin: true,
+  },
+  {
+    id: 'member-project-owned-cars-owner',
+    channelId: 'channel-project-owned-cars',
+    name: '自营收车 Owner',
+    kind: 'human',
+    role: '项目 Owner',
+    presence: 'online',
+    isAdmin: true,
+  },
+  {
+    id: 'member-project-category-motion-owner',
+    channelId: 'channel-project-category-motion',
+    name: '品类动效 Owner',
+    kind: 'human',
+    role: '项目 Owner',
+    presence: 'online',
+    isAdmin: true,
+  },
+  {
+    id: 'member-project-dcn-owner',
+    channelId: 'channel-project-dcn',
+    name: 'DCN Owner',
+    kind: 'human',
+    role: '项目 Owner',
+    presence: 'online',
+    isAdmin: true,
+  },
 ];
 
 export const externalInformationSources: ExternalInformationSource[] = [

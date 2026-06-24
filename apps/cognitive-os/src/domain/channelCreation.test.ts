@@ -111,6 +111,24 @@ describe('channel creation', () => {
     });
     expect(channelId).toMatch(/^channel-project-\d+$/);
     expect(result.channel.sectionIds).toContain('channel-owned');
+    expect(result.defaultCanvas).toMatchObject({
+      channelId,
+      directoryPath: ['频道文档', '项目立项'],
+      title: '项目业务需求文档',
+    });
+    expect(result.defaultCanvas?.sourceRefs).toContain('template:channel_canvas:project_brd');
+    expect(result.defaultCanvasBlocks?.map((block) => block.title)).toEqual(
+      expect.arrayContaining(['市场机会', '核心假设证据', '里程碑计划', '完成标准']),
+    );
+    expect(result.defaultCanvasBlocks?.every((block) =>
+      block.sourceRefs.some((sourceRef) => sourceRef.startsWith('template_block:channel_canvas:project_brd:')),
+    )).toBe(true);
+    expect(result.defaultPinnedItem).toMatchObject({
+      channelId,
+      kind: 'canvas',
+      label: '项目业务需求文档',
+      sourceRef: `canvas:${result.defaultCanvas?.id}`,
+    });
     expect(result.message.content).toContain('创建了项目频道“自营收车”');
     expect(result.auditEvent).toMatchObject({
       action: 'channel.created',

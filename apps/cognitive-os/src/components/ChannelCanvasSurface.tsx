@@ -11,6 +11,7 @@ import {
   Pin,
   PinOff,
   Save,
+  Send,
   Share2,
   ShieldCheck,
   Star,
@@ -30,7 +31,13 @@ import {
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
-import { channelCanvasTemplates, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import {
+  channelCanvasTemplates,
+  isFixedProjectBrdTemplateBlock,
+  isProjectBrdCanvas,
+  projectBrdSubmittedSourceRef,
+  type ChannelCanvasTemplateId,
+} from '../domain/channelCanvasTemplates';
 import type {
   ChannelCanvasBlock,
   ChannelList,
@@ -277,6 +284,37 @@ export function ChannelCanvasSurface({
     () => buildChannelCanvasSourceSummary({ blocks: activeCanvasBlocks }),
     [activeCanvasBlocks],
   );
+  const isActiveCanvasProjectBrd = isProjectBrdCanvas(activeCanvas);
+  const isActiveCanvasProjectBrdSubmitted = Boolean(activeCanvas?.sourceRefs.includes(projectBrdSubmittedSourceRef));
+  const isProjectBrdBlockDeletionLocked = useCallback(
+    (block: ChannelCanvasBlock) => isActiveCanvasProjectBrd && isFixedProjectBrdTemplateBlock(block),
+    [isActiveCanvasProjectBrd],
+  );
+  const handleSubmitProjectInitiation = () => {
+    if (!activeCanvas || !isActiveCanvasProjectBrd) {
+      return;
+    }
+
+    if (!isActiveCanvasProjectBrdSubmitted) {
+      onUpdateCanvas(activeCanvas.id, {
+        sourceRefs: [...activeCanvas.sourceRefs, projectBrdSubmittedSourceRef],
+        updatedBy: workspaceActorId,
+      });
+    }
+    setSlackCanvasStatus('已提交立项申请，等待项目管理频道评审池处理');
+  };
+  const handleDeleteCanvasBlockRequest = useCallback(
+    (blockId: string) => {
+      const targetBlock = activeCanvasBlocks.find((block) => block.id === blockId);
+      if (targetBlock && isProjectBrdBlockDeletionLocked(targetBlock)) {
+        setSlackCanvasStatus('项目立项模板固定块不能删除，可编辑内容或新增补充块。');
+        return;
+      }
+
+      onDeleteBlock(blockId);
+    },
+    [activeCanvasBlocks, isProjectBrdBlockDeletionLocked, onDeleteBlock],
+  );
   const isCanvasSidePanelOpen = canvasSidePanelMode !== null;
   const {
     activeCanvasComments,
@@ -460,9 +498,10 @@ export function ChannelCanvasSurface({
     onAddComment: handleAddBlockOperationComment,
     onCopyBlockLink: handleCopyBlockLink,
     onCreateBlock,
-    onDeleteBlock,
+    onDeleteBlock: handleDeleteCanvasBlockRequest,
     onStatusChange: setSlackCanvasStatus,
     onUpdateBlock,
+    isBlockDeletionLocked: isProjectBrdBlockDeletionLocked,
     selectSingleBlock,
     selectedBlockId,
     selectedBlockIds,
@@ -509,7 +548,7 @@ export function ChannelCanvasSurface({
     onCreateBlock,
     onCreateCanvas,
     onCopyCanvas,
-    onDeleteBlock,
+    onDeleteBlock: handleDeleteCanvasBlockRequest,
     onDeleteCanvas,
     onSelectCanvas: (canvasId) => {
       setActiveCanvasId(canvasId);
@@ -915,6 +954,17 @@ export function ChannelCanvasSurface({
                           setIsSlackMoreOpen(false);
                         }}
                       />
+                      {isActiveCanvasProjectBrd ? (
+                        <button
+                          className={isActiveCanvasProjectBrdSubmitted ? 'active' : undefined}
+                          onClick={handleSubmitProjectInitiation}
+                          title={isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
+                          type="button"
+                        >
+                          <Send size={15} aria-hidden="true" />
+                          {isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
+                        </button>
+                      ) : null}
                       <span className="slack-canvas-action-shell">
                         <button
                           aria-label="分享文档"
@@ -1125,7 +1175,7 @@ export function ChannelCanvasSurface({
                 onCloseInlineSlash={closeInlineSlashCommand}
                 onCreateList={() => onCreateList({ preserveActiveTab: true })}
                 onCreateListItem={onCreateListItem}
-                onDeleteBlock={onDeleteBlock}
+                onDeleteBlock={handleDeleteCanvasBlockRequest}
                 onExitToInsertLine={openInlineSlashCommandAfterBlock}
                 onFocusInlineSlash={handleInlineSlashCommandFocus}
                 onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
@@ -1369,7 +1419,7 @@ export function ChannelCanvasSurface({
               onCloseInlineSlash={closeInlineSlashCommand}
               onCreateList={() => onCreateList({ preserveActiveTab: true })}
               onCreateListItem={onCreateListItem}
-              onDeleteBlock={onDeleteBlock}
+              onDeleteBlock={handleDeleteCanvasBlockRequest}
               onExitToInsertLine={openInlineSlashCommandAfterBlock}
               onFocusInlineSlash={handleInlineSlashCommandFocus}
               onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}

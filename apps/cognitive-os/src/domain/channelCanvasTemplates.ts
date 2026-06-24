@@ -7,6 +7,10 @@ import type {
 
 export type ChannelCanvasTemplateId = 'opportunity_brief' | 'decision_record' | 'project_brd' | 'retro_note';
 
+export const projectBrdTemplateSourceRef = 'template:channel_canvas:project_brd';
+export const projectBrdTemplateBlockSourceRefPrefix = 'template_block:channel_canvas:project_brd:';
+export const projectBrdSubmittedSourceRef = 'project_initiation:submitted';
+
 export interface ChannelCanvasTemplate {
   blocks: Array<{
     body: string;
@@ -122,6 +126,14 @@ export const channelCanvasTemplates: readonly ChannelCanvasTemplate[] = [
 
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
+export function isProjectBrdCanvas(canvas?: Pick<ChannelCanvas, 'sourceRefs'>): boolean {
+  return Boolean(canvas?.sourceRefs.includes(projectBrdTemplateSourceRef));
+}
+
+export function isFixedProjectBrdTemplateBlock(block: Pick<ChannelCanvasBlock, 'sourceRefs'>): boolean {
+  return block.sourceRefs.some((sourceRef) => sourceRef.startsWith(projectBrdTemplateBlockSourceRefPrefix));
+}
+
 export function findChannelCanvasTemplate(templateId: ChannelCanvasTemplateId) {
   return channelCanvasTemplates.find((template) => template.id === templateId);
 }
@@ -145,7 +157,7 @@ export function createChannelCanvasFromTemplate({
   const sourceRefs = uniqueStrings([
     ...canvas.sourceRefs,
     `channel:${channelId}`,
-    `template:channel_canvas:${template.id}`,
+    template.id === 'project_brd' ? projectBrdTemplateSourceRef : `template:channel_canvas:${template.id}`,
   ]);
   const templatedCanvas: ChannelCanvas = {
     ...canvas,
@@ -170,7 +182,9 @@ export function createChannelCanvasFromTemplate({
       sourceRefs: uniqueStrings([
         ...sourceRefs,
         `canvas:${canvas.id}`,
-        `template_block:channel_canvas:${template.id}:${index + 1}`,
+        template.id === 'project_brd'
+          ? `${projectBrdTemplateBlockSourceRefPrefix}${index + 1}`
+          : `template_block:channel_canvas:${template.id}:${index + 1}`,
       ]),
       title: templateBlock.title,
       updatedAt: now,
