@@ -25100,6 +25100,12 @@ button:focus-visible {
   font-size: 0.74rem;
 }
 
+.project-initiation-submission-list article .project-initiation-submission-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .project-initiation-workflow {
   display: grid;
   gap: 10px;

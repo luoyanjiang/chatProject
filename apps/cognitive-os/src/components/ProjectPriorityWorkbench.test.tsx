@@ -4,10 +4,31 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 
 afterEach(() => {
   cleanup();
+});
+
+const createSubmittedInitiationSnapshot = (): ProjectInitiationSnapshot => ({
+  auditId: 'audit-initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z',
+  brdDocumentId: 'brd-channel-project-owned-cars',
+  brdVersion: 1,
+  committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
+  evidenceRefs: ['canvas:project-brd-channel-project-owned-cars'],
+  id: 'initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z',
+  involvedDomainIds: ['channel-owned'],
+  milestones: ['M1 方案评审', 'M2 灰度上线'],
+  ownerId: 'member-owner',
+  partnerIds: ['member-product'],
+  projectChannelId: 'channel-project-owned-cars',
+  projectTitle: '自营收车',
+  projectType: 'scale_growth',
+  resourceEstimate: '产品 1、研发 3、测试 1',
+  status: 'submitted',
+  submittedAt: '2026-06-24T09:00:00.000Z',
+  submittedBy: 'member-owner',
 });
 
 describe('ProjectPriorityWorkbench', () => {
@@ -123,6 +144,30 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('button', { name: '打开项目频道：品类动效' }));
 
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-category-motion');
+  });
+
+  it('lets the committee review submitted project-channel initiation snapshots', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiations={[createSubmittedInitiationSnapshot()]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项池' }));
+
+    const snapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(snapshots).getByText('已提交立项申请')).toBeTruthy();
+
+    await user.click(within(snapshots).getByRole('button', { name: '通过立项评审：自营收车' }));
+
+    expect(within(snapshots).getByText('已进入优先级排序池')).toBeTruthy();
+    expect(within(snapshots).queryByRole('button', { name: '驳回修改：自营收车' })).toBeNull();
   });
 
   it('focuses AI guidance on the active project management scenario', async () => {

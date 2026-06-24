@@ -62,6 +62,7 @@ const projectManagementScenarios: Array<{
 ];
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
+type ProjectInitiationSnapshotReviewStatus = 'submitted' | 'approved' | 'revision_requested';
 
 const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
@@ -85,6 +86,12 @@ const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectMan
   learning: ['learning'],
   overview: ['portfolio'],
   priority: ['portfolio'],
+};
+
+const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotReviewStatus, string> = {
+  approved: '已进入优先级排序池',
+  revision_requested: '已驳回修改',
+  submitted: '已提交立项申请',
 };
 
 const projectChannelIdByTitle: Record<string, string> = {
@@ -315,6 +322,9 @@ export function ProjectPriorityWorkbench({
     Record<string, BusinessPlanExtraBlock[]>
   >({});
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
+  const [submittedInitiationReviewStatusById, setSubmittedInitiationReviewStatusById] = useState<
+    Record<string, ProjectInitiationSnapshotReviewStatus>
+  >({});
   const [createCounter, setCreateCounter] = useState(1);
   const rankedItems = useMemo(() => rankProjectPriorityItems(items, selectedModelId), [items, selectedModelId]);
   const matrixPoints = useMemo(
@@ -515,6 +525,16 @@ export function ProjectPriorityWorkbench({
     onOpenProjectChannel?.(projectChannelId);
   };
 
+  const handleReviewSubmittedInitiation = (
+    snapshotId: string,
+    reviewStatus: ProjectInitiationSnapshotReviewStatus,
+  ) => {
+    setSubmittedInitiationReviewStatusById((current) => ({
+      ...current,
+      [snapshotId]: reviewStatus,
+    }));
+  };
+
   const renderSubmittedInitiationSnapshots = () => {
     if (!isProjectManagementChannel || submittedInitiations.length === 0) {
       return null;
@@ -528,23 +548,51 @@ export function ProjectPriorityWorkbench({
         </div>
         <div className="project-initiation-submission-list">
           {submittedInitiations.map((snapshot) => (
-            <article key={snapshot.id}>
-              <div>
-                <strong>{snapshot.projectTitle}</strong>
-                <span>已提交立项申请</span>
-              </div>
-              <small>
-                Owner {snapshot.ownerId} · {snapshot.submittedAt.slice(0, 10)}
-              </small>
-              <button
-                aria-label={`打开项目频道：${snapshot.projectTitle}`}
-                className="secondary-action compact"
-                onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
-                type="button"
-              >
-                打开项目频道
-              </button>
-            </article>
+            (() => {
+              const reviewStatus = submittedInitiationReviewStatusById[snapshot.id] ?? 'submitted';
+
+              return (
+                <article key={snapshot.id}>
+                  <div>
+                    <strong>{snapshot.projectTitle}</strong>
+                    <span>{initiationSnapshotReviewStatusLabel[reviewStatus]}</span>
+                  </div>
+                  <small>
+                    Owner {snapshot.ownerId} · {snapshot.submittedAt.slice(0, 10)}
+                  </small>
+                  <div className="project-initiation-submission-actions">
+                    <button
+                      aria-label={`打开项目频道：${snapshot.projectTitle}`}
+                      className="secondary-action compact"
+                      onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
+                      type="button"
+                    >
+                      打开项目频道
+                    </button>
+                    {reviewStatus === 'submitted' ? (
+                      <>
+                        <button
+                          aria-label={`通过立项评审：${snapshot.projectTitle}`}
+                          className="primary-action compact"
+                          onClick={() => handleReviewSubmittedInitiation(snapshot.id, 'approved')}
+                          type="button"
+                        >
+                          通过
+                        </button>
+                        <button
+                          aria-label={`驳回修改：${snapshot.projectTitle}`}
+                          className="secondary-action compact"
+                          onClick={() => handleReviewSubmittedInitiation(snapshot.id, 'revision_requested')}
+                          type="button"
+                        >
+                          驳回
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })()
           ))}
         </div>
       </section>
