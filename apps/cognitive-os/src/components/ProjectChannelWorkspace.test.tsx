@@ -69,6 +69,26 @@ describe('ProjectChannelWorkspace', () => {
     );
   });
 
+  it('uses local AI assistance to draft the active BRD section as editable content', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectChannelWorkspace channelId="channel-project-owned-cars" channelName="自营收车" />);
+
+    const canvas = screen.getByRole('region', { name: '业务需求文档 Canvas' });
+    const readinessPanel = screen.getByRole('complementary', { name: 'AI BRD 预检' });
+
+    await user.click(within(canvas).getByRole('button', { name: '用户 / 客户问题' }));
+
+    const problemEditor = within(canvas).getByRole('textbox', { name: '用户 / 客户问题' }) as HTMLTextAreaElement;
+    expect(problemEditor.value).toBe('');
+
+    await user.click(within(canvas).getByRole('button', { name: 'AI 起草当前模块：用户 / 客户问题' }));
+
+    expect(problemEditor.value).toContain('自营收车');
+    expect(problemEditor.value).toContain('目标用户');
+    expect(within(readinessPanel).getByText('15%')).toBeTruthy();
+  });
+
   it('opens a submission dialog with required initiation metadata and emits a snapshot', async () => {
     const user = userEvent.setup();
     const handleSubmit = vi.fn();

@@ -40,6 +40,32 @@ type ProjectRequirementPreviewRow = Record<string, string> & {
   status: ProjectRequirementStatus;
 };
 
+const buildLocalAiSectionDraft = ({
+  projectTitle,
+  sectionKey,
+}: {
+  projectTitle: string;
+  sectionKey: ProjectBrdSectionKey;
+}) => {
+  const draftBySection: Record<ProjectBrdSectionKey, string> = {
+    assumptionEvidence: `核心假设：${projectTitle} 可以通过缩短关键等待时间和提升过程透明度改善转化。\n数据分析：当前漏斗存在可量化掉点，需要补充近 30 天基线、目标提升幅度和分渠道拆解。\n用户访谈：优先访谈一线使用者、客户或运营角色，确认痛点是否稳定出现。\n市场/竞对调研：补充同类方案的体验、成本和上线窗口，判断是否存在差异化机会。`,
+    businessGoals: `结果目标：${projectTitle} 在首个验证周期内形成可复盘的业务增量。\n成功指标：核心转化或效率指标提升 10%，关键用户满意度不低于基线，异常风险可被监控。\n护栏指标：履约成本、客诉率和人工处理量不得显著恶化。`,
+    completionCriteria: `完成标准：完成核心流程上线、数据看板接入和灰度复盘。\n验收条件：关键路径可用率达到 99%，目标指标较基线提升 10%，Owner 完成复盘结论和下一阶段建议。`,
+    marketOpportunity: `${projectTitle} 的机会来自业务窗口、渠道变化和用户需求集中暴露。建议补充市场容量、竞对动作、政策或渠道变化，并说明为什么当前是合适的立项时点。`,
+    milestonePlan: `M1 立项评审：确认目标、范围、证据和资源假设。\nM2 方案评审：完成核心流程、数据埋点和风险预案。\nM3 灰度验证：选取代表性场景上线，复盘指标和用户反馈。\nM4 推广决策：根据收益、风险和资源情况决定扩大或收敛。`,
+    processGoals: `过程目标 1：两周内补齐核心假设证据和数据基线。\n过程目标 2：方案评审前完成最小可行路径和风险预案。\n过程目标 3：灰度期每周复盘一次指标、反馈和阻塞。`,
+    requirementOutline: `需求组 1：核心用户路径梳理与关键动作闭环。\n需求组 2：数据埋点、看板和异常监控。\n需求组 3：运营配置、灰度策略和复盘入口。\n每个需求需要关联 BRD 模块、负责人和工作流状态。`,
+    resourceCost: `资源估算：产品 1 人、研发 2-3 人、测试 1 人，必要时补充数据分析和运营支持。\n成本假设：优先复用现有频道、列表、工作流和权限能力；新增系统集成需单独评估。\n主要不确定性：数据质量、跨团队依赖和灰度范围。`,
+    risksDependencies: `风险：目标收益被高估、用户证据不足、跨系统依赖拉长周期。\n依赖：数据看板、相关业务频道 Owner、研发排期和灰度资源。\n缓解：先做小范围验证，设置退出条件，并在项目管理委员会 review 前补齐关键证据。`,
+    scope: `纳入范围：${projectTitle} 的核心业务路径、关键证据补齐、最小验证闭环和复盘机制。\n非范围：完整执行排期、绩效结算、跨系统最终权限变更和长期运营规则。\n依赖约束：需要相关领域频道提供数据、讨论结论和业务 Owner 确认。`,
+    solutionStrategy: `策略：先收敛一个高价值场景，基于讨论结论和数据证据形成最小可行方案。\n拆解：明确用户路径、关键假设、验证指标、灰度策略和失败退出条件。\n取舍：优先证明价值和风险可控，再扩大范围。`,
+    strategicSupport: `${projectTitle} 支撑当前战略或业绩目标，需要明确连接到收入、效率、成本、风险或客户体验。\n建议写清楚：对应哪条战略目标、影响哪个经营指标、预期贡献区间，以及不做的机会成本。`,
+    userProblem: `${projectTitle} 的目标用户需要在关键流程中更快完成判断和协作。\n目标用户：一线业务负责人、运营同学和受影响客户。\n当前问题：信息分散、等待时间长、过程状态不透明，导致转化或效率损失。\n待验证：通过用户访谈和数据分析确认问题频次、影响范围和优先级。`,
+  };
+
+  return draftBySection[sectionKey];
+};
+
 export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitiation }: ProjectChannelWorkspaceProps) {
   const [activeSectionKey, setActiveSectionKey] = useState<ProjectBrdSectionKey>('marketOpportunity');
   const [isSubmissionDialogOpen, setIsSubmissionDialogOpen] = useState(false);
@@ -127,6 +153,16 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
       }));
     };
 
+  const handleDraftActiveSection = () => {
+    setSectionContentByKey((current) => ({
+      ...current,
+      [activeSection.key]: buildLocalAiSectionDraft({
+        projectTitle: channelName,
+        sectionKey: activeSection.key,
+      }),
+    }));
+  };
+
   return (
     <section aria-label={`${channelName} 项目频道`} className="project-channel-workspace">
       <header className="project-channel-header">
@@ -176,6 +212,17 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
             <article className="project-channel-brd-editor">
               <span>{activeSection.prompt}</span>
               <h3>{activeSection.title}</h3>
+              <div className="project-channel-brd-editor-toolbar">
+                <button
+                  aria-label={`AI 起草当前模块：${activeSection.title}`}
+                  className="secondary-action compact"
+                  onClick={handleDraftActiveSection}
+                  type="button"
+                >
+                  AI 起草
+                </button>
+                <span>基于频道讨论、模板提示和立项预检生成，可继续编辑。</span>
+              </div>
               <textarea
                 aria-label={activeSection.title}
                 onChange={handleSectionContentChange(activeSection.key)}

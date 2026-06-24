@@ -26656,6 +26656,17 @@ button:focus-visible {
   font-size: 0.78rem;
 }
 
+.project-channel-brd-editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-channel-brd-editor-toolbar span {
+  color: #647086;
+  font-size: 0.74rem;
+}
+
 .project-channel-brd-editor textarea {
   min-height: 260px;
   border: 1px solid #cbd5e1;
