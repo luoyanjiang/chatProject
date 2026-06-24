@@ -1,0 +1,429 @@
+export type ProjectChannelStage =
+  | 'discussion'
+  | 'brd_drafting'
+  | 'submitted_for_initiation'
+  | 'under_committee_review'
+  | 'revision_requested'
+  | 'initiation_approved'
+  | 'priority_review'
+  | 'prioritized'
+  | 'executing'
+  | 'paused'
+  | 'closed'
+  | 'retrospective';
+
+export type ProjectType =
+  | 'scale_growth'
+  | 'user_experience'
+  | 'compliance'
+  | 'infrastructure'
+  | 'ai_automation'
+  | 'operations'
+  | 'data'
+  | 'partner_customer';
+
+export type TenantProjectExecutionMode = 'signalhub_basic' | 'external_managed' | 'hybrid';
+export type ProjectPriorityGrade = 'S' | 'A' | 'B' | 'C';
+export type ProjectRiskLevel = 'normal' | 'warning' | 'critical';
+export type ProjectResourcePressure = 'low' | 'medium' | 'high';
+export type ProjectRequirementStatus = 'open' | 'in_progress' | 'done' | 'archived';
+
+export type ProjectBrdSectionKey =
+  | 'marketOpportunity'
+  | 'userProblem'
+  | 'strategicSupport'
+  | 'assumptionEvidence'
+  | 'businessGoals'
+  | 'processGoals'
+  | 'scope'
+  | 'solutionStrategy'
+  | 'requirementOutline'
+  | 'milestonePlan'
+  | 'risksDependencies'
+  | 'completionCriteria'
+  | 'resourceCost';
+
+export interface ProjectBrdSectionDefinition {
+  key: ProjectBrdSectionKey;
+  prompt: string;
+  title: string;
+}
+
+export interface ProjectBrdSectionState extends ProjectBrdSectionDefinition {
+  content: string;
+  deletable: boolean;
+  evidenceRefs: string[];
+  quality: 'missing' | 'needs_evidence' | 'ambiguous' | 'risky' | 'strong';
+  required: boolean;
+}
+
+export interface ProjectBusinessRequirementDocument {
+  canvasId: string;
+  createdAt: string;
+  id: string;
+  projectChannelId: string;
+  projectTitle: string;
+  sections: ProjectBrdSectionState[];
+  sourceRefs: string[];
+  status: 'draft' | 'submitted' | 'revision_requested' | 'approved';
+  updatedAt: string;
+  version: number;
+}
+
+export interface ProjectBrdReadinessFinding {
+  guidance: string;
+  sectionKey: ProjectBrdSectionKey;
+  severity: 'warning' | 'error';
+  title: string;
+}
+
+export interface ProjectBrdReadinessReview {
+  findings: ProjectBrdReadinessFinding[];
+  readyToSubmit: boolean;
+  score: number;
+  status: 'ready' | 'needs_revision' | 'blocked';
+}
+
+export interface BuildProjectBrdDocumentInput {
+  channelId: string;
+  createdAt: string;
+  projectTitle: string;
+  sectionContent?: Partial<Record<ProjectBrdSectionKey, string>>;
+  sourceRefs?: string[];
+}
+
+export interface ProjectInitiationSnapshot {
+  auditId: string;
+  brdDocumentId: string;
+  brdVersion: number;
+  committeeReviewerIds: string[];
+  evidenceRefs: string[];
+  id: string;
+  involvedDomainIds: string[];
+  milestones: string[];
+  ownerId: string;
+  partnerIds: string[];
+  projectChannelId: string;
+  projectTitle: string;
+  projectType: ProjectType;
+  resourceEstimate: string;
+  status: 'submitted' | 'approved_for_priority' | 'revision_requested' | 'rejected';
+  submittedAt: string;
+  submittedBy: string;
+}
+
+export interface CreateProjectInitiationSnapshotInput {
+  brd: ProjectBusinessRequirementDocument;
+  committeeReviewerIds: string[];
+  involvedDomainIds: string[];
+  milestones: string[];
+  now: string;
+  ownerId: string;
+  partnerIds: string[];
+  projectType: ProjectType;
+  resourceEstimate: string;
+  submittedBy: string;
+}
+
+export interface ProjectRequirementField {
+  id: string;
+  label: string;
+  required: boolean;
+  type: 'date' | 'select' | 'status' | 'text' | 'url' | 'user';
+}
+
+export interface ProjectRequirementLike {
+  key: string;
+  status: ProjectRequirementStatus;
+}
+
+export interface ProjectCompletionSummary {
+  completed: number;
+  percent: number;
+  total: number;
+}
+
+export interface ProjectOverviewInput {
+  executionMode: TenantProjectExecutionMode;
+  grade: ProjectPriorityGrade;
+  progressPercent: number;
+  projectChannelId: string;
+  resourcePressure: ProjectResourcePressure;
+  riskLevel: ProjectRiskLevel;
+  stage: ProjectChannelStage;
+  title: string;
+}
+
+export interface ProjectOverview {
+  projectCount: number;
+  resourcePressure: Record<ProjectResourcePressure, number>;
+  riskCount: number;
+  sLevelProjects: ProjectOverviewInput[];
+  statusDistribution: Record<ProjectChannelStage, number>;
+}
+
+export const fixedProjectBrdSections: ProjectBrdSectionDefinition[] = [
+  {
+    key: 'marketOpportunity',
+    title: '市场机会',
+    prompt: '识别外部机会窗口、业务变化、渠道变化、竞对动作或政策变化。',
+  },
+  {
+    key: 'userProblem',
+    title: '用户 / 客户问题',
+    prompt: '描述目标用户、痛点、当前绕行方式和未满足需求。',
+  },
+  {
+    key: 'strategicSupport',
+    title: '战略或业绩支撑',
+    prompt: '说明项目支撑的战略目标、经营指标、收入、成本、风险或客户体验影响。',
+  },
+  {
+    key: 'assumptionEvidence',
+    title: '核心假设证据',
+    prompt: '汇总数据分析、用户调研、市场调研、竞对调研、政策变化和运营反馈。',
+  },
+  {
+    key: 'businessGoals',
+    title: '业务目标与成功指标',
+    prompt: '定义结果目标、基线、目标值、衡量方式和护栏指标。',
+  },
+  {
+    key: 'processGoals',
+    title: '过程目标',
+    prompt: '定义里程碑级过程指标和领先指标。',
+  },
+  {
+    key: 'scope',
+    title: '范围与非范围',
+    prompt: '说明纳入范围、排除范围、依赖和约束。',
+  },
+  {
+    key: 'solutionStrategy',
+    title: '方案策略',
+    prompt: '拆解主要策略、工作流、备选方案和取舍。',
+  },
+  {
+    key: 'requirementOutline',
+    title: '需求轮廓',
+    prompt: '列出初始需求组及其与目标的关系。',
+  },
+  {
+    key: 'milestonePlan',
+    title: '里程碑计划',
+    prompt: '列出里程碑、目标日期、决策门和资源假设。',
+  },
+  {
+    key: 'risksDependencies',
+    title: '风险与依赖',
+    prompt: '识别业务、技术、合规和资源依赖风险及缓解责任人。',
+  },
+  {
+    key: 'completionCriteria',
+    title: '完成标准',
+    prompt: '定义完成、验收、上线、度量和复盘的标准。',
+  },
+  {
+    key: 'resourceCost',
+    title: '资源与成本估算',
+    prompt: '估算产品、设计、研发、测试、数据、运营、法务、预算和外部依赖。',
+  },
+];
+
+export const defaultProjectRequirementFields: ProjectRequirementField[] = [
+  { id: 'key', label: 'Key', required: true, type: 'text' },
+  { id: 'title', label: '标题', required: true, type: 'text' },
+  { id: 'description', label: '描述', required: true, type: 'text' },
+  { id: 'brdLink', label: '需求文档链接', required: false, type: 'url' },
+  { id: 'productManager', label: '产品经理', required: false, type: 'user' },
+  { id: 'developmentLead', label: '开发负责人', required: false, type: 'user' },
+  { id: 'testLead', label: '测试负责人', required: false, type: 'user' },
+  { id: 'startDate', label: '开始日期', required: false, type: 'date' },
+  { id: 'completionDate', label: '完成日期', required: false, type: 'date' },
+  { id: 'status', label: '状态', required: true, type: 'status' },
+  { id: 'priority', label: '优先级', required: false, type: 'select' },
+  { id: 'tags', label: '标签', required: false, type: 'text' },
+];
+
+const allProjectStages: ProjectChannelStage[] = [
+  'discussion',
+  'brd_drafting',
+  'submitted_for_initiation',
+  'under_committee_review',
+  'revision_requested',
+  'initiation_approved',
+  'priority_review',
+  'prioritized',
+  'executing',
+  'paused',
+  'closed',
+  'retrospective',
+];
+
+const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const getSectionContent = (
+  section: ProjectBrdSectionDefinition,
+  sectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {},
+) => sectionContent[section.key]?.trim() ?? '';
+
+const hasMeasurableSignal = (value: string) => /(\d|%|percent|目标|基线|提升|降低|完成|上线|验收)/i.test(value);
+
+export function buildDefaultProjectBrdDocument({
+  channelId,
+  createdAt,
+  projectTitle,
+  sectionContent = {},
+  sourceRefs = [],
+}: BuildProjectBrdDocumentInput): ProjectBusinessRequirementDocument {
+  const canvasId = `project-brd-${channelId}`;
+
+  return {
+    canvasId,
+    createdAt,
+    id: `brd-${channelId}`,
+    projectChannelId: channelId,
+    projectTitle,
+    sections: fixedProjectBrdSections.map((section) => {
+      const content = getSectionContent(section, sectionContent);
+
+      return {
+        ...section,
+        content,
+        deletable: false,
+        evidenceRefs: [],
+        quality: content ? 'needs_evidence' : 'missing',
+        required: true,
+      };
+    }),
+    sourceRefs: [`canvas:${canvasId}`, ...sourceRefs],
+    status: 'draft',
+    updatedAt: createdAt,
+    version: 1,
+  };
+}
+
+export function reviewProjectBrdReadiness(brd: ProjectBusinessRequirementDocument): ProjectBrdReadinessReview {
+  const findings: ProjectBrdReadinessFinding[] = [];
+
+  for (const section of brd.sections) {
+    if (!section.content.trim()) {
+      findings.push({
+        guidance: `${section.title} 是立项模板固定块，需要在申请立项前补齐。`,
+        sectionKey: section.key,
+        severity: 'error',
+        title: `${section.title}缺失`,
+      });
+      continue;
+    }
+
+    if (section.key === 'assumptionEvidence' && section.evidenceRefs.length === 0) {
+      findings.push({
+        guidance: '核心假设需要至少引用数据分析、用户调研、市场/竞对调研、政策变化或运营反馈。',
+        sectionKey: section.key,
+        severity: 'error',
+        title: '核心假设缺少证据引用',
+      });
+    }
+
+    if (section.key === 'completionCriteria' && !hasMeasurableSignal(section.content)) {
+      findings.push({
+        guidance: '完成标准需要包含可验收或可度量的指标、上线条件或复盘标准。',
+        sectionKey: section.key,
+        severity: 'error',
+        title: '完成标准不可度量',
+      });
+    }
+  }
+
+  const completedSections = brd.sections.filter((section) => section.content.trim()).length;
+  const score = Math.round((completedSections / brd.sections.length) * 100);
+  const errorCount = findings.filter((finding) => finding.severity === 'error').length;
+
+  return {
+    findings,
+    readyToSubmit: findings.length === 0,
+    score,
+    status: errorCount > 0 ? 'blocked' : findings.length > 0 ? 'needs_revision' : 'ready',
+  };
+}
+
+export function createProjectInitiationSnapshot({
+  brd,
+  committeeReviewerIds,
+  involvedDomainIds,
+  milestones,
+  now,
+  ownerId,
+  partnerIds,
+  projectType,
+  resourceEstimate,
+  submittedBy,
+}: CreateProjectInitiationSnapshotInput): ProjectInitiationSnapshot {
+  const compactNow = compactTimestamp(now);
+
+  return {
+    auditId: `audit-initiation-${brd.projectChannelId}-${compactNow}`,
+    brdDocumentId: brd.id,
+    brdVersion: brd.version,
+    committeeReviewerIds: [...committeeReviewerIds],
+    evidenceRefs: [...brd.sourceRefs],
+    id: `initiation-${brd.projectChannelId}-${compactNow}`,
+    involvedDomainIds: [...involvedDomainIds],
+    milestones: [...milestones],
+    ownerId,
+    partnerIds: [...partnerIds],
+    projectChannelId: brd.projectChannelId,
+    projectTitle: brd.projectTitle,
+    projectType,
+    resourceEstimate,
+    status: 'submitted',
+    submittedAt: now,
+    submittedBy,
+  };
+}
+
+export function calculateRequirementCompletion(requirements: ProjectRequirementLike[]): ProjectCompletionSummary {
+  const total = requirements.filter((requirement) => requirement.status !== 'archived').length;
+  const completed = requirements.filter((requirement) => requirement.status === 'done').length;
+
+  return {
+    completed,
+    percent: total === 0 ? 0 : Math.round((completed / total) * 100),
+    total,
+  };
+}
+
+export function buildProjectOverview(projects: ProjectOverviewInput[]): ProjectOverview {
+  const statusDistribution = Object.fromEntries(allProjectStages.map((stage) => [stage, 0])) as Record<ProjectChannelStage, number>;
+  const resourcePressure: Record<ProjectResourcePressure, number> = {
+    high: 0,
+    low: 0,
+    medium: 0,
+  };
+
+  for (const project of projects) {
+    statusDistribution[project.stage] += 1;
+    resourcePressure[project.resourcePressure] += 1;
+  }
+
+  return {
+    projectCount: projects.length,
+    resourcePressure,
+    riskCount: projects.filter((project) => project.riskLevel !== 'normal').length,
+    sLevelProjects: projects.filter((project) => project.grade === 'S'),
+    statusDistribution,
+  };
+}
+
+export function resolveTenantExecutionModeLabel(mode: TenantProjectExecutionMode): string {
+  if (mode === 'external_managed') {
+    return '外部项目系统';
+  }
+
+  if (mode === 'hybrid') {
+    return '混合模式';
+  }
+
+  return 'SignalHub 基础项目管理';
+}
