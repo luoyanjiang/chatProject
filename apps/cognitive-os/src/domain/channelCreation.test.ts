@@ -113,7 +113,7 @@ describe('channel creation', () => {
     expect(result.channel.sectionIds).toContain('channel-owned');
     expect(result.message.content).toContain('创建了项目频道“自营收车”');
     expect(result.auditEvent).toMatchObject({
-      action: 'project_channel.created',
+      action: 'channel.created',
       targetId: channelId,
       targetType: 'Channel',
     });

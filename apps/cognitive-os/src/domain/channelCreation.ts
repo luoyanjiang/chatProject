@@ -214,7 +214,7 @@ export function createProjectChannelFromDomain({
   return {
     adminMember,
     auditEvent: {
-      action: 'project_channel.created',
+      action: 'channel.created',
       actor: actorName,
       createdAt: now,
       id: `audit-${channelId}-created-${compactTimestamp(now)}`,

@@ -70,6 +70,7 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
+import { ProjectChannelWorkspace } from './ProjectChannelWorkspace';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
@@ -1432,6 +1433,7 @@ export function ChannelsView({
   }, [onComposerDraftSettled, pendingComposerDraft, workspace.channel.id]);
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
+  const isProjectWorkChannel = workspace.channel.type === '项目型' && workspace.channel.id !== 'channel-project-management';
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
   const activeSlackFolderRecord =
     effectiveSelectedSlackFolderId === 'all'
@@ -2719,6 +2721,8 @@ export function ChannelsView({
             channelName={channelDisplayName}
             selectedModelId={projectPriorityModelId}
           />
+        ) : activeTab === 'canvas' && isProjectWorkChannel ? (
+          <ProjectChannelWorkspace channelId={workspace.channel.id} channelName={channelDisplayName} />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}
