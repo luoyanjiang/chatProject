@@ -13,6 +13,7 @@ import {
   type ProjectInitiationBriefSectionKey,
   type ProjectManagementAiInsight,
   type ProjectManagementScenarioKey,
+  type ProjectPriorityFieldDefinition,
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
@@ -132,6 +133,34 @@ const formatEvaluationBreakdown = (item: ProjectPriorityItem, modelId: ProjectPr
   calculateProjectPriorityScore(item, modelId)
     .breakdown.map((part) => `${part.label} ${formatEvaluationValue(part.value)}`)
     .join(' · ');
+
+const clampNumericFieldValue = (value: number, field: ProjectPriorityFieldDefinition) => {
+  const minValue = typeof field.min === 'number' ? field.min : Number.NEGATIVE_INFINITY;
+  const maxValue = typeof field.max === 'number' ? field.max : Number.POSITIVE_INFINITY;
+
+  return Math.min(maxValue, Math.max(minValue, value));
+};
+
+const roundCommitteeValue = (value: number) => Math.round(value * 100) / 100;
+
+const getCommitteeCalibrationValue = (field: ProjectPriorityFieldDefinition, currentValue: number | undefined) => {
+  const safeCurrentValue = typeof currentValue === 'number' && Number.isFinite(currentValue) ? currentValue : field.min ?? 0;
+  const deltaByField: Partial<Record<ProjectPriorityFieldKey, number>> = {
+    businessValue: 8,
+    confidence: 0.08,
+    effort: -0.4,
+    expectedBenefit: 8,
+    impact: 0.7,
+    implementationCost: -3,
+    jobSize: -0.5,
+    reach: 120,
+    riskReduction: 5,
+    strategicAlignment: 0.6,
+    timeCriticality: 5,
+  };
+
+  return roundCommitteeValue(clampNumericFieldValue(safeCurrentValue + (deltaByField[field.key] ?? 0), field));
+};
 
 const getMatrixPointEdgeClass = (xPercent: number) => {
   if (xPercent >= 78) {
@@ -434,6 +463,14 @@ export function ProjectPriorityWorkbench({
     patchSelectedProject({
       inputs: {
         [field]: rawValue === '' ? undefined : Number(rawValue),
+      },
+    });
+  };
+
+  const handleApplyCommitteeCalibration = (field: ProjectPriorityFieldDefinition) => {
+    patchSelectedProject({
+      inputs: {
+        [field.key]: getCommitteeCalibrationValue(field, selectedItem?.inputs[field.key]),
       },
     });
   };
@@ -1335,6 +1372,35 @@ export function ProjectPriorityWorkbench({
               </label>
             ))}
           </div>
+          <section aria-label="委员会参数校准" className="project-priority-calibration-panel">
+            <div>
+              <h4>委员会参数校准</h4>
+              <span>AI 建议值 + 委员会均值，可逐项应用。</span>
+            </div>
+            <div className="project-priority-calibration-grid">
+              {selectedModel.fields.map((field) => {
+                const committeeValue = getCommitteeCalibrationValue(field, selectedItem.inputs[field.key]);
+
+                return (
+                  <article key={field.key}>
+                    <div>
+                      <strong>{field.label}</strong>
+                      <span>均值 {formatEvaluationValue(committeeValue)}</span>
+                    </div>
+                    <small>AI 建议先以委员会均值校准，再进入排序讨论。</small>
+                    <button
+                      aria-label={`应用委员会均值：${field.label}`}
+                      className="secondary-action compact"
+                      onClick={() => handleApplyCommitteeCalibration(field)}
+                      type="button"
+                    >
+                      应用均值
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
         </section>
       );
     }

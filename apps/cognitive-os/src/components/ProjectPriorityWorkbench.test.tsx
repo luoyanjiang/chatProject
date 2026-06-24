@@ -92,6 +92,27 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).queryByText('RICE')).toBeNull();
   });
 
+  it('applies committee calibration averages to priority model fields', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-sales" channelName="销售增长项目" selectedModelId="rice" />);
+
+    await user.click(screen.getByRole('button', { name: '选择项目：品类动效' }));
+
+    const inspector = screen.getByRole('complementary', { name: '项目优先级详情' });
+    const scoreBefore = within(inspector).getByLabelText('当前优先级分数').textContent;
+    await user.click(within(inspector).getByRole('tab', { name: '评分' }));
+    const impactInput = within(inspector).getByRole('spinbutton', { name: 'Impact' }) as HTMLInputElement;
+
+    expect(impactInput.value).toBe('2');
+    expect(within(inspector).getByRole('region', { name: '委员会参数校准' })).toBeTruthy();
+
+    await user.click(within(inspector).getByRole('button', { name: '应用委员会均值：Impact' }));
+
+    expect(impactInput.value).toBe('2.7');
+    expect(within(inspector).getByLabelText('当前优先级分数').textContent).not.toBe(scoreBefore);
+  });
+
   it('keeps project management scenario-first instead of flattening every surface', async () => {
     const user = userEvent.setup();
 
