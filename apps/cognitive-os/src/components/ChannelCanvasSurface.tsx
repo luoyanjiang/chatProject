@@ -30,7 +30,7 @@ import {
 import { isChannelCanvasFavoritedBy } from '../domain/channelCanvasFavorites';
 import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
-import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import { channelCanvasTemplates, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import type {
   ChannelCanvasBlock,
   ChannelList,
@@ -218,6 +218,13 @@ export function ChannelCanvasSurface({
   const activeCanvasPathSegments = activeCanvas
     ? [...getChannelCanvasDirectoryPath(activeCanvas), activeCanvasTitle]
     : [];
+  const visibleCanvasTemplates = useMemo(
+    () =>
+      workspace.channel.type === '项目型'
+        ? channelCanvasTemplates
+        : channelCanvasTemplates.filter((template) => template.id !== 'project_brd'),
+    [workspace.channel.type],
+  );
   const activeCanvasPinSourceRef = activeCanvas ? `canvas:${activeCanvas.id}` : '';
   const isActiveCanvasPinned = Boolean(
     activeCanvas &&
@@ -884,6 +891,7 @@ export function ChannelCanvasSurface({
                     setIsSlackMoreOpen(false);
                     setIsCanvasOutlineOpen(false);
                   }}
+                  templates={visibleCanvasTemplates}
                 />
               </div>
 

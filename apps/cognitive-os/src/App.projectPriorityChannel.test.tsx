@@ -182,6 +182,10 @@ describe('App project priority channel integration', () => {
     const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
 
     expect(within(canvasSurface).getByRole('tab', { name: '项目业务需求文档' })).toBeTruthy();
+    await user.click(within(canvasSurface).getByRole('button', { name: '模板' }));
+    const templateCenter = await within(canvasSurface).findByRole('dialog', { name: '文档模板中心' });
+    expect(within(templateCenter).getByRole('button', { name: '使用模板：项目业务需求文档' })).toBeTruthy();
+    await user.click(within(templateCenter).getByRole('button', { name: '关闭模板中心' }));
     await user.click(within(canvasSurface).getByRole('button', { name: '更多' }));
     expect(within(canvasSurface).getByRole('menuitem', { name: '取消默认打开' })).toBeTruthy();
     expect(within(canvasSurface).getByRole('menuitem', { name: '取消固定' })).toBeTruthy();

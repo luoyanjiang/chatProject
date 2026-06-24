@@ -1756,6 +1756,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '模板' }));
     const templateCenter = await within(canvasRegion).findByRole('dialog', { name: '文档模板中心' });
     expect(within(templateCenter).getByText('模板只初始化当前频道文档，权限、导出和后续治理仍沿用频道 Canvas 设置。')).toBeTruthy();
+    expect(within(templateCenter).queryByRole('button', { name: '使用模板：项目业务需求文档' })).toBeNull();
 
     await userEvent.click(within(templateCenter).getByRole('button', { name: '使用模板：机会 Brief' }));
     expect(await within(canvasRegion).findByText('已从模板创建文档')).toBeTruthy();
