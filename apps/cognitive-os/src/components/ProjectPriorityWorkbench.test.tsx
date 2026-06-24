@@ -3,7 +3,7 @@
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 
 afterEach(() => {
@@ -99,6 +99,30 @@ describe('ProjectPriorityWorkbench', () => {
 
     expect(within(workbench).getByRole('heading', { name: '交接回写', level: 3 })).toBeTruthy();
     expect(within(workbench).getByText(/ProjectInitiationPackage/)).toBeTruthy();
+  });
+
+  it('opens the source project channel from overview and intake actions', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        onOpenProjectChannel={handleOpenProjectChannel}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '打开项目频道：自营收车' }));
+
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(workbench).getByRole('tab', { name: '立项池' }));
+    await user.click(within(workbench).getByRole('button', { name: '打开项目频道：品类动效' }));
+
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-category-motion');
   });
 
   it('focuses AI guidance on the active project management scenario', async () => {

@@ -505,6 +505,7 @@ export function ChannelsView({
   onCloseToolDraft,
   onOpenWorkflowDraft,
   onOpenToolDraft,
+  onOpenProjectChannel,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -638,6 +639,7 @@ export function ChannelsView({
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
+  onOpenProjectChannel?: (channelId: string) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -2737,6 +2739,7 @@ export function ChannelsView({
           <ProjectPriorityWorkbench
             channelId={workspace.channel.id}
             channelName={channelDisplayName}
+            onOpenProjectChannel={onOpenProjectChannel}
             selectedModelId={projectPriorityModelId}
           />
         ) : activeTab === 'governance' ? (

@@ -86,7 +86,7 @@ export function AppChannelsRoute({
     signalLinkedChannelMessageIds,
     signalLinkedChannelThreadSummaries,
   } = models;
-  const { handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
+  const { handleChannelSelect, handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
   const {
     handlePromoteApprovedActionToIdea,
     handlePromoteDailyDiffAction,
@@ -168,6 +168,10 @@ export function AppChannelsRoute({
   const handleOpenWorkflowDraft = (workflowDraftId?: string) => {
     setPendingWorkflowBuilderDraftId(workflowDraftId);
     onOpenChannelToolDraft?.('workflow');
+  };
+  const handleOpenProjectChannel = (channelId: string) => {
+    handleChannelSelect(channelId);
+    handleChannelTabSelect('canvas');
   };
   const channelNotificationLevel =
     snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationLevel ?? 'all';
@@ -510,6 +514,7 @@ export function AppChannelsRoute({
         setPendingChannelListFocusItemId(itemId);
         handleChannelTabSelect('lists');
       }}
+      onOpenProjectChannel={handleOpenProjectChannel}
       onPinMessage={handlePinChannelMessage}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}

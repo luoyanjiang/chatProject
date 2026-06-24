@@ -29,6 +29,7 @@ import {
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
   channelName: string;
+  onOpenProjectChannel?: (channelId: string) => void;
   selectedModelId: ProjectPriorityModelId;
 }
 
@@ -294,6 +295,7 @@ const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiatio
 
 export function ProjectPriorityWorkbench({
   channelId,
+  onOpenProjectChannel,
   selectedModelId,
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
@@ -498,6 +500,16 @@ export function ProjectPriorityWorkbench({
     setActiveBusinessPlanExtraBlockId(undefined);
     setIsBusinessPlanWindowOpen(false);
     setCreateCounter((current) => current + 1);
+  };
+
+  const handleOpenProjectChannel = (projectTitle: string, fallbackChannelId?: string) => {
+    const projectChannelId = projectChannelIdByTitle[projectTitle] ?? fallbackChannelId;
+
+    if (!projectChannelId) {
+      return;
+    }
+
+    onOpenProjectChannel?.(projectChannelId);
   };
 
   const handleApplyCurrentInitiationSuggestion = () => {
@@ -757,7 +769,12 @@ export function ProjectPriorityWorkbench({
                 <small>
                   {project.progressPercent}% · {project.riskLevel === 'normal' ? '暂无高风险' : '有问题或风险警示'}
                 </small>
-                <button aria-label={`打开项目频道：${project.title}`} className="secondary-action compact" type="button">
+                <button
+                  aria-label={`打开项目频道：${project.title}`}
+                  className="secondary-action compact"
+                  onClick={() => handleOpenProjectChannel(project.title, project.projectChannelId)}
+                  type="button"
+                >
                   打开项目频道
                 </button>
               </article>
@@ -841,7 +858,12 @@ export function ProjectPriorityWorkbench({
                         </i>
                       </div>
                     </button>
-                    <button aria-label={`打开候选项目频道：${item.title}`} className="secondary-action compact" type="button">
+                    <button
+                      aria-label={`从立项池打开项目频道：${item.title}`}
+                      className="secondary-action compact"
+                      onClick={() => handleOpenProjectChannel(item.title, item.channelId)}
+                      type="button"
+                    >
                       打开项目频道
                     </button>
                   </article>
@@ -963,7 +985,12 @@ export function ProjectPriorityWorkbench({
                 >
                   采纳 AI 建议
                 </button>
-                <button aria-label={`打开项目频道：${selectedItem.title}`} className="secondary-action" type="button">
+                <button
+                  aria-label={`打开项目频道：${selectedItem.title}`}
+                  className="secondary-action"
+                  onClick={() => handleOpenProjectChannel(selectedItem.title, selectedItem.channelId)}
+                  type="button"
+                >
                   打开项目频道
                 </button>
                 <button

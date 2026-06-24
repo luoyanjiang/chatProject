@@ -123,4 +123,34 @@ describe('App project priority channel integration', () => {
     expect(within(discussionWorkspace).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
   });
+
+  it('opens the project channel from the project management overview', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const projectWorkbench = within(projectManagementWorkspace).getByRole('region', { name: '项目优先级工作台' });
+
+    await user.click(within(projectWorkbench).getByRole('button', { name: '打开项目频道：自营收车' }));
+
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    expect(within(projectWorkspace).getByRole('region', { name: '自营收车 项目频道' })).toBeTruthy();
+    expect(within(projectWorkspace).getByRole('region', { name: '业务需求文档 Canvas' })).toBeTruthy();
+  });
 });
