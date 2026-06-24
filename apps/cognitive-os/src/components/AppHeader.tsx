@@ -179,7 +179,7 @@ export function Header({
   const handleSummarizeChannelWithAssistant = () => {
     closeAssistantPopover();
     onOpenPrimaryWorkspace('channels');
-    onSelectChannelTab('summary');
+    onSelectChannelTab(selectedChannel.type === '项目型' ? 'priority' : 'summary');
   };
   const handleOpenInboxWithAssistant = () => {
     closeAssistantPopover();

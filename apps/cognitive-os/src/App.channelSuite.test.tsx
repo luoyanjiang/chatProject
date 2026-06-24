@@ -2545,6 +2545,8 @@ describe('App channel collaboration suite', () => {
   it('shows followed threads in the attention rail', async () => {
     await renderChannelSuiteApp();
 
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+
     expect(await screen.findByRole('region', { name: '频道关注事项' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /我关注的线程/ })).toBeTruthy();
   });
@@ -5641,7 +5643,7 @@ describe('App channel collaboration suite', () => {
     expect(screen.getByRole('button', { name: '频道治理' })).toBeTruthy();
   });
 
-  it('keeps project stages visible inside a project channel when opening a channel tool', async () => {
+  it('keeps project stages visible without daily insight inside a project channel when opening a channel tool', async () => {
     await renderChannelSuiteShell({
       uiState: {
         selectedChannelId: 'channel-car-purchase',
@@ -5649,7 +5651,8 @@ describe('App channel collaboration suite', () => {
     });
 
     const stages = await screen.findByRole('navigation', { name: '项目阶段' });
-    expect(within(stages).getByRole('button', { name: /每日洞察/ })).toBeTruthy();
+    expect(within(stages).queryByRole('button', { name: /每日洞察/ })).toBeNull();
+    expect(within(stages).getByRole('button', { name: '项目优先级' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
     expect(within(stages).queryByRole('button', { name: /^文档/ })).toBeNull();

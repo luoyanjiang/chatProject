@@ -66,6 +66,7 @@ import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { ChannelParticipantsCard } from './ChannelParticipantsCard';
 import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
 import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './ChannelThreadDrawer';
+import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
@@ -499,6 +500,7 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
+  onProjectPriorityModelChange,
   onRemoveMember,
   onCloseToolDraft,
   onOpenWorkflowDraft,
@@ -631,6 +633,7 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
+  onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
@@ -1433,7 +1436,10 @@ export function ChannelsView({
   }, [onComposerDraftSettled, pendingComposerDraft, workspace.channel.id]);
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
-  const isProjectWorkChannel = workspace.channel.type === '项目型' && workspace.channel.id !== 'channel-project-management';
+  const isProjectGovernanceChannel = workspace.channel.id === 'channel-project-management';
+  const isProjectWorkChannel = workspace.channel.type === '项目型' && !isProjectGovernanceChannel;
+  const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
+  const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
   const activeSlackFolderRecord =
     effectiveSelectedSlackFolderId === 'all'
@@ -2132,6 +2138,96 @@ export function ChannelsView({
     handleSelectSidePanelMode(mode);
   };
 
+  const renderChannelQuickActions = (ariaLabel = 'Slack 式频道操作', extraClassName?: string) => (
+    <section
+      className={['channel-slack-actions', extraClassName].filter(Boolean).join(' ')}
+      aria-label={ariaLabel}
+    >
+      <button
+        aria-label="搜索频道"
+        onClick={() => setIsChannelSearchOpen(true)}
+        title="搜索频道"
+        type="button"
+      >
+        <Search size={15} aria-hidden="true" />
+        <span className="sr-only">搜索频道</span>
+      </button>
+      <button
+        aria-label={isChannelSidePanelVisible ? '收起频道侧栏' : '打开频道侧栏'}
+        className={isChannelSidePanelVisible ? 'active' : undefined}
+        onClick={() => handleToggleSidePanelFromToolbar('context')}
+        title={
+          isChannelSidePanelVisible
+            ? '收起频道侧栏'
+            : channelRightPanelEntries[0]?.description ?? '打开频道侧栏'
+        }
+        type="button"
+      >
+        <SlidersHorizontal size={15} aria-hidden="true" />
+        <span className="sr-only">{isChannelSidePanelVisible ? '收起频道侧栏' : '打开频道侧栏'}</span>
+      </button>
+      <button
+        aria-label="打开频道文件夹"
+        className={isSlackFolderScopeActive ? 'active' : undefined}
+        onClick={() => {
+          onOpenToolDraft?.('folder');
+          openSlackFilesPanel('folder');
+        }}
+        title="文件夹"
+        type="button"
+      >
+        <Folder size={15} aria-hidden="true" />
+        <span className="sr-only">文件夹</span>
+      </button>
+      <button
+        aria-label="打开文件目录"
+        className={isSlackFilesOpen ? 'active' : undefined}
+        onClick={() => {
+          if (isSlackFilesOpen && effectiveSelectedSlackFolderId === 'all') {
+            setIsSlackFilesOpen(false);
+            return;
+          }
+
+          openSlackFilesPanel('all');
+        }}
+        title="文件目录"
+        type="button"
+      >
+        <Folder size={15} aria-hidden="true" />
+        <span className="sr-only">文件目录</span>
+      </button>
+      <button
+        aria-label={isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
+        className={isSlackDetailPanelOpen ? 'active' : undefined}
+        onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
+        title={isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
+        type="button"
+      >
+        <FileText size={15} aria-hidden="true" />
+        <span className="sr-only">{isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}</span>
+      </button>
+      <button
+        aria-label="通知提醒"
+        className={isNotificationMenuOpen ? 'active' : undefined}
+        onClick={() => setIsNotificationMenuOpen((current) => !current)}
+        title="通知提醒"
+        type="button"
+      >
+        <Bell size={15} aria-hidden="true" />
+        <span className="sr-only">通知提醒</span>
+      </button>
+      <button
+        aria-label="打开工作流程构建器"
+        onClick={() => onOpenToolDraft?.('workflow')}
+        title="工作流"
+        type="button"
+      >
+        <Workflow size={15} aria-hidden="true" />
+        <span className="sr-only">工作流</span>
+      </button>
+    </section>
+  );
+
   const handlePinMessage = (message: ChannelMessage) => {
     onPinMessage(message);
     if (activeTab === 'discussion') {
@@ -2552,7 +2648,7 @@ export function ChannelsView({
         ) : (
           <>
             <ChannelHeaderPanel
-              channelDisplayName={channelDisplayName}
+              channelDisplayName={channelHeaderDisplayName}
               memberDirectory={channelMemberDirectory}
               workspace={workspace}
               onAddAiRole={onAddAiRole}
@@ -2566,17 +2662,24 @@ export function ChannelsView({
               onOpenNotifications={() => setIsNotificationMenuOpen(true)}
               onInviteMember={onInviteMember}
               onSelectChannelTool={(tab) => onSelectTab(tab)}
+              extraActions={
+                isProjectPriorityView && !isToolFullscreenTab
+                  ? renderChannelQuickActions('项目优先级快捷操作', 'project-priority-top-actions')
+                  : undefined
+              }
             />
 
             <div className="channel-utility-bar">
-              <section className="channel-attention-rail" aria-label="频道关注事项">
-                {attentionItems.map((item) => (
-                  <button className="attention-rail-item" key={item.key} type="button">
-                    <span>{item.label}</span>
-                    <strong>{item.count}</strong>
-                  </button>
-                ))}
-              </section>
+              {activeTab === 'discussion' ? (
+                <section className="channel-attention-rail" aria-label="频道关注事项">
+                  {attentionItems.map((item) => (
+                    <button className="attention-rail-item" key={item.key} type="button">
+                      <span>{item.label}</span>
+                      <strong>{item.count}</strong>
+                    </button>
+                  ))}
+                </section>
+              ) : null}
 
               {(showTabbar || !isToolFullscreenTab) && (
                 <div className="channel-toolbar-row">
@@ -2594,92 +2697,7 @@ export function ChannelsView({
                     />
                   )}
 
-                  {!isToolFullscreenTab && (
-                    <section className="channel-slack-actions" aria-label="Slack 式频道操作">
-                      <button
-                        aria-label="搜索频道"
-                        onClick={() => setIsChannelSearchOpen(true)}
-                        title="搜索频道"
-                        type="button"
-                      >
-                        <Search size={15} aria-hidden="true" />
-                        <span className="sr-only">搜索频道</span>
-                      </button>
-                      <button
-                        aria-label={isChannelSidePanelVisible ? '收起频道侧栏' : '打开频道侧栏'}
-                        className={isChannelSidePanelVisible ? 'active' : undefined}
-                        onClick={() => handleToggleSidePanelFromToolbar('context')}
-                        title={
-                          isChannelSidePanelVisible
-                            ? '收起频道侧栏'
-                            : channelRightPanelEntries[0]?.description ?? '打开频道侧栏'
-                        }
-                        type="button"
-                      >
-                        <SlidersHorizontal size={15} aria-hidden="true" />
-                        <span className="sr-only">{isChannelSidePanelVisible ? '收起频道侧栏' : '打开频道侧栏'}</span>
-                      </button>
-                      <button
-                        aria-label="打开频道文件夹"
-                        className={isSlackFolderScopeActive ? 'active' : undefined}
-                        onClick={() => {
-                          onOpenToolDraft?.('folder');
-                          openSlackFilesPanel('folder');
-                        }}
-                        title="文件夹"
-                        type="button"
-                      >
-                        <Folder size={15} aria-hidden="true" />
-                        <span className="sr-only">文件夹</span>
-                      </button>
-                      <button
-                        aria-label="打开文件目录"
-                        className={isSlackFilesOpen ? 'active' : undefined}
-                        onClick={() => {
-                          if (isSlackFilesOpen && effectiveSelectedSlackFolderId === 'all') {
-                            setIsSlackFilesOpen(false);
-                            return;
-                          }
-
-                          openSlackFilesPanel('all');
-                        }}
-                        title="文件目录"
-                        type="button"
-                      >
-                        <Folder size={15} aria-hidden="true" />
-                        <span className="sr-only">文件目录</span>
-                      </button>
-                      <button
-                        aria-label={isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
-                        className={isSlackDetailPanelOpen ? 'active' : undefined}
-                        onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
-                        title={isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
-                        type="button"
-                      >
-                        <FileText size={15} aria-hidden="true" />
-                        <span className="sr-only">{isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}</span>
-                      </button>
-                      <button
-                        aria-label="通知提醒"
-                        className={isNotificationMenuOpen ? 'active' : undefined}
-                        onClick={() => setIsNotificationMenuOpen((current) => !current)}
-                        title="通知提醒"
-                        type="button"
-                      >
-                        <Bell size={15} aria-hidden="true" />
-                        <span className="sr-only">通知提醒</span>
-                      </button>
-                      <button
-                        aria-label="打开工作流程构建器"
-                        onClick={() => onOpenToolDraft?.('workflow')}
-                        title="工作流"
-                        type="button"
-                      >
-                        <Workflow size={15} aria-hidden="true" />
-                        <span className="sr-only">工作流</span>
-                      </button>
-                    </section>
-                  )}
+                  {!isProjectPriorityView && !isToolFullscreenTab && renderChannelQuickActions()}
                 </div>
               )}
             </div>
@@ -2721,6 +2739,16 @@ export function ChannelsView({
             channelName={channelDisplayName}
             selectedModelId={projectPriorityModelId}
           />
+        ) : activeTab === 'governance' ? (
+          <div className="channel-governance-main">
+            <ChannelGovernancePanel
+              policy={governancePolicy}
+              projectPriorityModelId={workspace.channel.type === '项目型' ? projectPriorityModelId : undefined}
+              onProjectPriorityModelChange={
+                workspace.channel.type === '项目型' ? onProjectPriorityModelChange : undefined
+              }
+            />
+          </div>
         ) : activeTab === 'canvas' && isProjectWorkChannel ? (
           <ProjectChannelWorkspace channelId={workspace.channel.id} channelName={channelDisplayName} />
         ) : activeTab === 'canvas' ? (

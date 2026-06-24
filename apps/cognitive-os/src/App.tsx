@@ -380,11 +380,9 @@ function App() {
               channelWorkspaceActions={channelWorkspaceActions}
               globalSearchQuery={globalSearchQuery}
               models={models}
-              projectPriorityModelId={selectedProjectPriorityModelId}
               onInsertHuddleFollowUpDraftToComposer={handleInsertHuddleFollowUpDraftToComposer}
               onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
               onOpenGlobalSearchFromInbox={handleOpenGlobalSearch}
-              onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
               runtimeActions={runtimeActions}
               signalHubActions={signalHubActions}
               snapshotState={snapshotState}
@@ -402,6 +400,7 @@ function App() {
               setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
             }}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             onThreadFocusSettled={(rootMessageId) => {
               setPendingChannelThreadRootMessageId((current) =>
                 current === rootMessageId ? undefined : current,

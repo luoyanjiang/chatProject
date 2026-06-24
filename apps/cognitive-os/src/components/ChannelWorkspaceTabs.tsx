@@ -106,6 +106,9 @@ export function ChannelWorkspaceTabs({
   const addToolMenuRef = useRef<HTMLDivElement>(null);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const isProjectChannel = workspace.channel.type === '项目型';
+  const visibleLifecycleStages = channelLifecycleStages.filter(
+    (stage) => !(isProjectChannel && stage.key === 'summary'),
+  );
   const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
     canvas: workspace.canvases.length,
     lists: workspace.lists.length,
@@ -290,19 +293,6 @@ export function ChannelWorkspaceTabs({
             <Folder size={16} aria-hidden="true" />
             <span>文件夹</span>
           </button>
-          <button
-            aria-label="工作流"
-            className="channel-tab tool"
-            onClick={() => {
-              onSelectTab('discussion');
-              onOpenToolDraft?.('workflow');
-            }}
-            title="打开频道工作流程构建器。"
-            type="button"
-          >
-            <Workflow size={16} aria-hidden="true" />
-            <span>工作流</span>
-          </button>
           <div className="channel-add-tool-wrapper">
             <button
               aria-expanded={isAddToolMenuOpen}
@@ -325,7 +315,7 @@ export function ChannelWorkspaceTabs({
         <nav className="channel-nav-group channel-stage-group" aria-label="项目阶段">
           <span className="channel-nav-label">项目阶段</span>
           <div className="channel-tabbar stage">
-            {channelLifecycleStages.map((stage) => {
+            {visibleLifecycleStages.map((stage) => {
               const Icon = channelTabIconByKey[stage.key];
               const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Archive, ArrowRight, Cog, MessageSquareText, Plus, RotateCcw, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { Archive, ArrowRight, Cog, MessageSquareText, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 import { type ChannelCreationGroup } from '../domain/channelCreation';
@@ -10,11 +10,12 @@ import {
   resolveChannelNavigationGroup,
 } from '../domain/channelNavigation';
 import {
-  getProjectPriorityModel,
-  projectPriorityModels,
-  type ProjectPriorityModelId,
-} from '../domain/projectPriority';
-import { createDefaultChannelPreference, type UserChannelPreference } from '../domain/workspaceNavigation';
+  channelWorkspaceTabs,
+  createDefaultChannelPreference,
+  resolveChannelDefaultWorkspaceTab,
+  type ChannelWorkspaceTabKey,
+  type UserChannelPreference,
+} from '../domain/workspaceNavigation';
 import type { Channel, ChannelMember } from '../domain/types';
 
 function formatChannelPreferenceLabel(preference: UserChannelPreference) {
@@ -37,25 +38,27 @@ const uniqueValues = (values: Array<string | undefined>) =>
 
 type ChannelDirectoryFilter = 'active' | 'archived' | 'inactive' | 'all';
 
+function getChannelDefaultPageOptions(channel: Channel) {
+  return channelWorkspaceTabs.filter((tab) => !(channel.type === '项目型' && tab.key === 'summary'));
+}
+
 export function ChannelManagementView({
   archiveCandidates,
   channels,
   members,
-  projectPriorityModelId,
   userChannelPreferences,
   onArchiveChannel,
   onArchiveInactiveChannels,
   onCreateChannel,
   onJoinChannel,
   onOpenChannel,
-  onProjectPriorityModelChange,
   onRestoreChannel,
   onToggleFollowChannel,
+  onUpdateChannelDefaultTab,
 }: {
   archiveCandidates: ChannelInactivityCandidate[];
   channels: Channel[];
   members: ChannelMember[];
-  projectPriorityModelId: ProjectPriorityModelId;
   userChannelPreferences: Record<string, UserChannelPreference>;
   onArchiveChannel: (channelId: string) => void;
   onArchiveInactiveChannels: () => void;
@@ -67,9 +70,9 @@ export function ChannelManagementView({
   }) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenChannel: (channelId: string) => void;
-  onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onRestoreChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
+  onUpdateChannelDefaultTab: (channelId: string, tab: ChannelWorkspaceTabKey) => void;
 }) {
   const [directoryFilter, setDirectoryFilter] = useState<ChannelDirectoryFilter>('active');
   const [draftGroup, setDraftGroup] = useState<ChannelCreationGroup>('domain');
@@ -102,7 +105,6 @@ export function ChannelManagementView({
   });
   const trimmedDraftName = draftName.trim();
   const canCreateChannel = trimmedDraftName.length > 0;
-  const selectedProjectPriorityModel = getProjectPriorityModel(projectPriorityModelId);
 
   const handleCreateChannelSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -159,32 +161,6 @@ export function ChannelManagementView({
             <strong>归档与恢复</strong>
             <span>90 天无更新或发言的频道自动归档；系统管理员可恢复全部频道，频道管理员可恢复自己管理的频道。</span>
           </article>
-        </div>
-      </div>
-
-      <div className="panel">
-        <PanelHeader icon={SlidersHorizontal} title="项目优先级模型" detail="频道管理端统一配置" />
-        <div className="channel-management-priority-model">
-          <label className="project-priority-model-picker">
-            <span>当前评估模型</span>
-            <select
-              aria-label="项目优先级模型"
-              value={projectPriorityModelId}
-              onChange={(event) => onProjectPriorityModelChange(event.currentTarget.value as ProjectPriorityModelId)}
-            >
-              {projectPriorityModels.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>{selectedProjectPriorityModel.description}</p>
-          <div className="connector-job-meta">
-            {selectedProjectPriorityModel.fields.map((field) => (
-              <span key={field.key}>{field.label}</span>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -315,9 +291,15 @@ export function ChannelManagementView({
             const archiveCandidate = archiveCandidateByChannelId.get(channel.id);
             const isArchived = channel.status === 'Archived';
             const hasExternalGovernanceContext = channel.visibility === 'external' || externalGuestCount > 0;
+            const defaultPageOptions = getChannelDefaultPageOptions(channel);
+            const defaultWorkspaceTab = resolveChannelDefaultWorkspaceTab(channel);
 
             return (
-              <article className={isArchived ? 'channel-management-row archived' : 'channel-management-row'} key={channel.id}>
+              <article
+                aria-label={`频道目录：${channel.name}`}
+                className={isArchived ? 'channel-management-row archived' : 'channel-management-row'}
+                key={channel.id}
+              >
                 <div className="channel-management-main">
                   <div className="channel-management-heading">
                     <div>
@@ -345,6 +327,25 @@ export function ChannelManagementView({
                     {pendingExternalGuestCount > 0 && <span>{`待确认 ${pendingExternalGuestCount}`}</span>}
                     {hasExternalGovernanceContext && <span>审计：channel.member_invited</span>}
                     <span>{formatChannelPreferenceLabel(preference)}</span>
+                  </div>
+                  <div className="channel-management-row-controls">
+                    <label className="channel-default-page-field">
+                      <span>默认页面</span>
+                      <select
+                        aria-label={`${channel.name} 默认页面`}
+                        disabled={isArchived}
+                        onChange={(event) =>
+                          onUpdateChannelDefaultTab(channel.id, event.currentTarget.value as ChannelWorkspaceTabKey)
+                        }
+                        value={defaultWorkspaceTab}
+                      >
+                        {defaultPageOptions.map((tab) => (
+                          <option key={tab.key} value={tab.key}>
+                            {tab.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
                 <div className="workflow-actions channel-management-actions">

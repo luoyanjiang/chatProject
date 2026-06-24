@@ -1,16 +1,30 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
 import {
+  buildProjectInitiationBrief,
+  buildProjectManagementScenarioModel,
   calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
   deriveProjectPriorityMatrixPoints,
   getProjectPriorityModel,
   rankProjectPriorityItems,
+  reviewProjectInitiationBrief,
   updateProjectPriorityItem,
+  type ProjectInitiationBriefSection,
+  type ProjectInitiationBriefSectionKey,
+  type ProjectManagementAiInsight,
+  type ProjectManagementScenarioKey,
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
   type ProjectPriorityReviewStatus,
 } from '../domain/projectPriority';
+import {
+  buildProjectOverview,
+  type ProjectChannelStage,
+  type ProjectPriorityGrade,
+  type ProjectResourcePressure,
+  type ProjectRiskLevel,
+} from '../domain/projectChannelGovernance';
 
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
@@ -29,6 +43,55 @@ const reviewLabelByStatus: Record<ProjectPriorityReviewStatus, string> = {
   blocked: '阻塞',
   needs_review: '需修订',
   ready: '就绪',
+};
+
+const projectManagementScenarios: Array<{
+  key: ProjectManagementScenarioKey;
+  label: string;
+  description: string;
+}> = [
+  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
+  { key: 'priority', label: '优先级排序', description: '排序、矩阵和组合判断' },
+  { key: 'intake', label: '立项池', description: '补齐材料并去重' },
+  { key: 'decision', label: '决策准备', description: '生成评审摘要' },
+  { key: 'handoff', label: '交接回写', description: '准备交接包和回执' },
+  { key: 'learning', label: '复盘学习', description: '沉淀结果和假设' },
+];
+
+type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
+
+const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
+  { key: 'overview', label: '概览' },
+  { key: 'score', label: '评分' },
+  { key: 'charter', label: '立项书' },
+  { key: 'ai', label: 'AI评审' },
+  { key: 'decision', label: '决策' },
+  { key: 'handoff', label: '交接' },
+];
+
+const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string> = {
+  info: '提示',
+  success: '就绪',
+  warning: '需关注',
+};
+
+const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
+  decision: ['decision'],
+  handoff: ['handoff'],
+  intake: ['intake'],
+  learning: ['learning'],
+  overview: ['portfolio'],
+  priority: ['portfolio'],
+};
+
+const projectChannelIdByTitle: Record<string, string> = {
+  C2C专项: 'channel-project-c2c',
+  DCN: 'channel-project-dcn',
+  加盟商专项: 'channel-franchise',
+  品类动效: 'channel-project-category-motion',
+  经销模式专项: 'channel-dealer-model',
+  自营收车: 'channel-project-owned-cars',
+  门店销售: 'channel-store-sales',
 };
 
 const formatScore = (score: number) =>
@@ -87,23 +150,214 @@ const getDefaultInputsForModel = (modelId: ProjectPriorityModelId): ProjectPrior
   };
 };
 
+const resolveOverviewStage = (item: ProjectPriorityItem, reviewStatus: ProjectPriorityReviewStatus): ProjectChannelStage => {
+  if (item.status === 'approved') {
+    return 'executing';
+  }
+
+  if (item.status === 'submitted' && reviewStatus === 'ready') {
+    return 'priority_review';
+  }
+
+  if (item.status === 'submitted') {
+    return 'under_committee_review';
+  }
+
+  if (reviewStatus === 'needs_review') {
+    return 'revision_requested';
+  }
+
+  return 'submitted_for_initiation';
+};
+
+const resolveOverviewRiskLevel = (item: ProjectPriorityItem, reviewStatus: ProjectPriorityReviewStatus): ProjectRiskLevel => {
+  if (reviewStatus === 'blocked') {
+    return 'critical';
+  }
+
+  if (reviewStatus === 'needs_review' || (item.risks?.length ?? 0) > 0) {
+    return 'warning';
+  }
+
+  return 'normal';
+};
+
+const resolveOverviewResourcePressure = (effortAxis: number): ProjectResourcePressure => {
+  if (effortAxis >= 5) {
+    return 'high';
+  }
+
+  if (effortAxis >= 3) {
+    return 'medium';
+  }
+
+  return 'low';
+};
+
+const resolveOverviewGrade = (rank: number): ProjectPriorityGrade => {
+  if (rank <= 1) {
+    return 'S';
+  }
+
+  if (rank <= 3) {
+    return 'A';
+  }
+
+  if (rank <= 5) {
+    return 'B';
+  }
+
+  return 'C';
+};
+
+const resolveOverviewProgress = (item: ProjectPriorityItem, reviewStatus: ProjectPriorityReviewStatus) => {
+  if (item.status === 'approved') {
+    return 72;
+  }
+
+  if (item.status === 'submitted' && reviewStatus === 'ready') {
+    return 48;
+  }
+
+  if (item.status === 'submitted') {
+    return 34;
+  }
+
+  return reviewStatus === 'ready' ? 24 : 16;
+};
+
+type ProjectInitiationTask = {
+  key: ProjectInitiationBriefSectionKey;
+  title: string;
+  question: string;
+  recommendation: string;
+  proposedValue: string;
+};
+
+type BusinessPlanExtraBlock = {
+  id: string;
+  title: string;
+  value: string;
+};
+
+const hasBriefText = (value: string | undefined, minLength = 30) => (value ?? '').trim().length >= minLength;
+
+const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiationTask => {
+  if (!hasBriefText(item.marketOpportunity, 30)) {
+    return {
+      key: 'marketOpportunity',
+      title: '补齐市场机会证据',
+      question: '这个项目为什么现在值得立项？需要把市场窗口、业务机会和不做的代价说清楚。',
+      recommendation: 'AI 建议先从频道讨论、渠道变化和客户体验缺口中提炼一个可评审的机会判断。',
+      proposedValue: `${item.title} 的市场机会来自当前业务窗口、渠道效率和客户体验共同变化：如果继续依赖人工判断，机会会被低价值事项稀释；若在本季度立项，可优先捕捉高价值需求并降低协同成本。`,
+    };
+  }
+
+  if (!hasBriefText(item.userResearch, 30)) {
+    return {
+      key: 'userResearch',
+      title: '补齐用户调研证据',
+      question: '谁被这个问题影响？他们的真实痛点来自访谈、反馈还是一线观察？',
+      recommendation: 'AI 建议把目标用户、访谈结论和一线反馈压缩成一段可追溯的需求证据。',
+      proposedValue: `AI 汇总频道讨论、运营反馈和一线访谈后认为，${item.targetUsers || '目标用户'} 的核心诉求是更快识别高价值对象、减少重复沟通，并在评审前获得清晰的取舍依据。`,
+    };
+  }
+
+  if (!hasBriefText(item.currentDataAnalysis, 30)) {
+    return {
+      key: 'currentDataAnalysis',
+      title: '补齐当前数据基线',
+      question: '当前规模、转化、效率或风险基线是什么？没有数字就不能进入优先级评审。',
+      recommendation: 'AI 建议提取影响规模、当前问题强度和后续追踪指标，先形成最小可评审基线。',
+      proposedValue: `当前基线显示该项目预计覆盖 ${Math.round(calculateProjectPriorityScore(item).valueAxis || 100)} 个影响单位，完成标准为「${item.completionCriteria || item.goal}」。AI 建议在评审池持续追踪覆盖量、转化率、处理时长和异常率。`,
+    };
+  }
+
+  if (!hasBriefText(item.scope, 24)) {
+    return {
+      key: 'scope',
+      title: '补齐范围边界',
+      question: '这次到底做什么、不做什么、依赖谁？先把边界收住，避免评审时范围漂移。',
+      recommendation: 'AI 建议把立项范围限制在证据聚合、优先级判断和最小验证闭环，执行排期交给 DeliveryHub。',
+      proposedValue: `本次范围聚焦 ${item.targetUsers || '目标用户'} 的关键流程、证据聚合、优先级排序和最小可验证闭环；暂不扩展到完整执行排期、绩效结算或跨系统最终权限变更。`,
+    };
+  }
+
+  return {
+    key: 'acceptance',
+    title: '立项材料可进入评审池',
+    question: '市场机会、用户证据、数据基线和范围边界已经补齐，可以提交到评审池。',
+    recommendation: 'AI 建议进入评审池，由管理者基于统一优先级模型判断排序和资源取舍。',
+    proposedValue: '',
+  };
+};
+
 export function ProjectPriorityWorkbench({
   channelId,
-  channelName,
   selectedModelId,
 }: ProjectPriorityWorkbenchProps) {
+  const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
+  const [activeScenario, setActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
+    isProjectManagementChannel ? 'overview' : 'priority',
+  );
+  const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
+  const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
+  const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
+  const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
+  const [businessPlanExtraBlocksByProjectId, setBusinessPlanExtraBlocksByProjectId] = useState<
+    Record<string, BusinessPlanExtraBlock[]>
+  >({});
+  const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [createCounter, setCreateCounter] = useState(1);
   const rankedItems = useMemo(() => rankProjectPriorityItems(items, selectedModelId), [items, selectedModelId]);
   const matrixPoints = useMemo(
     () => deriveProjectPriorityMatrixPoints(items, selectedModelId),
     [items, selectedModelId],
   );
+  const scenarioModel = useMemo(
+    () => buildProjectManagementScenarioModel(items, selectedModelId),
+    [items, selectedModelId],
+  );
+  const overviewItems = useMemo(
+    () =>
+      rankedItems.map((entry) => ({
+        executionMode: 'signalhub_basic' as const,
+        grade: resolveOverviewGrade(entry.rank),
+        progressPercent: resolveOverviewProgress(entry.item, entry.review.status),
+        projectChannelId: projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId,
+        resourcePressure: resolveOverviewResourcePressure(entry.score.effortAxis),
+        riskLevel: resolveOverviewRiskLevel(entry.item, entry.review.status),
+        stage: resolveOverviewStage(entry.item, entry.review.status),
+        title: entry.item.title,
+      })),
+    [rankedItems],
+  );
+  const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  const visibleProjectInspectorSections = isProjectManagementChannel
+    ? projectInspectorSections.filter((section) => section.key !== 'charter')
+    : projectInspectorSections;
+  const focusedAiInsights = useMemo(() => {
+    const activeStages = aiInsightStagesByScenario[activeScenario];
+    const focusedInsights = scenarioModel.aiInsights.filter((insight) => activeStages.includes(insight.stage));
+
+    return focusedInsights.length > 0
+      ? focusedInsights
+      : scenarioModel.aiInsights.filter((insight) => insight.stage === 'portfolio');
+  }, [activeScenario, scenarioModel.aiInsights]);
   const selectedEntry = rankedItems.find((entry) => entry.item.id === selectedProjectId) ?? rankedItems[0];
   const selectedItem = selectedEntry?.item;
   const selectedModel = getProjectPriorityModel(selectedModelId);
   const selectedScore = selectedItem ? calculateProjectPriorityScore(selectedItem, selectedModelId) : undefined;
+  const selectedInitiationReview = selectedItem ? reviewProjectInitiationBrief(selectedItem) : undefined;
+  const selectedInitiationBrief = selectedItem ? buildProjectInitiationBrief(selectedItem) : undefined;
+  const selectedInitiationTask = selectedItem ? buildProjectInitiationTask(selectedItem) : undefined;
+  const selectedDecisionItem = scenarioModel.decisionQueue.find((item) => item.id === selectedItem?.id);
+  const selectedHandoffItem = scenarioModel.handoffReadiness.find((item) => item.id === selectedItem?.id);
+  const selectedIntakeItem = scenarioModel.intakeQueue.find((item) => item.id === selectedItem?.id);
+  const selectedPrecheck = selectedIntakeItem?.precheck;
+  const selectedBusinessPlanExtraBlocks = selectedItem ? businessPlanExtraBlocksByProjectId[selectedItem.id] ?? [] : [];
 
   const patchSelectedProject = (
     patch: Partial<Omit<ProjectPriorityItem, 'inputs'>> & {
@@ -129,6 +383,85 @@ export function ProjectPriorityWorkbench({
     });
   };
 
+  const patchBriefSectionValue = (section: ProjectInitiationBriefSection, value: string) => {
+    if (section.key === 'marketOpportunity') {
+      patchSelectedProject({ marketOpportunity: value });
+    } else if (section.key === 'userResearch') {
+      patchSelectedProject({ userResearch: value });
+    } else if (section.key === 'currentDataAnalysis') {
+      patchSelectedProject({ currentDataAnalysis: value });
+    } else if (section.key === 'problem') {
+      patchSelectedProject({ problem: value });
+    } else if (section.key === 'businessGoal') {
+      patchSelectedProject({ goal: value });
+    } else if (section.key === 'scope') {
+      patchSelectedProject({ scope: value });
+    } else if (section.key === 'assumptions') {
+      patchSelectedProject({
+        assumptions: value
+          .split('\n')
+          .map((assumption) => assumption.trim())
+          .filter(Boolean),
+      });
+    } else if (section.key === 'risks') {
+      patchSelectedProject({
+        risks: value
+          .split('\n')
+          .map((risk) => risk.trim())
+          .filter(Boolean),
+      });
+    } else if (section.key === 'acceptance') {
+      patchSelectedProject({ completionCriteria: value });
+    }
+  };
+
+  const handleSelectBriefSection = (sectionKey: ProjectInitiationBriefSectionKey) => {
+    setActiveBriefSection(sectionKey);
+    setActiveBusinessPlanExtraBlockId(undefined);
+  };
+
+  const handleOpenBusinessPlan = () => {
+    setIsBusinessPlanWindowOpen(true);
+    setActiveBusinessPlanExtraBlockId(undefined);
+  };
+
+  const handleCloseBusinessPlan = () => {
+    setIsBusinessPlanWindowOpen(false);
+    setActiveBusinessPlanExtraBlockId(undefined);
+  };
+
+  const handleAddBusinessPlanBlock = () => {
+    if (!selectedItem) {
+      return;
+    }
+
+    const nextIndex = selectedBusinessPlanExtraBlocks.length + 1;
+    const nextBlock: BusinessPlanExtraBlock = {
+      id: `${selectedItem.id}-business-plan-extra-${nextIndex}`,
+      title: `补充说明 ${nextIndex}`,
+      value: '',
+    };
+
+    setBusinessPlanExtraBlocksByProjectId((current) => ({
+      ...current,
+      [selectedItem.id]: [...(current[selectedItem.id] ?? []), nextBlock],
+    }));
+    setActiveBusinessPlanExtraBlockId(nextBlock.id);
+  };
+
+  const handleBusinessPlanExtraBlockValueChange = (blockId: string, value: string) => {
+    if (!selectedItem) {
+      return;
+    }
+
+    setBusinessPlanExtraBlocksByProjectId((current) => ({
+      ...current,
+      [selectedItem.id]: (current[selectedItem.id] ?? []).map((block) =>
+        block.id === blockId ? { ...block, value } : block,
+      ),
+    }));
+  };
+
   const handleCreateProject = () => {
     const projectId = `project-priority-new-${createCounter}`;
     const nextProject: ProjectPriorityItem = {
@@ -138,23 +471,803 @@ export function ProjectPriorityWorkbench({
       owner: '待分配',
       status: 'draft',
       modelId: selectedModelId,
+      projectTypes: ['规模'],
+      strategicTarget: '',
+      marketOpportunity: '',
+      userResearch: '',
+      currentDataAnalysis: '',
       problem: '',
       goal: '',
       targetUsers: '',
       expectedOutcome: '',
+      scope: '',
+      nonGoals: '',
       assumptions: [],
       implementationStrategy: '',
       completionCriteria: '',
+      risks: [],
       evidenceRefs: [],
       inputs: getDefaultInputsForModel(selectedModelId),
     };
 
     setItems((currentItems) => [nextProject, ...currentItems]);
     setSelectedProjectId(projectId);
+    setActiveScenario('intake');
+    setActiveInspectorSection('overview');
+    setActiveBriefSection('marketOpportunity');
+    setActiveBusinessPlanExtraBlockId(undefined);
+    setIsBusinessPlanWindowOpen(false);
     setCreateCounter((current) => current + 1);
   };
 
-  if (!selectedItem || !selectedScore) {
+  const handleApplyCurrentInitiationSuggestion = () => {
+    if (!selectedItem || !selectedInitiationTask || selectedInitiationTask.key === 'acceptance') {
+      return;
+    }
+
+    const patch: Partial<ProjectPriorityItem> = {
+      evidenceRefs: Array.from(
+        new Set([...selectedItem.evidenceRefs, `channel:${selectedItem.channelId}`, `ai-brief:${selectedItem.id}`]),
+      ),
+    };
+
+    if (selectedInitiationTask.key === 'marketOpportunity') {
+      patch.marketOpportunity = selectedInitiationTask.proposedValue;
+    } else if (selectedInitiationTask.key === 'userResearch') {
+      patch.userResearch = selectedInitiationTask.proposedValue;
+    } else if (selectedInitiationTask.key === 'currentDataAnalysis') {
+      patch.currentDataAnalysis = selectedInitiationTask.proposedValue;
+    } else if (selectedInitiationTask.key === 'scope') {
+      patch.scope = selectedInitiationTask.proposedValue;
+      patch.nonGoals =
+        selectedItem.nonGoals ||
+        '不在立项阶段承诺完整交付排期，不替代 DeliveryHub 的项目执行真相，不绕过频道治理审批。';
+      patch.risks =
+        selectedItem.risks && selectedItem.risks.length > 0
+          ? selectedItem.risks
+          : ['证据样本可能偏向近期高频反馈。', '实现成本需要工程负责人二次校准。', '核心指标需要在评审后绑定真实数据源。'];
+    }
+
+    handleSelectBriefSection(selectedInitiationTask.key);
+    patchSelectedProject(patch);
+  };
+
+  const handleSubmitToReviewPool = () => {
+    if (!selectedItem || selectedInitiationReview?.status !== 'ready') {
+      return;
+    }
+
+    patchSelectedProject({ status: 'submitted' });
+    setReviewPoolSubmissionById((current) => ({
+      ...current,
+      [selectedItem.id]: true,
+    }));
+  };
+
+  const handleSelectScenario = (scenario: ProjectManagementScenarioKey) => {
+    setActiveScenario(scenario);
+
+    if (scenario === 'intake') {
+      const isSelectedInIntakeQueue = scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
+      const firstIntakeItem = scenarioModel.intakeQueue[0];
+
+      if (!isSelectedInIntakeQueue && firstIntakeItem) {
+        setSelectedProjectId(firstIntakeItem.id);
+      }
+    }
+  };
+
+  const renderBusinessPlanCanvas = () => {
+    if (!selectedInitiationBrief) {
+      return null;
+    }
+
+    const activeExtraBlock = selectedBusinessPlanExtraBlocks.find((block) => block.id === activeBusinessPlanExtraBlockId);
+    const activeSection = activeExtraBlock
+      ? undefined
+      : selectedInitiationBrief.sections.find((section) => section.key === activeBriefSection) ?? selectedInitiationBrief.sections[0];
+
+    return (
+      <section aria-label="业务方案画布" className="project-business-plan-canvas">
+        <div className="project-business-plan-canvas-header">
+          <div>
+            <span>画布模板</span>
+            <h3>业务需求文档</h3>
+            <p>固定模板块不可删除；逐块补齐后进入 AI 评审和项目优先级排序。</p>
+          </div>
+          <button className="secondary-action" onClick={handleAddBusinessPlanBlock} type="button">
+            新增补充块
+          </button>
+        </div>
+        <div className="project-brief-status-strip">
+          <span>BRD {selectedInitiationBrief.readinessScore}%</span>
+          <span>{selectedInitiationReview?.status === 'ready' ? '可评审' : '补证据中'}</span>
+        </div>
+        <div className="project-business-plan-canvas-grid">
+          <div className="project-business-plan-block-rail" aria-label="业务方案模板块">
+            <div className="project-business-plan-lock-note">
+              <strong>固定块</strong>
+              <span>模板章节只能编辑，不可删除。</span>
+            </div>
+            {selectedInitiationBrief.sections.map((section) => (
+              <button
+                aria-label={`编辑${section.label}`}
+                className={
+                  !activeExtraBlock && section.key === activeSection?.key
+                    ? 'project-business-plan-block selected'
+                    : 'project-business-plan-block'
+                }
+                key={section.key}
+                onClick={() => handleSelectBriefSection(section.key)}
+                type="button"
+              >
+                <strong>{section.label}</strong>
+                <span>{section.value.startsWith('待补充') ? '待补充' : '已生成'}</span>
+              </button>
+            ))}
+            {selectedBusinessPlanExtraBlocks.length > 0 ? (
+              <div className="project-business-plan-extra-blocks">
+                <span>新增块</span>
+                {selectedBusinessPlanExtraBlocks.map((block) => (
+                  <button
+                    aria-label={`编辑${block.title}`}
+                    className={
+                      block.id === activeExtraBlock?.id
+                        ? 'project-business-plan-block selected custom'
+                        : 'project-business-plan-block custom'
+                    }
+                    key={block.id}
+                    onClick={() => setActiveBusinessPlanExtraBlockId(block.id)}
+                    type="button"
+                  >
+                    <strong>{block.title}</strong>
+                    <span>{block.value.trim() ? '已填写' : '待补充'}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <article aria-label="业务方案块编辑" className="project-business-plan-editor">
+            {activeExtraBlock ? (
+              <>
+                <div className="project-business-plan-editor-heading">
+                  <span>新增块</span>
+                  <strong>{activeExtraBlock.title}</strong>
+                </div>
+                <label>
+                  {activeExtraBlock.title}
+                  <textarea
+                    aria-label={activeExtraBlock.title}
+                    onChange={(event) => handleBusinessPlanExtraBlockValueChange(activeExtraBlock.id, event.currentTarget.value)}
+                    placeholder="补充特殊约束、评审问题、备选方案或业务例外。"
+                    value={activeExtraBlock.value}
+                  />
+                </label>
+              </>
+            ) : activeSection ? (
+              <>
+                <div className="project-business-plan-editor-heading">
+                  <span>{activeSection.aiPrompt}</span>
+                  <strong>{activeSection.label}</strong>
+                </div>
+                <label>
+                  {activeSection.label}
+                  <textarea
+                    aria-label={activeSection.label}
+                    value={activeSection.value}
+                    onChange={(event) => patchBriefSectionValue(activeSection, event.currentTarget.value)}
+                  />
+                </label>
+              </>
+            ) : null}
+          </article>
+        </div>
+        <div className="project-priority-guided-list">
+          <article>
+            <strong>AI 评审状态</strong>
+            <span>
+              {selectedInitiationReview?.nextAction} · BRD {selectedInitiationBrief.readinessScore}%
+            </span>
+          </article>
+        </div>
+      </section>
+    );
+  };
+
+  const renderBusinessPlanWindow = () => {
+    if (!isBusinessPlanWindowOpen || !selectedItem || !selectedInitiationBrief) {
+      return null;
+    }
+
+    return (
+      <div className="project-business-plan-window-backdrop" role="presentation">
+        <section
+          aria-label={`${selectedItem.title} 业务方案 Canvas`}
+          aria-modal="true"
+          className="project-business-plan-window"
+          role="dialog"
+        >
+          <div className="project-business-plan-window-header">
+            <div>
+              <span>Project document canvas</span>
+              <h2>{selectedItem.title} 业务方案</h2>
+              <p>在独立 Canvas 窗口里编辑业务需求文档；立项池继续保留判断和评审入口。</p>
+            </div>
+            <button
+              aria-label="关闭业务方案 Canvas"
+              className="icon-button"
+              onClick={handleCloseBusinessPlan}
+              type="button"
+            >
+              X
+            </button>
+          </div>
+          {renderBusinessPlanCanvas()}
+        </section>
+      </div>
+    );
+  };
+
+  const renderProjectOverviewPanel = () => {
+    const statusEntries = Object.entries(projectOverview.statusDistribution).filter(([, count]) => count > 0);
+
+    return (
+      <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
+        <div className="project-priority-section-heading">
+          <div>
+            <h3>项目总览</h3>
+            <p>集中查看已立项项目状态、S级项目进展、风险警示和资源压力；项目细节回到各自项目频道处理。</p>
+          </div>
+        </div>
+        <div className="project-management-overview-grid">
+          <article>
+            <span>已立项项目</span>
+            <strong>{projectOverview.projectCount}</strong>
+            <small>包含立项池、优先级排序和执行中的项目。</small>
+          </article>
+          <article>
+            <span>风险警示</span>
+            <strong>{projectOverview.riskCount}</strong>
+            <small>由 AI 结合材料质量、评审状态和风险字段辅助识别。</small>
+          </article>
+          <article>
+            <span>资源压力</span>
+            <strong>{projectOverview.resourcePressure.high}</strong>
+            <small>
+              高 {projectOverview.resourcePressure.high} · 中 {projectOverview.resourcePressure.medium} · 低{' '}
+              {projectOverview.resourcePressure.low}
+            </small>
+          </article>
+        </div>
+        <section aria-label="S级项目进展" className="project-management-overview-section">
+          <div>
+            <h3>S级项目进展</h3>
+            <span>优先关注组织级关键项目的问题和风险。</span>
+          </div>
+          <div className="project-management-overview-list">
+            {(projectOverview.sLevelProjects.length > 0 ? projectOverview.sLevelProjects : overviewItems.slice(0, 1)).map((project) => (
+              <article key={project.projectChannelId}>
+                <div>
+                  <strong>{project.title}</strong>
+                  <span>{project.stage}</span>
+                </div>
+                <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
+                  <b style={{ width: `${project.progressPercent}%` }} />
+                </i>
+                <small>
+                  {project.progressPercent}% · {project.riskLevel === 'normal' ? '暂无高风险' : '有问题或风险警示'}
+                </small>
+                <button aria-label={`打开项目频道：${project.title}`} className="secondary-action compact" type="button">
+                  打开项目频道
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section className="project-management-overview-section">
+          <div>
+            <h3>项目状态分布</h3>
+            <span>按项目生命周期阶段聚合，用于例会前扫描。</span>
+          </div>
+          <div className="project-management-status-chips">
+            {statusEntries.map(([stage, count]) => (
+              <span key={stage}>
+                {stage}
+                <strong>{count}</strong>
+              </span>
+            ))}
+          </div>
+        </section>
+      </section>
+    );
+  };
+
+  const renderScenarioPanel = () => {
+    if (!selectedItem) {
+      return null;
+    }
+
+    if (activeScenario === 'overview') {
+      return renderProjectOverviewPanel();
+    }
+
+    if (activeScenario === 'intake') {
+      const isReadyForReviewPool = selectedInitiationReview?.status === 'ready';
+      const isSubmittedToReviewPool = Boolean(selectedItem && reviewPoolSubmissionById[selectedItem.id]);
+
+      return (
+        <section aria-label="立项审核池" className="project-management-scenario-panel">
+          <section aria-label="AI 立项协作台" className="project-initiation-copilot">
+            <aside aria-label="AI 预审队列" className="project-initiation-candidate-rail">
+              <div>
+                <span>AI 预审</span>
+                <strong>{scenarioModel.intakeQueue.length}</strong>
+              </div>
+              <div className="project-management-queue compact">
+                {scenarioModel.intakeQueue.map((item) => (
+                  <article
+                    className={
+                      item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'
+                    }
+                    key={item.id}
+                  >
+                    <button
+                      aria-label={`选择立项项目：${item.title}`}
+                      className="project-management-queue-row-main"
+                      onClick={() => setSelectedProjectId(item.id)}
+                      type="button"
+                    >
+                      <div className="project-intake-card-title">
+                        <span>{reviewLabelByStatus[item.reviewStatus]}</span>
+                        <strong>{item.title}</strong>
+                      </div>
+                      <div className="project-intake-tags">
+                        {item.precheck.projectTypeLabels.map((label) => (
+                          <span className="project-intake-tag" key={label}>
+                            {label}
+                          </span>
+                        ))}
+                        {item.precheck.riskFlags.slice(0, 2).map((flag) => (
+                          <span className="project-intake-tag warning" key={flag}>
+                            {flag}
+                          </span>
+                        ))}
+                      </div>
+                      <small>{item.precheck.decisionSummary}</small>
+                      <div className="project-intake-benefit">
+                        <span>{item.precheck.benefit.expression}</span>
+                        <i>
+                          <b style={{ width: `${item.precheck.benefit.score}%` }} />
+                        </i>
+                      </div>
+                    </button>
+                    <button aria-label={`打开候选项目频道：${item.title}`} className="secondary-action compact" type="button">
+                      打开项目频道
+                    </button>
+                  </article>
+                ))}
+              </div>
+              <button className="secondary-action project-intake-create-button" onClick={handleCreateProject} type="button">
+                新建立项
+              </button>
+            </aside>
+            <section aria-label="当前立项任务" className="project-initiation-current-task">
+              <div className="project-initiation-task-meta">
+                <span>{selectedItem.title}</span>
+                <strong>{selectedPrecheck?.benefit.score ?? selectedInitiationReview?.readinessScore ?? 0}</strong>
+              </div>
+              {selectedPrecheck ? (
+                <div className="project-initiation-detail-scroll">
+                  <article className="project-initiation-precheck-summary">
+                    <span>AI 立项摘要</span>
+                    <strong>{selectedPrecheck.recommendedGate}</strong>
+                    <p>{selectedPrecheck.decisionSummary}</p>
+                  </article>
+                  <div className="project-initiation-assessment-grid">
+                    <article>
+                      <div>
+                        <span>战略 / 业绩支撑</span>
+                        <strong>{selectedPrecheck.strategicSupport.levelLabel}</strong>
+                      </div>
+                      <p>{selectedPrecheck.strategicSupport.summary}</p>
+                      <dl>
+                        <div>
+                          <dt>战略对齐</dt>
+                          <dd>{selectedPrecheck.strategicSupport.strategyScore}</dd>
+                        </div>
+                        <div>
+                          <dt>业绩贡献</dt>
+                          <dd>{selectedPrecheck.strategicSupport.performanceScore}</dd>
+                        </div>
+                      </dl>
+                    </article>
+                    <article>
+                      <div>
+                        <span>假设支撑证据</span>
+                        <strong>{selectedPrecheck.evidenceSupport.levelLabel}</strong>
+                      </div>
+                      <p>{selectedPrecheck.evidenceSupport.summary}</p>
+                      <dl>
+                        <div>
+                          <dt>数据分析</dt>
+                          <dd>{selectedPrecheck.evidenceSupport.dataAnalysisLabel}</dd>
+                        </div>
+                        <div>
+                          <dt>市场调研</dt>
+                          <dd>{selectedPrecheck.evidenceSupport.marketResearchLabel}</dd>
+                        </div>
+                        <div>
+                          <dt>用户访谈</dt>
+                          <dd>{selectedPrecheck.evidenceSupport.userInterviewLabel}</dd>
+                        </div>
+                        <div>
+                          <dt>竞对调研</dt>
+                          <dd>{selectedPrecheck.evidenceSupport.competitorResearchLabel}</dd>
+                        </div>
+                      </dl>
+                    </article>
+                  </div>
+                  <article className="project-initiation-ai-suggestion">
+                    <span>当前 AI 协作任务</span>
+                    <h3>{selectedInitiationTask?.title ?? '等待选择项目'}</h3>
+                    <p>{selectedInitiationTask?.question ?? '选择一个候选项目后，AI 会指出下一步要补齐的证据。'}</p>
+                    <small>{selectedInitiationTask?.recommendation}</small>
+                    {selectedInitiationTask?.proposedValue ? <small>{selectedInitiationTask.proposedValue}</small> : null}
+                  </article>
+                  <section className="project-initiation-roadmap">
+                    <div>
+                      <h3>过程目标</h3>
+                      <span>AI 根据项目类型生成，可编辑</span>
+                    </div>
+                    <ol>
+                      {selectedPrecheck.processGoals.map((goal) => (
+                        <li key={`${goal.stage}-${goal.label}`}>
+                          <strong>{goal.stage}</strong>
+                          <span>{goal.objective}</span>
+                          <em>{goal.label}</em>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                  <section className="project-initiation-roadmap">
+                    <div>
+                      <h3>里程碑计划</h3>
+                      <span>下滑区域，可继续展开原始证据</span>
+                    </div>
+                    <ol>
+                      {selectedPrecheck.milestones.map((milestone) => (
+                        <li key={`${milestone.timeframe}-${milestone.title}`}>
+                          <strong>{milestone.timeframe}</strong>
+                          <span>
+                            {milestone.title}：{milestone.outcome}
+                          </span>
+                          <em>{milestone.owner}</em>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                </div>
+              ) : (
+                <div className="project-initiation-task-copy">
+                  <span>{selectedItem.title}</span>
+                  <h3>{selectedInitiationTask?.title ?? '等待选择项目'}</h3>
+                  <p>{selectedInitiationTask?.question ?? '选择一个候选项目后，AI 会指出下一步要补齐的证据。'}</p>
+                </div>
+              )}
+              <div className="project-initiation-actions">
+                <button
+                  className="secondary-action"
+                  disabled={!selectedInitiationTask || selectedInitiationTask.key === 'acceptance'}
+                  onClick={handleApplyCurrentInitiationSuggestion}
+                  type="button"
+                >
+                  采纳 AI 建议
+                </button>
+                <button aria-label={`打开项目频道：${selectedItem.title}`} className="secondary-action" type="button">
+                  打开项目频道
+                </button>
+                <button
+                  className="primary-action"
+                  disabled={!isReadyForReviewPool}
+                  onClick={handleSubmitToReviewPool}
+                  type="button"
+                >
+                  进入评审池
+                </button>
+              </div>
+              {isSubmittedToReviewPool ? <strong className="project-initiation-submitted">已进入评审池</strong> : null}
+            </section>
+            <aside aria-label="决策信息汇总" className="project-initiation-decision-rail">
+              <>
+                <div className="project-initiation-decision-heading">
+                  <div>
+                    <span>Decision context</span>
+                    <h3>决策信息汇总</h3>
+                  </div>
+                  <strong>{selectedPrecheck?.benefit.expression ?? '待评估'}</strong>
+                </div>
+                <section>
+                  <h4>重要决策信息</h4>
+                  <article>
+                    <strong>战略目标</strong>
+                    <span>{selectedItem.strategicTarget || selectedItem.goal || '待补充战略或业绩目标支撑。'}</span>
+                  </article>
+                  <article>
+                    <strong>当前数据</strong>
+                    <span>{selectedItem.currentDataAnalysis || '已有部分业务数据线索，仍需补齐可引用的当前基线。'}</span>
+                  </article>
+                  <article>
+                    <strong>用户访谈</strong>
+                    <span>{selectedItem.userInterviewSummary || selectedItem.userResearch || '建议补齐 5-8 个目标用户访谈。'}</span>
+                  </article>
+                </section>
+                <section>
+                  <h4>风险标记</h4>
+                  {(selectedPrecheck?.riskFlags ?? ['待 AI 识别风险']).map((risk) => (
+                    <article className="warning" key={risk}>
+                      <strong>{risk}</strong>
+                      <span>{risk === '假设弱' ? '收益来自当前推断，缺少完整前后对照证据。' : selectedPrecheck?.recommendedGate}</span>
+                    </article>
+                  ))}
+                </section>
+                <section>
+                  <h4>类型与收益口径</h4>
+                  <div className="project-initiation-type-grid">
+                    <span>
+                      主类型
+                      <strong>{selectedPrecheck?.projectTypeLabels[0] ?? '待定'}</strong>
+                    </span>
+                    <span>
+                      收益表达
+                      <strong>{selectedPrecheck?.benefit.levelLabel ?? '待评估'}</strong>
+                    </span>
+                    <span>
+                      释放周期
+                      <strong>{selectedPrecheck?.benefit.timeframeLabel ?? '待评估'}</strong>
+                    </span>
+                    <span>
+                      证据强度
+                      <strong>{selectedPrecheck?.evidenceSupport.levelLabel ?? '待评估'}</strong>
+                    </span>
+                  </div>
+                </section>
+              </>
+            </aside>
+          </section>
+        </section>
+      );
+    }
+
+    if (activeScenario === 'decision') {
+      return (
+        <section className="project-management-scenario-panel">
+          <div className="project-priority-section-heading">
+            <div>
+              <h3>决策准备</h3>
+              <p>把可评审项目压缩成会议可读的决策摘要，保留评分、证据和需要追问的问题。</p>
+            </div>
+          </div>
+          <div className="project-management-queue">
+            {scenarioModel.decisionQueue.map((item) => (
+              <button
+                className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
+                key={item.id}
+                onClick={() => setSelectedProjectId(item.id)}
+                type="button"
+              >
+                <span>#{item.rank} · {formatScore(item.score)}</span>
+                <strong>{item.title}</strong>
+                <small>{item.decisionBrief}</small>
+                <small>{item.reviewerQuestion}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    if (activeScenario === 'handoff') {
+      return (
+        <section className="project-management-scenario-panel">
+          <div className="project-priority-section-heading">
+            <div>
+              <h3>交接回写</h3>
+              <p>批准后先准备 ProjectInitiationPackage 草案，再通过受控 connector job 进入执行系统。</p>
+            </div>
+          </div>
+          <div className="project-management-queue">
+            {scenarioModel.handoffReadiness.map((item) => (
+              <button
+                className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
+                key={item.id}
+                onClick={() => setSelectedProjectId(item.id)}
+                type="button"
+              >
+                <span>{item.packageStatus}</span>
+                <strong>{item.title}</strong>
+                <small>{item.nextAction}</small>
+                <small>{item.blockers.length > 0 ? `阻塞：${item.blockers.join('、')}` : '交接包可生成草案'}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section className="project-management-scenario-panel">
+        <div className="project-priority-section-heading">
+          <div>
+            <h3>复盘学习</h3>
+            <p>项目进入交付后，SignalHub 只展示结果投影和学习提案，不接管执行真相。</p>
+          </div>
+        </div>
+        <div className="project-management-queue">
+          {scenarioModel.outcomeLearning.map((item) => (
+            <button
+              className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
+              key={item.id}
+              onClick={() => setSelectedProjectId(item.id)}
+              type="button"
+            >
+              <span>Outcome</span>
+              <strong>{item.title}</strong>
+              <small>{item.expectedMetric}</small>
+              <small>{item.aiRetrospectiveDraft}</small>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  };
+
+  const renderInspectorSection = () => {
+    if (!selectedEntry || !selectedItem || !selectedScore) {
+      return null;
+    }
+
+    if (activeInspectorSection === 'score') {
+      return (
+        <section className="project-priority-inspector-section">
+          <h3>模型字段</h3>
+          <div className="project-priority-score-card">
+            <span>Live score</span>
+            <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
+            <small>{selectedScore.formulaLabel}</small>
+          </div>
+          <div className="project-priority-input-grid">
+            {selectedModel.fields.map((field) => (
+              <label key={field.key}>
+                {field.label}
+                <input
+                  aria-label={field.label}
+                  min={field.min}
+                  max={field.max}
+                  step={field.key === 'confidence' ? 0.01 : 0.1}
+                  type="number"
+                  value={formatInputValue(selectedItem.inputs[field.key])}
+                  onChange={handleNumericInputChange(field.key)}
+                />
+                {field.unit ? <small>{field.unit}</small> : null}
+              </label>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    if (activeInspectorSection === 'charter') {
+      return (
+        <section className="project-priority-inspector-section project-business-plan-launch">
+          <h3>业务需求文档</h3>
+          <p>业务方案在独立 Canvas 窗口中编辑；固定模板块不可删除，可逐块补齐或新增补充块。</p>
+          <div className="project-priority-guided-list">
+            <article>
+              <strong>文档状态</strong>
+              <span>
+                {selectedInitiationReview?.nextAction} · BRD {selectedInitiationBrief?.readinessScore ?? 0}%
+              </span>
+            </article>
+          </div>
+          <button className="primary-action compact" onClick={handleOpenBusinessPlan} type="button">
+            打开业务方案 Canvas
+          </button>
+        </section>
+      );
+    }
+
+    if (activeInspectorSection === 'ai') {
+      return (
+        <section className="project-priority-inspector-section">
+          <h3>本地 AI 评审</h3>
+          <p>{selectedEntry.review.nextAction}</p>
+          <div className="project-priority-review-list">
+            {selectedEntry.review.findings.length > 0 ? (
+              selectedEntry.review.findings.map((finding) => (
+                <article className={`project-priority-review-item ${finding.severity}`} key={`${finding.field}-${finding.title}`}>
+                  <strong>{finding.title}</strong>
+                  <span>{finding.guidance}</span>
+                </article>
+              ))
+            ) : (
+              <article className="project-priority-review-item info">
+                <strong>暂无阻塞项</strong>
+                <span>当前立项材料可以进入管理者排序讨论。</span>
+              </article>
+            )}
+          </div>
+        </section>
+      );
+    }
+
+    if (activeInspectorSection === 'decision') {
+      return (
+        <section className="project-priority-inspector-section">
+          <h3>决策</h3>
+          <div className="project-priority-guided-list">
+            <article>
+              <strong>决策摘要</strong>
+              <span>{selectedDecisionItem?.decisionBrief ?? '该项目需要先补齐材料，再进入决策准备。'}</span>
+            </article>
+            <article>
+              <strong>评审追问</strong>
+              <span>{selectedDecisionItem?.reviewerQuestion ?? '请先完成 AI 评审和评分字段确认。'}</span>
+            </article>
+          </div>
+        </section>
+      );
+    }
+
+    if (activeInspectorSection === 'handoff') {
+      return (
+        <section className="project-priority-inspector-section">
+          <h3>交接</h3>
+          <div className="project-priority-guided-list">
+            <article>
+              <strong>交接状态</strong>
+              <span>{selectedHandoffItem?.packageStatus ?? '等待进入交接准备队列'}</span>
+            </article>
+            <article>
+              <strong>下一步</strong>
+              <span>{selectedHandoffItem?.nextAction ?? '先完成优先级评审和决策记录。'}</span>
+            </article>
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section className="project-priority-inspector-section">
+        <div className="project-priority-inspector-heading">
+          <span>Selected project</span>
+          <strong>#{selectedEntry.rank}</strong>
+        </div>
+        <label>
+          项目名称
+          <input
+            aria-label="项目名称"
+            value={selectedItem.title}
+            onChange={(event) => patchSelectedProject({ title: event.currentTarget.value })}
+          />
+        </label>
+        <label>
+          负责人
+          <input
+            aria-label="负责人"
+            value={selectedItem.owner}
+            onChange={(event) => patchSelectedProject({ owner: event.currentTarget.value })}
+          />
+        </label>
+        <div className="project-priority-score-card">
+          <span>Live score</span>
+          <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
+          <small>{selectedScore.formulaLabel}</small>
+        </div>
+      </section>
+    );
+  };
+
+  if (!selectedEntry || !selectedItem || !selectedScore) {
     return (
       <section aria-label="项目优先级工作台" className="project-priority-workbench empty">
         <p>当前频道还没有项目立项草案。</p>
@@ -167,234 +1280,156 @@ export function ProjectPriorityWorkbench({
 
   return (
     <section aria-label="项目优先级工作台" className="project-priority-workbench">
-      <header className="project-priority-header">
-        <div>
-          <span>SignalHub Project Priority</span>
-          <h2>{channelName} 项目优先级</h2>
-          <p>用频道管理选定模型和可解释评审管理项目排序，交接前不写入 DeliveryHub 执行真相。</p>
+      <div className="project-management-scenario-shell">
+        <div className="project-management-summary-strip" aria-label="项目组合摘要">
+          <span>项目 {scenarioModel.summary.total}</span>
+          <span>可评审 {scenarioModel.summary.readyForReview}</span>
+          <span>待修订 {scenarioModel.summary.blockedOrNeedsRevision}</span>
+          <span>已批准 {scenarioModel.summary.approved}</span>
+          <span>{scenarioModel.summary.resourcePressureLabel}</span>
         </div>
-        <div className="project-priority-header-actions">
-          <strong>{rankedItems.length} 个项目</strong>
-          <small>频道管理模型：{selectedModel.label}</small>
-          <button onClick={handleCreateProject} type="button">
-            + 新建立项
-          </button>
+        <div aria-label="项目管理场景" className="project-management-scenario-tabs" role="tablist">
+          {projectManagementScenarios.map((scenario) => (
+            <button
+              aria-label={scenario.label}
+              aria-selected={activeScenario === scenario.key}
+              key={scenario.key}
+              onClick={() => handleSelectScenario(scenario.key)}
+              role="tab"
+              type="button"
+            >
+              <strong>{scenario.label}</strong>
+              <span>{scenario.description}</span>
+            </button>
+          ))}
         </div>
-      </header>
-
-      <div className="project-priority-layout">
+        <section aria-label="AI 项目组合洞察" className="project-management-ai-insights">
+          {focusedAiInsights.map((insight) => (
+            <article className={`project-management-ai-line ${insight.tone}`} key={insight.id}>
+              <span>{insightToneLabel[insight.tone]}</span>
+              <strong>{insight.title}</strong>
+              <p>{insight.detail}</p>
+            </article>
+          ))}
+        </section>
+      </div>
+      <div className={activeScenario === 'intake' ? 'project-priority-layout intake-expanded' : 'project-priority-layout'}>
         <main className="project-priority-main">
-          <section className="project-priority-panel">
-            <div className="project-priority-section-heading">
-              <div>
-                <h3>项目优先级表</h3>
-                <p>按模型分数降序排序；编辑右侧详情后会实时重排。</p>
-              </div>
-              <span>{selectedModel.shortLabel}</span>
-            </div>
-
-            <div className="project-priority-table-scroll">
-              <table aria-label="项目优先级表" className="project-priority-table">
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>Project</th>
-                    <th>评估值</th>
-                    <th>Score</th>
-                    <th>Status</th>
-                    <th>Review</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rankedItems.map((entry) => (
-                    <tr className={entry.item.id === selectedItem.id ? 'selected' : undefined} key={entry.item.id}>
-                      <td>#{entry.rank}</td>
-                      <td>
-                        <button
-                          aria-label={`选择项目：${entry.item.title}`}
-                          onClick={() => setSelectedProjectId(entry.item.id)}
-                          type="button"
-                        >
-                          <strong>{entry.item.title}</strong>
-                          <small>{entry.item.owner}</small>
-                        </button>
-                      </td>
-                      <td className="project-priority-evaluation-values">
-                        {formatEvaluationBreakdown(entry.item, selectedModelId)}
-                      </td>
-                      <td>{formatScore(entry.score.score)}</td>
-                      <td>{statusLabelByStatus[entry.item.status]}</td>
-                      <td>
-                        <span className={`project-priority-review-pill ${entry.review.status}`}>
-                          {reviewLabelByStatus[entry.review.status]}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section aria-label="项目优先级矩阵" className="project-priority-panel project-priority-matrix-panel">
-            <div className="project-priority-section-heading">
-              <div>
-                <h3>二象限 / 四象限判断图</h3>
-                <p>点击项目名称即可打开右侧详情；Y 轴代表价值，X 轴代表投入。</p>
-              </div>
-            </div>
-            <div className="project-priority-matrix">
-              <span className="project-priority-quadrant top-left">高价值 / 低投入</span>
-              <span className="project-priority-quadrant top-right">高价值 / 高投入</span>
-              <span className="project-priority-quadrant bottom-left">低投入补强</span>
-              <span className="project-priority-quadrant bottom-right">暂缓或重构</span>
-              <span className="project-priority-axis y">Value / impact / delay cost</span>
-              <span className="project-priority-axis x">Effort / cost / job size</span>
-              {matrixPoints.map((point) => (
+          {activeScenario === 'priority' ? (
+            <>
+              <section className="project-priority-panel project-priority-table-panel">
+                <div className="project-priority-table-scroll">
+                  <table aria-label="项目优先级表" className="project-priority-table">
+                    <thead>
+                      <tr>
+                        <th>Rank</th>
+                        <th>Project</th>
+                        <th>评估值</th>
+                        <th>Score</th>
+                        <th>Status</th>
+                        <th>Review</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rankedItems.map((entry) => (
+                        <tr className={entry.item.id === selectedItem.id ? 'selected' : undefined} key={entry.item.id}>
+                          <td>#{entry.rank}</td>
+                          <td>
+                            <button
+                              aria-label={`选择项目：${entry.item.title}`}
+                              onClick={() => setSelectedProjectId(entry.item.id)}
+                              type="button"
+                            >
+                              <strong>{entry.item.title}</strong>
+                              <small>{entry.item.owner}</small>
+                            </button>
+                          </td>
+                          <td className="project-priority-evaluation-values">
+                            {formatEvaluationBreakdown(entry.item, selectedModelId)}
+                          </td>
+                          <td>{formatScore(entry.score.score)}</td>
+                          <td>{statusLabelByStatus[entry.item.status]}</td>
+                          <td>
+                            <span className={`project-priority-review-pill ${entry.review.status}`}>
+                              {reviewLabelByStatus[entry.review.status]}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <button
-                  aria-label={`矩阵选择项目：${point.label}`}
-                  className={`project-priority-matrix-point ${point.reviewStatus} ${getMatrixPointEdgeClass(point.xPercent)} ${
-                    point.id === selectedItem.id ? 'selected' : ''
-                  }`}
-                  key={point.id}
-                  onClick={() => setSelectedProjectId(point.id)}
-                  style={{
-                    bottom: `${point.yPercent}%`,
-                    left: `${point.xPercent}%`,
-                  }}
+                  aria-label="新建立项"
+                  className="project-priority-create-fab"
+                  onClick={handleCreateProject}
                   type="button"
                 >
-                  <span aria-hidden="true" />
-                  <strong>{point.label}</strong>
+                  + 新建立项
+                </button>
+              </section>
+
+              <section aria-label="项目优先级矩阵" className="project-priority-panel project-priority-matrix-panel">
+                <div className="project-priority-section-heading">
+                  <div>
+                    <h3>二象限 / 四象限判断图</h3>
+                    <p>点击项目名称即可打开右侧详情；Y 轴代表价值，X 轴代表投入。</p>
+                  </div>
+                </div>
+                <div className="project-priority-matrix">
+                  <span className="project-priority-quadrant top-left">高价值 / 低投入</span>
+                  <span className="project-priority-quadrant top-right">高价值 / 高投入</span>
+                  <span className="project-priority-quadrant bottom-left">低投入补强</span>
+                  <span className="project-priority-quadrant bottom-right">暂缓或重构</span>
+                  <span className="project-priority-axis y">Value / impact / delay cost</span>
+                  <span className="project-priority-axis x">Effort / cost / job size</span>
+                  {matrixPoints.map((point) => (
+                    <button
+                      aria-label={`矩阵选择项目：${point.label}`}
+                      className={`project-priority-matrix-point ${point.reviewStatus} ${getMatrixPointEdgeClass(point.xPercent)} ${
+                        point.id === selectedItem.id ? 'selected' : ''
+                      }`}
+                      key={point.id}
+                      onClick={() => setSelectedProjectId(point.id)}
+                      style={{
+                        bottom: `${point.yPercent}%`,
+                        left: `${point.xPercent}%`,
+                      }}
+                      type="button"
+                    >
+                      <span aria-hidden="true" />
+                      <strong>{point.label}</strong>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
+          ) : (
+            renderScenarioPanel()
+          )}
+        </main>
+
+        {activeScenario === 'intake' ? null : (
+          <aside aria-label="项目优先级详情" className="project-priority-inspector">
+            <div aria-label="项目详情分区" className="project-priority-inspector-tabs" role="tablist">
+              {visibleProjectInspectorSections.map((section) => (
+                <button
+                  aria-label={section.label}
+                  aria-selected={activeInspectorSection === section.key}
+                  key={section.key}
+                  onClick={() => setActiveInspectorSection(section.key)}
+                  role="tab"
+                  type="button"
+                >
+                  {section.label}
                 </button>
               ))}
             </div>
-          </section>
-        </main>
-
-        <aside aria-label="项目优先级详情" className="project-priority-inspector">
-          <section className="project-priority-inspector-section">
-            <div className="project-priority-inspector-heading">
-              <span>Selected project</span>
-              <strong>#{selectedEntry.rank}</strong>
-            </div>
-            <label>
-              项目名称
-              <input
-                aria-label="项目名称"
-                value={selectedItem.title}
-                onChange={(event) => patchSelectedProject({ title: event.currentTarget.value })}
-              />
-            </label>
-            <label>
-              负责人
-              <input
-                aria-label="负责人"
-                value={selectedItem.owner}
-                onChange={(event) => patchSelectedProject({ owner: event.currentTarget.value })}
-              />
-            </label>
-            <div className="project-priority-score-card">
-              <span>Live score</span>
-              <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
-              <small>{selectedScore.formulaLabel}</small>
-            </div>
-          </section>
-
-          <section className="project-priority-inspector-section">
-            <h3>模型字段</h3>
-            <div className="project-priority-input-grid">
-              {selectedModel.fields.map((field) => (
-                <label key={field.key}>
-                  {field.label}
-                  <input
-                    aria-label={field.label}
-                    min={field.min}
-                    max={field.max}
-                    step={field.key === 'confidence' ? 0.01 : 0.1}
-                    type="number"
-                    value={formatInputValue(selectedItem.inputs[field.key])}
-                    onChange={handleNumericInputChange(field.key)}
-                  />
-                  {field.unit ? <small>{field.unit}</small> : null}
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section className="project-priority-inspector-section">
-            <h3>立项书模板</h3>
-            <label>
-              问题定义
-              <textarea
-                aria-label="问题定义"
-                value={selectedItem.problem}
-                onChange={(event) => patchSelectedProject({ problem: event.currentTarget.value })}
-              />
-            </label>
-            <label>
-              目标
-              <textarea
-                aria-label="目标"
-                value={selectedItem.goal}
-                onChange={(event) => patchSelectedProject({ goal: event.currentTarget.value })}
-              />
-            </label>
-            <label>
-              核心假设
-              <textarea
-                aria-label="核心假设"
-                value={selectedItem.assumptions.join('\n')}
-                onChange={(event) =>
-                  patchSelectedProject({
-                    assumptions: event.currentTarget.value
-                      .split('\n')
-                      .map((assumption) => assumption.trim())
-                      .filter(Boolean),
-                  })
-                }
-              />
-            </label>
-            <label>
-              实现策略
-              <textarea
-                aria-label="实现策略"
-                value={selectedItem.implementationStrategy}
-                onChange={(event) => patchSelectedProject({ implementationStrategy: event.currentTarget.value })}
-              />
-            </label>
-            <label>
-              完成标准
-              <textarea
-                aria-label="完成标准"
-                value={selectedItem.completionCriteria}
-                onChange={(event) => patchSelectedProject({ completionCriteria: event.currentTarget.value })}
-              />
-            </label>
-          </section>
-
-          <section className="project-priority-inspector-section">
-            <h3>本地 AI 评审</h3>
-            <p>{selectedEntry.review.nextAction}</p>
-            <div className="project-priority-review-list">
-              {selectedEntry.review.findings.length > 0 ? (
-                selectedEntry.review.findings.map((finding) => (
-                  <article className={`project-priority-review-item ${finding.severity}`} key={`${finding.field}-${finding.title}`}>
-                    <strong>{finding.title}</strong>
-                    <span>{finding.guidance}</span>
-                  </article>
-                ))
-              ) : (
-                <article className="project-priority-review-item info">
-                  <strong>暂无阻塞项</strong>
-                  <span>当前立项材料可以进入管理者排序讨论。</span>
-                </article>
-              )}
-            </div>
-          </section>
-
-        </aside>
+            {renderInspectorSection()}
+          </aside>
+        )}
       </div>
+      {isProjectManagementChannel ? null : renderBusinessPlanWindow()}
     </section>
   );
 }

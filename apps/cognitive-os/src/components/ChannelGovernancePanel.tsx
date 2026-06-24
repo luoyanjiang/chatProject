@@ -1,9 +1,22 @@
 import { ShieldCheck } from 'lucide-react';
 
+import {
+  getProjectPriorityModel,
+  projectPriorityModels,
+  type ProjectPriorityModelId,
+} from '../domain/projectPriority';
 import type { ChannelGovernancePolicy } from '../domain/types';
 import { Badge, StructuredList } from './commonUi';
 
-export function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePolicy }) {
+export function ChannelGovernancePanel({
+  policy,
+  projectPriorityModelId,
+  onProjectPriorityModelChange,
+}: {
+  policy: ChannelGovernancePolicy;
+  projectPriorityModelId?: ProjectPriorityModelId;
+  onProjectPriorityModelChange?: (modelId: ProjectPriorityModelId) => void;
+}) {
   const permissionLabels = [
     ['邀请', 'canInviteMembers'],
     ['AI 角色', 'canManageAiRoles'],
@@ -12,6 +25,9 @@ export function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePo
     ['提议知识', 'canProposeKnowledge'],
     ['跨频道推荐', 'canRecommendCrossChannelContent'],
   ] as const;
+  const selectedProjectPriorityModel = projectPriorityModelId
+    ? getProjectPriorityModel(projectPriorityModelId)
+    : undefined;
 
   return (
     <>
@@ -34,6 +50,32 @@ export function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePo
             ]}
           />
         </section>
+
+        {selectedProjectPriorityModel && onProjectPriorityModelChange ? (
+          <section className="governance-section project-priority-governance-section">
+            <h4>项目优先级模型</h4>
+            <label className="project-priority-model-picker">
+              <span>当前评估模型</span>
+              <select
+                aria-label="项目优先级模型"
+                value={selectedProjectPriorityModel.id}
+                onChange={(event) => onProjectPriorityModelChange(event.currentTarget.value as ProjectPriorityModelId)}
+              >
+                {projectPriorityModels.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="notice-text">{selectedProjectPriorityModel.description}</p>
+            <div className="permission-chip-row" aria-label="项目优先级模型字段">
+              {selectedProjectPriorityModel.fields.map((field) => (
+                <span key={field.key}>{field.label}</span>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <section className="governance-section">
           <h4>知识同步权限</h4>

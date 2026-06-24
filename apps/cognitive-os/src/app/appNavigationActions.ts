@@ -19,6 +19,7 @@ import {
   filterRowsByOrganizationScope,
   isChannelLifecycleStageTab,
   isChannelModuleView,
+  resolveChannelDefaultWorkspaceTab,
   resolveChannelTabFromSmartLink,
   resolveChannelTabFromView,
   resolveSmartLinkForChannelTab,
@@ -115,6 +116,16 @@ export function createAppNavigationActions({
       channelId,
       lastVisitedAt: new Date().toISOString(),
     }));
+  };
+
+  const applyChannelWorkspaceTab = (tab: ChannelWorkspaceTabKey) => {
+    const nextView = resolveWorkspaceViewForChannelTab(tab);
+    const smartLink = resolveSmartLinkForChannelTab(tab);
+
+    setActiveView(nextView);
+    setActiveChannelTab(tab);
+    setActiveChannelLifecycleStage(isChannelLifecycleStageTab(tab) ? tab : 'summary');
+    setActiveChannelSmartLink(smartLink ?? 'summary');
   };
 
   const handleJoinChannel = (channelId: string) => {
@@ -237,10 +248,7 @@ export function createAppNavigationActions({
     }
 
     setSelectedChannelId(channelId);
-    setActiveView('channels');
-    setActiveChannelTab('discussion');
-    setActiveChannelLifecycleStage('summary');
-    setActiveChannelSmartLink('summary');
+    applyChannelWorkspaceTab(resolveChannelDefaultWorkspaceTab(channel));
     focusChannelScope(channelId);
     markChannelVisited(channelId);
   };
@@ -319,11 +327,8 @@ export function createAppNavigationActions({
       return;
     }
 
-    setActiveView('channels');
     setActiveChannelNavigationGroup(resolveChannelNavigationGroup(selectedChannel));
-    setActiveChannelTab('discussion');
-    setActiveChannelLifecycleStage('summary');
-    setActiveChannelSmartLink('summary');
+    applyChannelWorkspaceTab(resolveChannelDefaultWorkspaceTab(selectedChannel));
     focusChannelScope(selectedChannel.id);
   };
 
