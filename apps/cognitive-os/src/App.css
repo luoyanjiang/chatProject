@@ -25049,6 +25049,57 @@ button:focus-visible {
   line-height: 1.35;
 }
 
+.project-initiation-submission-strip {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) 1fr;
+  gap: 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  padding: 9px;
+}
+
+.project-initiation-submission-strip > div:first-child {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  color: #1d4ed8;
+  font-size: 0.72rem;
+  font-weight: 850;
+}
+
+.project-initiation-submission-strip > div:first-child strong {
+  color: #0f172a;
+  font-size: 1.15rem;
+}
+
+.project-initiation-submission-list {
+  display: grid;
+  gap: 6px;
+}
+
+.project-initiation-submission-list article {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(150px, auto) auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 7px 8px;
+}
+
+.project-initiation-submission-list article div {
+  display: grid;
+  gap: 2px;
+}
+
+.project-initiation-submission-list article span,
+.project-initiation-submission-list article small {
+  color: #475569;
+  font-size: 0.74rem;
+}
+
 .project-initiation-workflow {
   display: grid;
   gap: 10px;

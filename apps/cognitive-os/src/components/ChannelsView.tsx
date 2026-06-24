@@ -73,6 +73,7 @@ import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { ProjectChannelWorkspace } from './ProjectChannelWorkspace';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
+import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
@@ -500,6 +501,7 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
+  onProjectInitiationSubmit,
   onProjectPriorityModelChange,
   onRemoveMember,
   onCloseToolDraft,
@@ -535,6 +537,7 @@ export function ChannelsView({
   onThreadFocusSettled,
   pendingComposerDraft,
   onComposerDraftSettled,
+  projectInitiationSnapshots,
   projectPriorityModelId,
   workflowDrafts = [],
   workflowOutboxItems = [],
@@ -634,6 +637,7 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
+  onProjectInitiationSubmit: (snapshot: ProjectInitiationSnapshot) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
@@ -683,6 +687,7 @@ export function ChannelsView({
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
+  projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectPriorityModelId: ProjectPriorityModelId;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
@@ -2740,6 +2745,7 @@ export function ChannelsView({
             channelId={workspace.channel.id}
             channelName={channelDisplayName}
             onOpenProjectChannel={onOpenProjectChannel}
+            submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
           />
         ) : activeTab === 'governance' ? (
@@ -2753,7 +2759,11 @@ export function ChannelsView({
             />
           </div>
         ) : activeTab === 'canvas' && isProjectWorkChannel ? (
-          <ProjectChannelWorkspace channelId={workspace.channel.id} channelName={channelDisplayName} />
+          <ProjectChannelWorkspace
+            channelId={workspace.channel.id}
+            channelName={channelDisplayName}
+            onSubmitInitiation={onProjectInitiationSubmit}
+          />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}

@@ -4,6 +4,7 @@ import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilde
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
+import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
 import type { ProjectPriorityModelId } from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
@@ -27,10 +28,12 @@ interface AppChannelsRouteProps {
   onCloseChannelToolDraft?: () => void;
   onComposerDraftSettled?: (draftId: string) => void;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onProjectInitiationSubmit: (snapshot: ProjectInitiationSnapshot) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
+  projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -44,10 +47,12 @@ export function AppChannelsRoute({
   onCloseChannelToolDraft,
   onComposerDraftSettled,
   onOpenChannelToolDraft,
+  onProjectInitiationSubmit,
   onProjectPriorityModelChange,
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
+  projectInitiationSnapshots,
   projectPriorityModelId,
   runtimeActions,
   signalHubActions,
@@ -527,6 +532,7 @@ export function AppChannelsRoute({
       onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
+      onProjectInitiationSubmit={onProjectInitiationSubmit}
       onProjectPriorityModelChange={onProjectPriorityModelChange}
       onRemoveMember={handleRemoveChannelMember}
       onCloseToolDraft={handleCloseChannelToolDraft}
@@ -567,6 +573,7 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      projectInitiationSnapshots={projectInitiationSnapshots}
       projectPriorityModelId={projectPriorityModelId}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}

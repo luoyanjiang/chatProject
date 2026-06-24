@@ -20,6 +20,7 @@ import { parseChannelArtifactPageHash } from './components/channelArtifactPageMo
 import type { ChannelComposerDraftRequest } from './components/ChannelsView';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
 import type { HuddleFollowUpDraft } from './domain/channelHuddleNotes';
+import type { ProjectInitiationSnapshot } from './domain/projectChannelGovernance';
 import type { ProjectPriorityModelId } from './domain/projectPriority';
 import {
   createEmptySlackWorkspaceHistory,
@@ -36,6 +37,7 @@ function App() {
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [selectedProjectPriorityModelId, setSelectedProjectPriorityModelId] =
     useState<ProjectPriorityModelId>('rice');
+  const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
@@ -112,6 +114,12 @@ function App() {
   const handleChannelTabSelectFromChrome = (tab: ChannelWorkspaceTabKey) => {
     setActiveChannelToolDraft(undefined);
     handleChannelTabSelect(tab);
+  };
+  const handleProjectInitiationSubmit = (snapshot: ProjectInitiationSnapshot) => {
+    setProjectInitiationSnapshots((currentSnapshots) => [
+      snapshot,
+      ...currentSnapshots.filter((currentSnapshot) => currentSnapshot.projectChannelId !== snapshot.projectChannelId),
+    ]);
   };
   const openWorkspaceHistoryEntry = (entry: SlackWorkspaceHistoryEntry) => {
     setActiveChannelToolDraft(undefined);
@@ -395,11 +403,13 @@ function App() {
             channelWorkspaceActions={channelWorkspaceActions}
             models={models}
             projectPriorityModelId={selectedProjectPriorityModelId}
+            projectInitiationSnapshots={projectInitiationSnapshots}
             onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
             onComposerDraftSettled={(draftId) => {
               setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
             }}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onProjectInitiationSubmit={handleProjectInitiationSubmit}
             onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             onThreadFocusSettled={(rootMessageId) => {
               setPendingChannelThreadRootMessageId((current) =>

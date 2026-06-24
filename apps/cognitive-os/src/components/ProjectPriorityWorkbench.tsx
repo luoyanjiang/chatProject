@@ -21,6 +21,7 @@ import {
 import {
   buildProjectOverview,
   type ProjectChannelStage,
+  type ProjectInitiationSnapshot,
   type ProjectPriorityGrade,
   type ProjectResourcePressure,
   type ProjectRiskLevel,
@@ -31,6 +32,7 @@ interface ProjectPriorityWorkbenchProps {
   channelName: string;
   onOpenProjectChannel?: (channelId: string) => void;
   selectedModelId: ProjectPriorityModelId;
+  submittedInitiations?: ProjectInitiationSnapshot[];
 }
 
 const statusLabelByStatus: Record<ProjectPriorityItem['status'], string> = {
@@ -297,6 +299,7 @@ export function ProjectPriorityWorkbench({
   channelId,
   onOpenProjectChannel,
   selectedModelId,
+  submittedInitiations = [],
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
@@ -510,6 +513,42 @@ export function ProjectPriorityWorkbench({
     }
 
     onOpenProjectChannel?.(projectChannelId);
+  };
+
+  const renderSubmittedInitiationSnapshots = () => {
+    if (!isProjectManagementChannel || submittedInitiations.length === 0) {
+      return null;
+    }
+
+    return (
+      <section aria-label="项目频道提交快照" className="project-initiation-submission-strip">
+        <div>
+          <span>项目频道提交</span>
+          <strong>{submittedInitiations.length}</strong>
+        </div>
+        <div className="project-initiation-submission-list">
+          {submittedInitiations.map((snapshot) => (
+            <article key={snapshot.id}>
+              <div>
+                <strong>{snapshot.projectTitle}</strong>
+                <span>已提交立项申请</span>
+              </div>
+              <small>
+                Owner {snapshot.ownerId} · {snapshot.submittedAt.slice(0, 10)}
+              </small>
+              <button
+                aria-label={`打开项目频道：${snapshot.projectTitle}`}
+                className="secondary-action compact"
+                onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
+                type="button"
+              >
+                打开项目频道
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
   };
 
   const handleApplyCurrentInitiationSuggestion = () => {
@@ -814,6 +853,7 @@ export function ProjectPriorityWorkbench({
 
       return (
         <section aria-label="立项审核池" className="project-management-scenario-panel">
+          {renderSubmittedInitiationSnapshots()}
           <section aria-label="AI 立项协作台" className="project-initiation-copilot">
             <aside aria-label="AI 预审队列" className="project-initiation-candidate-rail">
               <div>
