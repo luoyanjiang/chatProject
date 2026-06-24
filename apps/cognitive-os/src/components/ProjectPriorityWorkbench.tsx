@@ -861,7 +861,9 @@ export function ProjectPriorityWorkbench({
                     <button
                       aria-label={`从立项池打开项目频道：${item.title}`}
                       className="secondary-action compact"
-                      onClick={() => handleOpenProjectChannel(item.title, item.channelId)}
+                      onClick={() =>
+                        handleOpenProjectChannel(item.title, items.find((project) => project.id === item.id)?.channelId)
+                      }
                       type="button"
                     >
                       打开项目频道
