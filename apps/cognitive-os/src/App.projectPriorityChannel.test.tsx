@@ -147,14 +147,18 @@ describe('App project priority channel integration', () => {
     const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
     const projectWorkbench = within(projectManagementWorkspace).getByRole('region', { name: '项目优先级工作台' });
 
-    await user.click(within(projectWorkbench).getByRole('button', { name: '打开项目频道：自营收车' }));
+    await user.click(within(projectWorkbench).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' }));
 
     const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
-    expect(within(projectWorkspace).getByRole('region', { name: '自营收车 项目频道' })).toBeTruthy();
-    expect(within(projectWorkspace).getByRole('region', { name: '业务需求文档 Canvas' })).toBeTruthy();
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
+    expect(within(projectWorkspace).queryByRole('region', { name: '自营收车 项目频道' })).toBeNull();
+    expect(within(projectWorkspace).queryByRole('region', { name: '业务需求文档 Canvas' })).toBeNull();
+    expect(within(canvasSurface).getByRole('tab', { name: '项目业务需求文档' })).toBeTruthy();
+    expect(within(canvasSurface).getByRole('group', { name: '文档块：市场机会' })).toBeTruthy();
+    expect(within(canvasSurface).getByRole('group', { name: '文档块：核心假设证据' })).toBeTruthy();
   });
 
-  it('surfaces project-channel initiation submissions in the project management intake pool', async () => {
+  it('opens project channels with a pinned default BRD Canvas document', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:30:00.000Z');
 
@@ -175,23 +179,11 @@ describe('App project priority channel integration', () => {
     render(<App />);
 
     const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
-    const projectChannel = within(projectWorkspace).getByRole('region', { name: '自营收车 项目频道' });
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
 
-    await user.click(within(projectChannel).getByRole('button', { name: 'AI 补齐缺失模块' }));
-    await user.click(within(projectChannel).getByRole('button', { name: '申请立项' }));
-    const submissionDialog = await screen.findByRole('dialog', { name: '申请立项' });
-    await user.click(within(submissionDialog).getByRole('button', { name: '提交立项申请' }));
-
-    expect(within(projectChannel).getByText('已提交到项目管理频道立项池')).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: '项目管理' }));
-    const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    const workbench = within(managementWorkspace).getByRole('region', { name: '项目优先级工作台' });
-    await user.click(within(workbench).getByRole('tab', { name: '立项池' }));
-
-    const submissionSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
-    expect(within(submissionSnapshots).getByText('自营收车')).toBeTruthy();
-    expect(within(submissionSnapshots).getByText('已提交立项申请')).toBeTruthy();
-    expect(within(submissionSnapshots).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
+    expect(within(canvasSurface).getByRole('tab', { name: '项目业务需求文档' })).toBeTruthy();
+    await user.click(within(canvasSurface).getByRole('button', { name: '更多' }));
+    expect(within(canvasSurface).getByRole('menuitem', { name: '取消默认打开' })).toBeTruthy();
+    expect(within(canvasSurface).getByRole('menuitem', { name: '取消固定' })).toBeTruthy();
   });
 });

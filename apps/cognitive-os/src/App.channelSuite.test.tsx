@@ -2248,7 +2248,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
     const sharingSummary = await screen.findByRole('region', { name: '共享权限摘要' });
     expect(within(sharingSummary).getByText('外部协作频道 1 个')).toBeTruthy();
-    expect(within(sharingSummary).getByText('文档共享 1 个频道内可见')).toBeTruthy();
+    expect(within(sharingSummary).getByText('文档共享 4 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('Lists 共享 1 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('跨频道证据审批 需要来源频道和目标频道管理员确认')).toBeTruthy();
     expect(within(sharingSummary).getByText('外部数据保留 1/1 已绑定')).toBeTruthy();

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useMemo, useState, type CSSProperties, type ChangeEvent } from 'react';
 import {
   buildProjectInitiationBrief,
   buildProjectManagementScenarioModel,
@@ -22,9 +22,9 @@ import {
 } from '../domain/projectPriority';
 import {
   buildProjectOverview,
-  resolveTenantExecutionModeLabel,
   type ProjectChannelStage,
   type ProjectInitiationSnapshot,
+  type ProjectOverviewInput,
   type ProjectPriorityGrade,
   type ProjectResourcePressure,
   type ProjectRiskLevel,
@@ -77,6 +77,8 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
   low: '低压力',
   medium: '中压力',
 };
+
+const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
 const projectManagementScenarios: Array<{
   key: ProjectManagementScenarioKey;
@@ -333,6 +335,43 @@ const resolveOverviewProgress = (item: ProjectPriorityItem, reviewStatus: Projec
   return reviewStatus === 'ready' ? 24 : 16;
 };
 
+const resolveOverviewRiskStars = (project: ProjectOverviewInput) => {
+  if (project.riskLevel === 'critical' || (project.progressPercent <= 20 && project.resourcePressure === 'high')) {
+    return 5;
+  }
+
+  if (project.progressPercent <= 25) {
+    return 4;
+  }
+
+  if (project.riskLevel === 'warning') {
+    return project.resourcePressure === 'high' ? 4 : 3;
+  }
+
+  if (project.resourcePressure === 'high') {
+    return 3;
+  }
+
+  return project.resourcePressure === 'medium' ? 2 : 1;
+};
+
+const buildOverviewRiskDetails = (project: ProjectOverviewInput) => {
+  const progressDetail =
+    project.progressPercent < 30
+      ? `进度落后：当前进度 ${project.progressPercent}%，已低于同阶段项目的正常推进节奏，需要 Owner 在项目频道补充阻塞项、调整里程碑或申请资源协调。`
+      : `进度状态：当前进度 ${project.progressPercent}%，需要持续跟踪关键里程碑和需求完成率。`;
+  const ownerDetail =
+    project.resourcePressure === 'high'
+      ? `项目 Owner 描述：${project.title} 当前资源竞争强，研发和业务评审窗口容易互相挤压，建议委员会确认是否升级协调。`
+      : `项目 Owner 描述：${project.title} 已识别阶段性风险，Owner 需要在项目频道持续更新风险说明和缓解动作。`;
+  const resourceDetail =
+    project.resourcePressure === 'high'
+      ? '资源压力：高压力，可能影响本期可承诺范围和交付日期。'
+      : `资源压力：${projectResourcePressureLabelByLevel[project.resourcePressure]}，保持例会复核即可。`;
+
+  return [progressDetail, ownerDetail, resourceDetail];
+};
+
 type ProjectInitiationTask = {
   key: ProjectInitiationBriefSectionKey;
   title: string;
@@ -411,6 +450,7 @@ export function ProjectPriorityWorkbench({
   const [activeScenario, setActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
+  const [selectedOverviewProjectChannelId, setSelectedOverviewProjectChannelId] = useState<string | undefined>();
   const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
@@ -447,6 +487,10 @@ export function ProjectPriorityWorkbench({
     [rankedItems],
   );
   const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  const selectedOverviewProject = useMemo(
+    () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
+    [overviewItems, selectedOverviewProjectChannelId],
+  );
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
     : projectInspectorSections;
@@ -951,9 +995,50 @@ export function ProjectPriorityWorkbench({
       key: riskLevel,
       label: projectRiskLabelByLevel[riskLevel],
     }));
-    const maxStatusCount = Math.max(1, ...statusEntries.map(([, count]) => count));
     const maxResourceCount = Math.max(1, ...resourceEntries.map((entry) => entry.count));
     const maxRiskCount = Math.max(1, ...riskEntries.map((entry) => entry.count));
+    let distributionCursor = 0;
+    const distributionSegments = statusEntries.map(([stage, count], index) => {
+      const start = distributionCursor;
+      const end = distributionCursor + (count / Math.max(1, projectOverview.projectCount)) * 100;
+      distributionCursor = end;
+
+      return {
+        color: projectStatusDistributionPalette[index % projectStatusDistributionPalette.length],
+        count,
+        end,
+        label: projectStageLabelByStage[stage as ProjectChannelStage],
+        stage,
+        start,
+      };
+    });
+    const distributionStyle: CSSProperties = {
+      background:
+        distributionSegments.length > 0
+          ? `conic-gradient(${distributionSegments
+              .map((segment) => `${segment.color} ${segment.start}% ${segment.end}%`)
+              .join(', ')})`
+          : '#e2e8f0',
+    };
+    const distributionLabel = `项目状态分布：${distributionSegments
+      .map((segment) => `${segment.label} ${segment.count} 个项目`)
+      .join('，')}`;
+    const renderOverviewRiskStars = (project: ProjectOverviewInput) => {
+      const starCount = resolveOverviewRiskStars(project);
+
+      return (
+        <span
+          aria-label={`${project.title} 风险等级 ${starCount} 星`}
+          className={`project-risk-stars level-${starCount}`}
+        >
+          {Array.from({ length: 5 }).map((_, index) => (
+            <span aria-hidden="true" className={index < starCount ? 'active' : undefined} key={index}>
+              ★
+            </span>
+          ))}
+        </span>
+      );
+    };
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -983,51 +1068,29 @@ export function ProjectPriorityWorkbench({
             </small>
           </article>
         </div>
-        <section aria-label="项目状态分布图" className="project-management-overview-chart">
+        <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">
           <div>
             <h3>项目状态分布</h3>
             <span>按项目生命周期阶段聚合，用于例会前扫描。</span>
           </div>
-          <div className="project-management-chart-bars">
-            {statusEntries.map(([stage, count]) => (
-              <div aria-label={`${projectStageLabelByStage[stage as ProjectChannelStage]} ${count} 个项目`} key={stage}>
-                <span>{projectStageLabelByStage[stage as ProjectChannelStage]}</span>
-                <i>
-                  <b style={{ width: `${Math.max(8, (count / maxStatusCount) * 100)}%` }} />
-                </i>
-                <strong>{count}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section aria-label="S级项目进展图" className="project-management-overview-section">
-          <div>
-            <h3>S级项目进展</h3>
-            <span>优先关注组织级关键项目的问题和风险。</span>
-          </div>
-          <div className="project-management-overview-list">
-            {(projectOverview.sLevelProjects.length > 0 ? projectOverview.sLevelProjects : overviewItems.slice(0, 1)).map((project) => (
-              <article key={project.projectChannelId}>
-                <div>
-                  <strong>{project.title}</strong>
-                  <span>{projectStageLabelByStage[project.stage]}</span>
+          <div className="project-management-distribution">
+            <div
+              aria-label={distributionLabel || '项目状态分布：暂无项目'}
+              className="project-management-distribution-visual"
+              role="img"
+              style={distributionStyle}
+            >
+              <span>{projectOverview.projectCount}</span>
+            </div>
+            <div className="project-management-distribution-legend">
+              {distributionSegments.map((segment) => (
+                <div aria-label={`${segment.label} ${segment.count} 个项目`} key={segment.stage}>
+                  <i aria-hidden="true" style={{ background: segment.color }} />
+                  <span>{segment.label}</span>
+                  <strong>{segment.count}</strong>
                 </div>
-                <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
-                  <b style={{ width: `${project.progressPercent}%` }} />
-                </i>
-                <small>
-                  {project.progressPercent}% · {project.riskLevel === 'normal' ? '暂无高风险' : '有问题或风险警示'}
-                </small>
-                <button
-                  aria-label={`打开项目频道：${project.title}`}
-                  className="secondary-action compact"
-                  onClick={() => handleOpenProjectChannel(project.title, project.projectChannelId)}
-                  type="button"
-                >
-                  打开项目频道
-                </button>
-              </article>
-            ))}
+              ))}
+            </div>
           </div>
         </section>
         <section aria-label="风险警示图" className="project-management-overview-chart">
@@ -1066,48 +1129,89 @@ export function ProjectPriorityWorkbench({
         </section>
         <section aria-label="项目组合表" className="project-management-overview-table-section">
           <div>
-            <h3>项目组合表</h3>
-            <span>按当前优先级排序查看状态、进展、风险和执行模式。</span>
+            <h3>S级项目进展 / 项目组合表</h3>
+            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。</span>
           </div>
-          <table aria-label="项目组合表">
-            <thead>
-              <tr>
-                <th>项目</th>
-                <th>等级</th>
-                <th>阶段</th>
-                <th>进度</th>
-                <th>风险</th>
-                <th>资源压力</th>
-                <th>执行模式</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overviewItems.map((project) => (
-                <tr key={project.projectChannelId}>
-                  <td>
-                    <strong>{project.title}</strong>
-                  </td>
-                  <td>{project.grade}</td>
-                  <td>{projectStageLabelByStage[project.stage]}</td>
-                  <td>{project.progressPercent}%</td>
-                  <td>{projectRiskLabelByLevel[project.riskLevel]}</td>
-                  <td>{projectResourcePressureLabelByLevel[project.resourcePressure]}</td>
-                  <td>{resolveTenantExecutionModeLabel(project.executionMode)}</td>
-                  <td>
-                    <button
-                      aria-label={`从项目组合表打开项目频道：${project.title}`}
-                      className="secondary-action compact"
-                      onClick={() => handleOpenProjectChannel(project.title, project.projectChannelId)}
-                      type="button"
-                    >
-                      打开
-                    </button>
-                  </td>
+          <div
+            className={`project-management-overview-portfolio${selectedOverviewProject ? ' with-detail' : ''}`}
+          >
+            <table aria-label="项目组合表">
+              <thead>
+                <tr>
+                  <th>项目</th>
+                  <th>阶段</th>
+                  <th>进度</th>
+                  <th>风险等级</th>
+                  <th>资源压力</th>
+                  <th>操作</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {overviewItems.map((project) => (
+                  <tr key={project.projectChannelId}>
+                    <td>
+                      <button
+                        aria-label={`查看项目详情：${project.title}`}
+                        className="project-management-project-link"
+                        onClick={() => setSelectedOverviewProjectChannelId(project.projectChannelId)}
+                        type="button"
+                      >
+                        <strong>{project.title}</strong>
+                        {project.grade === 'S' ? <span>S级</span> : null}
+                      </button>
+                    </td>
+                    <td>{projectStageLabelByStage[project.stage]}</td>
+                    <td>
+                      <span className="project-progress-cell">
+                        <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
+                          <b style={{ width: `${project.progressPercent}%` }} />
+                        </i>
+                        <span>{project.progressPercent}%</span>
+                      </span>
+                    </td>
+                    <td>{renderOverviewRiskStars(project)}</td>
+                    <td>{projectResourcePressureLabelByLevel[project.resourcePressure]}</td>
+                    <td>
+                      <button
+                        aria-label={`从项目组合表打开项目频道：${project.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(project.title, project.projectChannelId)}
+                        type="button"
+                      >
+                        打开
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {selectedOverviewProject ? (
+              <aside aria-label="项目总览详情" className="project-management-overview-detail">
+                <div>
+                  <span>
+                    {selectedOverviewProject.grade}级 · {projectStageLabelByStage[selectedOverviewProject.stage]}
+                  </span>
+                  <h3>{selectedOverviewProject.title}</h3>
+                </div>
+                <section>
+                  <h4>风险内容描述</h4>
+                  <div>
+                    {buildOverviewRiskDetails(selectedOverviewProject).map((detail) => (
+                      <p key={detail}>{detail}</p>
+                    ))}
+                  </div>
+                </section>
+                <button
+                  aria-label={`从项目详情打开项目频道：${selectedOverviewProject.title}`}
+                  className="primary-action compact"
+                  onClick={() => handleOpenProjectChannel(selectedOverviewProject.title, selectedOverviewProject.projectChannelId)}
+                  type="button"
+                >
+                  打开项目频道
+                </button>
+              </aside>
+            ) : null}
+          </div>
         </section>
       </section>
     );

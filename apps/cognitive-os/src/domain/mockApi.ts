@@ -19,6 +19,9 @@ import {
   promoteSignalsToOpportunity,
 } from './opportunitySignals';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
+import { buildChannelPinnedItem } from './channelPins';
 import { buildKnowledgeCandidates } from './selectors';
 import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
@@ -306,6 +309,8 @@ const arrayOr = <T>(value: unknown, fallback: T[]): T[] => (Array.isArray(value)
 const recordOr = <T>(value: unknown, fallback: Record<string, T>): Record<string, T> =>
   isObjectRecord(value) ? (value as Record<string, T>) : fallback;
 
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
 const workspaceViews: CognitiveOsWorkspaceView[] = [
   'channels',
   'channelManagement',
@@ -506,6 +511,37 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     sourceRefs: ['idea:idea-roi'],
     templateKind: 'idea_validation',
   });
+  const projectBrdArtifacts = channels
+    .filter((channel) => channel.templateKind === 'project_handoff')
+    .map((channel) =>
+      createChannelCanvasFromTemplate({
+        actorId: 'member-sales-owner',
+        channelId: channel.id,
+        now,
+        templateId: 'project_brd',
+      }),
+    )
+    .filter((artifact): artifact is NonNullable<typeof artifact> => Boolean(artifact))
+    .map((artifact) => ({
+      ...artifact,
+      canvas: {
+        ...artifact.canvas,
+        sourceRefs: uniqueStrings([
+          ...artifact.canvas.sourceRefs,
+          getChannelDefaultCanvasSourceRef(artifact.canvas.channelId),
+        ]),
+      },
+    }));
+  const projectBrdPinnedItems = projectBrdArtifacts.map(({ canvas }) =>
+    buildChannelPinnedItem({
+      channelId: canvas.channelId,
+      kind: 'canvas',
+      label: canvas.title,
+      pinnedAt: now,
+      pinnedBy: 'member-sales-owner',
+      sourceRef: `canvas:${canvas.id}`,
+    }),
+  );
 
   return {
     schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
@@ -523,9 +559,9 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelSections: [],
     channelThreads: [],
     channelDiscussions: [],
-    channelPinnedItems: [],
-    channelCanvases: initialWorkArtifacts.canvases,
-    channelCanvasBlocks: initialWorkArtifacts.canvasBlocks,
+    channelPinnedItems: projectBrdPinnedItems,
+    channelCanvases: [...initialWorkArtifacts.canvases, ...projectBrdArtifacts.map((artifact) => artifact.canvas)],
+    channelCanvasBlocks: [...initialWorkArtifacts.canvasBlocks, ...projectBrdArtifacts.flatMap((artifact) => artifact.blocks)],
     channelLists: initialWorkArtifacts.lists,
     channelListItems: initialWorkArtifacts.listItems,
     channelHuddleNotes: [],
@@ -600,7 +636,7 @@ export function normalizeCognitiveOsSnapshot(
     channelSections: arrayOr<ChannelSection>(input.channelSections, base.channelSections),
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
-    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
+    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, []),
     channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
     channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),

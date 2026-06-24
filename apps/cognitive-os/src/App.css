@@ -25134,6 +25134,64 @@ button:focus-visible {
   text-align: right;
 }
 
+.project-management-distribution {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.project-management-distribution-visual {
+  position: relative;
+  display: grid;
+  width: 124px;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+.project-management-distribution-visual::after {
+  position: absolute;
+  width: 68%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffffff;
+  content: '';
+}
+
+.project-management-distribution-visual span {
+  position: relative;
+  z-index: 1;
+  color: #172033;
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+
+.project-management-distribution-legend {
+  display: grid;
+  gap: 7px;
+}
+
+.project-management-distribution-legend div {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 8px;
+  color: #334155;
+  font-size: 0.78rem;
+}
+
+.project-management-distribution-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.project-management-distribution-legend strong {
+  text-align: right;
+}
+
 .project-management-overview-list {
   display: grid;
   gap: 8px;
@@ -25166,12 +25224,24 @@ button:focus-visible {
 }
 
 .project-management-overview-table-section {
-  overflow: auto;
+  overflow: visible;
+}
+
+.project-management-overview-portfolio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.project-management-overview-portfolio.with-detail {
+  grid-template-columns: minmax(620px, 1fr) minmax(260px, 330px);
+  align-items: start;
 }
 
 .project-management-overview-table-section table {
   width: 100%;
-  min-width: 820px;
+  min-width: 700px;
   border-collapse: collapse;
   font-size: 0.78rem;
 }
@@ -25195,6 +25265,143 @@ button:focus-visible {
 
 .project-management-overview-table-section td:first-child strong {
   color: #172033;
+}
+
+.project-management-project-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #172033;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.project-management-project-link:hover strong,
+.project-management-project-link:focus-visible strong {
+  color: #0b5cad;
+  text-decoration: underline;
+}
+
+.project-management-project-link span {
+  border-radius: 999px;
+  background: #eaf4ff;
+  color: #0b5cad;
+  font-size: 0.66rem;
+  font-weight: 900;
+  padding: 2px 6px;
+}
+
+.project-progress-cell {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-progress-cell i {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e7edf5;
+}
+
+.project-progress-cell b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0b5cad;
+}
+
+.project-progress-cell span {
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 850;
+  text-align: right;
+}
+
+.project-risk-stars {
+  display: inline-flex;
+  gap: 2px;
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.project-risk-stars span.active {
+  color: var(--project-risk-star-color, #16a34a);
+}
+
+.project-risk-stars.level-1 {
+  --project-risk-star-color: #16a34a;
+}
+
+.project-risk-stars.level-2 {
+  --project-risk-star-color: #65a30d;
+}
+
+.project-risk-stars.level-3 {
+  --project-risk-star-color: #d97706;
+}
+
+.project-risk-stars.level-4 {
+  --project-risk-star-color: #ea580c;
+}
+
+.project-risk-stars.level-5 {
+  --project-risk-star-color: #dc2626;
+}
+
+.project-management-overview-detail {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 11px;
+}
+
+.project-management-overview-detail > div:first-child {
+  display: grid;
+  gap: 3px;
+  border-left: 3px solid #0b5cad;
+  padding-left: 9px;
+}
+
+.project-management-overview-detail span {
+  color: #647086;
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.project-management-overview-detail h3,
+.project-management-overview-detail h4 {
+  margin: 0;
+  color: #172033;
+}
+
+.project-management-overview-detail h3 {
+  font-size: 1rem;
+}
+
+.project-management-overview-detail h4 {
+  font-size: 0.86rem;
+}
+
+.project-management-overview-detail section {
+  display: grid;
+  gap: 7px;
+}
+
+.project-management-overview-detail p {
+  margin: 0;
+  color: #475569;
+  font-size: 0.76rem;
+  line-height: 1.45;
 }
 
 .project-management-queue {

@@ -6,6 +6,7 @@ import {
   createMemorySnapshotStorage,
   normalizeCognitiveOsSnapshot,
 } from './mockApi';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 
 describe('cognitive os mock api', () => {
   it('creates a versioned snapshot with all aggregate roots needed by the end-to-end loop', () => {
@@ -68,9 +69,28 @@ describe('cognitive os mock api', () => {
     expect(snapshot.channelSections).toEqual([]);
     expect(snapshot.channelThreads).toEqual([]);
     expect(snapshot.channelDiscussions).toEqual([]);
-    expect(snapshot.channelPinnedItems).toEqual([]);
-    expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual(['canvas-channel-sales-idea_validation']);
-    expect(snapshot.channelCanvasBlocks.map((block) => block.kind)).toEqual(['assumption', 'experiment']);
+    expect(snapshot.channelPinnedItems.map((item) => item.label)).toContain('项目业务需求文档');
+    expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual([
+      'canvas-channel-sales-idea_validation',
+      'canvas-channel-project-owned-cars-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-project-category-motion-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-project-dcn-custom-2026-05-28T00-00-00-000Z',
+    ]);
+    expect(snapshot.channelCanvasBlocks.map((block) => block.kind).slice(0, 2)).toEqual(['assumption', 'experiment']);
+    const projectBrdCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-project-owned-cars');
+    expect(projectBrdCanvas?.title).toBe('项目业务需求文档');
+    expect(projectBrdCanvas?.sourceRefs).toContain('template:channel_canvas:project_brd');
+    expect(projectBrdCanvas?.sourceRefs).toContain(getChannelDefaultCanvasSourceRef('channel-project-owned-cars'));
+    expect(snapshot.channelPinnedItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          channelId: 'channel-project-owned-cars',
+          kind: 'canvas',
+          label: '项目业务需求文档',
+          sourceRef: `canvas:${projectBrdCanvas?.id}`,
+        }),
+      ]),
+    );
     expect(snapshot.channelLists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);
     expect(snapshot.channelListItems).toEqual([]);
     expect(snapshot.channels[0]).toMatchObject({

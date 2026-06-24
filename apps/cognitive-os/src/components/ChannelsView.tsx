@@ -71,7 +71,6 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
-import { ProjectChannelWorkspace } from './ProjectChannelWorkspace';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
@@ -501,7 +500,6 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
-  onProjectInitiationSubmit,
   onProjectPriorityModelChange,
   onRemoveMember,
   onCloseToolDraft,
@@ -637,7 +635,6 @@ export function ChannelsView({
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
-  onProjectInitiationSubmit: (snapshot: ProjectInitiationSnapshot) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
@@ -1444,7 +1441,6 @@ export function ChannelsView({
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isProjectGovernanceChannel = workspace.channel.id === 'channel-project-management';
-  const isProjectWorkChannel = workspace.channel.type === '项目型' && !isProjectGovernanceChannel;
   const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
@@ -2758,16 +2754,6 @@ export function ChannelsView({
               }
             />
           </div>
-        ) : activeTab === 'canvas' && isProjectWorkChannel ? (
-          <ProjectChannelWorkspace
-            channelCanvasBlocks={workspace.canvasBlocks}
-            channelCanvases={workspace.canvases}
-            channelId={workspace.channel.id}
-            channelName={channelDisplayName}
-            onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
-            onSubmitInitiation={onProjectInitiationSubmit}
-            onUpdateCanvasBlock={onUpdateCanvasBlock}
-          />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}

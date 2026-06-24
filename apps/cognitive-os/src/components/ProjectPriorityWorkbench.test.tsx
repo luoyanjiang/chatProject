@@ -122,7 +122,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('tablist', { name: '项目管理场景' })).toBeTruthy();
     expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
     expect(within(workbench).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
-    expect(within(workbench).getByText('S级项目进展')).toBeTruthy();
+    expect(within(workbench).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
     expect(within(workbench).getByRole('region', { name: '资源压力图' })).toBeTruthy();
     expect(within(workbench).getByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
     expect(within(workbench).queryByRole('button', { name: '编辑业务方案' })).toBeNull();
@@ -146,22 +146,37 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByText(/ProjectInitiationPackage/)).toBeTruthy();
   });
 
-  it('renders project overview as management charts plus a portfolio table', () => {
+  it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
+    const user = userEvent.setup();
+
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const overview = screen.getByRole('region', { name: '项目组合总览' });
     expect(within(overview).getByRole('region', { name: '项目状态分布图' })).toBeTruthy();
-    expect(within(overview).getByRole('region', { name: 'S级项目进展图' })).toBeTruthy();
+    expect(within(overview).getByRole('img', { name: /项目状态分布/ })).toBeTruthy();
+    expect(within(overview).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
     expect(within(overview).getByRole('region', { name: '风险警示图' })).toBeTruthy();
     expect(within(overview).getByRole('region', { name: '资源压力图' })).toBeTruthy();
 
     const table = within(overview).getByRole('table', { name: '项目组合表' });
-    for (const column of ['项目', '等级', '阶段', '进度', '风险', '资源压力', '执行模式']) {
+    for (const column of ['项目', '阶段', '进度', '风险等级', '资源压力', '操作']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
+    expect(within(table).queryByRole('columnheader', { name: '等级' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: '执行模式' })).toBeNull();
     expect(within(table).getByRole('row', { name: /自营收车/ })).toBeTruthy();
     expect(within(table).getByRole('row', { name: /品类动效/ })).toBeTruthy();
+    expect(within(table).getByLabelText('自营收车 进度 48%')).toBeTruthy();
+    expect(within(table).getByLabelText('C2C专项 风险等级 5 星')).toBeTruthy();
     expect(within(table).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' })).toBeTruthy();
+
+    await user.click(within(table).getByRole('button', { name: '查看项目详情：C2C专项' }));
+
+    const detail = within(overview).getByRole('complementary', { name: '项目总览详情' });
+    expect(within(detail).getByRole('heading', { name: 'C2C专项' })).toBeTruthy();
+    expect(within(detail).getByText('风险内容描述')).toBeTruthy();
+    expect(within(detail).getByText(/进度落后/)).toBeTruthy();
+    expect(within(detail).getByText(/项目 Owner 描述/)).toBeTruthy();
   });
 
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
@@ -191,7 +206,7 @@ describe('ProjectPriorityWorkbench', () => {
     );
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
-    await user.click(within(workbench).getByRole('button', { name: '打开项目频道：自营收车' }));
+    await user.click(within(workbench).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' }));
 
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
 
