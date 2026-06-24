@@ -26,6 +26,9 @@ describe('channel navigation grouping', () => {
     expect(groups.domain.map((channel) => channel.id)).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
     expect(groups.project.map((channel) => channel.id)).toEqual([
       'channel-project-management',
+      'channel-project-owned-cars',
+      'channel-project-category-motion',
+      'channel-project-dcn',
       'channel-car-purchase',
       'channel-franchise',
     ]);
@@ -162,6 +165,6 @@ describe('channel navigation grouping', () => {
     expect(salesNode?.children).toBeUndefined();
     expect(ownedNode?.children).toBeUndefined();
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
-    expect(projectNodeLabels).toEqual(['项目管理', '收车专项', '加盟商专项']);
+    expect(projectNodeLabels).toEqual(['项目管理', '收车专项', '加盟商专项', '自营收车', '品类动效', 'DCN']);
   });
 });

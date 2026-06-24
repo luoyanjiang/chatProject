@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createInitialCognitiveOsSnapshot } from './mockApi';
-import { createChannelFromManagement } from './channelCreation';
+import { createChannelFromManagement, createProjectChannelFromDomain } from './channelCreation';
 
 describe('channel creation', () => {
   it('creates a joined and followed domain channel with creator admin traceability', () => {
@@ -16,9 +16,9 @@ describe('channel creation', () => {
       now: '2026-05-22T10:30:00.000Z',
       summary: '沉淀数据指标、口径、埋点和治理方法。',
     });
+    const channelId = result.channel.id;
 
     expect(result.channel).toMatchObject({
-      id: 'channel-domain-10',
       name: '数据治理',
       type: '领域型',
       status: 'Active',
@@ -26,16 +26,17 @@ describe('channel creation', () => {
       members: 1,
       summary: '沉淀数据指标、口径、埋点和治理方法。',
     });
+    expect(channelId).toMatch(/^channel-domain-\d+$/);
     expect(result.adminMember).toMatchObject({
-      id: 'member-channel-domain-10-owner',
-      channelId: 'channel-domain-10',
+      id: `member-${channelId}-owner`,
+      channelId,
       name: '销售负责人',
       role: '频道创建者',
       kind: 'human',
       isAdmin: true,
     });
     expect(result.preference).toEqual({
-      channelId: 'channel-domain-10',
+      channelId,
       isJoined: true,
       isFollowed: true,
       isPinned: false,
@@ -45,7 +46,7 @@ describe('channel creation', () => {
     expect(result.auditEvent).toMatchObject({
       action: 'channel.created',
       actor: '销售负责人',
-      targetId: 'channel-domain-10',
+      targetId: channelId,
       targetType: 'Channel',
     });
   });
@@ -61,13 +62,14 @@ describe('channel creation', () => {
       name: '增长策略',
       now: '2026-05-22T10:30:00.000Z',
     });
+    const channelId = result.channel.id;
 
     expect(result.channel).toMatchObject({
-      id: 'channel-department-10',
       name: '增长策略',
       type: '部门型',
       summary: '围绕增长策略的职责协作、跨领域支持、问题响应和部门治理进行沉淀。',
     });
+    expect(channelId).toMatch(/^channel-department-\d+$/);
     expect(result.message.content).toContain('创建了部门频道“增长策略”');
   });
 
@@ -84,5 +86,36 @@ describe('channel creation', () => {
         now: '2026-05-22T10:30:00.000Z',
       }),
     ).toThrow('Channel name is required.');
+  });
+
+  it('creates a project channel under a business domain without turning project management into a work channel', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T10:00:00.000Z');
+
+    const result = createProjectChannelFromDomain({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingChannels: snapshot.channels,
+      name: '自营收车',
+      now: '2026-06-24T10:00:00.000Z',
+      parentDomainChannelId: 'channel-owned',
+      summary: '围绕自营收车项目讨论、BRD、需求拆解和执行协作。',
+    });
+    const channelId = result.channel.id;
+
+    expect(result.channel).toMatchObject({
+      defaultWorkspaceTab: 'discussion',
+      name: '自营收车',
+      summary: '围绕自营收车项目讨论、BRD、需求拆解和执行协作。',
+      templateKind: 'project_handoff',
+      type: '项目型',
+    });
+    expect(channelId).toMatch(/^channel-project-\d+$/);
+    expect(result.channel.sectionIds).toContain('channel-owned');
+    expect(result.message.content).toContain('创建了项目频道“自营收车”');
+    expect(result.auditEvent).toMatchObject({
+      action: 'project_channel.created',
+      targetId: channelId,
+      targetType: 'Channel',
+    });
   });
 });

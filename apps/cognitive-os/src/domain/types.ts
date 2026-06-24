@@ -1,6 +1,21 @@
 export type ChannelType = '领域型' | '部门型' | '议题型' | '项目型' | '复盘型';
 export type ChannelVisibility = 'public' | 'private' | 'restricted' | 'external';
 export type ChannelRoomMode = 'standard' | 'announcement' | 'broadcast' | 'read_only' | 'encrypted_metadata_only';
+export type ChannelDefaultWorkspaceTabKey =
+  | 'workbench'
+  | 'discussion'
+  | 'summary'
+  | 'canvas'
+  | 'lists'
+  | 'priority'
+  | 'ideas'
+  | 'validation'
+  | 'package'
+  | 'handoff'
+  | 'workOrders'
+  | 'review'
+  | 'knowledge'
+  | 'governance';
 export type ChannelTemplateKind =
   | 'blank'
   | 'domain_knowledge'
@@ -88,6 +103,7 @@ export interface Channel {
   retentionPolicyId?: string;
   postingPolicy?: ChannelPostingPolicy;
   aiMemoryMode?: 'standard' | 'metadata_only' | 'no_long_term_memory' | 'ai_excluded';
+  defaultWorkspaceTab?: ChannelDefaultWorkspaceTabKey;
 }
 
 export interface ChannelPostingPolicy {

@@ -1,4 +1,7 @@
-import type { ChannelSmartLinkKey } from './types';
+import type {
+  Channel,
+  ChannelSmartLinkKey,
+} from './types';
 
 export type WorkspaceViewKey =
   | 'channels'
@@ -218,6 +221,25 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     smartLink: 'governance',
   },
 ];
+
+export function isChannelWorkspaceTab(tab: string | undefined): tab is ChannelWorkspaceTabKey {
+  return Boolean(tab && channelWorkspaceTabs.some((item) => item.key === tab));
+}
+
+export function resolveChannelDefaultWorkspaceTab(
+  channel?: Pick<Channel, 'defaultWorkspaceTab' | 'id' | 'type'>,
+): ChannelWorkspaceTabKey {
+  const configuredDefaultTab = channel?.defaultWorkspaceTab;
+
+  if (
+    isChannelWorkspaceTab(configuredDefaultTab) &&
+    !(channel?.type === '项目型' && configuredDefaultTab === 'summary')
+  ) {
+    return configuredDefaultTab;
+  }
+
+  return channel?.id === 'channel-project-management' ? 'priority' : 'discussion';
+}
 
 export const channelRightPanelEntries: ChannelRightPanelEntry[] = [
   {
