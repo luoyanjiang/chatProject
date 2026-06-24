@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   buildDefaultProjectBrdDocument,
   calculateRequirementCompletion,
@@ -50,6 +50,8 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
   const [milestones, setMilestones] = useState('M1 方案评审\nM2 灰度上线');
   const [resourceEstimate, setResourceEstimate] = useState('产品 1、研发 3、测试 1');
   const [projectType, setProjectType] = useState<ProjectType>('scale_growth');
+  const [sectionContentByKey, setSectionContentByKey] =
+    useState<Partial<Record<ProjectBrdSectionKey, string>>>(initialSectionContent);
 
   const brd = useMemo(
     () =>
@@ -57,9 +59,9 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
         channelId,
         createdAt: '2026-06-24T08:00:00.000Z',
         projectTitle: channelName,
-        sectionContent: initialSectionContent,
+        sectionContent: sectionContentByKey,
       }),
-    [channelId, channelName],
+    [channelId, channelName, sectionContentByKey],
   );
   const readiness = reviewProjectBrdReadiness(brd);
   const activeSection = brd.sections.find((section) => section.key === activeSectionKey) ?? brd.sections[0];
@@ -115,6 +117,16 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
     onSubmitInitiation?.(snapshot);
   };
 
+  const handleSectionContentChange =
+    (sectionKey: ProjectBrdSectionKey) => (event: ChangeEvent<HTMLTextAreaElement>) => {
+      const { value } = event.currentTarget;
+
+      setSectionContentByKey((current) => ({
+        ...current,
+        [sectionKey]: value,
+      }));
+    };
+
   return (
     <section aria-label={`${channelName} 项目频道`} className="project-channel-workspace">
       <header className="project-channel-header">
@@ -157,14 +169,19 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
                   type="button"
                 >
                   <strong>{section.title}</strong>
-                  <span>{section.content ? '待完善' : '待补齐'}</span>
+                  <span>{section.content ? '已编辑' : '待补齐'}</span>
                 </button>
               ))}
             </nav>
             <article className="project-channel-brd-editor">
               <span>{activeSection.prompt}</span>
               <h3>{activeSection.title}</h3>
-              <textarea aria-label={activeSection.title} readOnly value={activeSection.content || '待补齐此模块内容。'} />
+              <textarea
+                aria-label={activeSection.title}
+                onChange={handleSectionContentChange(activeSection.key)}
+                placeholder="待补齐此模块内容。"
+                value={activeSection.content}
+              />
             </article>
           </div>
         </section>

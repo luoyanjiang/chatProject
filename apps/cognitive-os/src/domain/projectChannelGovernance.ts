@@ -269,6 +269,23 @@ const getSectionContent = (
 
 const hasMeasurableSignal = (value: string) => /(\d|%|percent|目标|基线|提升|降低|完成|上线|验收)/i.test(value);
 
+const evidenceSignalPatterns: Array<{ pattern: RegExp; ref: string }> = [
+  { pattern: /数据|指标|漏斗|转化|基线|看板|分析/i, ref: 'evidence:data-analysis' },
+  { pattern: /用户访谈|客户访谈|门店访谈|问卷|调研/i, ref: 'evidence:user-research' },
+  { pattern: /市场|行业|渠道|机会窗口/i, ref: 'evidence:market-research' },
+  { pattern: /竞对|竞争|对标/i, ref: 'evidence:competitor-research' },
+  { pattern: /政策|法规|合规/i, ref: 'evidence:policy-change' },
+  { pattern: /运营|客服|销售|门店|反馈/i, ref: 'evidence:operations-feedback' },
+];
+
+const inferSectionEvidenceRefs = (sectionKey: ProjectBrdSectionKey, content: string) => {
+  if (sectionKey !== 'assumptionEvidence' || !content.trim()) {
+    return [];
+  }
+
+  return evidenceSignalPatterns.filter((signal) => signal.pattern.test(content)).map((signal) => signal.ref);
+};
+
 export function buildDefaultProjectBrdDocument({
   channelId,
   createdAt,
@@ -286,13 +303,18 @@ export function buildDefaultProjectBrdDocument({
     projectTitle,
     sections: fixedProjectBrdSections.map((section) => {
       const content = getSectionContent(section, sectionContent);
+      const evidenceRefs = inferSectionEvidenceRefs(section.key, content);
 
       return {
         ...section,
         content,
         deletable: false,
-        evidenceRefs: [],
-        quality: content ? 'needs_evidence' : 'missing',
+        evidenceRefs,
+        quality: !content
+          ? 'missing'
+          : section.key === 'assumptionEvidence' && evidenceRefs.length === 0
+            ? 'needs_evidence'
+            : 'strong',
         required: true,
       };
     }),

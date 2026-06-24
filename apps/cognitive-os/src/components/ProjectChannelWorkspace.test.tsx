@@ -34,6 +34,41 @@ describe('ProjectChannelWorkspace', () => {
     expect(screen.getByText(/完成度/)).toBeTruthy();
   });
 
+  it('lets users edit fixed BRD sections and updates AI readiness immediately', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectChannelWorkspace channelId="channel-project-owned-cars" channelName="自营收车" />);
+
+    const canvas = screen.getByRole('region', { name: '业务需求文档 Canvas' });
+    const readinessPanel = screen.getByRole('complementary', { name: 'AI BRD 预检' });
+
+    expect(within(readinessPanel).getByText('8%')).toBeTruthy();
+    expect(within(readinessPanel).getByText('核心假设证据缺失')).toBeTruthy();
+
+    await user.click(within(canvas).getByRole('button', { name: '核心假设证据' }));
+
+    const evidenceEditor = within(canvas).getByRole('textbox', { name: '核心假设证据' }) as HTMLTextAreaElement;
+    expect(evidenceEditor.value).toBe('');
+    expect(evidenceEditor.getAttribute('placeholder')).toBe('待补齐此模块内容。');
+
+    await user.type(
+      evidenceEditor,
+      '数据分析：自营收车线索转化率低于目标 18%。用户访谈：12 位门店顾问反馈估价等待过长。竞对调研：即时估价可提升成交。',
+    );
+
+    expect(evidenceEditor.value).toContain('用户访谈');
+    expect(within(readinessPanel).getByText('15%')).toBeTruthy();
+    expect(within(readinessPanel).queryByText('核心假设证据缺失')).toBeNull();
+    expect(within(readinessPanel).queryByText('核心假设缺少证据引用')).toBeNull();
+
+    await user.click(within(canvas).getByRole('button', { name: '市场机会' }));
+    await user.click(within(canvas).getByRole('button', { name: '核心假设证据' }));
+
+    expect((within(canvas).getByRole('textbox', { name: '核心假设证据' }) as HTMLTextAreaElement).value).toContain(
+      '用户访谈',
+    );
+  });
+
   it('opens a submission dialog with required initiation metadata and emits a snapshot', async () => {
     const user = userEvent.setup();
     const handleSubmit = vi.fn();
