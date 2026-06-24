@@ -25858,6 +25858,24 @@ button:focus-visible {
   color: #667085;
 }
 
+.project-priority-project-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.project-priority-project-types em {
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.66rem;
+  font-style: normal;
+  font-weight: 850;
+  line-height: 1;
+  padding: 3px 6px;
+}
+
 .project-priority-review-pill {
   display: inline-flex;
   align-items: center;

@@ -16,6 +16,7 @@ import {
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
+  type ProjectPriorityProjectTypeLabel,
   type ProjectPriorityReviewStatus,
 } from '../domain/projectPriority';
 import {
@@ -94,6 +95,17 @@ const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotRevie
   submitted: '已提交立项申请',
 };
 
+const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['projectType'], ProjectPriorityProjectTypeLabel> = {
+  ai_automation: 'AI自动化',
+  compliance: '合规',
+  data: '基建',
+  infrastructure: '基建',
+  operations: '规模',
+  partner_customer: '规模',
+  scale_growth: '规模',
+  user_experience: 'UE',
+};
+
 const projectChannelIdByTitle: Record<string, string> = {
   C2C专项: 'channel-project-c2c',
   DCN: 'channel-project-dcn',
@@ -159,6 +171,34 @@ const getDefaultInputsForModel = (modelId: ProjectPriorityModelId): ProjectPrior
     reach: 100,
   };
 };
+
+const createPriorityItemFromInitiationSnapshot = (
+  snapshot: ProjectInitiationSnapshot,
+  modelId: ProjectPriorityModelId,
+): ProjectPriorityItem => ({
+  assumptions: ['项目管理委员会已通过立项评审，等待统一优先级定级。'],
+  channelId: snapshot.projectChannelId,
+  completionCriteria: '根据 BRD 快照、里程碑和委员会评审意见确认完成标准。',
+  currentDataAnalysis: '来自项目频道 BRD 快照，待在优先级评审中校准数据基线。',
+  evidenceRefs: [...snapshot.evidenceRefs],
+  expectedOutcome: '进入项目优先级排序池，等待资源和 S/A/B/C 分级决策。',
+  goal: '完成项目价值评估、资源取舍和优先级排序。',
+  id: `project-priority-${snapshot.projectChannelId}`,
+  implementationStrategy: '由项目频道继续完善 BRD，项目管理委员会负责价值判断和优先级决策。',
+  inputs: getDefaultInputsForModel(modelId),
+  marketOpportunity: '项目频道已提交立项申请，市场机会和业务证据以 BRD 快照为准。',
+  modelId,
+  owner: snapshot.ownerId,
+  problem: '已通过立项评审，需要进入统一项目优先级模型比较。',
+  projectTypes: [priorityProjectTypeByInitiationType[snapshot.projectType]],
+  risks: ['优先级模型参数仍需委员会校准。', '资源估算需要与执行团队复核。'],
+  scope: '以项目频道 BRD 快照和提交元数据为范围边界。',
+  status: 'approved',
+  strategicTarget: '项目管理委员会已批准进入优先级排序池。',
+  targetUsers: snapshot.involvedDomainIds.join('、') || '相关业务领域',
+  title: snapshot.projectTitle,
+  userResearch: '来自项目频道讨论、BRD 和证据引用，后续继续补充用户访谈材料。',
+});
 
 const resolveOverviewStage = (item: ProjectPriorityItem, reviewStatus: ProjectPriorityReviewStatus): ProjectChannelStage => {
   if (item.status === 'approved') {
@@ -526,13 +566,39 @@ export function ProjectPriorityWorkbench({
   };
 
   const handleReviewSubmittedInitiation = (
-    snapshotId: string,
+    snapshot: ProjectInitiationSnapshot,
     reviewStatus: ProjectInitiationSnapshotReviewStatus,
   ) => {
     setSubmittedInitiationReviewStatusById((current) => ({
       ...current,
-      [snapshotId]: reviewStatus,
+      [snapshot.id]: reviewStatus,
     }));
+
+    if (reviewStatus !== 'approved') {
+      return;
+    }
+
+    const approvedItem = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
+
+    setItems((currentItems) => {
+      const existingItem = currentItems.find(
+        (item) => item.channelId === snapshot.projectChannelId || item.title === snapshot.projectTitle,
+      );
+
+      if (existingItem) {
+        return currentItems.map((item) =>
+          item.id === existingItem.id
+            ? updateProjectPriorityItem(item, {
+                evidenceRefs: Array.from(new Set([...item.evidenceRefs, ...snapshot.evidenceRefs])),
+                projectTypes: approvedItem.projectTypes,
+                status: 'approved',
+              })
+            : item,
+        );
+      }
+
+      return [approvedItem, ...currentItems];
+    });
   };
 
   const renderSubmittedInitiationSnapshots = () => {
@@ -574,7 +640,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`通过立项评审：${snapshot.projectTitle}`}
                           className="primary-action compact"
-                          onClick={() => handleReviewSubmittedInitiation(snapshot.id, 'approved')}
+                          onClick={() => handleReviewSubmittedInitiation(snapshot, 'approved')}
                           type="button"
                         >
                           通过
@@ -582,7 +648,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`驳回修改：${snapshot.projectTitle}`}
                           className="secondary-action compact"
-                          onClick={() => handleReviewSubmittedInitiation(snapshot.id, 'revision_requested')}
+                          onClick={() => handleReviewSubmittedInitiation(snapshot, 'revision_requested')}
                           type="button"
                         >
                           驳回
@@ -1458,6 +1524,13 @@ export function ProjectPriorityWorkbench({
                               type="button"
                             >
                               <strong>{entry.item.title}</strong>
+                              {entry.item.projectTypes && entry.item.projectTypes.length > 0 ? (
+                                <span className="project-priority-project-types">
+                                  {entry.item.projectTypes.map((projectType) => (
+                                    <em key={projectType}>{projectType}</em>
+                                  ))}
+                                </span>
+                              ) : null}
                               <small>{entry.item.owner}</small>
                             </button>
                           </td>

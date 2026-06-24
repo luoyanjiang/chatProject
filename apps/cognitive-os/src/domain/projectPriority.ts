@@ -1,7 +1,7 @@
 export type ProjectPriorityModelId = 'rice' | 'wsjf' | 'cost_benefit';
 export type ProjectPriorityReviewStatus = 'ready' | 'needs_review' | 'blocked';
 export type ProjectPriorityFindingSeverity = 'info' | 'warning' | 'error';
-export type ProjectPriorityProjectTypeLabel = '规模' | 'UE' | '合规' | '基建';
+export type ProjectPriorityProjectTypeLabel = '规模' | 'UE' | '合规' | '基建' | 'AI自动化';
 export type ProjectPriorityFieldKey =
   | 'reach'
   | 'impact'
