@@ -26704,6 +26704,16 @@ button:focus-visible {
   line-height: 1.45;
 }
 
+.project-channel-submit-readiness {
+  margin: 0;
+  border: 1px solid #dbe4f0;
+  border-radius: 7px;
+  background: #f8fbff;
+  color: #334155;
+  font-size: 0.78rem;
+  padding: 8px 10px;
+}
+
 .project-channel-readiness-list {
   display: grid;
   gap: 7px;

@@ -89,7 +89,7 @@ describe('ProjectChannelWorkspace', () => {
     expect(within(readinessPanel).getByText('15%')).toBeTruthy();
   });
 
-  it('opens a submission dialog with required initiation metadata and emits a snapshot', async () => {
+  it('keeps initiation submission gated until the BRD precheck passes', async () => {
     const user = userEvent.setup();
     const handleSubmit = vi.fn();
 
@@ -104,11 +104,40 @@ describe('ProjectChannelWorkspace', () => {
     await user.click(screen.getByRole('button', { name: '申请立项' }));
 
     const dialog = screen.getByRole('dialog', { name: '申请立项' });
+    const submitButton = within(dialog).getByRole('button', { name: '提交立项申请' }) as HTMLButtonElement;
+
+    expect(within(dialog).getByText(/AI 预检未通过/)).toBeTruthy();
+    expect(submitButton.disabled).toBe(true);
+
+    await user.click(within(dialog).getByRole('button', { name: '关闭申请立项' }));
+
+    expect(handleSubmit).not.toHaveBeenCalled();
+  });
+
+  it('opens a submission dialog with required initiation metadata and emits a snapshot', async () => {
+    const user = userEvent.setup();
+    const handleSubmit = vi.fn();
+
+    render(
+      <ProjectChannelWorkspace
+        channelId="channel-project-owned-cars"
+        channelName="自营收车"
+        onSubmitInitiation={handleSubmit}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'AI 补齐缺失模块' }));
+    expect(screen.getByText('当前 BRD 可以提交立项。')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '申请立项' }));
+
+    const dialog = screen.getByRole('dialog', { name: '申请立项' });
     expect(within(dialog).getByLabelText('项目 Owner')).toBeTruthy();
     expect(within(dialog).getByLabelText('项目合伙人')).toBeTruthy();
     expect(within(dialog).getByLabelText('涉及领域')).toBeTruthy();
     expect(within(dialog).getByLabelText('里程碑规划')).toBeTruthy();
     expect(within(dialog).getByLabelText('资源估算')).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: '提交立项申请' }) as HTMLButtonElement).disabled).toBe(false);
 
     await user.click(within(dialog).getByRole('button', { name: '提交立项申请' }));
 
@@ -118,6 +147,7 @@ describe('ProjectChannelWorkspace', () => {
       projectTitle: '自营收车',
       status: 'submitted',
     });
+    expect(handleSubmit.mock.calls[0][0].evidenceRefs).toContain('canvas:project-brd-channel-project-owned-cars');
     expect(screen.getByText('已提交到项目管理频道立项池')).toBeTruthy();
   });
 });

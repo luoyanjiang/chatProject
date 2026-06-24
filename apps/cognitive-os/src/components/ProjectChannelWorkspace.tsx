@@ -116,6 +116,11 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
 
   const handleSubmitInitiation = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (!readiness.readyToSubmit) {
+      return;
+    }
+
     const snapshot = createProjectInitiationSnapshot({
       brd,
       committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
@@ -161,6 +166,25 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
         sectionKey: activeSection.key,
       }),
     }));
+  };
+
+  const handleDraftMissingSections = () => {
+    setSectionContentByKey((current) => {
+      const nextContent = { ...current };
+
+      for (const section of brd.sections) {
+        if (nextContent[section.key]?.trim()) {
+          continue;
+        }
+
+        nextContent[section.key] = buildLocalAiSectionDraft({
+          projectTitle: channelName,
+          sectionKey: section.key,
+        });
+      }
+
+      return nextContent;
+    });
   };
 
   return (
@@ -243,6 +267,14 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
               ? '当前 BRD 可以提交立项。'
               : `仍有 ${readiness.findings.length} 个模板块需要补齐或补证。`}
           </p>
+          <button
+            className="secondary-action compact"
+            disabled={readiness.readyToSubmit}
+            onClick={handleDraftMissingSections}
+            type="button"
+          >
+            AI 补齐缺失模块
+          </button>
           <div className="project-channel-readiness-list">
             {readiness.findings.slice(0, 5).map((finding) => (
               <article key={`${finding.sectionKey}-${finding.title}`}>
@@ -333,11 +365,16 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
                   value={resourceEstimate}
                 />
               </label>
+              <p className="project-channel-submit-readiness" role="status">
+                {readiness.readyToSubmit
+                  ? 'AI 预检已通过，可以提交到项目管理频道立项池。'
+                  : `AI 预检未通过：仍有 ${readiness.findings.length} 个模板块需要补齐或补证。`}
+              </p>
               <footer>
                 <button onClick={() => setIsSubmissionDialogOpen(false)} type="button">
                   取消
                 </button>
-                <button className="primary-action compact" type="submit">
+                <button className="primary-action compact" disabled={!readiness.readyToSubmit} type="submit">
                   提交立项申请
                 </button>
               </footer>
