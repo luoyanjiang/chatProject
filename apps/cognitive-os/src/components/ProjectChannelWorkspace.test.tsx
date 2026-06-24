@@ -23,6 +23,17 @@ describe('ProjectChannelWorkspace', () => {
     expect(within(workspace).getByText('固定模板块不可删除')).toBeTruthy();
   });
 
+  it('renders the tenant-standard project requirements List with completion summary', () => {
+    render(<ProjectChannelWorkspace channelId="channel-project-owned-cars" channelName="自营收车" />);
+
+    const table = screen.getByRole('table', { name: '项目需求 List' });
+    expect(table).toBeTruthy();
+    for (const column of ['Key', '标题', '描述', '需求文档链接', '产品经理', '开发负责人', '测试负责人', '开始日期', '完成日期', '状态', '优先级', '标签']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+    expect(screen.getByText(/完成度/)).toBeTruthy();
+  });
+
   it('opens a submission dialog with required initiation metadata and emits a snapshot', async () => {
     const user = userEvent.setup();
     const handleSubmit = vi.fn();

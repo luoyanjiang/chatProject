@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 
 import {
@@ -5,6 +6,10 @@ import {
   projectPriorityModels,
   type ProjectPriorityModelId,
 } from '../domain/projectPriority';
+import {
+  resolveTenantExecutionModeLabel,
+  type TenantProjectExecutionMode,
+} from '../domain/projectChannelGovernance';
 import type { ChannelGovernancePolicy } from '../domain/types';
 import { Badge, StructuredList } from './commonUi';
 
@@ -28,6 +33,8 @@ export function ChannelGovernancePanel({
   const selectedProjectPriorityModel = projectPriorityModelId
     ? getProjectPriorityModel(projectPriorityModelId)
     : undefined;
+  const [projectExecutionMode, setProjectExecutionMode] = useState<TenantProjectExecutionMode>('signalhub_basic');
+  const projectExecutionModeOptions: TenantProjectExecutionMode[] = ['signalhub_basic', 'external_managed', 'hybrid'];
 
   return (
     <>
@@ -73,6 +80,38 @@ export function ChannelGovernancePanel({
               {selectedProjectPriorityModel.fields.map((field) => (
                 <span key={field.key}>{field.label}</span>
               ))}
+            </div>
+          </section>
+        ) : null}
+
+        {selectedProjectPriorityModel ? (
+          <section className="governance-section project-execution-governance-section">
+            <h4>项目执行模式</h4>
+            <label className="project-priority-model-picker">
+              <span>租户项目执行模式</span>
+              <select
+                aria-label="租户项目执行模式"
+                value={projectExecutionMode}
+                onChange={(event) => setProjectExecutionMode(event.currentTarget.value as TenantProjectExecutionMode)}
+              >
+                {projectExecutionModeOptions.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {resolveTenantExecutionModeLabel(mode)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="notice-text">
+              {projectExecutionMode === 'signalhub_basic'
+                ? '需求 List、负责人和工作流状态保留在 SignalHub，外部写入保持关闭。'
+                : projectExecutionMode === 'external_managed'
+                  ? 'SignalHub 只保留立项、评审和组合治理视图，执行真相由外部项目系统维护。'
+                  : 'SignalHub 管理立项和关键需求映射，执行细节可同步到外部项目系统。'}
+            </p>
+            <div className="permission-chip-row" aria-label="项目执行系统目标">
+              <span className="allowed">SignalHub Lists</span>
+              <span>Jira</span>
+              <span>DeliveryHub</span>
             </div>
           </section>
         ) : null}

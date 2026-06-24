@@ -1,11 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   buildDefaultProjectBrdDocument,
+  calculateRequirementCompletion,
   createProjectInitiationSnapshot,
   defaultProjectRequirementFields,
   reviewProjectBrdReadiness,
   type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
+  type ProjectRequirementStatus,
   type ProjectType,
 } from '../domain/projectChannelGovernance';
 
@@ -33,6 +35,11 @@ const initialSectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {
   marketOpportunity: '待补充市场窗口、业务机会、竞品或渠道变化。',
 };
 
+type ProjectRequirementPreviewRow = Record<string, string> & {
+  key: string;
+  status: ProjectRequirementStatus;
+};
+
 export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitiation }: ProjectChannelWorkspaceProps) {
   const [activeSectionKey, setActiveSectionKey] = useState<ProjectBrdSectionKey>('marketOpportunity');
   const [isSubmissionDialogOpen, setIsSubmissionDialogOpen] = useState(false);
@@ -56,6 +63,28 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
   );
   const readiness = reviewProjectBrdReadiness(brd);
   const activeSection = brd.sections.find((section) => section.key === activeSectionKey) ?? brd.sections[0];
+  const requirementRows = useMemo<ProjectRequirementPreviewRow[]>(
+    () => [
+      {
+        brdLink: brd.id,
+        completionDate: '待排期',
+        description: '从 BRD 需求轮廓生成',
+        developmentLead: '开发负责人',
+        key: `${channelName.slice(0, 3).toUpperCase()}-REQ-001`,
+        priority: 'P1',
+        productManager: '产品负责人',
+        startDate: '待排期',
+        status: 'open',
+        tags: '立项 / BRD',
+        testLead: '测试负责人',
+        title: '待拆解核心需求',
+      },
+    ],
+    [brd.id, channelName],
+  );
+  const requirementCompletion = calculateRequirementCompletion(
+    requirementRows.map((requirement) => ({ key: requirement.key, status: requirement.status })),
+  );
 
   const handleSubmitInitiation = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -164,25 +193,27 @@ export function ProjectChannelWorkspace({ channelId, channelName, onSubmitInitia
       <section aria-label="项目需求 List" className="project-channel-requirements-preview">
         <div>
           <h3>需求 List</h3>
-          <span>租户统一模板 · 完成度 0%</span>
+          <span>
+            租户统一模板 · 完成度 {requirementCompletion.percent}% · {requirementCompletion.completed}/
+            {requirementCompletion.total}
+          </span>
         </div>
-        <table>
+        <table aria-label="项目需求 List">
           <thead>
             <tr>
-              {defaultProjectRequirementFields.slice(0, 6).map((field) => (
+              {defaultProjectRequirementFields.map((field) => (
                 <th key={field.id}>{field.label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td>{channelName.slice(0, 3).toUpperCase()}-REQ-001</td>
-              <td>待拆解核心需求</td>
-              <td>从 BRD 需求轮廓生成</td>
-              <td>{brd.id}</td>
-              <td>产品负责人</td>
-              <td>开发负责人</td>
-            </tr>
+            {requirementRows.map((row) => (
+              <tr key={row.key}>
+                {defaultProjectRequirementFields.map((field) => (
+                  <td key={field.id}>{row[field.id] ?? ''}</td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </section>
