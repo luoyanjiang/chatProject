@@ -75,6 +75,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import {
   buildProjectInitiationReviewDiscussionDraft,
+  buildProjectInitiationReviewReplyDraft,
   findProjectInitiationReviewMessage,
   type ProjectInitiationSnapshot,
 } from '../domain/projectChannelGovernance';
@@ -1546,6 +1547,9 @@ export function ChannelsView({
         }
 
         setActiveThreadRootMessageId(existingReviewMessage.id);
+        if (!stripChannelMessageHtmlToText(threadReplyDraft).trim()) {
+          setThreadReplyDraft(formatChannelMessageRichTextBody(buildProjectInitiationReviewReplyDraft(snapshot)));
+        }
         onCreateThread(existingReviewMessage);
         return;
       }
@@ -1568,7 +1572,7 @@ export function ChannelsView({
         }
       });
     },
-    [activeThreadRootMessageId, handleSelectChannelWorkspaceTab, onCreateThread, workspace.messages],
+    [activeThreadRootMessageId, handleSelectChannelWorkspaceTab, onCreateThread, threadReplyDraft, workspace.messages],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {

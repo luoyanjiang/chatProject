@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDefaultProjectBrdDocument,
   buildProjectInitiationReviewDiscussionDraft,
+  buildProjectInitiationReviewReplyDraft,
   buildProjectOverview,
   calculateRequirementCompletion,
   createProjectInitiationSnapshot,
@@ -163,6 +164,33 @@ describe('projectChannelGovernance', () => {
     );
 
     expect(reviewMessage?.id).toBe('message-review-2');
+  });
+
+  it('builds a structured committee review reply draft for thread-based voting', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const replyDraft = buildProjectInitiationReviewReplyDraft(snapshot);
+
+    expect(replyDraft).toContain('评审意见：自营收车');
+    expect(replyDraft).toContain('投票：通过 / 有条件通过 / 退回修改 / 不通过');
+    expect(replyDraft).toContain('价值判断：');
+    expect(replyDraft).toContain('需要补充：');
   });
 
   it('calculates requirement completion from completed requirements over total requirements', () => {

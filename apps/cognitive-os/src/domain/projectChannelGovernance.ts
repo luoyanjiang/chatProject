@@ -469,6 +469,19 @@ export function buildProjectInitiationReviewDiscussionDraft(
   };
 }
 
+export function buildProjectInitiationReviewReplyDraft(snapshot: ProjectInitiationSnapshot): string {
+  return [
+    `评审意见：${snapshot.projectTitle}`,
+    '',
+    '投票：通过 / 有条件通过 / 退回修改 / 不通过',
+    '价值判断：',
+    '证据与假设：',
+    '范围与资源：',
+    '风险与前置条件：',
+    '需要补充：',
+  ].join('\n');
+}
+
 export function calculateRequirementCompletion(requirements: ProjectRequirementLike[]): ProjectCompletionSummary {
   const total = requirements.filter((requirement) => requirement.status !== 'archived').length;
   const completed = requirements.filter((requirement) => requirement.status === 'done').length;

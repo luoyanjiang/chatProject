@@ -281,7 +281,11 @@ describe('App project priority channel integration', () => {
     }
     await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
 
-    expect(await screen.findByRole('complementary', { name: /线程：立项评审：自营收车/ })).toBeTruthy();
+    const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：自营收车/ });
+    expect(reviewThread).toBeTruthy();
+    expect(within(reviewThread).getByRole('textbox', { name: '线程回复输入' }).textContent).toContain(
+      '投票：通过 / 有条件通过 / 退回修改 / 不通过',
+    );
     expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent ?? '').not.toContain(
       '立项评审：自营收车',
     );
