@@ -107,7 +107,7 @@ const channelNavigationDisplayById: Record<
     label: '项目管理',
   },
   'channel-franchise': {
-    group: 'project',
+    group: 'domain',
     label: '加盟商专项',
   },
 };
@@ -129,7 +129,7 @@ export function resolveChannelNavigationGroup(
   const searchable = `${channel.name} ${channel.type} ${channel.status}`.toLocaleLowerCase();
 
   if (channel.type === '项目型') {
-    return 'project';
+    return channel.id === 'channel-project-management' ? 'project' : 'domain';
   }
 
   if (channel.id.startsWith('channel-personal-') || searchable.includes('个人')) {
@@ -224,31 +224,83 @@ export function buildChannelNavigationTree(
   const buildOrderedNodes = (
     orderedChannelIds: string[],
     group: ChannelListNavigationGroupKey,
+    {
+      excludeChannelIds = new Set<string>(),
+    }: {
+      excludeChannelIds?: Set<string>;
+    } = {},
   ): ChannelNavigationNode[] => {
     const orderedChannelIdSet = new Set(orderedChannelIds);
-    const configuredNodes = orderedChannelIds.filter((channelId) => activeChannelIds.has(channelId)).map(createChannelNode);
+    const configuredNodes = orderedChannelIds
+      .filter((channelId) => activeChannelIds.has(channelId) && !excludeChannelIds.has(channelId))
+      .map(createChannelNode);
     const appendedNodes = activeChannels
-      .filter((channel) => !orderedChannelIdSet.has(channel.id) && resolveChannelNavigationGroup(channel) === group)
+      .filter(
+        (channel) =>
+          !orderedChannelIdSet.has(channel.id) &&
+          !excludeChannelIds.has(channel.id) &&
+          resolveChannelNavigationGroup(channel) === group,
+      )
       .map((channel) => createChannelNode(channel.id));
 
     return [...configuredNodes, ...appendedNodes];
   };
 
-  const domainNodes = buildOrderedNodes(['channel-sales', 'channel-owned', 'channel-c2b'], 'domain');
+  const projectChannelOrder = [
+    'channel-project-owned-cars',
+    'channel-project-category-motion',
+    'channel-project-dcn',
+    'channel-store-sales',
+    'channel-franchise',
+    'channel-dealer-model',
+    'channel-project-c2c',
+  ];
+  const projectChannelOrderIndex = new Map(projectChannelOrder.map((channelId, index) => [channelId, index]));
+  const orderedProjectChannels = activeChannels
+    .filter((channel) => channel.type === '项目型' && channel.id !== 'channel-project-management')
+    .sort(
+      (left, right) =>
+        (projectChannelOrderIndex.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+          (projectChannelOrderIndex.get(right.id) ?? Number.MAX_SAFE_INTEGER) ||
+        getChannelNavigationLabel(left).localeCompare(getChannelNavigationLabel(right), 'zh-Hans-CN'),
+    );
+  const projectChildrenByDomainChannelId = orderedProjectChannels.reduce<Map<string, string[]>>((children, channel) => {
+    const domainParentId = channel.sectionIds?.find((sectionId) => {
+      const parentChannel = channelById.get(sectionId);
+      return parentChannel && resolveChannelNavigationGroup(parentChannel) === 'domain';
+    });
 
-  const projectNodes = buildOrderedNodes(
-    [
-      'channel-project-management',
-      'channel-project-owned-cars',
-      'channel-project-category-motion',
-      'channel-project-dcn',
-      'channel-store-sales',
-      'channel-franchise',
-      'channel-dealer-model',
-      'channel-project-c2c',
-    ],
-    'project',
-  );
+    if (!domainParentId) {
+      return children;
+    }
+
+    children.set(domainParentId, [...(children.get(domainParentId) ?? []), channel.id]);
+    return children;
+  }, new Map());
+  const nestedProjectChannelIds = new Set([...projectChildrenByDomainChannelId.values()].flat());
+  const standaloneProjectChannelIds = orderedProjectChannels
+    .map((channel) => channel.id)
+    .filter((channelId) => !nestedProjectChannelIds.has(channelId));
+  const domainNodes = buildOrderedNodes(
+    ['channel-sales', 'channel-owned', 'channel-c2b', ...standaloneProjectChannelIds],
+    'domain',
+    {
+      excludeChannelIds: nestedProjectChannelIds,
+    },
+  ).map((node) => {
+    const childChannelIds = node.channelId ? projectChildrenByDomainChannelId.get(node.channelId) ?? [] : [];
+
+    if (childChannelIds.length === 0) {
+      return node;
+    }
+
+    return {
+      ...node,
+      children: childChannelIds.filter((channelId) => activeChannelIds.has(channelId)).map(createChannelNode),
+    };
+  });
+
+  const projectNodes = buildOrderedNodes(['channel-project-management'], 'project');
 
   const departmentNodes = buildOrderedNodes(
     ['channel-review', 'channel-customer-insight', 'channel-llm', 'channel-tech'],

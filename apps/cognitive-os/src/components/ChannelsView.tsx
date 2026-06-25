@@ -103,7 +103,7 @@ import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type { ProjectPriorityModelId } from '../domain/projectPriority';
+import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -751,6 +751,8 @@ export function ChannelsView({
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [selectedSlackFolderId, setSelectedSlackFolderId] = useState<string>('all');
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
+  const [activeProjectManagementScenario, setActiveProjectManagementScenario] =
+    useState<ProjectManagementScenarioKey>('overview');
   const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
   const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
   const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
@@ -2679,12 +2681,14 @@ export function ChannelsView({
                     <ChannelWorkspaceTabs
                       activeTab={activeTab}
                       activeLifecycleStage={activeLifecycleStage}
+                      activeProjectManagementScenario={activeProjectManagementScenario}
                       embedded
                       smartLinks={workspace.smartLinks}
                       workspace={workspace}
                       onCreateCanvas={handleCreateCanvasFromToolbar}
                       onCreateList={handleCreateListFromToolbar}
                       onOpenToolDraft={onOpenToolDraft}
+                      onProjectManagementScenarioChange={setActiveProjectManagementScenario}
                       onSelectTab={onSelectTab}
                     />
                   )}
@@ -2738,8 +2742,11 @@ export function ChannelsView({
           />
         ) : activeTab === 'priority' ? (
           <ProjectPriorityWorkbench
+            activeScenario={isProjectGovernanceChannel ? activeProjectManagementScenario : undefined}
             channelId={workspace.channel.id}
             channelName={channelDisplayName}
+            showScenarioTabs={!isProjectGovernanceChannel}
+            onScenarioChange={isProjectGovernanceChannel ? setActiveProjectManagementScenario : undefined}
             onOpenProjectChannel={onOpenProjectChannel}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}

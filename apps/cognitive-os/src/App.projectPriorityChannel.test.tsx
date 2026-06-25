@@ -51,17 +51,26 @@ describe('App project priority channel integration', () => {
 
     const workspaceNav = within(channelWorkspace).getByLabelText('频道工作区导航');
     expect(within(workspaceNav).queryByRole('button', { name: '工作流' })).toBeNull();
+    expect(within(workspaceNav).getByRole('button', { name: '项目总览' })).toBeTruthy();
+    expect(within(workspaceNav).getByRole('button', { name: '优先级管理' })).toBeTruthy();
+    expect(within(workspaceNav).getByRole('button', { name: '立项管理' })).toBeTruthy();
+    expect(within(workspaceNav).getByRole('button', { name: '项目跟进' })).toBeTruthy();
+    expect(within(workspaceNav).getByRole('button', { name: '复盘管理' })).toBeTruthy();
+    expect(within(workspaceNav).queryByRole('button', { name: '项目优先级' })).toBeNull();
+    expect(within(workspaceNav).queryByRole('button', { name: 'Idea 池' })).toBeNull();
+    expect(within(workspaceNav).queryByRole('button', { name: '可行性验证' })).toBeNull();
+    expect(within(workspaceNav).queryByRole('button', { name: '立项包' })).toBeNull();
+    expect(within(workspaceNav).queryByRole('button', { name: '项目交接' })).toBeNull();
+    expect(within(workspaceNav).queryByRole('button', { name: '生产工单' })).toBeNull();
     await user.click(within(workspaceNav).getByRole('button', { name: '添加工具' }));
     expect(await screen.findByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
 
     await user.click(within(workspaceNav).getByRole('button', { name: '频道治理' }));
     await user.selectOptions(await screen.findByRole('combobox', { name: '项目优先级模型' }), 'wsjf');
 
-    await user.click(await screen.findByRole('button', { name: '项目优先级' }));
+    await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
-    expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
-    expect(within(workbench).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
-    await user.click(within(workbench).getByRole('tab', { name: '优先级排序' }));
+    expect(within(workbench).queryByRole('tablist', { name: '项目管理场景' })).toBeNull();
     expect(within(workbench).queryByText('频道管理模型：WSJF')).toBeNull();
     expect(within(workbench).queryByText('SignalHub Project Priority')).toBeNull();
     const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
@@ -103,8 +112,13 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '项目管理' }));
     const projectWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
     expect(within(projectWorkspace).getByRole('heading', { name: '项目优先级', level: 2 })).toBeTruthy();
-    expect(within(projectWorkspace).getByRole('tablist', { name: '项目管理场景' })).toBeTruthy();
-    expect(within(projectWorkspace).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
+    const projectWorkspaceNav = within(projectWorkspace).getByLabelText('频道工作区导航');
+    expect(within(projectWorkspaceNav).getByRole('button', { name: '项目总览' })).toBeTruthy();
+    expect(within(projectWorkspaceNav).getByRole('button', { name: '优先级管理' })).toBeTruthy();
+    expect(within(projectWorkspaceNav).getByRole('button', { name: '立项管理' })).toBeTruthy();
+    expect(within(projectWorkspaceNav).getByRole('button', { name: '项目跟进' })).toBeTruthy();
+    expect(within(projectWorkspaceNav).getByRole('button', { name: '复盘管理' })).toBeTruthy();
+    expect(within(projectWorkspace).queryByRole('tablist', { name: '项目管理场景' })).toBeNull();
     expect(within(projectWorkspace).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
     expect(within(projectWorkspace).getByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
 

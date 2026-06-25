@@ -23,9 +23,10 @@ describe('channel navigation grouping', () => {
 
     const groups = buildChannelNavigationGroups(channels);
 
-    expect(groups.domain.map((channel) => channel.id)).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
-    expect(groups.project.map((channel) => channel.id)).toEqual([
-      'channel-project-management',
+    expect(groups.domain.map((channel) => channel.id)).toEqual([
+      'channel-sales',
+      'channel-owned',
+      'channel-c2b',
       'channel-project-owned-cars',
       'channel-project-category-motion',
       'channel-project-dcn',
@@ -34,6 +35,7 @@ describe('channel navigation grouping', () => {
       'channel-dealer-model',
       'channel-project-c2c',
     ]);
+    expect(groups.project.map((channel) => channel.id)).toEqual(['channel-project-management']);
     expect(groups.department.map((channel) => channel.id)).toEqual([
       'channel-tech',
       'channel-llm',
@@ -161,21 +163,16 @@ describe('channel navigation grouping', () => {
     expect(tree.personal.map((node) => node.label)).toEqual(['个人频道']);
     const salesNode = tree.domain.find((node) => node.channelId === 'channel-sales');
     const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
+    const c2bNode = tree.domain.find((node) => node.channelId === 'channel-c2b');
+    const domainTopLevelLabels = tree.domain.map((node) => node.label);
     const projectNodeLabels = tree.project.map((node) => node.label);
 
     expect(salesNode?.unreadBadgeCount).toBe(2);
-    expect(salesNode?.children).toBeUndefined();
-    expect(ownedNode?.children).toBeUndefined();
+    expect(salesNode?.children?.map((node) => node.label)).toEqual(['门店销售']);
+    expect(ownedNode?.children?.map((node) => node.label)).toEqual(['自营收车', '加盟商专项']);
+    expect(c2bNode?.children?.map((node) => node.label)).toEqual(['经销模式专项', 'C2C专项']);
+    expect(domainTopLevelLabels).toEqual(['B2C业务', '自营业务', 'C2B业务', '品类动效', 'DCN']);
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
-    expect(projectNodeLabels).toEqual([
-      '项目管理',
-      '自营收车',
-      '品类动效',
-      'DCN',
-      '门店销售',
-      '加盟商专项',
-      '经销模式专项',
-      'C2C专项',
-    ]);
+    expect(projectNodeLabels).toEqual(['项目管理']);
   });
 });

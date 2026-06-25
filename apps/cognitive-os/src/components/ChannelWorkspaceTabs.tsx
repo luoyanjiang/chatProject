@@ -17,6 +17,10 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
+import {
+  projectManagementScenarioTabs,
+  type ProjectManagementScenarioKey,
+} from '../domain/projectPriority';
 import type { ChannelWorkspace } from '../domain/types';
 import {
   channelGovernanceEntry,
@@ -42,6 +46,15 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   workOrders: ListChecks,
   review: RefreshCw,
   governance: ShieldCheck,
+};
+
+const projectManagementScenarioIconByKey: Record<ProjectManagementScenarioKey, LucideIcon> = {
+  decision: FileText,
+  handoff: GitBranch,
+  intake: PackageCheck,
+  learning: RefreshCw,
+  overview: LayoutDashboard,
+  priority: ListChecks,
 };
 
 type ChannelAddToolAction = 'canvas' | 'list' | 'folder' | 'workflow';
@@ -81,6 +94,7 @@ const channelAddToolOptions: Array<{
 
 export function ChannelWorkspaceTabs({
   activeLifecycleStage,
+  activeProjectManagementScenario = 'overview',
   activeTab,
   embedded = false,
   smartLinks,
@@ -88,9 +102,11 @@ export function ChannelWorkspaceTabs({
   onCreateCanvas,
   onCreateList,
   onOpenToolDraft,
+  onProjectManagementScenarioChange,
   onSelectTab,
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
+  activeProjectManagementScenario?: ProjectManagementScenarioKey;
   activeTab: ChannelWorkspaceTabKey;
   embedded?: boolean;
   smartLinks: ChannelWorkspace['smartLinks'];
@@ -98,6 +114,7 @@ export function ChannelWorkspaceTabs({
   onCreateCanvas?: () => string | undefined;
   onCreateList?: () => string | undefined;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   const [isAddToolMenuOpen, setIsAddToolMenuOpen] = useState(false);
@@ -106,6 +123,7 @@ export function ChannelWorkspaceTabs({
   const addToolMenuRef = useRef<HTMLDivElement>(null);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const isProjectChannel = workspace.channel.type === '项目型';
+  const isProjectManagementChannel = workspace.channel.id === 'channel-project-management';
   const visibleLifecycleStages = channelLifecycleStages.filter(
     (stage) => !(isProjectChannel && stage.key === 'summary'),
   );
@@ -156,6 +174,10 @@ export function ChannelWorkspaceTabs({
 
     updateAddToolMenuPosition();
     setIsAddToolMenuOpen(true);
+  };
+  const handleProjectManagementScenarioSelect = (scenario: ProjectManagementScenarioKey) => {
+    onProjectManagementScenarioChange?.(scenario);
+    onSelectTab('priority');
   };
   const addToolMenu = (
     <div
@@ -311,7 +333,33 @@ export function ChannelWorkspaceTabs({
         </div>
       </section>
 
-      {isProjectChannel && (
+      {isProjectManagementChannel && (
+        <nav className="channel-nav-group channel-stage-group channel-project-management-group" aria-label="项目管理导航">
+          <span className="channel-nav-label">项目管理</span>
+          <div className="channel-tabbar stage">
+            {projectManagementScenarioTabs.map((scenario) => {
+              const Icon = projectManagementScenarioIconByKey[scenario.key];
+              const isActive = activeTab === 'priority' && activeProjectManagementScenario === scenario.key;
+
+              return (
+                <button
+                  aria-label={scenario.label}
+                  className={isActive ? 'channel-tab stage active' : 'channel-tab stage'}
+                  key={scenario.key}
+                  onClick={() => handleProjectManagementScenarioSelect(scenario.key)}
+                  title={scenario.description}
+                  type="button"
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span>{scenario.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {isProjectChannel && !isProjectManagementChannel && (
         <nav className="channel-nav-group channel-stage-group" aria-label="项目阶段">
           <span className="channel-nav-label">项目阶段</span>
           <div className="channel-tabbar stage">

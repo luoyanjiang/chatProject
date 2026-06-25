@@ -6,6 +6,7 @@ import {
   createDemoProjectPriorityItems,
   deriveProjectPriorityMatrixPoints,
   getProjectPriorityModel,
+  projectManagementScenarioTabs,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   updateProjectPriorityItem,
@@ -36,6 +37,9 @@ interface ProjectPriorityWorkbenchProps {
   onOpenProjectChannel?: (channelId: string) => void;
   selectedModelId: ProjectPriorityModelId;
   submittedInitiations?: ProjectInitiationSnapshot[];
+  activeScenario?: ProjectManagementScenarioKey;
+  showScenarioTabs?: boolean;
+  onScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
 }
 
 const statusLabelByStatus: Record<ProjectPriorityItem['status'], string> = {
@@ -79,19 +83,6 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
 };
 
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
-
-const projectManagementScenarios: Array<{
-  key: ProjectManagementScenarioKey;
-  label: string;
-  description: string;
-}> = [
-  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
-  { key: 'priority', label: '优先级排序', description: '排序、矩阵和组合判断' },
-  { key: 'intake', label: '立项池', description: '补齐材料并去重' },
-  { key: 'decision', label: '决策准备', description: '生成评审摘要' },
-  { key: 'handoff', label: '交接回写', description: '准备交接包和回执' },
-  { key: 'learning', label: '复盘学习', description: '沉淀结果和假设' },
-];
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 type ProjectInitiationSnapshotReviewStatus = 'submitted' | 'approved' | 'revision_requested';
@@ -439,17 +430,21 @@ const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiatio
 };
 
 export function ProjectPriorityWorkbench({
+  activeScenario: controlledActiveScenario,
   channelId,
   onOpenProjectChannel,
+  onScenarioChange,
   selectedModelId,
+  showScenarioTabs = true,
   submittedInitiations = [],
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
-  const [activeScenario, setActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
+  const [uncontrolledActiveScenario, setUncontrolledActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
+  const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
   const [selectedOverviewProjectChannelId, setSelectedOverviewProjectChannelId] = useState<string | undefined>();
   const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
@@ -657,7 +652,8 @@ export function ProjectPriorityWorkbench({
 
     setItems((currentItems) => [nextProject, ...currentItems]);
     setSelectedProjectId(projectId);
-    setActiveScenario('intake');
+    setUncontrolledActiveScenario('intake');
+    onScenarioChange?.('intake');
     setActiveInspectorSection('overview');
     setActiveBriefSection('marketOpportunity');
     setActiveBusinessPlanExtraBlockId(undefined);
@@ -820,7 +816,8 @@ export function ProjectPriorityWorkbench({
   };
 
   const handleSelectScenario = (scenario: ProjectManagementScenarioKey) => {
-    setActiveScenario(scenario);
+    setUncontrolledActiveScenario(scenario);
+    onScenarioChange?.(scenario);
 
     if (scenario === 'intake') {
       const isSelectedInIntakeQueue = scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
@@ -1519,8 +1516,8 @@ export function ProjectPriorityWorkbench({
         <section className="project-management-scenario-panel">
           <div className="project-priority-section-heading">
             <div>
-              <h3>交接回写</h3>
-              <p>批准后先准备 ProjectInitiationPackage 草案，再通过受控 connector job 进入执行系统。</p>
+              <h3>项目跟进</h3>
+              <p>批准后跟进项目进展、风险和交接回写；执行真相仍由项目频道或外部项目系统维护。</p>
             </div>
           </div>
           <div className="project-management-queue">
@@ -1546,7 +1543,7 @@ export function ProjectPriorityWorkbench({
       <section className="project-management-scenario-panel">
         <div className="project-priority-section-heading">
           <div>
-            <h3>复盘学习</h3>
+            <h3>复盘管理</h3>
             <p>项目进入交付后，SignalHub 只展示结果投影和学习提案，不接管执行真相。</p>
           </div>
         </div>
@@ -1765,21 +1762,23 @@ export function ProjectPriorityWorkbench({
           <span>已批准 {scenarioModel.summary.approved}</span>
           <span>{scenarioModel.summary.resourcePressureLabel}</span>
         </div>
-        <div aria-label="项目管理场景" className="project-management-scenario-tabs" role="tablist">
-          {projectManagementScenarios.map((scenario) => (
-            <button
-              aria-label={scenario.label}
-              aria-selected={activeScenario === scenario.key}
-              key={scenario.key}
-              onClick={() => handleSelectScenario(scenario.key)}
-              role="tab"
-              type="button"
-            >
-              <strong>{scenario.label}</strong>
-              <span>{scenario.description}</span>
-            </button>
-          ))}
-        </div>
+        {showScenarioTabs ? (
+          <div aria-label="项目管理场景" className="project-management-scenario-tabs" role="tablist">
+            {projectManagementScenarioTabs.map((scenario) => (
+              <button
+                aria-label={scenario.label}
+                aria-selected={activeScenario === scenario.key}
+                key={scenario.key}
+                onClick={() => handleSelectScenario(scenario.key)}
+                role="tab"
+                type="button"
+              >
+                <strong>{scenario.label}</strong>
+                <span>{scenario.description}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <section aria-label="AI 项目组合洞察" className="project-management-ai-insights">
           {focusedAiInsights.map((insight) => (
             <article className={`project-management-ai-line ${insight.tone}`} key={insight.id}>

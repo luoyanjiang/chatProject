@@ -152,6 +152,20 @@ export interface ProjectInitiationBrief {
 
 export type ProjectManagementScenarioKey = 'overview' | 'priority' | 'intake' | 'decision' | 'handoff' | 'learning';
 
+export interface ProjectManagementScenarioTab {
+  key: ProjectManagementScenarioKey;
+  label: string;
+  description: string;
+}
+
+export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
+  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
+  { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断' },
+  { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池' },
+  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写' },
+  { key: 'learning', label: '复盘管理', description: '沉淀结果和假设' },
+];
+
 export interface ProjectManagementSummary {
   total: number;
   readyForReview: number;
