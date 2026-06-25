@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
-import { createChannelFromManagement } from './channelCreation';
+import { createChannelFromManagement, createProjectChannelFromDomain } from './channelCreation';
 import { archiveChannel, archiveInactiveChannels, restoreChannel } from './channelLifecycle';
 import {
   createChannelExternalInformationSource,
@@ -331,6 +331,37 @@ describe('backend resource mutations', () => {
       `upsert:channel_messages:${result.message.id}`,
       `upsert:audit_events:${result.auditEvent.id}`,
     ]);
+  });
+
+  it('persists project channel creation output with the default BRD canvas resources', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T10:00:00.000Z');
+    const result = createProjectChannelFromDomain({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingChannels: snapshot.channels,
+      name: '自营收车',
+      now: '2026-06-24T10:15:00.000Z',
+      parentDomainChannelId: 'channel-owned',
+    });
+    const { api, calls } = createRecordingApi();
+
+    const receipt = await persistChannelCreationResources(api, result, {
+      startedAt: '2026-06-24T10:15:00.000Z',
+    });
+
+    expect(calls[0]).toMatchObject({ tableName: 'channels', row: result.channel });
+    expect(calls.find((call) => call.tableName === 'channel_canvases')).toMatchObject({
+      method: 'upsert',
+      row: result.defaultCanvas,
+    });
+    expect(calls.find((call) => call.tableName === 'channel_pinned_items')).toMatchObject({
+      method: 'upsert',
+      row: result.defaultPinnedItem,
+    });
+    expect(calls.filter((call) => call.tableName === 'channel_canvas_blocks')).toHaveLength(
+      result.defaultCanvasBlocks?.length ?? 0,
+    );
+    expect(receipt.succeededCount).toBe(6 + (result.defaultCanvasBlocks?.length ?? 0));
   });
 
   it('uses the backend resource mutation batch endpoint when the API supports it', async () => {

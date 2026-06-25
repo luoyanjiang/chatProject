@@ -9,7 +9,13 @@ import {
   channelNavigationGroups as channelNavigationGroupDefinitions,
   resolveChannelNavigationGroup,
 } from '../domain/channelNavigation';
-import { createDefaultChannelPreference, type UserChannelPreference } from '../domain/workspaceNavigation';
+import {
+  channelWorkspaceTabs,
+  createDefaultChannelPreference,
+  resolveChannelDefaultWorkspaceTab,
+  type ChannelWorkspaceTabKey,
+  type UserChannelPreference,
+} from '../domain/workspaceNavigation';
 import type { Channel, ChannelMember } from '../domain/types';
 
 function formatChannelPreferenceLabel(preference: UserChannelPreference) {
@@ -32,6 +38,10 @@ const uniqueValues = (values: Array<string | undefined>) =>
 
 type ChannelDirectoryFilter = 'active' | 'archived' | 'inactive' | 'all';
 
+function getChannelDefaultPageOptions(channel: Channel) {
+  return channelWorkspaceTabs.filter((tab) => !(channel.type === '项目型' && tab.key === 'summary'));
+}
+
 export function ChannelManagementView({
   archiveCandidates,
   channels,
@@ -44,6 +54,7 @@ export function ChannelManagementView({
   onOpenChannel,
   onRestoreChannel,
   onToggleFollowChannel,
+  onUpdateChannelDefaultTab,
 }: {
   archiveCandidates: ChannelInactivityCandidate[];
   channels: Channel[];
@@ -61,6 +72,7 @@ export function ChannelManagementView({
   onOpenChannel: (channelId: string) => void;
   onRestoreChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
+  onUpdateChannelDefaultTab: (channelId: string, tab: ChannelWorkspaceTabKey) => void;
 }) {
   const [directoryFilter, setDirectoryFilter] = useState<ChannelDirectoryFilter>('active');
   const [draftGroup, setDraftGroup] = useState<ChannelCreationGroup>('domain');
@@ -279,9 +291,15 @@ export function ChannelManagementView({
             const archiveCandidate = archiveCandidateByChannelId.get(channel.id);
             const isArchived = channel.status === 'Archived';
             const hasExternalGovernanceContext = channel.visibility === 'external' || externalGuestCount > 0;
+            const defaultPageOptions = getChannelDefaultPageOptions(channel);
+            const defaultWorkspaceTab = resolveChannelDefaultWorkspaceTab(channel);
 
             return (
-              <article className={isArchived ? 'channel-management-row archived' : 'channel-management-row'} key={channel.id}>
+              <article
+                aria-label={`频道目录：${channel.name}`}
+                className={isArchived ? 'channel-management-row archived' : 'channel-management-row'}
+                key={channel.id}
+              >
                 <div className="channel-management-main">
                   <div className="channel-management-heading">
                     <div>
@@ -309,6 +327,25 @@ export function ChannelManagementView({
                     {pendingExternalGuestCount > 0 && <span>{`待确认 ${pendingExternalGuestCount}`}</span>}
                     {hasExternalGovernanceContext && <span>审计：channel.member_invited</span>}
                     <span>{formatChannelPreferenceLabel(preference)}</span>
+                  </div>
+                  <div className="channel-management-row-controls">
+                    <label className="channel-default-page-field">
+                      <span>默认页面</span>
+                      <select
+                        aria-label={`${channel.name} 默认页面`}
+                        disabled={isArchived}
+                        onChange={(event) =>
+                          onUpdateChannelDefaultTab(channel.id, event.currentTarget.value as ChannelWorkspaceTabKey)
+                        }
+                        value={defaultWorkspaceTab}
+                      >
+                        {defaultPageOptions.map((tab) => (
+                          <option key={tab.key} value={tab.key}>
+                            {tab.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
                 <div className="workflow-actions channel-management-actions">

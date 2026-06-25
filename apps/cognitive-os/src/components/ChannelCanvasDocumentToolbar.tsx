@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   channelCanvasTemplates,
+  type ChannelCanvasTemplate,
   type ChannelCanvasTemplateId,
 } from '../domain/channelCanvasTemplates';
 import type { ChannelCanvasExportFormat } from './channelCanvasExportModel';
@@ -33,6 +34,7 @@ export function ChannelCanvasDocumentToolbar({
   onSaveCurrentVersion,
   onToggleDocumentMenu,
   onToggleTemplateMenu,
+  templates = channelCanvasTemplates,
 }: {
   isDocumentMenuOpen: boolean;
   isTemplateMenuOpen: boolean;
@@ -48,6 +50,7 @@ export function ChannelCanvasDocumentToolbar({
   onSaveCurrentVersion: () => void;
   onToggleDocumentMenu: () => void;
   onToggleTemplateMenu: () => void;
+  templates?: readonly ChannelCanvasTemplate[];
 }) {
   return (
     <div className="slack-canvas-toolbar">
@@ -74,7 +77,7 @@ export function ChannelCanvasDocumentToolbar({
               </button>
             </div>
             <div className="slack-canvas-template-list">
-              {channelCanvasTemplates.map((template) => (
+              {templates.map((template) => (
                 <button
                   aria-label={`使用模板：${template.title}`}
                   key={template.id}

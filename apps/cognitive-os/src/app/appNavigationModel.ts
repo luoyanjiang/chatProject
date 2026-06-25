@@ -47,6 +47,7 @@ export const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeo
   domain: Network,
   management: Cog,
   personal: User,
+  project: Gauge,
 };
 
 export const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {

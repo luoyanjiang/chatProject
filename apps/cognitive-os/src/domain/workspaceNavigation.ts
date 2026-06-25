@@ -1,4 +1,7 @@
-import type { ChannelSmartLinkKey } from './types';
+import type {
+  Channel,
+  ChannelSmartLinkKey,
+} from './types';
 
 export type WorkspaceViewKey =
   | 'channels'
@@ -28,6 +31,7 @@ export type ChannelWorkspaceTabKey =
   | 'summary'
   | 'canvas'
   | 'lists'
+  | 'priority'
   | 'ideas'
   | 'validation'
   | 'package'
@@ -160,6 +164,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     view: 'channels',
   },
   {
+    key: 'priority',
+    label: '项目优先级',
+    description: '用 RICE、WSJF 和成本收益模型管理项目立项优先级。',
+    view: 'channels',
+  },
+  {
     key: 'ideas',
     label: 'Idea 池',
     description: '本频道机会、候选 Idea、调研、评估和可行性论证。',
@@ -212,6 +222,25 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
   },
 ];
 
+export function isChannelWorkspaceTab(tab: string | undefined): tab is ChannelWorkspaceTabKey {
+  return Boolean(tab && channelWorkspaceTabs.some((item) => item.key === tab));
+}
+
+export function resolveChannelDefaultWorkspaceTab(
+  channel?: Pick<Channel, 'defaultWorkspaceTab' | 'id' | 'type'>,
+): ChannelWorkspaceTabKey {
+  const configuredDefaultTab = channel?.defaultWorkspaceTab;
+
+  if (
+    isChannelWorkspaceTab(configuredDefaultTab) &&
+    !(channel?.type === '项目型' && configuredDefaultTab === 'summary')
+  ) {
+    return configuredDefaultTab;
+  }
+
+  return channel?.id === 'channel-project-management' ? 'priority' : 'discussion';
+}
+
 export const channelRightPanelEntries: ChannelRightPanelEntry[] = [
   {
     key: 'context',
@@ -228,6 +257,7 @@ export const channelLifecycleStages: ChannelLifecycleStage[] = channelWorkspaceT
   (item): item is ChannelLifecycleStage =>
     item.key === 'summary' ||
     item.key === 'ideas' ||
+    item.key === 'priority' ||
     item.key === 'validation' ||
     item.key === 'package' ||
     item.key === 'handoff' ||

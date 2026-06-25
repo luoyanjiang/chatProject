@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildDefaultProjectBrdDocument,
+  buildProjectInitiationReviewDiscussionDraft,
+  buildProjectOverview,
+  calculateRequirementCompletion,
+  createProjectInitiationSnapshot,
+  defaultProjectRequirementFields,
+  fixedProjectBrdSections,
+  reviewProjectBrdReadiness,
+  resolveTenantExecutionModeLabel,
+} from './projectChannelGovernance';
+
+describe('projectChannelGovernance', () => {
+  it('creates a fixed BRD document whose required sections cannot be deleted', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+
+    expect(fixedProjectBrdSections.map((section) => section.key)).toEqual([
+      'marketOpportunity',
+      'userProblem',
+      'strategicSupport',
+      'assumptionEvidence',
+      'businessGoals',
+      'processGoals',
+      'scope',
+      'solutionStrategy',
+      'requirementOutline',
+      'milestonePlan',
+      'risksDependencies',
+      'completionCriteria',
+      'resourceCost',
+    ]);
+    expect(brd.sections).toHaveLength(fixedProjectBrdSections.length);
+    expect(brd.sections.every((section) => section.required && !section.deletable)).toBe(true);
+  });
+
+  it('reviews BRD readiness and flags missing evidence, milestones, resource estimate, and measurable completion criteria', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-dcn',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: 'DCN',
+    });
+
+    const review = reviewProjectBrdReadiness(brd);
+
+    expect(review.status).toBe('blocked');
+    expect(review.findings.map((finding) => finding.sectionKey)).toEqual(
+      expect.arrayContaining(['assumptionEvidence', 'milestonePlan', 'resourceCost', 'completionCriteria']),
+    );
+    expect(review.readyToSubmit).toBe(false);
+  });
+
+  it('creates an immutable initiation snapshot from a BRD version and keeps source refs', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审', 'M2 灰度上线'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    expect(snapshot.projectChannelId).toBe('channel-project-owned-cars');
+    expect(snapshot.brdVersion).toBe(brd.version);
+    expect(snapshot.status).toBe('submitted');
+    expect(snapshot.evidenceRefs).toContain('canvas:project-brd-channel-project-owned-cars');
+    expect(snapshot.auditId).toBe('audit-initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z');
+  });
+
+  it('builds a discussion composer draft for committee initiation review', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审', 'M2 灰度上线'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const draft = buildProjectInitiationReviewDiscussionDraft(snapshot);
+
+    expect(draft.sourceLabel).toBe('立项评审 · 自营收车');
+    expect(draft.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'project-initiation:initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z',
+        'channel:channel-project-owned-cars',
+        'canvas:project-brd-channel-project-owned-cars',
+      ]),
+    );
+    expect(draft.body).toContain('立项评审：自营收车');
+    expect(draft.body).toContain('评委请在本线程回复意见');
+    expect(draft.body).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过');
+    expect(draft.body).toContain('工作流：立项评审');
+    expect(draft.body).toContain('里程碑：M1 方案评审、M2 灰度上线');
+  });
+
+  it('calculates requirement completion from completed requirements over total requirements', () => {
+    expect(
+      calculateRequirementCompletion([
+        { key: 'OWN-REQ-001', status: 'done' },
+        { key: 'OWN-REQ-002', status: 'in_progress' },
+        { key: 'OWN-REQ-003', status: 'done' },
+      ]),
+    ).toEqual({ completed: 2, percent: 67, total: 3 });
+  });
+
+  it('builds a project overview with S-level progress, risks, resource pressure, and execution mode labels', () => {
+    const overview = buildProjectOverview([
+      {
+        executionMode: 'signalhub_basic',
+        grade: 'S',
+        progressPercent: 66,
+        projectChannelId: 'channel-project-owned-cars',
+        resourcePressure: 'high',
+        riskLevel: 'warning',
+        stage: 'executing',
+        title: '自营收车',
+      },
+      {
+        executionMode: 'external_managed',
+        grade: 'A',
+        progressPercent: 20,
+        projectChannelId: 'channel-project-dcn',
+        resourcePressure: 'medium',
+        riskLevel: 'normal',
+        stage: 'priority_review',
+        title: 'DCN',
+      },
+    ]);
+
+    expect(overview.statusDistribution.executing).toBe(1);
+    expect(overview.sLevelProjects[0].title).toBe('自营收车');
+    expect(overview.resourcePressure.high).toBe(1);
+    expect(overview.riskCount).toBe(1);
+    expect(resolveTenantExecutionModeLabel('external_managed')).toBe('外部项目系统');
+  });
+
+  it('defines tenant-level requirement fields for SignalHub Basic PM', () => {
+    expect(defaultProjectRequirementFields.map((field) => field.id)).toEqual([
+      'key',
+      'title',
+      'description',
+      'brdLink',
+      'productManager',
+      'developmentLead',
+      'testLead',
+      'startDate',
+      'completionDate',
+      'status',
+      'priority',
+      'tags',
+    ]);
+  });
+});

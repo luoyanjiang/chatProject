@@ -1,4 +1,5 @@
-import type { FormEvent, KeyboardEvent, RefObject } from 'react';
+import { useRef, useState } from 'react';
+import type { DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { ArrowUpDown, ChevronDown, Cog, MoreVertical, PanelRightOpen, Plus, X } from 'lucide-react';
 
 import type { ChannelList, ChannelListItem } from '../domain/types';
@@ -39,6 +40,7 @@ export function ChannelListTable({
   onOpenEditColumnDialog,
   onRequestDeleteColumn,
   onRequestDeleteItem,
+  onReorderColumn,
   onSetColumnSort,
   onTitleChange,
   onToggleColumnForm,
@@ -68,6 +70,7 @@ export function ChannelListTable({
   onOpenEditColumnDialog: (field: ChannelList['fields'][number]) => void;
   onRequestDeleteColumn: (field: ChannelList['fields'][number]) => void;
   onRequestDeleteItem: (item: ChannelListItem) => void;
+  onReorderColumn: (sourceFieldId: string, targetFieldId: string) => void;
   onSetColumnSort: (fieldId: string, direction: ChannelListSortDirection) => void;
   onTitleChange: (item: ChannelListItem, value: string) => void;
   onToggleColumnForm: () => void;
@@ -78,6 +81,69 @@ export function ChannelListTable({
     patch: Partial<Pick<ChannelListItem, 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] },
   ) => void;
 }) {
+  const draggedColumnFieldIdRef = useRef<string | null>(null);
+  const [draggedColumnFieldId, setDraggedColumnFieldId] = useState<string | null>(null);
+  const [dragOverColumnFieldId, setDragOverColumnFieldId] = useState<string | null>(null);
+  const clearColumnDragState = () => {
+    draggedColumnFieldIdRef.current = null;
+    setDraggedColumnFieldId(null);
+    setDragOverColumnFieldId(null);
+  };
+  const handleColumnDragStart = (
+    event: DragEvent<HTMLButtonElement | HTMLTableCellElement>,
+    field: ChannelList['fields'][number],
+  ) => {
+    draggedColumnFieldIdRef.current = field.id;
+    setDraggedColumnFieldId(field.id);
+    setDragOverColumnFieldId(field.id);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', field.id);
+  };
+  const handleColumnDragOver = (event: DragEvent<HTMLButtonElement | HTMLTableCellElement>, fieldId: string) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverColumnFieldId(fieldId);
+  };
+  const handleColumnDrop = (event: DragEvent<HTMLButtonElement | HTMLTableCellElement>, targetFieldId: string) => {
+    event.preventDefault();
+    const sourceFieldId =
+      draggedColumnFieldIdRef.current ?? draggedColumnFieldId ?? event.dataTransfer.getData('text/plain');
+
+    if (sourceFieldId && sourceFieldId !== targetFieldId) {
+      onReorderColumn(sourceFieldId, targetFieldId);
+    }
+
+    clearColumnDragState();
+  };
+  const handleColumnMouseDown = (
+    event: MouseEvent<HTMLButtonElement | HTMLTableCellElement>,
+    field: ChannelList['fields'][number],
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    draggedColumnFieldIdRef.current = field.id;
+    setDraggedColumnFieldId(field.id);
+    setDragOverColumnFieldId(field.id);
+  };
+  const handleColumnMouseEnter = (fieldId: string) => {
+    if (!draggedColumnFieldIdRef.current) {
+      return;
+    }
+
+    setDragOverColumnFieldId(fieldId);
+  };
+  const handleColumnMouseUp = (targetFieldId: string) => {
+    const sourceFieldId = draggedColumnFieldIdRef.current;
+
+    if (sourceFieldId && sourceFieldId !== targetFieldId) {
+      onReorderColumn(sourceFieldId, targetFieldId);
+    }
+
+    clearColumnDragState();
+  };
+
   return (
     <div className="channel-list-table-layout">
       <div className="channel-list-table-wrap slack-list-grid-table">
@@ -121,62 +187,101 @@ export function ChannelListTable({
             <tr>
               <th scope="col">完成</th>
               <th scope="col">名称</th>
-              {editableFields.map((field) => (
-                <th aria-label={field.label} key={field.id} scope="col">
-                  <span className="slack-list-column-header">
-                    <button
-                      aria-expanded={activeColumnMenuFieldId === field.id}
-                      aria-haspopup="menu"
-                      className="slack-list-column-trigger"
-                      onClick={() => onToggleColumnMenu(field.id)}
-                      type="button"
-                    >
-                      <span>{field.label}</span>
-                      <ChevronDown aria-hidden="true" size={12} />
-                    </button>
-                    {activeColumnMenuFieldId === field.id && (
-                      <div className="slack-list-column-menu" role="menu" aria-label={`${field.label} 列设置`}>
-                        <button
-                          className="slack-list-column-menu-item"
-                          onClick={() => onSetColumnSort(field.id, 'asc')}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <ArrowUpDown aria-hidden="true" size={13} />
-                          按此列升序
-                        </button>
-                        <button
-                          className="slack-list-column-menu-item"
-                          onClick={() => onSetColumnSort(field.id, 'desc')}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <ArrowUpDown aria-hidden="true" size={13} />
-                          按此列降序
-                        </button>
-                        <button
-                          className="slack-list-column-menu-item"
-                          onClick={() => onOpenEditColumnDialog(field)}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <Cog aria-hidden="true" size={13} />
-                          编辑列
-                        </button>
-                        <button
-                          className="slack-list-column-menu-item danger"
-                          onClick={() => onRequestDeleteColumn(field)}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <X aria-hidden="true" size={13} />
-                          删除列
-                        </button>
-                      </div>
-                    )}
-                  </span>
-                </th>
-              ))}
+              {editableFields.map((field) => {
+                const columnHeaderClassName = [
+                  'slack-list-column-draggable',
+                  draggedColumnFieldId === field.id ? 'dragging' : '',
+                  dragOverColumnFieldId === field.id && draggedColumnFieldId !== field.id ? 'drag-over' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+
+                return (
+                  <th
+                    aria-label={field.label}
+                    className={columnHeaderClassName}
+                    data-field-id={field.id}
+                    draggable
+                    key={field.id}
+                    onDragEnd={clearColumnDragState}
+                    onDragLeave={() => setDragOverColumnFieldId((current) => (current === field.id ? null : current))}
+                    onDragOver={(event) => handleColumnDragOver(event, field.id)}
+                    onDragStart={(event) => handleColumnDragStart(event, field)}
+                    onDrop={(event) => handleColumnDrop(event, field.id)}
+                    onMouseDown={(event) => handleColumnMouseDown(event, field)}
+                    onMouseEnter={() => handleColumnMouseEnter(field.id)}
+                    onMouseUp={() => handleColumnMouseUp(field.id)}
+                    scope="col"
+                    title="拖拽调整列顺序"
+                  >
+                    <span className="slack-list-column-header">
+                      <button
+                        aria-expanded={activeColumnMenuFieldId === field.id}
+                        aria-haspopup="menu"
+                        className="slack-list-column-trigger"
+                        data-field-id={field.id}
+                        draggable
+                        onClick={() => onToggleColumnMenu(field.id)}
+                        onDragEnd={clearColumnDragState}
+                        onDragLeave={() =>
+                          setDragOverColumnFieldId((current) => (current === field.id ? null : current))
+                        }
+                        onDragOver={(event) => handleColumnDragOver(event, field.id)}
+                        onDragStart={(event) => handleColumnDragStart(event, field)}
+                        onDrop={(event) => handleColumnDrop(event, field.id)}
+                        onMouseDown={(event) => handleColumnMouseDown(event, field)}
+                        onMouseEnter={() => handleColumnMouseEnter(field.id)}
+                        onMouseUp={() => handleColumnMouseUp(field.id)}
+                        title="拖拽调整列顺序"
+                        type="button"
+                      >
+                        <span>{field.label}</span>
+                        <ChevronDown aria-hidden="true" size={12} />
+                      </button>
+                      {activeColumnMenuFieldId === field.id && (
+                        <div className="slack-list-column-menu" role="menu" aria-label={`${field.label} 列设置`}>
+                          <button
+                            className="slack-list-column-menu-item"
+                            onClick={() => onSetColumnSort(field.id, 'asc')}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <ArrowUpDown aria-hidden="true" size={13} />
+                            按此列升序
+                          </button>
+                          <button
+                            className="slack-list-column-menu-item"
+                            onClick={() => onSetColumnSort(field.id, 'desc')}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <ArrowUpDown aria-hidden="true" size={13} />
+                            按此列降序
+                          </button>
+                          <button
+                            className="slack-list-column-menu-item"
+                            onClick={() => onOpenEditColumnDialog(field)}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <Cog aria-hidden="true" size={13} />
+                            编辑列
+                          </button>
+                          <button
+                            className="slack-list-column-menu-item danger"
+                            onClick={() => onRequestDeleteColumn(field)}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <X aria-hidden="true" size={13} />
+                            删除列
+                          </button>
+                        </div>
+                      )}
+                    </span>
+                  </th>
+                );
+              })}
               <th className="slack-list-due-date-heading" scope="col">截止日期</th>
               <th className="slack-list-add-column-heading" scope="col">
                 <button

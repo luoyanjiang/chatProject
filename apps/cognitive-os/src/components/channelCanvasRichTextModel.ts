@@ -15,6 +15,16 @@ export const escapeChannelCanvasRichText = (value: string) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
+const legacyProjectBrdTemplateGuidance =
+  'AI 可根据频道讨论、已有 Canvas 文档、List、数据分析、用户调研、市场调研和竞对调研辅助补齐。本模板块为项目立项固定块，不建议删除。';
+
+export const stripLegacyProjectBrdTemplateGuidance = (value: string) =>
+  value
+    .replaceAll(`\n\n${legacyProjectBrdTemplateGuidance}`, '')
+    .replaceAll(`\n${legacyProjectBrdTemplateGuidance}`, '')
+    .replaceAll(legacyProjectBrdTemplateGuidance, '')
+    .trimEnd();
+
 export const sanitizeChannelCanvasRichTextHtml = (html: string) => {
   if (typeof document === 'undefined') {
     return escapeChannelCanvasRichText(html);
@@ -75,7 +85,8 @@ export const sanitizeChannelCanvasRichTextHtml = (html: string) => {
 const normalizeLegacyChannelCanvasTextLine = (line: string) => line.replace(/^-\s*\[[ xX]\]\s*/, '');
 
 export const formatChannelCanvasRichTextBody = (body: string) => {
-  const normalizedBody = body.trim();
+  const bodyWithoutLegacyGuidance = stripLegacyProjectBrdTemplateGuidance(body);
+  const normalizedBody = bodyWithoutLegacyGuidance.trim();
   if (!normalizedBody) {
     return '';
   }
@@ -84,7 +95,7 @@ export const formatChannelCanvasRichTextBody = (body: string) => {
     return sanitizeChannelCanvasRichTextHtml(normalizedBody);
   }
 
-  const lines = body.split('\n');
+  const lines = bodyWithoutLegacyGuidance.split('\n');
   const bulletLines = lines.filter((line) => /^-\s+(?!\[[ xX]\])/.test(line.trim()));
   if (bulletLines.length === lines.length && bulletLines.length > 0) {
     return `<ul>${lines

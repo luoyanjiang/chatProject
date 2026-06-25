@@ -19,6 +19,9 @@ import {
   promoteSignalsToOpportunity,
 } from './opportunitySignals';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
+import { buildChannelPinnedItem } from './channelPins';
 import { buildKnowledgeCandidates } from './selectors';
 import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
@@ -91,7 +94,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v4';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v6';
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -306,6 +309,8 @@ const arrayOr = <T>(value: unknown, fallback: T[]): T[] => (Array.isArray(value)
 const recordOr = <T>(value: unknown, fallback: Record<string, T>): Record<string, T> =>
   isObjectRecord(value) ? (value as Record<string, T>) : fallback;
 
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
 const workspaceViews: CognitiveOsWorkspaceView[] = [
   'channels',
   'channelManagement',
@@ -337,6 +342,7 @@ const channelTabs: ChannelWorkspaceTabKey[] = [
   'summary',
   'canvas',
   'lists',
+  'priority',
   'ideas',
   'validation',
   'package',
@@ -349,6 +355,7 @@ const channelTabs: ChannelWorkspaceTabKey[] = [
 
 const channelLifecycleStages: ChannelLifecycleStageKey[] = [
   'summary',
+  'priority',
   'ideas',
   'validation',
   'package',
@@ -497,13 +504,65 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
           }),
         ]
       : [];
-  const initialWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
-    actorId: 'member-sales-owner',
-    channelId: 'channel-sales',
-    now,
-    sourceRefs: ['idea:idea-roi'],
-    templateKind: 'idea_validation',
-  });
+  const domainValidationArtifacts = [
+    {
+      channelId: 'channel-sales',
+      sourceRefs: ['idea:idea-roi'],
+    },
+    {
+      channelId: 'channel-owned',
+      sourceRefs: [],
+    },
+    {
+      channelId: 'channel-c2b',
+      sourceRefs: [],
+    },
+  ].map(({ channelId, sourceRefs }) =>
+    materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId,
+      now,
+      sourceRefs,
+      templateKind: 'idea_validation',
+    }),
+  );
+  const initialWorkArtifacts = {
+    canvasBlocks: domainValidationArtifacts.flatMap((artifact) => artifact.canvasBlocks),
+    canvases: domainValidationArtifacts.flatMap((artifact) => artifact.canvases),
+    listItems: domainValidationArtifacts.flatMap((artifact) => artifact.listItems),
+    lists: domainValidationArtifacts.flatMap((artifact) => artifact.lists),
+  };
+  const projectBrdArtifacts = channels
+    .filter((channel) => channel.templateKind === 'project_handoff')
+    .map((channel) =>
+      createChannelCanvasFromTemplate({
+        actorId: 'member-sales-owner',
+        channelId: channel.id,
+        now,
+        templateId: 'project_brd',
+      }),
+    )
+    .filter((artifact): artifact is NonNullable<typeof artifact> => Boolean(artifact))
+    .map((artifact) => ({
+      ...artifact,
+      canvas: {
+        ...artifact.canvas,
+        sourceRefs: uniqueStrings([
+          ...artifact.canvas.sourceRefs,
+          getChannelDefaultCanvasSourceRef(artifact.canvas.channelId),
+        ]),
+      },
+    }));
+  const projectBrdPinnedItems = projectBrdArtifacts.map(({ canvas }) =>
+    buildChannelPinnedItem({
+      channelId: canvas.channelId,
+      kind: 'canvas',
+      label: canvas.title,
+      pinnedAt: now,
+      pinnedBy: 'member-sales-owner',
+      sourceRef: `canvas:${canvas.id}`,
+    }),
+  );
 
   return {
     schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
@@ -521,9 +580,9 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelSections: [],
     channelThreads: [],
     channelDiscussions: [],
-    channelPinnedItems: [],
-    channelCanvases: initialWorkArtifacts.canvases,
-    channelCanvasBlocks: initialWorkArtifacts.canvasBlocks,
+    channelPinnedItems: projectBrdPinnedItems,
+    channelCanvases: [...initialWorkArtifacts.canvases, ...projectBrdArtifacts.map((artifact) => artifact.canvas)],
+    channelCanvasBlocks: [...initialWorkArtifacts.canvasBlocks, ...projectBrdArtifacts.flatMap((artifact) => artifact.blocks)],
     channelLists: initialWorkArtifacts.lists,
     channelListItems: initialWorkArtifacts.listItems,
     channelHuddleNotes: [],
@@ -598,7 +657,7 @@ export function normalizeCognitiveOsSnapshot(
     channelSections: arrayOr<ChannelSection>(input.channelSections, base.channelSections),
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
-    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
+    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, []),
     channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
     channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
@@ -782,6 +841,12 @@ export function createCognitiveOsMockApi(
         const parsed = JSON.parse(raw);
 
         if (!isObjectRecord(parsed)) {
+          const initial = createInitialCognitiveOsSnapshot(now());
+          storage.write(JSON.stringify(initial));
+          return initial;
+        }
+
+        if (parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
           const initial = createInitialCognitiveOsSnapshot(now());
           storage.write(JSON.stringify(initial));
           return initial;

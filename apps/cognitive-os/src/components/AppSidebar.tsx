@@ -25,12 +25,14 @@ import {
 } from '../app/appNavigationModel';
 import {
   channelNavigationGroups as channelNavigationGroupDefinitions,
+  type ChannelNavigationSelection,
   type ChannelNavigationGroupKey,
   type ChannelNavigationNode,
   type ChannelNavigationTree,
   type ChannelTreeExpansionState,
   type CollapsibleChannelNavigationGroupKey,
 } from '../domain/channelNavigation';
+import type { ProjectManagementScenarioKey } from '../domain/projectPriority';
 import type { PrimaryWorkspaceKey } from '../domain/workspaceNavigation';
 
 type SidebarContextMenu =
@@ -57,19 +59,31 @@ interface SidebarMenuAction {
   onClick: () => void;
 }
 
+const channelTreeGroupActionLabelByKey: Record<CollapsibleChannelNavigationGroupKey, string> = {
+  department: '部门',
+  domain: '领域',
+  personal: '个人',
+  project: '项目',
+};
+
 function ChannelNavigationTreeNode({
   depth = 0,
   node,
   selectedChannelId,
+  selectedProjectManagementScenario,
   onChannelSelect,
   onOpenSidebarMenu,
 }: {
   depth?: number;
   node: ChannelNavigationNode;
   selectedChannelId: string;
-  onChannelSelect: (channelId: string) => void;
+  selectedProjectManagementScenario?: ProjectManagementScenarioKey;
+  onChannelSelect: (channelId: string, selection?: ChannelNavigationSelection) => void;
   onOpenSidebarMenu: (menu: SidebarContextMenu) => void;
 }) {
+  const isSelected = node.projectManagementScenario
+    ? selectedChannelId === node.channelId && selectedProjectManagementScenario === node.projectManagementScenario
+    : selectedChannelId === node.channelId;
   const unreadBadgeLabel =
     node.unreadBadgeCount && node.unreadBadgeCount > 0 ? `${node.label} 未读 ${node.unreadBadgeCount} 条线程` : '';
   const unreadBadgeText =
@@ -91,13 +105,18 @@ function ChannelNavigationTreeNode({
       <div className={node.unreadBadgeCount ? 'channel-tree-row has-unread' : 'channel-tree-row'}>
         <button
           className={[
-            selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
+            isSelected ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
             depth > 0 ? 'child' : undefined,
             `depth-${Math.min(depth, 2)}`,
           ]
             .filter(Boolean)
             .join(' ')}
-          onClick={() => node.channelId && onChannelSelect(node.channelId)}
+          onClick={() =>
+            node.channelId &&
+            onChannelSelect(node.channelId, {
+              projectManagementScenario: node.projectManagementScenario,
+            })
+          }
           onContextMenu={(event) => {
             event.preventDefault();
             openChannelMenu();
@@ -132,6 +151,7 @@ function ChannelNavigationTreeNode({
               key={childNode.id}
               node={childNode}
               selectedChannelId={selectedChannelId}
+              selectedProjectManagementScenario={selectedProjectManagementScenario}
               onChannelSelect={onChannelSelect}
               onOpenSidebarMenu={onOpenSidebarMenu}
             />
@@ -149,6 +169,7 @@ export function AppSidebar({
   channelTreeExpansion,
   isCollapsed,
   selectedChannelId,
+  selectedProjectManagementScenario,
   onChannelSelect,
   onChannelTreeBranchToggle,
   onCollapseToggle,
@@ -161,7 +182,8 @@ export function AppSidebar({
   channelTreeExpansion: ChannelTreeExpansionState;
   isCollapsed: boolean;
   selectedChannelId: string;
-  onChannelSelect: (channelId: string) => void;
+  selectedProjectManagementScenario?: ProjectManagementScenarioKey;
+  onChannelSelect: (channelId: string, selection?: ChannelNavigationSelection) => void;
   onChannelTreeBranchToggle: (group: CollapsibleChannelNavigationGroupKey) => void;
   onCollapseToggle: () => void;
   onOpenChannelManagement: () => void;
@@ -398,74 +420,73 @@ export function AppSidebar({
               <section className="sidebar-section channel-tree-section">
                 <div className="section-label">频道</div>
                 <nav className="channel-tree" aria-label="频道树状导航">
-                  {(['domain', 'department', 'personal'] as const).map((groupKey) => {
-                    const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
-                    const nodes = channelNavigationTree[groupKey];
+                  {channelNavigationGroupDefinitions
+                    .filter((group) => group.key !== 'management')
+                    .map((group) => {
+                      const groupKey = group.key as CollapsibleChannelNavigationGroupKey;
+                      const nodes = channelNavigationTree[groupKey];
 
-                    if (!group) {
-                      return null;
-                    }
+                      const Icon = channelNavigationIconByKey[group.key];
+                      const isExpanded = channelTreeExpansion[groupKey];
+                      const openGroupMenu = () =>
+                        setSidebarMenu({
+                          groupKey,
+                          isExpanded,
+                          title: group.label,
+                          type: 'group',
+                        });
 
-                    const Icon = channelNavigationIconByKey[group.key];
-                    const isExpanded = channelTreeExpansion[groupKey];
-                    const openGroupMenu = () =>
-                      setSidebarMenu({
-                        groupKey,
-                        isExpanded,
-                        title: group.label,
-                        type: 'group',
-                      });
-
-                    return (
-                      <div className="channel-tree-group" key={group.key}>
-                        <div className="channel-tree-row branch">
-                          <button
-                            aria-expanded={isExpanded}
-                            className={
-                              channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
-                            }
-                            onClick={() => onChannelTreeBranchToggle(groupKey)}
-                            onContextMenu={(event) => {
-                              event.preventDefault();
-                              openGroupMenu();
-                            }}
-                            title={group.description}
-                            type="button"
-                          >
-                            <ChevronDown
-                              className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
-                              size={14}
-                              aria-hidden="true"
-                            />
-                            <Icon size={15} aria-hidden="true" />
-                            <span>{group.label}</span>
-                          </button>
-                          <button
-                            aria-label={`${groupKey === 'domain' ? '领域' : groupKey === 'department' ? '部门' : '个人'}分组更多操作`}
-                            className="channel-tree-more-button"
-                            onClick={openGroupMenu}
-                            title={`${group.label}更多操作`}
-                            type="button"
-                          >
-                            <MoreHorizontal size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                        {isExpanded && (
-                          <div className="channel-tree-children">
-                            {nodes.map((node) => (
-                              <ChannelNavigationTreeNode
-                                key={node.id}
-                                node={node}
-                                selectedChannelId={selectedChannelId}
-                                onChannelSelect={onChannelSelect}
-                                onOpenSidebarMenu={setSidebarMenu}
+                      return (
+                        <div className="channel-tree-group" key={group.key}>
+                          <div className="channel-tree-row branch">
+                            <button
+                              aria-expanded={isExpanded}
+                              className={
+                                channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
+                              }
+                              onClick={() => onChannelTreeBranchToggle(groupKey)}
+                              onContextMenu={(event) => {
+                                event.preventDefault();
+                                openGroupMenu();
+                              }}
+                              title={group.description}
+                              type="button"
+                            >
+                              <ChevronDown
+                                className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
+                                size={14}
+                                aria-hidden="true"
                               />
-                            ))}
+                              <Icon size={15} aria-hidden="true" />
+                              <span>{group.label}</span>
+                            </button>
+                            <button
+                              aria-label={`${channelTreeGroupActionLabelByKey[groupKey]}分组更多操作`}
+                              className="channel-tree-more-button"
+                              onClick={openGroupMenu}
+                              title={`${group.label}更多操作`}
+                              type="button"
+                            >
+                              <MoreHorizontal size={14} aria-hidden="true" />
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                          {isExpanded && (
+                            <div className="channel-tree-children">
+                              {nodes.map((node) => (
+                                <ChannelNavigationTreeNode
+                                  key={node.id}
+                                  node={node}
+                                  selectedChannelId={selectedChannelId}
+                                  selectedProjectManagementScenario={selectedProjectManagementScenario}
+                                  onChannelSelect={onChannelSelect}
+                                  onOpenSidebarMenu={setSidebarMenu}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   <div className="channel-tree-row branch">
                     <button
                       className={

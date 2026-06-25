@@ -1,4 +1,15 @@
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from './types';
+import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
+import { buildChannelPinnedItem } from './channelPins';
+import type {
+  AuditEvent,
+  Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
+  ChannelMember,
+  ChannelMessage,
+  ChannelPinnedItem,
+} from './types';
 import type { UserChannelPreference } from './workspaceNavigation';
 
 export type ChannelCreationGroup = 'domain' | 'department' | 'external';
@@ -18,8 +29,21 @@ export interface ChannelCreationResult {
   adminMember: ChannelMember;
   auditEvent: AuditEvent;
   channel: Channel;
+  defaultCanvas?: ChannelCanvas;
+  defaultCanvasBlocks?: ChannelCanvasBlock[];
+  defaultPinnedItem?: ChannelPinnedItem;
   message: ChannelMessage;
   preference: UserChannelPreference;
+}
+
+export interface ProjectChannelCreationInput {
+  actorId: string;
+  actorName: string;
+  existingChannels: Channel[];
+  name: string;
+  now: string;
+  parentDomainChannelId: string;
+  summary?: string;
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -59,6 +83,58 @@ function buildChannelId(existingChannels: Channel[], group: ChannelCreationGroup
   }
 
   return candidate;
+}
+
+function buildProjectChannelId(existingChannels: Channel[]): string {
+  const nextIndex = existingChannels.filter((channel) => channel.type === '项目型').length + 1;
+  let candidate = `channel-project-${nextIndex}`;
+  let suffix = nextIndex;
+
+  while (existingChannels.some((channel) => channel.id === candidate)) {
+    suffix += 1;
+    candidate = `channel-project-${suffix}`;
+  }
+
+  return candidate;
+}
+
+function buildDefaultProjectBrdResources({
+  actorId,
+  channelId,
+  now,
+}: {
+  actorId: string;
+  channelId: string;
+  now: string;
+}): Pick<ChannelCreationResult, 'defaultCanvas' | 'defaultCanvasBlocks' | 'defaultPinnedItem'> {
+  const defaultBrd = createChannelCanvasFromTemplate({
+    actorId,
+    channelId,
+    now,
+    templateId: 'project_brd',
+  });
+  const defaultCanvas = defaultBrd
+    ? {
+        ...defaultBrd.canvas,
+        sourceRefs: Array.from(new Set([...defaultBrd.canvas.sourceRefs, getChannelDefaultCanvasSourceRef(channelId)])),
+      }
+    : undefined;
+  const defaultPinnedItem = defaultCanvas
+    ? buildChannelPinnedItem({
+        channelId,
+        kind: 'canvas',
+        label: defaultCanvas.title,
+        pinnedAt: now,
+        pinnedBy: actorId,
+        sourceRef: `canvas:${defaultCanvas.id}`,
+      })
+    : undefined;
+
+  return {
+    defaultCanvas,
+    defaultCanvasBlocks: defaultBrd?.blocks,
+    defaultPinnedItem,
+  };
 }
 
 export function createChannelFromManagement({
@@ -134,6 +210,79 @@ export function createChannelFromManagement({
       channelId,
       isJoined: true,
       isFollowed: true,
+      isPinned: false,
+      lastVisitedAt: now,
+    },
+  };
+}
+
+export function createProjectChannelFromDomain({
+  actorId,
+  actorName,
+  existingChannels,
+  name,
+  now,
+  parentDomainChannelId,
+  summary,
+}: ProjectChannelCreationInput): ChannelCreationResult {
+  const trimmedName = name.trim();
+  if (!trimmedName) {
+    throw new Error('Channel name is required.');
+  }
+
+  const channelId = buildProjectChannelId(existingChannels);
+  const channel: Channel = {
+    aiMode: '协作',
+    defaultWorkspaceTab: 'discussion',
+    id: channelId,
+    members: 1,
+    name: trimmedName,
+    sectionIds: [parentDomainChannelId],
+    status: 'Active',
+    summary: summary?.trim() || `围绕${trimmedName}项目讨论、BRD、需求拆解、立项评审回执和执行协作。`,
+    templateKind: 'project_handoff',
+    type: '项目型',
+  };
+  const adminMember: ChannelMember = {
+    channelId,
+    id: `member-${channelId}-owner`,
+    isAdmin: true,
+    kind: 'human',
+    name: actorName,
+    presence: 'online',
+    role: '项目频道创建者',
+  };
+  const message: ChannelMessage = {
+    authorId: actorId,
+    authorKind: 'human',
+    authorName: actorName,
+    authorRole: '项目 Owner',
+    channelId,
+    content: `${actorName} 从业务领域频道创建了项目频道“${trimmedName}”，项目工作将在本频道沉淀。`,
+    createdAt: now,
+    id: `message-${channelId}-created-${compactTimestamp(now)}`,
+    kind: 'action_card',
+  };
+  const defaultProjectBrdResources = buildDefaultProjectBrdResources({ actorId, channelId, now });
+
+  return {
+    adminMember,
+    auditEvent: {
+      action: 'channel.created',
+      actor: actorName,
+      createdAt: now,
+      id: `audit-${channelId}-created-${compactTimestamp(now)}`,
+      summary: `${actorName} 创建项目频道 ${channel.name}`,
+      targetId: channelId,
+      targetType: 'Channel',
+    },
+    channel,
+    ...defaultProjectBrdResources,
+    message,
+    preference: {
+      channelId,
+      isFollowed: true,
+      isJoined: true,
       isPinned: false,
       lastVisitedAt: now,
     },

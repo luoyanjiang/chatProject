@@ -15,6 +15,7 @@ import { SignalHubSearchView } from '../components/SignalHubSearchView';
 import type { HuddleFollowUpDraft } from '../domain/channelHuddleNotes';
 import { buildSignalHubSearchSubscriptionAuditEvent } from '../domain/signalHubSearchSubscriptionAudit';
 import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
+import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import type {
   AuditEvent,
   ChannelMessage,
@@ -76,6 +77,7 @@ export function AppSignalHubRoutes({
     setSelectedChannelId,
     setAuditEvents,
     setChannelMessageRows,
+    setChannelRows,
     setHandledSignalHubInboxItemIds,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
@@ -245,6 +247,12 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  const handleUpdateChannelDefaultTab = (channelId: string, tab: ChannelWorkspaceTabKey) => {
+    setChannelRows((current) =>
+      current.map((channel) => (channel.id === channelId ? { ...channel, defaultWorkspaceTab: tab } : channel)),
+    );
+  };
+
   const handleOpenDirectoryCanvas = (channelId: string, canvasId: string) => {
     handleChannelSelect(channelId);
     setActiveChannelTab('canvas');
@@ -350,6 +358,7 @@ export function AppSignalHubRoutes({
           onOpenChannel={handleChannelSelect}
           onRestoreChannel={handleRestoreManagedChannel}
           onToggleFollowChannel={handleToggleFollowChannel}
+          onUpdateChannelDefaultTab={handleUpdateChannelDefaultTab}
         />
       )}
       {activeView === 'diff' && <DailyDiffView diffs={cognitiveDiffRows} />}

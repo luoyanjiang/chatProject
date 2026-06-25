@@ -14,6 +14,7 @@ describe('channel navigation grouping', () => {
   it('builds the requested tree navigation under the channel root', () => {
     expect(channelNavigationGroups.map((group) => group.label)).toEqual([
       '领域频道',
+      '项目频道',
       '部门频道',
       '个人频道',
       '频道管理',
@@ -22,7 +23,19 @@ describe('channel navigation grouping', () => {
 
     const groups = buildChannelNavigationGroups(channels);
 
-    expect(groups.domain.map((channel) => channel.id)).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
+    expect(groups.domain.map((channel) => channel.id)).toEqual([
+      'channel-sales',
+      'channel-owned',
+      'channel-c2b',
+      'channel-project-owned-cars',
+      'channel-project-category-motion',
+      'channel-project-dcn',
+      'channel-store-sales',
+      'channel-franchise',
+      'channel-dealer-model',
+      'channel-project-c2c',
+    ]);
+    expect(groups.project.map((channel) => channel.id)).toEqual(['channel-project-management']);
     expect(groups.department.map((channel) => channel.id)).toEqual([
       'channel-tech',
       'channel-llm',
@@ -38,22 +51,32 @@ describe('channel navigation grouping', () => {
       department: true,
       domain: true,
       personal: true,
+      project: true,
     });
 
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'domain')).toEqual({
       department: true,
       domain: false,
       personal: true,
+      project: true,
     });
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'department')).toEqual({
       department: false,
       domain: true,
       personal: true,
+      project: true,
     });
     expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'personal')).toEqual({
       department: true,
       domain: true,
       personal: false,
+      project: true,
+    });
+    expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'project')).toEqual({
+      department: true,
+      domain: true,
+      personal: true,
+      project: false,
     });
   });
 
@@ -140,11 +163,30 @@ describe('channel navigation grouping', () => {
     expect(tree.personal.map((node) => node.label)).toEqual(['个人频道']);
     const salesNode = tree.domain.find((node) => node.channelId === 'channel-sales');
     const ownedNode = tree.domain.find((node) => node.channelId === 'channel-owned');
+    const c2bNode = tree.domain.find((node) => node.channelId === 'channel-c2b');
+    const domainTopLevelLabels = tree.domain.map((node) => node.label);
+    const projectNodeLabels = tree.project.map((node) => node.label);
 
     expect(salesNode?.unreadBadgeCount).toBe(2);
-    expect(salesNode?.children?.map((child) => child.label)).toEqual(['收车专项']);
-    expect(salesNode?.children?.map((child) => child.unreadBadgeCount)).toEqual([undefined]);
-    expect(ownedNode?.children?.map((child) => child.label)).toEqual(['加盟商专项']);
+    expect(salesNode?.children?.map((node) => node.label)).toEqual(['门店销售']);
+    expect(ownedNode?.children?.map((node) => node.label)).toEqual(['自营收车', '加盟商专项']);
+    expect(c2bNode?.children?.map((node) => node.label)).toEqual(['经销模式专项', 'C2C专项']);
+    expect(domainTopLevelLabels).toEqual(['B2C业务', '自营业务', 'C2B业务', '品类动效', 'DCN']);
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
+    expect(projectNodeLabels).toEqual(['项目总览', '优先级管理', '立项管理', '项目跟进', '复盘管理']);
+    expect(tree.project.map((node) => node.channelId)).toEqual([
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+    ]);
+    expect(tree.project.map((node) => node.projectManagementScenario)).toEqual([
+      'overview',
+      'priority',
+      'intake',
+      'handoff',
+      'learning',
+    ]);
   });
 });

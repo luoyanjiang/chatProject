@@ -158,6 +158,48 @@ describe('App Slack canvas and list integration', () => {
     expect(await within(listsRegion).findByDisplayValue(/补证据：/)).toBeTruthy();
   }, 10000);
 
+  it('reorders document blocks with the drag handle', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:20:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const blockList = canvasRegion.querySelector('.slack-canvas-block-list') as HTMLElement;
+    const getOrderedBlockLabels = () =>
+      Array.from(blockList.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).map((block) =>
+        block.getAttribute('aria-label'),
+      );
+
+    expect(getOrderedBlockLabels().slice(0, 2)).toEqual(['文档块：验证假设', '文档块：实验闭环']);
+
+    const targetBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    const movedBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    const dragHandle = within(movedBlock).getByRole('button', { name: '拖拽块：实验闭环' });
+
+    fireEvent.mouseDown(dragHandle, { button: 0 });
+    expect(movedBlock.className).toContain('dragging');
+    fireEvent.mouseEnter(targetBlock, { buttons: 1 });
+    expect(targetBlock.className).toContain('drag-over');
+    fireEvent.mouseUp(targetBlock, { button: 0 });
+
+    expect(await within(canvasAction).findByText('已移动块：实验闭环 到第 1 个位置')).toBeTruthy();
+    expect(getOrderedBlockLabels().slice(0, 2)).toEqual(['文档块：实验闭环', '文档块：验证假设']);
+  });
+
   it('opens Slack-style list configuration while preserving table search and field editing', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T10:30:00.000Z');
     window.localStorage.setItem(
@@ -268,7 +310,38 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(
       within(workflowWorkbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' }),
     );
-    expect(await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    const sourceContext = await within(workflowBuilder).findByRole('region', { name: '工作流来源上下文' });
+    expect(within(sourceContext).getByText('正在编辑 Submit ROI evidence request')).toBeTruthy();
+    expect(within(sourceContext).getByText(/channel-canvas:/)).toBeTruthy();
+    expect(within(workflowBuilder).getByDisplayValue('Submit ROI evidence request')).toBeTruthy();
+
+    const workflowStepList = within(workflowBuilder).getByRole('list', { name: '工作流程步骤顺序' });
+    const evidenceStep = within(workflowStepList).getByRole('listitem', { name: '第 1 步：收集证据' });
+    const approvalStep = within(workflowStepList).getByRole('listitem', { name: '第 3 步：请求审批' });
+    const dragDataTransfer = createDragDataTransfer();
+
+    fireEvent.dragStart(evidenceStep, { dataTransfer: dragDataTransfer });
+    fireEvent.dragOver(approvalStep, { dataTransfer: dragDataTransfer });
+    fireEvent.drop(approvalStep, { dataTransfer: dragDataTransfer });
+    fireEvent.dragEnd(evidenceStep, { dataTransfer: dragDataTransfer });
+
+    expect(within(workflowBuilder).getByText('步骤顺序已更新：收集证据 已移动到第 3 步。')).toBeTruthy();
+    const reorderedSteps = within(workflowStepList).getAllByRole('listitem');
+    expect(reorderedSteps[0].textContent).toContain('生成文档段落');
+    expect(reorderedSteps[1].textContent).toContain('请求审批');
+    expect(reorderedSteps[2].textContent).toContain('收集证据');
+
+    await userEvent.click(within(workflowBuilder).getByRole('button', { name: '发布审核' }));
+    const publishModal = await screen.findByRole('dialog', { name: '发布工作流程' });
+    const versionSummary = within(publishModal).getByRole('region', { name: '版本更新摘要' });
+    expect(within(versionSummary).getByText('更新 Submit ROI evidence request')).toBeTruthy();
+    expect(within(versionSummary).getByText('workflow-workbench-roi')).toBeTruthy();
+    expect(
+      within(versionSummary).getByText(
+        '收集证据 -> 生成文档段落 -> 请求审批 改为 生成文档段落 -> 请求审批 -> 收集证据',
+      ),
+    ).toBeTruthy();
   }, 10000);
 
   it('opens document and List tabs in a new page and restores the correct artifact from hash', async () => {
@@ -434,6 +507,29 @@ describe('App Slack canvas and list integration', () => {
     fireEvent.dragEnd(decisionListTab, { dataTransfer: listDrag });
 
     expect(within(listsRegion).getAllByRole('tab')[0].getAttribute('aria-label')).toBe('决策记录表');
+
+    const listTable = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const getEditableColumnHeaders = () => within(listTable).getAllByRole('columnheader').slice(2, -2);
+    const editableColumnHeaders = getEditableColumnHeaders();
+    const firstColumn = editableColumnHeaders[0];
+    const secondColumn = editableColumnHeaders[1];
+    const firstColumnLabel = firstColumn.getAttribute('aria-label') ?? '';
+    const secondColumnLabel = secondColumn.getAttribute('aria-label') ?? '';
+    const secondColumnButton = within(secondColumn).getByRole('button', { name: secondColumnLabel });
+
+    fireEvent.mouseDown(secondColumnButton, { button: 0 });
+    expect(getEditableColumnHeaders()[1].className).toContain('dragging');
+    const targetColumn = getEditableColumnHeaders()[0];
+    fireEvent.mouseEnter(targetColumn, { buttons: 1 });
+    expect(getEditableColumnHeaders()[0].className).toContain('drag-over');
+    fireEvent.mouseUp(getEditableColumnHeaders()[0], { button: 0 });
+
+    expect(
+      await within(listsRegion).findByText(`列顺序已更新：${secondColumnLabel} 已移动到第 1 个字段。`),
+    ).toBeTruthy();
+    const reorderedColumnHeaders = within(listTable).getAllByRole('columnheader');
+    expect(reorderedColumnHeaders[2].getAttribute('aria-label')).toBe(secondColumnLabel);
+    expect(reorderedColumnHeaders[3].getAttribute('aria-label')).toBe(firstColumnLabel);
   }, 10000);
 
   it('shows compact document backlinks and opens the referring block', async () => {

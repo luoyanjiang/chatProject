@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
+import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
+import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
   ChannelWorkflowDraft,
@@ -25,9 +28,14 @@ interface AppChannelsRouteProps {
   onCloseChannelToolDraft?: () => void;
   onComposerDraftSettled?: (draftId: string) => void;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
+  projectInitiationSnapshots: ProjectInitiationSnapshot[];
+  projectManagementScenario?: ProjectManagementScenarioKey;
+  projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -40,13 +48,19 @@ export function AppChannelsRoute({
   onCloseChannelToolDraft,
   onComposerDraftSettled,
   onOpenChannelToolDraft,
+  onProjectManagementScenarioChange,
+  onProjectPriorityModelChange,
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
+  projectInitiationSnapshots,
+  projectManagementScenario,
+  projectPriorityModelId,
   runtimeActions,
   signalHubActions,
   snapshotState,
 }: AppChannelsRouteProps) {
+  const [pendingWorkflowBuilderDraftId, setPendingWorkflowBuilderDraftId] = useState<string | undefined>();
   const {
     actions,
     activeChannelLifecycleStage,
@@ -79,7 +93,7 @@ export function AppChannelsRoute({
     signalLinkedChannelMessageIds,
     signalLinkedChannelThreadSummaries,
   } = models;
-  const { handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
+  const { handleChannelSelect, handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
   const {
     handlePromoteApprovedActionToIdea,
     handlePromoteDailyDiffAction,
@@ -147,6 +161,25 @@ export function AppChannelsRoute({
   const workflowRuns = snapshotState.channelWorkflowRuns.filter(
     (run) => run.channelId === channelWorkspace.channel.id,
   );
+  const handleCloseChannelToolDraft = () => {
+    setPendingWorkflowBuilderDraftId(undefined);
+    onCloseChannelToolDraft?.();
+  };
+  const handleOpenChannelToolDraft = (draft: ChannelToolDraftKey) => {
+    if (draft === 'workflow') {
+      setPendingWorkflowBuilderDraftId(undefined);
+    }
+
+    onOpenChannelToolDraft?.(draft);
+  };
+  const handleOpenWorkflowDraft = (workflowDraftId?: string) => {
+    setPendingWorkflowBuilderDraftId(workflowDraftId);
+    onOpenChannelToolDraft?.('workflow');
+  };
+  const handleOpenProjectChannel = (channelId: string) => {
+    handleChannelSelect(channelId);
+    handleChannelTabSelect('canvas');
+  };
   const channelNotificationLevel =
     snapshotState.userChannelPreferences[channelWorkspace.channel.id]?.notificationLevel ?? 'all';
   const channelNotificationKeywords =
@@ -400,10 +433,12 @@ export function AppChannelsRoute({
         channelMembers={channelWorkspace.participants}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
         currentActorId={workflowDraftActor?.id}
+        initialWorkflowDraftId={pendingWorkflowBuilderDraftId}
+        key={pendingWorkflowBuilderDraftId ?? `${channelWorkspace.channel.id}:new-workflow`}
         workflowOutboxItems={snapshotState.workflowOutboxItems}
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}
-        onClose={onCloseChannelToolDraft}
+        onClose={handleCloseChannelToolDraft}
         onCollectAgentEvaluation={handleCollectWorkflowAgentEvaluation}
         onDecideCheckpoint={handleDecideWorkflowCheckpoint}
         onGenerateWorkflowCandidate={handleGenerateWorkflowCandidate}
@@ -486,6 +521,7 @@ export function AppChannelsRoute({
         setPendingChannelListFocusItemId(itemId);
         handleChannelTabSelect('lists');
       }}
+      onOpenProjectChannel={handleOpenProjectChannel}
       onPinMessage={handlePinChannelMessage}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
@@ -498,9 +534,11 @@ export function AppChannelsRoute({
       onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
+      onProjectPriorityModelChange={onProjectPriorityModelChange}
       onRemoveMember={handleRemoveChannelMember}
-      onCloseToolDraft={onCloseChannelToolDraft}
-      onOpenToolDraft={onOpenChannelToolDraft}
+      onCloseToolDraft={handleCloseChannelToolDraft}
+      onOpenToolDraft={handleOpenChannelToolDraft}
+      onOpenWorkflowDraft={handleOpenWorkflowDraft}
       onSelectTab={handleChannelTabSelect}
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
@@ -536,6 +574,10 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      projectInitiationSnapshots={projectInitiationSnapshots}
+      projectManagementScenario={projectManagementScenario}
+      projectPriorityModelId={projectPriorityModelId}
+      onProjectManagementScenarioChange={onProjectManagementScenarioChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}

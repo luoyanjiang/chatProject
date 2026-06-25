@@ -258,16 +258,27 @@ describe('App channel collaboration suite', () => {
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '收车专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '自营业务' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: /项目频道/ })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目总览' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '优先级管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '立项管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目跟进' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '复盘管理' })).toBeTruthy();
+    expect(within(channelTree).queryByRole('button', { name: '收车专项' })).toBeNull();
+    expect(within(channelTree).getByRole('button', { name: '自营收车' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '品类动效' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'DCN' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '门店销售' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '经销模式专项' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'C2C专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /部门频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '增长策略' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '用户产品' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '中台产品' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '技术部' })).toBeTruthy();
-    expect(within(channelTree).queryByRole('button', { name: /项目频道/ })).toBeNull();
   });
 
   it('opens global search with grouped results and AI citations', async () => {
@@ -536,15 +547,74 @@ describe('App channel collaboration suite', () => {
   });
 
   it('opens functional Slack-style folders and workflow builder from the channel plus menu', async () => {
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
     await renderChannelSuiteShell();
 
     await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
     const folderMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
 
-    const filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    let filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    const stableChannelTabs = screen.getByLabelText('频道工作区导航');
+    expect(within(stableChannelTabs).getByRole('button', { name: '讨论' })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: /^文档/ })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: /^Lists/ })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: '文件夹' }).className).toContain('active');
+    expect(within(stableChannelTabs).getByRole('button', { name: '频道治理' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '返回讨论' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '频道关注事项' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '频道讨论' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
     expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).getByRole('tab', { name: /文件与链接/ }).getAttribute('aria-selected')).toBe('false');
+    expect((within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement).disabled).toBe(false);
+    expect((within(filesDirectory).getByRole('button', { name: '添加链接' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
+
+    const uploadInput = within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement;
+    await userEvent.upload(uploadInput, [
+      new File(['first file'], '立项证据-用户访谈.txt', { type: 'text/plain' }),
+      new File(['second file'], '立项证据-数据分析.csv', { type: 'text/csv' }),
+    ]);
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeTruthy();
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '添加链接' }));
+    const linkDialog = await screen.findByRole('dialog', { name: '添加链接到文件夹' });
+    await userEvent.type(within(linkDialog).getByRole('textbox', { name: '链接显示名称' }), '市场机会调研链接');
+    await userEvent.type(within(linkDialog).getByRole('textbox', { name: '链接地址' }), 'https://example.com/market-research');
+    await userEvent.click(within(linkDialog).getByRole('button', { name: '添加链接' }));
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：市场机会调研链接' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '打开链接：市场机会调研链接' }));
+    expect(openWindow).toHaveBeenCalledWith('https://example.com/market-research', '_blank', 'noopener,noreferrer');
+
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '详情' }));
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '查看文件：市场机会调研链接' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '关闭文件详情' }));
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '删除文件或链接：市场机会调研链接' }));
+    expect(within(filesDirectory).queryByRole('button', { name: '查看文件：市场机会调研链接' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '删除文件或链接：立项证据-用户访谈.txt' }));
+    expect(within(filesDirectory).queryByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeNull();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: /^文档/ }));
+    expect(screen.queryByRole('region', { name: 'Slack 式文件目录' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: '文件夹' }));
+    filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
+
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));
     const folderDialog = await screen.findByRole('dialog', { name: '新建文件夹' });
     const folderName = within(folderDialog).getByRole('textbox', { name: '文件夹名称' }) as HTMLInputElement;
@@ -553,7 +623,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(folderDialog).getByRole('button', { name: '创建文件夹' }));
     expect(await within(filesDirectory).findByRole('tab', { name: /预算材料/ })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '返回讨论' }));
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '关闭文件目录' }));
     await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
     const workflowMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(workflowMenu).getByRole('menuitem', { name: '添加工作流程' }));
@@ -571,6 +641,29 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(within(workflowBuilder).getByText('已选择触发器：按时间表')).toBeTruthy();
     expect(within(workflowBuilder).getByText('计划：每天 · 09:00 · Asia/Shanghai')).toBeTruthy();
+  });
+
+  it('resets folder detail state when moving to another channel', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
+    const folderMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
+
+    let filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '详情' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await userEvent.click(within(channelTree).getByRole('button', { name: '自营业务' }));
+    expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
+
+    const stableChannelTabs = screen.getByLabelText('频道工作区导航');
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: '文件夹' }));
+    filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
   });
 
   it('starts Agent workflow test runs in progress and routes Agent step execution to the backend', async () => {
@@ -1755,6 +1848,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '模板' }));
     const templateCenter = await within(canvasRegion).findByRole('dialog', { name: '文档模板中心' });
     expect(within(templateCenter).getByText('模板只初始化当前频道文档，权限、导出和后续治理仍沿用频道 Canvas 设置。')).toBeTruthy();
+    expect(within(templateCenter).queryByRole('button', { name: '使用模板：项目业务需求文档' })).toBeNull();
 
     await userEvent.click(within(templateCenter).getByRole('button', { name: '使用模板：机会 Brief' }));
     expect(await within(canvasRegion).findByText('已从模板创建文档')).toBeTruthy();
@@ -2204,6 +2298,30 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('inserts a Huddle follow-up draft into the channel discussion composer', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    const huddleRegion = await screen.findByRole('region', { name: 'Huddle 会议记录' });
+
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '生成会议记录' }));
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '生成跟进草稿' }));
+    await userEvent.click(await within(huddleRegion).findByRole('button', { name: '插入频道输入框' }));
+
+    expect(await screen.findByRole('region', { name: '频道讨论' })).toBeTruthy();
+    const sourcePreview = await screen.findByRole('note', { name: '频道草稿来源' });
+    expect(within(sourcePreview).getByText('跟进草稿：客户 ROI 对齐会')).toBeTruthy();
+    expect(within(sourcePreview).getByText('引用 5 个来源')).toBeTruthy();
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('本次 Huddle：AI 总结：本次 Huddle 聚焦 ROI 材料口径');
+    expect(composer.textContent).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+
+    await userEvent.click(within(sourcePreview).getByRole('button', { name: '移除草稿来源' }));
+
+    expect(screen.queryByRole('note', { name: '频道草稿来源' })).toBeNull();
+    expect(composer.textContent).toContain('下一步：补充 ROI 决策人反对证据，并标注负责人和截止时间。');
+  });
+
   it('creates an external collaboration channel and shows sharing governance summaries', async () => {
     await renderChannelSuiteShell();
 
@@ -2223,8 +2341,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
     const sharingSummary = await screen.findByRole('region', { name: '共享权限摘要' });
     expect(within(sharingSummary).getByText('外部协作频道 1 个')).toBeTruthy();
-    expect(within(sharingSummary).getByText('文档共享 1 个频道内可见')).toBeTruthy();
-    expect(within(sharingSummary).getByText('Lists 共享 1 个频道内可见')).toBeTruthy();
+    expect(within(sharingSummary).getByText('文档共享 10 个频道内可见')).toBeTruthy();
+    expect(within(sharingSummary).getByText('Lists 共享 3 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('跨频道证据审批 需要来源频道和目标频道管理员确认')).toBeTruthy();
     expect(within(sharingSummary).getByText('外部数据保留 1/1 已绑定')).toBeTruthy();
     expect(within(sharingSummary).getByText('外部导出 显式共享文档/List + 审计导出')).toBeTruthy();
@@ -2520,7 +2638,13 @@ describe('App channel collaboration suite', () => {
   it('shows followed threads in the attention rail', async () => {
     await renderChannelSuiteApp();
 
-    expect(await screen.findByRole('region', { name: '频道关注事项' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+
+    const workspaceNavigation = await screen.findByLabelText('频道工作区导航');
+    const attentionRail = await screen.findByRole('region', { name: '频道关注事项' });
+    expect(
+      Boolean(workspaceNavigation.compareDocumentPosition(attentionRail) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
     expect(screen.getByRole('button', { name: /我关注的线程/ })).toBeTruthy();
   });
 
@@ -3703,7 +3827,7 @@ describe('App channel collaboration suite', () => {
     expect(imageBlock.textContent).not.toContain('clipboard-image.png');
   });
 
-  it('opens a slash insertion line below the current text block after pressing Enter twice', async () => {
+  it('keeps repeated Enter inside a text block and uses Ctrl Enter for inline insertion', async () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -3714,6 +3838,13 @@ describe('App channel collaboration suite', () => {
     fireEvent.keyDown(assumptionBlock, { key: 'Enter' });
     expect(document.activeElement).not.toBe(bottomSlashCommandInput);
     fireEvent.keyDown(assumptionBlock, { key: 'Enter' });
+    expect(
+      within(canvasRegion).queryByRole('textbox', {
+        name: '当前行输入 / 添加块：验证假设',
+      }),
+    ).toBeNull();
+
+    fireEvent.keyDown(assumptionBlock, { ctrlKey: true, key: 'Enter' });
 
     const currentLineSlashCommandInput = within(canvasRegion).getByRole('textbox', {
       name: '当前行输入 / 添加块：验证假设',
@@ -5616,15 +5747,16 @@ describe('App channel collaboration suite', () => {
     expect(screen.getByRole('button', { name: '频道治理' })).toBeTruthy();
   });
 
-  it('keeps project stages visible inside a project channel when opening a channel tool', async () => {
+  it('keeps project stages visible without daily insight inside a project channel when opening a channel tool', async () => {
     await renderChannelSuiteShell({
       uiState: {
-        selectedChannelId: 'channel-car-purchase',
+        selectedChannelId: 'channel-project-owned-cars',
       },
     });
 
     const stages = await screen.findByRole('navigation', { name: '项目阶段' });
-    expect(within(stages).getByRole('button', { name: /每日洞察/ })).toBeTruthy();
+    expect(within(stages).queryByRole('button', { name: /每日洞察/ })).toBeNull();
+    expect(within(stages).getByRole('button', { name: '项目优先级' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
     expect(within(stages).queryByRole('button', { name: /^文档/ })).toBeNull();

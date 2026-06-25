@@ -13,6 +13,7 @@ import {
   filterRowsByOrganizationScope,
   primaryWorkspaceItems,
   isChannelWorkspaceView,
+  resolveChannelDefaultWorkspaceTab,
   resolvePrimaryWorkspaceFromView,
   resolveChannelTabFromSmartLink,
   resolveChannelTabFromView,
@@ -63,6 +64,7 @@ describe('workspace navigation model', () => {
     expect(channelTools.map((item) => item.label)).toEqual(['文档', 'Lists']);
     expect(channelLifecycleStages.map((item) => item.label)).toEqual([
       '每日洞察',
+      '项目优先级',
       'Idea 池',
       '可行性验证',
       '立项包',
@@ -88,6 +90,7 @@ describe('workspace navigation model', () => {
       '每日洞察',
       '文档',
       'Lists',
+      '项目优先级',
       'Idea 池',
       '可行性验证',
       '立项包',
@@ -99,6 +102,7 @@ describe('workspace navigation model', () => {
     ]);
 
     expect(channelWorkspaceTabs.map((item) => item.view)).toEqual([
+      'channels',
       'channels',
       'channels',
       'channels',
@@ -119,6 +123,24 @@ describe('workspace navigation model', () => {
     expect(resolveWorkspaceViewForChannelTab('handoff')).toBe('pipeline');
     expect(resolveWorkspaceViewForChannelTab('workOrders')).toBe('workOrders');
     expect(resolveChannelTabFromView('channels')).toBe('discussion');
+  });
+
+  it('resolves configurable channel default pages with a project management fallback', () => {
+    expect(resolveChannelDefaultWorkspaceTab({ id: 'channel-project-management', type: '项目型' })).toBe('priority');
+    expect(
+      resolveChannelDefaultWorkspaceTab({
+        defaultWorkspaceTab: 'discussion',
+        id: 'channel-project-management',
+        type: '项目型',
+      }),
+    ).toBe('discussion');
+    expect(resolveChannelDefaultWorkspaceTab({ id: 'channel-sales', type: '领域型' })).toBe('discussion');
+    expect(resolveChannelDefaultWorkspaceTab({ defaultWorkspaceTab: 'summary', id: 'channel-sales', type: '领域型' })).toBe(
+      'summary',
+    );
+    expect(resolveChannelDefaultWorkspaceTab({ defaultWorkspaceTab: 'summary', id: 'channel-franchise', type: '项目型' })).toBe(
+      'discussion',
+    );
   });
 
   it('maps legacy channel views and smart links into the channel workspace tab strip', () => {

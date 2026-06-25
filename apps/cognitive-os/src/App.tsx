@@ -19,7 +19,10 @@ import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { parseChannelArtifactPageHash } from './components/channelArtifactPageModel';
 import type { ChannelComposerDraftRequest } from './components/ChannelsView';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
+import type { ChannelNavigationSelection } from './domain/channelNavigation';
 import type { HuddleFollowUpDraft } from './domain/channelHuddleNotes';
+import type { ProjectInitiationSnapshot } from './domain/projectChannelGovernance';
+import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from './domain/projectPriority';
 import {
   createEmptySlackWorkspaceHistory,
   type SlackWorkspaceHistoryEntry,
@@ -33,6 +36,11 @@ function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [selectedProjectPriorityModelId, setSelectedProjectPriorityModelId] =
+    useState<ProjectPriorityModelId>('rice');
+  const [selectedProjectManagementScenario, setSelectedProjectManagementScenario] =
+    useState<ProjectManagementScenarioKey>('overview');
+  const [projectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
@@ -109,6 +117,18 @@ function App() {
   const handleChannelTabSelectFromChrome = (tab: ChannelWorkspaceTabKey) => {
     setActiveChannelToolDraft(undefined);
     handleChannelTabSelect(tab);
+  };
+  const handleSidebarChannelSelect = (channelId: string, selection?: ChannelNavigationSelection) => {
+    setActiveChannelToolDraft(undefined);
+
+    if (selection?.projectManagementScenario) {
+      setSelectedProjectManagementScenario(selection.projectManagementScenario);
+      handleChannelSelect(channelId);
+      handleChannelTabSelect('priority');
+      return;
+    }
+
+    handleChannelSelect(channelId);
   };
   const openWorkspaceHistoryEntry = (entry: SlackWorkspaceHistoryEntry) => {
     setActiveChannelToolDraft(undefined);
@@ -330,7 +350,8 @@ function App() {
           channelTreeExpansion={channelTreeExpansion}
           isCollapsed={isSidebarCollapsed}
           selectedChannelId={selectedChannelId}
-          onChannelSelect={handleChannelSelect}
+          selectedProjectManagementScenario={selectedProjectManagementScenario}
+          onChannelSelect={handleSidebarChannelSelect}
           onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
           onCollapseToggle={() => setIsSidebarCollapsed((current) => !current)}
           onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
@@ -391,11 +412,16 @@ function App() {
             activeChannelToolDraft={activeChannelToolDraft}
             channelWorkspaceActions={channelWorkspaceActions}
             models={models}
+            projectPriorityModelId={selectedProjectPriorityModelId}
+            projectInitiationSnapshots={projectInitiationSnapshots}
             onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
             onComposerDraftSettled={(draftId) => {
               setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
             }}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
+            projectManagementScenario={selectedProjectManagementScenario}
+            onProjectManagementScenarioChange={setSelectedProjectManagementScenario}
             onThreadFocusSettled={(rootMessageId) => {
               setPendingChannelThreadRootMessageId((current) =>
                 current === rootMessageId ? undefined : current,

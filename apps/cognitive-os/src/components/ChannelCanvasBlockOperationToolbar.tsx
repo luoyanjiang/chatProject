@@ -10,6 +10,8 @@ export function ChannelCanvasBlockOperationToolbar({
   blockTitle,
   clipboardBlocks,
   operationBlocks,
+  canCut = true,
+  canDelete = true,
   canMoveDown,
   canMoveUp,
   onAddComment,
@@ -24,6 +26,8 @@ export function ChannelCanvasBlockOperationToolbar({
 }: {
   blockTitle: string;
   clipboardBlocks?: ChannelCanvasBlock[];
+  canCut?: boolean;
+  canDelete?: boolean;
   operationBlocks: ChannelCanvasBlock[];
   canMoveDown: boolean;
   canMoveUp: boolean;
@@ -53,11 +57,16 @@ export function ChannelCanvasBlockOperationToolbar({
   };
 
   return (
-    <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
+    <div
+      className={`slack-canvas-block-operation-toolbar${isMoreMenuOpen ? ' menu-open' : ''}`}
+      role="toolbar"
+      aria-label={`${operationTargetLabel}操作`}
+    >
       <button
         aria-label={operationBlockCount > 1 ? `剪切选中的 ${operationBlockCount} 个块` : `剪切块：${blockTitle}`}
+        disabled={!canCut}
         onClick={onCut}
-        title="剪切块"
+        title={canCut ? '剪切块' : '项目立项模板固定块不能剪切'}
         type="button"
       >
         <Scissors size={14} aria-hidden="true" />
@@ -152,8 +161,9 @@ export function ChannelCanvasBlockOperationToolbar({
       <button
         aria-label={operationBlockCount > 1 ? `删除选中的 ${operationBlockCount} 个块` : `删除块：${blockTitle}`}
         className="danger"
+        disabled={!canDelete}
         onClick={onDelete}
-        title="删除块"
+        title={canDelete ? '删除块' : '项目立项模板固定块不能删除'}
         type="button"
       >
         <Trash2 size={14} aria-hidden="true" />

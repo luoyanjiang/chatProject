@@ -33,6 +33,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   summary: FileText,
   canvas: FileText,
   lists: ListChecks,
+  priority: ListChecks,
   knowledge: DatabaseZap,
   ideas: Lightbulb,
   validation: Search,
@@ -81,6 +82,7 @@ const channelAddToolOptions: Array<{
 export function ChannelWorkspaceTabs({
   activeLifecycleStage,
   activeTab,
+  activeToolDraft,
   embedded = false,
   smartLinks,
   workspace,
@@ -91,6 +93,7 @@ export function ChannelWorkspaceTabs({
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
+  activeToolDraft?: ChannelToolDraftKey;
   embedded?: boolean;
   smartLinks: ChannelWorkspace['smartLinks'];
   workspace: ChannelWorkspace;
@@ -105,6 +108,11 @@ export function ChannelWorkspaceTabs({
   const addToolMenuRef = useRef<HTMLDivElement>(null);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const isProjectChannel = workspace.channel.type === '项目型';
+  const isProjectManagementChannel = workspace.channel.id === 'channel-project-management';
+  const isFolderToolActive = activeToolDraft === 'folder';
+  const visibleLifecycleStages = channelLifecycleStages.filter(
+    (stage) => !(isProjectChannel && stage.key === 'summary'),
+  );
   const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
     canvas: workspace.canvases.length,
     lists: workspace.lists.length,
@@ -245,7 +253,11 @@ export function ChannelWorkspaceTabs({
 
       <button
         aria-label="讨论"
-        className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
+        className={
+          activeTab === 'discussion' && !isFolderToolActive
+            ? 'channel-tab channel-home-tab active'
+            : 'channel-tab channel-home-tab'
+        }
         onClick={() => onSelectTab('discussion')}
         title="频道 IM 讨论、参与人和即时 AI 介入。"
         type="button"
@@ -278,7 +290,7 @@ export function ChannelWorkspaceTabs({
           })}
           <button
             aria-label="文件夹"
-            className="channel-tab tool"
+            className={isFolderToolActive ? 'channel-tab tool active' : 'channel-tab tool'}
             onClick={() => {
               onSelectTab('discussion');
               onOpenToolDraft?.('folder');
@@ -288,19 +300,6 @@ export function ChannelWorkspaceTabs({
           >
             <Folder size={16} aria-hidden="true" />
             <span>文件夹</span>
-          </button>
-          <button
-            aria-label="工作流"
-            className="channel-tab tool"
-            onClick={() => {
-              onSelectTab('discussion');
-              onOpenToolDraft?.('workflow');
-            }}
-            title="打开频道工作流程构建器。"
-            type="button"
-          >
-            <Workflow size={16} aria-hidden="true" />
-            <span>工作流</span>
           </button>
           <div className="channel-add-tool-wrapper">
             <button
@@ -320,11 +319,11 @@ export function ChannelWorkspaceTabs({
         </div>
       </section>
 
-      {isProjectChannel && (
+      {isProjectChannel && !isProjectManagementChannel && (
         <nav className="channel-nav-group channel-stage-group" aria-label="项目阶段">
           <span className="channel-nav-label">项目阶段</span>
           <div className="channel-tabbar stage">
-            {channelLifecycleStages.map((stage) => {
+            {visibleLifecycleStages.map((stage) => {
               const Icon = channelTabIconByKey[stage.key];
               const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
 

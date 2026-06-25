@@ -6,6 +6,7 @@ import {
   createMemorySnapshotStorage,
   normalizeCognitiveOsSnapshot,
 } from './mockApi';
+import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 
 describe('cognitive os mock api', () => {
   it('creates a versioned snapshot with all aggregate roots needed by the end-to-end loop', () => {
@@ -64,14 +65,51 @@ describe('cognitive os mock api', () => {
   it('creates channel collaboration suite defaults in the initial snapshot', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-28T00:00:00.000Z');
 
-    expect(snapshot.schemaVersion).toBe('cognitive-os.snapshot.v4');
+    expect(snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
     expect(snapshot.channelSections).toEqual([]);
     expect(snapshot.channelThreads).toEqual([]);
     expect(snapshot.channelDiscussions).toEqual([]);
-    expect(snapshot.channelPinnedItems).toEqual([]);
-    expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual(['canvas-channel-sales-idea_validation']);
-    expect(snapshot.channelCanvasBlocks.map((block) => block.kind)).toEqual(['assumption', 'experiment']);
-    expect(snapshot.channelLists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);
+    expect(snapshot.channelPinnedItems.map((item) => item.label)).toContain('项目业务需求文档');
+    expect(
+      snapshot.channelCanvases
+        .filter((canvas) => canvas.title === 'Idea 验证文档')
+        .map((canvas) => canvas.channelId),
+    ).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
+    expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual([
+      'canvas-channel-sales-idea_validation',
+      'canvas-channel-owned-idea_validation',
+      'canvas-channel-c2b-idea_validation',
+      'canvas-channel-project-owned-cars-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-project-category-motion-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-project-dcn-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-store-sales-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-franchise-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-dealer-model-custom-2026-05-28T00-00-00-000Z',
+      'canvas-channel-project-c2c-custom-2026-05-28T00-00-00-000Z',
+    ]);
+    expect(snapshot.channelCanvasBlocks.map((block) => block.kind).slice(0, 2)).toEqual(['assumption', 'experiment']);
+    const projectBrdCanvas = snapshot.channelCanvases.find((canvas) => canvas.channelId === 'channel-project-owned-cars');
+    expect(projectBrdCanvas?.title).toBe('项目业务需求文档');
+    expect(projectBrdCanvas?.sourceRefs).toContain('template:channel_canvas:project_brd');
+    expect(projectBrdCanvas?.sourceRefs).toContain(getChannelDefaultCanvasSourceRef('channel-project-owned-cars'));
+    expect(snapshot.channelPinnedItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          channelId: 'channel-project-owned-cars',
+          kind: 'canvas',
+          label: '项目业务需求文档',
+          sourceRef: `canvas:${projectBrdCanvas?.id}`,
+        }),
+      ]),
+    );
+    expect(snapshot.channelLists.map((list) => `${list.channelId}:${list.kind}`)).toEqual([
+      'channel-sales:experiment_tracker',
+      'channel-sales:decision_tracker',
+      'channel-owned:experiment_tracker',
+      'channel-owned:decision_tracker',
+      'channel-c2b:experiment_tracker',
+      'channel-c2b:decision_tracker',
+    ]);
     expect(snapshot.channelListItems).toEqual([]);
     expect(snapshot.channels[0]).toMatchObject({
       visibility: 'public',
@@ -113,7 +151,7 @@ describe('cognitive os mock api', () => {
     expect(normalized.channelLists.map((list) => list.title)).toEqual(['项目任务表', '决策记录表']);
   });
 
-  it('normalizes legacy snapshots into channel collaboration suite v4', () => {
+  it('normalizes legacy snapshots into channel collaboration suite v5', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       schemaVersion: 'cognitive-os.snapshot.v2',
       channels: [
@@ -129,7 +167,7 @@ describe('cognitive os mock api', () => {
       ],
     });
 
-    expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v4');
+    expect(normalized.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
     expect(normalized.uiState.activeChannelTab).toBe('summary');
     expect(normalized.channelSections).toEqual([]);
     expect(normalized.channelThreads).toEqual([]);
@@ -434,7 +472,7 @@ describe('cognitive os mock api', () => {
     expect(receipt?.externalDocumentIds).toEqual([]);
   });
 
-  it('loads and persists normalized v4 snapshots from legacy local storage', async () => {
+  it('rebuilds stale local storage snapshots after a demo data version bump', async () => {
     const storage = createMemorySnapshotStorage(
       JSON.stringify({
         schemaVersion: 'cognitive-os.snapshot.v2',
@@ -460,26 +498,15 @@ describe('cognitive os mock api', () => {
 
     const loaded = await api.loadSnapshot();
 
-    expect(loaded.schemaVersion).toBe('cognitive-os.snapshot.v4');
-    expect(loaded.channels[0]).toMatchObject({
-      id: 'channel-legacy-storage',
-      templateKind: 'project_handoff',
-      visibility: 'public',
-      roomMode: 'standard',
-      aiMemoryMode: 'standard',
-    });
-    expect(loaded.projectStatuses).toEqual({ 'idea-legacy-storage': 'approved' });
-    expect(loaded.channelSections).toEqual([]);
-    expect(loaded.channelThreads).toEqual([]);
-    expect(loaded.channelDiscussions).toEqual([]);
-    expect(loaded.channelPinnedItems).toEqual([]);
-    expect(loaded.channelCanvases).toEqual([]);
-    expect(loaded.channelCanvasBlocks).toEqual([]);
-    expect(loaded.channelLists).toEqual([]);
-    expect(loaded.channelListItems).toEqual([]);
-    expect(storage.read()).toContain('"schemaVersion":"cognitive-os.snapshot.v4"');
-    expect(storage.read()).toContain('"channelSections":[]');
-    expect(storage.read()).toContain('"channelCanvases":[]');
+    expect(loaded.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(loaded.channels.some((channel) => channel.id === 'channel-legacy-storage')).toBe(false);
+    expect(loaded.channels.map((channel) => channel.name)).toEqual(
+      expect.arrayContaining(['自营收车', '品类动效', 'DCN', '门店销售', '加盟商专项', '经销模式专项', 'C2C专项']),
+    );
+    expect(loaded.projectStatuses).toEqual({});
+    expect(loaded.channelCanvases.map((canvas) => canvas.title)).toContain('项目业务需求文档');
+    expect(storage.read()).toContain(`"schemaVersion":"${COGNITIVE_OS_SNAPSHOT_VERSION}"`);
+    expect(storage.read()).not.toContain('channel-legacy-storage');
   });
 
   it('persists snapshots through the mock api storage boundary and appends audit events with newest first', async () => {

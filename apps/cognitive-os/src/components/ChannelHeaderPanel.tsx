@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Bell,
   Bot,
@@ -45,6 +45,7 @@ export function ChannelHeaderPanel({
   onOpenNotifications,
   onInviteMember,
   onSelectChannelTool,
+  extraActions,
 }: {
   channelDisplayName: string;
   memberDirectory?: ChannelMember[];
@@ -56,6 +57,7 @@ export function ChannelHeaderPanel({
   onOpenNotifications?: () => void;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onSelectChannelTool?: (tab: ChannelToolKey) => void;
+  extraActions?: ReactNode;
 }) {
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
   const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
@@ -290,6 +292,7 @@ export function ChannelHeaderPanel({
             <ChevronDown size={16} aria-hidden="true" />
           </button>
         </div>
+        {extraActions ? <div className="channel-header-extra-actions">{extraActions}</div> : null}
         <div className="channel-admin-actions">
           <button
             aria-label="邀请成员"

@@ -1,10 +1,15 @@
 import { createManualChannelCanvas } from './channelWorkArtifacts';
+import { fixedProjectBrdSections } from './projectChannelGovernance';
 import type {
   ChannelCanvas,
   ChannelCanvasBlock,
 } from './types';
 
-export type ChannelCanvasTemplateId = 'opportunity_brief' | 'decision_record' | 'retro_note';
+export type ChannelCanvasTemplateId = 'opportunity_brief' | 'decision_record' | 'project_brd' | 'retro_note';
+
+export const projectBrdTemplateSourceRef = 'template:channel_canvas:project_brd';
+export const projectBrdTemplateBlockSourceRefPrefix = 'template_block:channel_canvas:project_brd:';
+export const projectBrdSubmittedSourceRef = 'project_initiation:submitted';
 
 export interface ChannelCanvasTemplate {
   blocks: Array<{
@@ -82,6 +87,18 @@ export const channelCanvasTemplates: readonly ChannelCanvasTemplate[] = [
     title: '决策记录',
   },
   {
+    blocks: fixedProjectBrdSections.map((section, index) => ({
+      body: section.prompt,
+      kind: (index === 3 ? 'evidence' : index === 9 ? 'experiment' : index === 10 ? 'assumption' : 'note') as ChannelCanvasBlock['kind'],
+      title: section.title,
+    })),
+    description: '在项目频道 Canvas 中沉淀业务需求文档，提交后映射到项目管理频道立项池。',
+    directoryPath: ['频道文档', '项目立项'],
+    id: 'project_brd',
+    purpose: 'custom',
+    title: '项目业务需求文档',
+  },
+  {
     blocks: [
       {
         body: '概述上线、活动或项目结果，并标注目标与实际差异。',
@@ -109,6 +126,14 @@ export const channelCanvasTemplates: readonly ChannelCanvasTemplate[] = [
 
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
+export function isProjectBrdCanvas(canvas?: Pick<ChannelCanvas, 'sourceRefs'>): boolean {
+  return Boolean(canvas?.sourceRefs.includes(projectBrdTemplateSourceRef));
+}
+
+export function isFixedProjectBrdTemplateBlock(block: Pick<ChannelCanvasBlock, 'sourceRefs'>): boolean {
+  return block.sourceRefs.some((sourceRef) => sourceRef.startsWith(projectBrdTemplateBlockSourceRefPrefix));
+}
+
 export function findChannelCanvasTemplate(templateId: ChannelCanvasTemplateId) {
   return channelCanvasTemplates.find((template) => template.id === templateId);
 }
@@ -132,7 +157,7 @@ export function createChannelCanvasFromTemplate({
   const sourceRefs = uniqueStrings([
     ...canvas.sourceRefs,
     `channel:${channelId}`,
-    `template:channel_canvas:${template.id}`,
+    template.id === 'project_brd' ? projectBrdTemplateSourceRef : `template:channel_canvas:${template.id}`,
   ]);
   const templatedCanvas: ChannelCanvas = {
     ...canvas,
@@ -157,7 +182,9 @@ export function createChannelCanvasFromTemplate({
       sourceRefs: uniqueStrings([
         ...sourceRefs,
         `canvas:${canvas.id}`,
-        `template_block:channel_canvas:${template.id}:${index + 1}`,
+        template.id === 'project_brd'
+          ? `${projectBrdTemplateBlockSourceRefPrefix}${index + 1}`
+          : `template_block:channel_canvas:${template.id}:${index + 1}`,
       ]),
       title: templateBlock.title,
       updatedAt: now,
