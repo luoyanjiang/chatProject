@@ -6,6 +6,7 @@ import {
   resolveChannelMessageReactionLabel,
   toggleChannelMessageReaction,
   toggleChannelMessageUserFlag,
+  voteChannelMessagePoll,
 } from '../domain/channelMessages';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../domain/channelThreads';
@@ -380,6 +381,24 @@ export function createChannelMessageQuickActions({
     }
   };
 
+  const handleVoteChannelMessagePoll = (message: ChannelMessage, optionId: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    setChannelMessageRows((current) =>
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? voteChannelMessagePoll({
+              actorId: channelActor.id,
+              message: candidate,
+              optionId,
+            }).message
+          : candidate,
+      ),
+    );
+  };
+
   const handleTriggerAgentHubMessageShortcut = async (message: ChannelMessage, prompt?: string) => {
     if (!channelActor || !commandApi || !isBackendMode) {
       return undefined;
@@ -495,6 +514,7 @@ export function createChannelMessageQuickActions({
     handleToggleChannelThreadFollow,
     handlePinChannelMessage,
     handleToggleChannelMessageReaction,
+    handleVoteChannelMessagePoll,
     handleToggleChannelMessageUserFlag,
     handleTriggerAgentHubMessageShortcut,
     markChannelMessageAsSignal,

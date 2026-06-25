@@ -778,6 +778,19 @@ export interface ChannelMessageReactionSummary {
   userIds: string[];
 }
 
+export interface ChannelMessagePollOption {
+  id: string;
+  label: string;
+  voterIds: string[];
+}
+
+export interface ChannelMessagePoll {
+  id: string;
+  options: ChannelMessagePollOption[];
+  selectionMode: 'single';
+  title: string;
+}
+
 export type ChannelMessageAttachmentKind = 'image' | 'file';
 
 export interface ChannelMessageAttachmentInput {
@@ -838,6 +851,7 @@ export interface ChannelMessage {
   savedByUserIds?: string[];
   laterByUserIds?: string[];
   mentionedUserIds?: string[];
+  poll?: ChannelMessagePoll;
   reactionSummary?: ChannelMessageReactionSummary[];
   sharedPost?: ChannelSharedPost;
   attachments?: ChannelMessageAttachment[];
@@ -1296,6 +1310,7 @@ export interface ComposeChannelMessageInput {
   attachments?: ChannelMessageAttachmentInput[];
   aiActor?: ChannelMember;
   now: string;
+  poll?: ChannelMessagePoll;
   replyToMessage?: ChannelMessage;
   sharedPost?: ChannelSharedPost;
   sourceRefs?: string[];

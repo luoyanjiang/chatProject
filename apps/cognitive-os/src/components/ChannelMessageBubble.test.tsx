@@ -8,6 +8,50 @@ import type { ChannelMessage } from '../domain/types';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
 
 describe('ChannelMessageBubble', () => {
+  it('renders message polls as single-select options with accumulated counts', async () => {
+    const message: ChannelMessage = {
+      id: 'message-project-review',
+      authorId: 'member-owner',
+      authorKind: 'human',
+      authorName: '项目 Owner',
+      authorRole: '项目负责人',
+      channelId: 'channel-project-management',
+      content: '立项评审：自营收车',
+      createdAt: '2026-06-24T09:00:00.000Z',
+      kind: 'message',
+      poll: {
+        id: 'poll-project-review-owned-cars',
+        options: [
+          { id: 'poll-project-review-owned-cars-option-approve', label: '通过', voterIds: ['member-pmo'] },
+          { id: 'poll-project-review-owned-cars-option-conditional', label: '有条件通过', voterIds: [] },
+          { id: 'poll-project-review-owned-cars-option-revise', label: '退回修改', voterIds: [] },
+          { id: 'poll-project-review-owned-cars-option-reject', label: '不通过', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '立项评审投票',
+      },
+    };
+    const onVotePoll = vi.fn();
+
+    render(
+      <ChannelMessageBubble
+        currentActorId="member-tech-lead"
+        message={message}
+        onOpenSummary={vi.fn()}
+        onVotePoll={onVotePoll}
+      />,
+    );
+
+    const poll = screen.getByRole('radiogroup', { name: '立项评审投票' });
+    expect(within(poll).getAllByText('1 票').length).toBeGreaterThanOrEqual(1);
+    expect(within(poll).getByRole('radio', { name: '通过，1 票' })).toBeTruthy();
+    expect(within(poll).getByRole('radio', { name: '退回修改，0 票' })).toBeTruthy();
+
+    await userEvent.click(within(poll).getByRole('radio', { name: '退回修改，0 票' }));
+
+    expect(onVotePoll).toHaveBeenCalledWith('poll-project-review-owned-cars-option-revise');
+  });
+
   it('renders compact document block previews from resolved message links', async () => {
     const message: ChannelMessage = {
       id: 'message-document-block-link',

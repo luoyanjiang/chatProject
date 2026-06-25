@@ -75,6 +75,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import {
   buildProjectInitiationReviewDiscussionDraft,
+  buildProjectInitiationReviewPoll,
   buildProjectInitiationReviewReplyDraft,
   findProjectInitiationReviewMessage,
   type ProjectInitiationSnapshot,
@@ -105,6 +106,7 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
@@ -134,6 +136,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
+  ChannelMessagePoll,
   ChannelSmartLinkKey,
   ChannelSummarySnapshot,
   ChannelThread,
@@ -527,6 +530,7 @@ export function ChannelsView({
   onUpdateList,
   onUpdateListItem,
   onToggleMessageLater,
+  onVoteMessagePoll,
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
@@ -660,6 +664,7 @@ export function ChannelsView({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
     sourceRefs?: string[],
+    poll?: ChannelMessagePoll,
   ) => ChannelSmartLinkKey | undefined;
   onSubmitAgentHubHumanInput?: (
     submission: ChannelMessageHumanInputSubmission,
@@ -671,6 +676,7 @@ export function ChannelsView({
   onSuggestAgentImprovement: (message: ChannelMessage, payload: { outputId: string; summary: string }) => void;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
+  onVoteMessagePoll: (message: ChannelMessage, optionId: string) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
     input: {
@@ -733,6 +739,7 @@ export function ChannelsView({
   const initialDraftSourceLabel =
     pendingComposerDraft?.channelId === workspace.channel.id ? pendingComposerDraft.sourceLabel : undefined;
   const [draftMessage, setDraftMessage] = useState(initialDraftMessage);
+  const [draftPoll, setDraftPoll] = useState<ChannelMessagePoll | undefined>();
   const [draftSourceRefs, setDraftSourceRefs] = useState<string[]>(initialDraftSourceRefs);
   const [draftSourceLabel, setDraftSourceLabel] = useState(initialDraftSourceLabel);
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
@@ -1534,6 +1541,7 @@ export function ChannelsView({
         setSelectedWorkflowShortcutTemplateId(undefined);
         setActiveComposerToolPanel(null);
         setDraftMessage('');
+        setDraftPoll(undefined);
         setDraftSourceRefs([]);
         setDraftSourceLabel(undefined);
         setReplyToMessageId(undefined);
@@ -1562,6 +1570,7 @@ export function ChannelsView({
       setSelectedWorkflowShortcutTemplateId(undefined);
       setActiveComposerToolPanel(null);
       setDraftMessage(nextDraftMessage);
+      setDraftPoll(buildProjectInitiationReviewPoll(snapshot));
       setDraftSourceRefs(draft.sourceRefs);
       setDraftSourceLabel(draft.sourceLabel);
 
@@ -1942,12 +1951,19 @@ export function ChannelsView({
     } else if (inferredComposerShortcut?.id === 'remind') {
       smartLink = onSendMessage(`提醒：${shortcutPayload || '未命名提醒'}`, replyToMessage?.id, sharedPost, pendingAttachments);
     } else if (inferredComposerShortcut?.id === 'poll') {
-      smartLink = onSendMessage(`投票：${shortcutPayload || '未命名投票'}`, replyToMessage?.id, sharedPost, pendingAttachments);
+      const pollTitle = shortcutPayload || '未命名投票';
+      const poll = buildChannelMessageSingleSelectPoll({
+        id: `poll-${workspace.channel.id}-${channelStreamMessages.length + 1}`,
+        options: ['同意', '不同意', '需要讨论'],
+        title: pollTitle,
+      });
+      smartLink = onSendMessage(`投票：${pollTitle}`, replyToMessage?.id, sharedPost, pendingAttachments, undefined, poll);
     } else {
-      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments, draftSourceRefs);
+      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments, draftSourceRefs, draftPoll);
     }
 
     setDraftMessage('');
+    setDraftPoll(undefined);
     setDraftSourceRefs([]);
     setDraftSourceLabel(undefined);
     setActiveComposerToolPanel(null);
@@ -1986,6 +2002,7 @@ export function ChannelsView({
 
     if (!plainValue.trim()) {
       setSelectedComposerShortcutId(undefined);
+      setDraftPoll(undefined);
       setDraftSourceRefs([]);
       return;
     }
@@ -3005,6 +3022,7 @@ export function ChannelsView({
                 return (
                   <ChannelMessageBubble
                     blockLinkPreviews={blockLinkPreviews}
+                    currentActorId={currentActorId}
                     experimentListLinkCount={experimentListLinkCount}
                     isExperimentItemCreated={isMessageInAllLists}
                     isLinkCopied={copiedMessageId === message.id}
@@ -3049,6 +3067,7 @@ export function ChannelsView({
                         : undefined
                     }
                     onToggleLater={() => onToggleMessageLater(message)}
+                    onVotePoll={(optionId) => onVoteMessagePoll(message, optionId)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}
                     onToggleThreadFollow={messageThread ? () => onToggleThreadFollow(messageThread.id) : undefined}
@@ -3439,6 +3458,7 @@ export function ChannelsView({
                     aria-label="移除草稿来源"
                     className="icon-button composer-source-dismiss"
                     onClick={() => {
+                      setDraftPoll(undefined);
                       setDraftSourceLabel(undefined);
                       setDraftSourceRefs([]);
                     }}

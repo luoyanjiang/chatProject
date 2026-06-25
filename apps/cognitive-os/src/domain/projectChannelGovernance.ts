@@ -1,3 +1,6 @@
+import { buildChannelMessageSingleSelectPoll } from './channelMessages';
+import type { ChannelMessagePoll } from './types';
+
 export type ProjectChannelStage =
   | 'discussion'
   | 'brd_drafting'
@@ -480,6 +483,14 @@ export function buildProjectInitiationReviewReplyDraft(snapshot: ProjectInitiati
     '风险与前置条件：',
     '需要补充：',
   ].join('\n');
+}
+
+export function buildProjectInitiationReviewPoll(snapshot: ProjectInitiationSnapshot): ChannelMessagePoll {
+  return buildChannelMessageSingleSelectPoll({
+    id: `poll-project-initiation-${snapshot.projectChannelId}`,
+    options: ['通过', '有条件通过', '退回修改', '不通过'],
+    title: '立项评审投票',
+  });
 }
 
 export function calculateRequirementCompletion(requirements: ProjectRequirementLike[]): ProjectCompletionSummary {

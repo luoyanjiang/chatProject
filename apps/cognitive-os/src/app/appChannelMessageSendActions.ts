@@ -10,6 +10,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
+  ChannelMessagePoll,
   ChannelSmartLinkKey,
   ChannelThread,
 } from '../domain/types';
@@ -61,6 +62,7 @@ export function createChannelMessageSendActions({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
     sourceRefs?: string[],
+    poll?: ChannelMessagePoll,
   ) => {
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
@@ -85,6 +87,7 @@ export function createChannelMessageSendActions({
       replyToMessage,
       sharedPost,
       sourceRefs,
+      poll,
     });
 
     return {
@@ -138,6 +141,7 @@ export function createChannelMessageSendActions({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
     sourceRefs?: string[],
+    poll?: ChannelMessagePoll,
   ) => {
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
@@ -191,7 +195,7 @@ export function createChannelMessageSendActions({
       return shouldTriggerAiIntervention ? 'summary' : undefined;
     }
 
-    const composition = createLocalMessageComposition(content, replyToMessageId, sharedPost, attachments, sourceRefs);
+    const composition = createLocalMessageComposition(content, replyToMessageId, sharedPost, attachments, sourceRefs, poll);
     if (!composition) {
       return undefined;
     }

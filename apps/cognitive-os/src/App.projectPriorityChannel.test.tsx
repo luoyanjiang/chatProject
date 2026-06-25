@@ -270,6 +270,11 @@ describe('App project priority channel integration', () => {
 
     await user.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(composer.textContent ?? '').toBe(''));
+    const reviewPoll = await screen.findByRole('radiogroup', { name: '立项评审投票' });
+    await user.click(within(reviewPoll).getByRole('radio', { name: '退回修改，0 票' }));
+    await waitFor(() => {
+      expect(within(reviewPoll).getByRole('radio', { name: '退回修改，1 票' })).toBeTruthy();
+    });
 
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });

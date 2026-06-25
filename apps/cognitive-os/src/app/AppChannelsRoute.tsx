@@ -145,6 +145,7 @@ export function AppChannelsRoute({
     handleRemoveChannelMember,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
+    handleVoteChannelMessagePoll,
     handleSuggestChannelAgentImprovement,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
@@ -561,6 +562,7 @@ export function AppChannelsRoute({
       onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
+      onVoteMessagePoll={handleVoteChannelMessagePoll}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
       onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}

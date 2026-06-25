@@ -19406,6 +19406,73 @@ button.slack-canvas-source-summary-card:focus-visible {
   margin-top: 8px;
 }
 
+.message-poll {
+  display: grid;
+  gap: 8px;
+  width: min(520px, 100%);
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.message-poll-heading,
+.message-poll-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.message-poll-heading strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.message-poll-heading span,
+.message-poll-option strong {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.message-poll-options {
+  display: grid;
+  gap: 4px;
+}
+
+.message-poll-option {
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.message-poll-option:hover,
+.message-poll-option:focus-within {
+  border-color: #d4c0dd;
+  background: #fbf8fc;
+}
+
+.message-poll-option input {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  accent-color: #611f69;
+}
+
+.message-poll-option span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .message-edit-panel {
   display: grid;
   gap: 8px;
