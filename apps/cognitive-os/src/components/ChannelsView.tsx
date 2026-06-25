@@ -1659,7 +1659,7 @@ export function ChannelsView({
         nextItem,
       ],
     }));
-    setSlackFilesKindFilter('shared_post');
+    setSlackFilesKindFilter('all');
     setSelectedSlackFileId(nextItem.id);
     setSlackFilesPanelMode('detail');
     setSlackLinkTitleDraft('');
@@ -1692,7 +1692,7 @@ export function ChannelsView({
       ...current,
       [workspace.channel.id]: [...(current[workspace.channel.id] ?? []), ...nextItems],
     }));
-    setSlackFilesKindFilter('attachment');
+    setSlackFilesKindFilter('all');
     setSelectedSlackFileId(nextItems[0]?.id);
     setSlackFilesPanelMode('detail');
     setSlackFilesStatus(`已上传 ${nextItems.length} 个文件到当前文件夹。`);

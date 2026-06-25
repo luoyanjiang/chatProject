@@ -568,6 +568,24 @@ describe('App channel collaboration suite', () => {
     expect((within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement).disabled).toBe(false);
     expect((within(filesDirectory).getByRole('button', { name: '添加链接' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
+
+    const uploadInput = within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement;
+    await userEvent.upload(uploadInput, [
+      new File(['first file'], '立项证据-用户访谈.txt', { type: 'text/plain' }),
+      new File(['second file'], '立项证据-数据分析.csv', { type: 'text/csv' }),
+    ]);
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeTruthy();
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '添加链接' }));
+    const linkDialog = await screen.findByRole('dialog', { name: '添加链接到文件夹' });
+    await userEvent.type(within(linkDialog).getByRole('textbox', { name: '链接显示名称' }), '市场机会调研链接');
+    await userEvent.type(within(linkDialog).getByRole('textbox', { name: '链接地址' }), 'https://example.com/market-research');
+    await userEvent.click(within(linkDialog).getByRole('button', { name: '添加链接' }));
+    expect(await within(filesDirectory).findByRole('button', { name: '查看文件：市场机会调研链接' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));
     const folderDialog = await screen.findByRole('dialog', { name: '新建文件夹' });
     const folderName = within(folderDialog).getByRole('textbox', { name: '文件夹名称' }) as HTMLInputElement;
