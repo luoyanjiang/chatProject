@@ -554,6 +554,13 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
 
     const filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    const stableChannelTabs = screen.getByLabelText('频道工作区导航');
+    expect(within(stableChannelTabs).getByRole('button', { name: '讨论' })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: /^文档/ })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: /^Lists/ })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: '文件夹' })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: '频道治理' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '返回讨论' })).toBeNull();
     expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));
@@ -564,7 +571,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(folderDialog).getByRole('button', { name: '创建文件夹' }));
     expect(await within(filesDirectory).findByRole('tab', { name: /预算材料/ })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '返回讨论' }));
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '关闭文件目录' }));
     await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
     const workflowMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(workflowMenu).getByRole('menuitem', { name: '添加工作流程' }));

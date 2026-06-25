@@ -1084,7 +1084,7 @@ export function ChannelsView({
       ? channelFolders[0]?.id ?? 'all'
       : selectedSlackFolderId;
   const isSlackFilesPanelVisible = isSlackFilesOpen || activeToolDraft === 'folder';
-  const isSlackFilesWorkspaceFocus = isSlackFilesPanelVisible && activeTab === 'discussion';
+  const isSlackFilesWorkspaceFocus = isSlackFilesPanelVisible && activeTab === 'discussion' && activeToolDraft !== 'folder';
   const isSlackFolderScopeActive = activeToolDraft === 'folder' || effectiveSelectedSlackFolderId !== 'all';
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const isChannelSidePanelVisible = isChannelSidePanelOpen && !isToolFullscreenTab && !isSlackFilesWorkspaceFocus;
