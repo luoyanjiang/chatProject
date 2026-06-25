@@ -25,12 +25,14 @@ import {
 } from '../app/appNavigationModel';
 import {
   channelNavigationGroups as channelNavigationGroupDefinitions,
+  type ChannelNavigationSelection,
   type ChannelNavigationGroupKey,
   type ChannelNavigationNode,
   type ChannelNavigationTree,
   type ChannelTreeExpansionState,
   type CollapsibleChannelNavigationGroupKey,
 } from '../domain/channelNavigation';
+import type { ProjectManagementScenarioKey } from '../domain/projectPriority';
 import type { PrimaryWorkspaceKey } from '../domain/workspaceNavigation';
 
 type SidebarContextMenu =
@@ -68,15 +70,20 @@ function ChannelNavigationTreeNode({
   depth = 0,
   node,
   selectedChannelId,
+  selectedProjectManagementScenario,
   onChannelSelect,
   onOpenSidebarMenu,
 }: {
   depth?: number;
   node: ChannelNavigationNode;
   selectedChannelId: string;
-  onChannelSelect: (channelId: string) => void;
+  selectedProjectManagementScenario?: ProjectManagementScenarioKey;
+  onChannelSelect: (channelId: string, selection?: ChannelNavigationSelection) => void;
   onOpenSidebarMenu: (menu: SidebarContextMenu) => void;
 }) {
+  const isSelected = node.projectManagementScenario
+    ? selectedChannelId === node.channelId && selectedProjectManagementScenario === node.projectManagementScenario
+    : selectedChannelId === node.channelId;
   const unreadBadgeLabel =
     node.unreadBadgeCount && node.unreadBadgeCount > 0 ? `${node.label} 未读 ${node.unreadBadgeCount} 条线程` : '';
   const unreadBadgeText =
@@ -98,13 +105,18 @@ function ChannelNavigationTreeNode({
       <div className={node.unreadBadgeCount ? 'channel-tree-row has-unread' : 'channel-tree-row'}>
         <button
           className={[
-            selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
+            isSelected ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
             depth > 0 ? 'child' : undefined,
             `depth-${Math.min(depth, 2)}`,
           ]
             .filter(Boolean)
             .join(' ')}
-          onClick={() => node.channelId && onChannelSelect(node.channelId)}
+          onClick={() =>
+            node.channelId &&
+            onChannelSelect(node.channelId, {
+              projectManagementScenario: node.projectManagementScenario,
+            })
+          }
           onContextMenu={(event) => {
             event.preventDefault();
             openChannelMenu();
@@ -139,6 +151,7 @@ function ChannelNavigationTreeNode({
               key={childNode.id}
               node={childNode}
               selectedChannelId={selectedChannelId}
+              selectedProjectManagementScenario={selectedProjectManagementScenario}
               onChannelSelect={onChannelSelect}
               onOpenSidebarMenu={onOpenSidebarMenu}
             />
@@ -156,6 +169,7 @@ export function AppSidebar({
   channelTreeExpansion,
   isCollapsed,
   selectedChannelId,
+  selectedProjectManagementScenario,
   onChannelSelect,
   onChannelTreeBranchToggle,
   onCollapseToggle,
@@ -168,7 +182,8 @@ export function AppSidebar({
   channelTreeExpansion: ChannelTreeExpansionState;
   isCollapsed: boolean;
   selectedChannelId: string;
-  onChannelSelect: (channelId: string) => void;
+  selectedProjectManagementScenario?: ProjectManagementScenarioKey;
+  onChannelSelect: (channelId: string, selection?: ChannelNavigationSelection) => void;
   onChannelTreeBranchToggle: (group: CollapsibleChannelNavigationGroupKey) => void;
   onCollapseToggle: () => void;
   onOpenChannelManagement: () => void;
@@ -462,6 +477,7 @@ export function AppSidebar({
                                   key={node.id}
                                   node={node}
                                   selectedChannelId={selectedChannelId}
+                                  selectedProjectManagementScenario={selectedProjectManagementScenario}
                                   onChannelSelect={onChannelSelect}
                                   onOpenSidebarMenu={setSidebarMenu}
                                 />

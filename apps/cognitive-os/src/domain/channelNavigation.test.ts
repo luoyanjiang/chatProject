@@ -173,6 +173,20 @@ describe('channel navigation grouping', () => {
     expect(c2bNode?.children?.map((node) => node.label)).toEqual(['经销模式专项', 'C2C专项']);
     expect(domainTopLevelLabels).toEqual(['B2C业务', '自营业务', 'C2B业务', '品类动效', 'DCN']);
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
-    expect(projectNodeLabels).toEqual(['项目管理']);
+    expect(projectNodeLabels).toEqual(['项目总览', '优先级管理', '立项管理', '项目跟进', '复盘管理']);
+    expect(tree.project.map((node) => node.channelId)).toEqual([
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+      'channel-project-management',
+    ]);
+    expect(tree.project.map((node) => node.projectManagementScenario)).toEqual([
+      'overview',
+      'priority',
+      'intake',
+      'handoff',
+      'learning',
+    ]);
   });
 });

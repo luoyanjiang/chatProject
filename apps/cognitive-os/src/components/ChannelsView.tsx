@@ -501,6 +501,7 @@ export function ChannelsView({
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
+  onProjectManagementScenarioChange,
   onRemoveMember,
   onCloseToolDraft,
   onOpenWorkflowDraft,
@@ -536,6 +537,7 @@ export function ChannelsView({
   pendingComposerDraft,
   onComposerDraftSettled,
   projectInitiationSnapshots,
+  projectManagementScenario = 'overview',
   projectPriorityModelId,
   workflowDrafts = [],
   workflowOutboxItems = [],
@@ -636,6 +638,7 @@ export function ChannelsView({
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
+  onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
@@ -685,6 +688,7 @@ export function ChannelsView({
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
+  projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
@@ -751,8 +755,8 @@ export function ChannelsView({
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [selectedSlackFolderId, setSelectedSlackFolderId] = useState<string>('all');
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
-  const [activeProjectManagementScenario, setActiveProjectManagementScenario] =
-    useState<ProjectManagementScenarioKey>('overview');
+  const activeProjectManagementScenario = projectManagementScenario;
+  const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
   const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
   const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
   const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
@@ -2681,14 +2685,12 @@ export function ChannelsView({
                     <ChannelWorkspaceTabs
                       activeTab={activeTab}
                       activeLifecycleStage={activeLifecycleStage}
-                      activeProjectManagementScenario={activeProjectManagementScenario}
                       embedded
                       smartLinks={workspace.smartLinks}
                       workspace={workspace}
                       onCreateCanvas={handleCreateCanvasFromToolbar}
                       onCreateList={handleCreateListFromToolbar}
                       onOpenToolDraft={onOpenToolDraft}
-                      onProjectManagementScenarioChange={setActiveProjectManagementScenario}
                       onSelectTab={onSelectTab}
                     />
                   )}
@@ -2746,7 +2748,7 @@ export function ChannelsView({
             channelId={workspace.channel.id}
             channelName={channelDisplayName}
             showScenarioTabs={!isProjectGovernanceChannel}
-            onScenarioChange={isProjectGovernanceChannel ? setActiveProjectManagementScenario : undefined}
+            onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
             onOpenProjectChannel={onOpenProjectChannel}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}

@@ -1,4 +1,5 @@
 import type { Channel, ChannelThread } from './types';
+import { projectManagementScenarioTabs, type ProjectManagementScenarioKey } from './projectPriority';
 
 export type ChannelNavigationGroupKey = 'domain' | 'project' | 'department' | 'personal' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
@@ -16,7 +17,12 @@ export interface ChannelNavigationNode {
   label: string;
   channelId?: string;
   children?: ChannelNavigationNode[];
+  projectManagementScenario?: ProjectManagementScenarioKey;
   unreadBadgeCount?: number;
+}
+
+export interface ChannelNavigationSelection {
+  projectManagementScenario?: ProjectManagementScenarioKey;
 }
 
 export type ChannelNavigationTree = Record<ChannelListNavigationGroupKey, ChannelNavigationNode[]>;
@@ -300,7 +306,15 @@ export function buildChannelNavigationTree(
     };
   });
 
-  const projectNodes = buildOrderedNodes(['channel-project-management'], 'project');
+  const projectManagementChannelId = 'channel-project-management';
+  const projectNodes = activeChannelIds.has(projectManagementChannelId)
+    ? projectManagementScenarioTabs.map((scenario) => ({
+        id: `nav-${projectManagementChannelId}-${scenario.key}`,
+        channelId: projectManagementChannelId,
+        label: scenario.label,
+        projectManagementScenario: scenario.key,
+      }))
+    : buildOrderedNodes([projectManagementChannelId], 'project');
 
   const departmentNodes = buildOrderedNodes(
     ['channel-review', 'channel-customer-insight', 'channel-llm', 'channel-tech'],

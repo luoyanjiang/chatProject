@@ -23778,15 +23778,6 @@ button:focus-visible {
   border-left: 1px solid #e6e0e8;
 }
 
-.channel-workspace-navigation.compact .channel-project-management-group {
-  flex: 0 0 auto;
-  overflow: visible;
-}
-
-.channel-workspace-navigation.compact .channel-project-management-group .channel-tabbar {
-  overflow-x: visible;
-}
-
 .channel-workspace-navigation.compact .channel-tabbar {
   gap: 0;
   min-width: 0;

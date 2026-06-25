@@ -261,7 +261,11 @@ describe('App channel collaboration suite', () => {
     expect(within(channelTree).getByRole('button', { name: '自营业务' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /项目频道/ })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '项目管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目总览' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '优先级管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '立项管理' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目跟进' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '复盘管理' })).toBeTruthy();
     expect(within(channelTree).queryByRole('button', { name: '收车专项' })).toBeNull();
     expect(within(channelTree).getByRole('button', { name: '自营收车' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '品类动效' })).toBeTruthy();

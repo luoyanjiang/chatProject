@@ -5,7 +5,7 @@ import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
-import type { ProjectPriorityModelId } from '../domain/projectPriority';
+import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
   ChannelWorkflowDraft,
@@ -28,11 +28,13 @@ interface AppChannelsRouteProps {
   onCloseChannelToolDraft?: () => void;
   onComposerDraftSettled?: (draftId: string) => void;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
+  projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -46,11 +48,13 @@ export function AppChannelsRoute({
   onCloseChannelToolDraft,
   onComposerDraftSettled,
   onOpenChannelToolDraft,
+  onProjectManagementScenarioChange,
   onProjectPriorityModelChange,
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
   projectInitiationSnapshots,
+  projectManagementScenario,
   projectPriorityModelId,
   runtimeActions,
   signalHubActions,
@@ -571,7 +575,9 @@ export function AppChannelsRoute({
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
       projectInitiationSnapshots={projectInitiationSnapshots}
+      projectManagementScenario={projectManagementScenario}
       projectPriorityModelId={projectPriorityModelId}
+      onProjectManagementScenarioChange={onProjectManagementScenarioChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}
