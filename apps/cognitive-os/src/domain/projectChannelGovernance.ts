@@ -118,6 +118,12 @@ export interface ProjectInitiationReviewDiscussionDraft {
   sourceRefs: string[];
 }
 
+export interface ProjectInitiationReviewMessageCandidate {
+  createdAt: string;
+  id: string;
+  sourceRefs?: readonly string[];
+}
+
 export interface CreateProjectInitiationSnapshotInput {
   brd: ProjectBusinessRequirementDocument;
   committeeReviewerIds: string[];
@@ -411,12 +417,27 @@ export function createProjectInitiationSnapshot({
   };
 }
 
+export function getProjectInitiationReviewSourceRefs(snapshot: ProjectInitiationSnapshot): string[] {
+  return [`project-initiation:${snapshot.id}`, `project-initiation-channel:${snapshot.projectChannelId}`];
+}
+
+export function findProjectInitiationReviewMessage<Message extends ProjectInitiationReviewMessageCandidate>(
+  messages: readonly Message[],
+  snapshot: ProjectInitiationSnapshot,
+): Message | undefined {
+  const reviewSourceRefs = new Set(getProjectInitiationReviewSourceRefs(snapshot));
+
+  return messages
+    .filter((message) => message.sourceRefs?.some((sourceRef) => reviewSourceRefs.has(sourceRef)))
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+}
+
 export function buildProjectInitiationReviewDiscussionDraft(
   snapshot: ProjectInitiationSnapshot,
 ): ProjectInitiationReviewDiscussionDraft {
   const sourceRefs = Array.from(
     new Set([
-      `project-initiation:${snapshot.id}`,
+      ...getProjectInitiationReviewSourceRefs(snapshot),
       `channel:${snapshot.projectChannelId}`,
       ...snapshot.evidenceRefs,
     ]),

@@ -75,6 +75,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import {
   buildProjectInitiationReviewDiscussionDraft,
+  findProjectInitiationReviewMessage,
   type ProjectInitiationSnapshot,
 } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
@@ -1524,6 +1525,31 @@ export function ChannelsView({
   );
   const handleOpenInitiationReviewDiscussion = useCallback(
     (snapshot: ProjectInitiationSnapshot) => {
+      const existingReviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (existingReviewMessage) {
+        handleSelectChannelWorkspaceTab('discussion');
+        setSelectedComposerShortcutId(undefined);
+        setSelectedWorkflowShortcutTemplateId(undefined);
+        setActiveComposerToolPanel(null);
+        setDraftMessage('');
+        setDraftSourceRefs([]);
+        setDraftSourceLabel(undefined);
+        setReplyToMessageId(undefined);
+
+        if (composerInputRef.current) {
+          composerInputRef.current.innerHTML = '';
+        }
+
+        if (activeThreadRootMessageId !== existingReviewMessage.id) {
+          setThreadSummaryRootMessageId(undefined);
+        }
+
+        setActiveThreadRootMessageId(existingReviewMessage.id);
+        onCreateThread(existingReviewMessage);
+        return;
+      }
+
       const draft = buildProjectInitiationReviewDiscussionDraft(snapshot);
       const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
 
@@ -1542,7 +1568,7 @@ export function ChannelsView({
         }
       });
     },
-    [handleSelectChannelWorkspaceTab],
+    [activeThreadRootMessageId, handleSelectChannelWorkspaceTab, onCreateThread, workspace.messages],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {

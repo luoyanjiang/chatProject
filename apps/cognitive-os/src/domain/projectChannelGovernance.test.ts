@@ -6,6 +6,7 @@ import {
   calculateRequirementCompletion,
   createProjectInitiationSnapshot,
   defaultProjectRequirementFields,
+  findProjectInitiationReviewMessage,
   fixedProjectBrdSections,
   reviewProjectBrdReadiness,
   resolveTenantExecutionModeLabel,
@@ -106,6 +107,7 @@ describe('projectChannelGovernance', () => {
     expect(draft.sourceRefs).toEqual(
       expect.arrayContaining([
         'project-initiation:initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z',
+        'project-initiation-channel:channel-project-owned-cars',
         'channel:channel-project-owned-cars',
         'canvas:project-brd-channel-project-owned-cars',
       ]),
@@ -115,6 +117,52 @@ describe('projectChannelGovernance', () => {
     expect(draft.body).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过');
     expect(draft.body).toContain('工作流：立项评审');
     expect(draft.body).toContain('里程碑：M1 方案评审、M2 灰度上线');
+  });
+
+  it('finds the latest existing initiation review message by stable project channel source ref', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const reviewMessage = findProjectInitiationReviewMessage(
+      [
+        {
+          content: '普通讨论',
+          createdAt: '2026-06-24T09:30:00.000Z',
+          id: 'message-general',
+          sourceRefs: ['channel:channel-project-owned-cars'],
+        },
+        {
+          content: '第一次立项评审',
+          createdAt: '2026-06-24T09:10:00.000Z',
+          id: 'message-review-1',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+        {
+          content: '最新立项评审',
+          createdAt: '2026-06-24T09:20:00.000Z',
+          id: 'message-review-2',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+      ],
+      snapshot,
+    );
+
+    expect(reviewMessage?.id).toBe('message-review-2');
   });
 
   it('calculates requirement completion from completed requirements over total requirements', () => {

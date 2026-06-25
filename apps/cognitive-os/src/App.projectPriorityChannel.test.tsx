@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -233,5 +233,57 @@ describe('App project priority channel integration', () => {
     await user.click(within(canvasSurface).getByRole('button', { name: '更多' }));
     expect(within(canvasSurface).getByRole('menuitem', { name: '取消默认打开' })).toBeTruthy();
     expect(within(canvasSurface).getByRole('menuitem', { name: '取消固定' })).toBeTruthy();
+  });
+
+  it('reopens an existing initiation review thread instead of drafting a duplicate review message', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '立项管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    let intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    let currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
+
+    for (let index = 0; index < 4; index += 1) {
+      await user.click(within(currentTask).getByRole('button', { name: '采纳 AI 建议' }));
+    }
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('立项评审：自营收车');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(composer.textContent ?? '').toBe(''));
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
+
+    for (let index = 0; index < 4; index += 1) {
+      await user.click(within(currentTask).getByRole('button', { name: '采纳 AI 建议' }));
+    }
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+
+    expect(await screen.findByRole('complementary', { name: /线程：立项评审：自营收车/ })).toBeTruthy();
+    expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent ?? '').not.toContain(
+      '立项评审：自营收车',
+    );
   });
 });
