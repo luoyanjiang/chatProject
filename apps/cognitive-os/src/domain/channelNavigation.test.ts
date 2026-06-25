@@ -29,8 +29,10 @@ describe('channel navigation grouping', () => {
       'channel-project-owned-cars',
       'channel-project-category-motion',
       'channel-project-dcn',
-      'channel-car-purchase',
+      'channel-store-sales',
       'channel-franchise',
+      'channel-dealer-model',
+      'channel-project-c2c',
     ]);
     expect(groups.department.map((channel) => channel.id)).toEqual([
       'channel-tech',
@@ -165,6 +167,15 @@ describe('channel navigation grouping', () => {
     expect(salesNode?.children).toBeUndefined();
     expect(ownedNode?.children).toBeUndefined();
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
-    expect(projectNodeLabels).toEqual(['项目管理', '收车专项', '加盟商专项', '自营收车', '品类动效', 'DCN']);
+    expect(projectNodeLabels).toEqual([
+      '项目管理',
+      '自营收车',
+      '品类动效',
+      'DCN',
+      '门店销售',
+      '加盟商专项',
+      '经销模式专项',
+      'C2C专项',
+    ]);
   });
 });

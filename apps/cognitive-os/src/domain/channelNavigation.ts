@@ -106,10 +106,6 @@ const channelNavigationDisplayById: Record<
     group: 'project',
     label: '项目管理',
   },
-  'channel-car-purchase': {
-    group: 'project',
-    label: '收车专项',
-  },
   'channel-franchise': {
     group: 'project',
     label: '加盟商专项',
@@ -241,7 +237,16 @@ export function buildChannelNavigationTree(
   const domainNodes = buildOrderedNodes(['channel-sales', 'channel-owned', 'channel-c2b'], 'domain');
 
   const projectNodes = buildOrderedNodes(
-    ['channel-project-management', 'channel-car-purchase', 'channel-franchise'],
+    [
+      'channel-project-management',
+      'channel-project-owned-cars',
+      'channel-project-category-motion',
+      'channel-project-dcn',
+      'channel-store-sales',
+      'channel-franchise',
+      'channel-dealer-model',
+      'channel-project-c2c',
+    ],
     'project',
   );
 

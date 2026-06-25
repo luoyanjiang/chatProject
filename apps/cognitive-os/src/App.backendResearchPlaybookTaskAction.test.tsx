@@ -39,12 +39,12 @@ describe('App backend research playbook task queue', () => {
     const snapshot = {
       ...baseSnapshot,
       ideas: baseSnapshot.ideas.map((item) =>
-        item.id === 'idea-roi' ? { ...item, sourceChannelId: 'channel-car-purchase' } : item,
+        item.id === 'idea-roi' ? { ...item, sourceChannelId: 'channel-project-owned-cars' } : item,
       ),
       uiState: {
         ...baseSnapshot.uiState,
         selectedIdeaId: 'idea-roi',
-        selectedChannelId: 'channel-car-purchase',
+        selectedChannelId: 'channel-project-owned-cars',
       },
     };
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;

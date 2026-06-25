@@ -262,8 +262,14 @@ describe('App channel collaboration suite', () => {
     expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /项目频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '项目管理' })).toBeTruthy();
-    expect(within(channelTree).getByRole('button', { name: '收车专项' })).toBeTruthy();
+    expect(within(channelTree).queryByRole('button', { name: '收车专项' })).toBeNull();
+    expect(within(channelTree).getByRole('button', { name: '自营收车' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '品类动效' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'DCN' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '门店销售' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '加盟商专项' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '经销模式专项' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'C2C专项' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: /部门频道/ })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '增长策略' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '用户产品' })).toBeTruthy();
@@ -2249,7 +2255,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
     const sharingSummary = await screen.findByRole('region', { name: '共享权限摘要' });
     expect(within(sharingSummary).getByText('外部协作频道 1 个')).toBeTruthy();
-    expect(within(sharingSummary).getByText('文档共享 4 个频道内可见')).toBeTruthy();
+    expect(within(sharingSummary).getByText('文档共享 8 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('Lists 共享 1 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('跨频道证据审批 需要来源频道和目标频道管理员确认')).toBeTruthy();
     expect(within(sharingSummary).getByText('外部数据保留 1/1 已绑定')).toBeTruthy();
@@ -5647,7 +5653,7 @@ describe('App channel collaboration suite', () => {
   it('keeps project stages visible without daily insight inside a project channel when opening a channel tool', async () => {
     await renderChannelSuiteShell({
       uiState: {
-        selectedChannelId: 'channel-car-purchase',
+        selectedChannelId: 'channel-project-owned-cars',
       },
     });
 
