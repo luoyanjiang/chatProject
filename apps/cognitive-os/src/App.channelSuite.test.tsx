@@ -558,9 +558,12 @@ describe('App channel collaboration suite', () => {
     expect(within(stableChannelTabs).getByRole('button', { name: '讨论' })).toBeTruthy();
     expect(within(stableChannelTabs).getByRole('button', { name: /^文档/ })).toBeTruthy();
     expect(within(stableChannelTabs).getByRole('button', { name: /^Lists/ })).toBeTruthy();
-    expect(within(stableChannelTabs).getByRole('button', { name: '文件夹' })).toBeTruthy();
+    expect(within(stableChannelTabs).getByRole('button', { name: '文件夹' }).className).toContain('active');
     expect(within(stableChannelTabs).getByRole('button', { name: '频道治理' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '返回讨论' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '频道关注事项' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '频道讨论' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
     expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));

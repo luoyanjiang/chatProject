@@ -82,6 +82,7 @@ const channelAddToolOptions: Array<{
 export function ChannelWorkspaceTabs({
   activeLifecycleStage,
   activeTab,
+  activeToolDraft,
   embedded = false,
   smartLinks,
   workspace,
@@ -92,6 +93,7 @@ export function ChannelWorkspaceTabs({
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
+  activeToolDraft?: ChannelToolDraftKey;
   embedded?: boolean;
   smartLinks: ChannelWorkspace['smartLinks'];
   workspace: ChannelWorkspace;
@@ -107,6 +109,7 @@ export function ChannelWorkspaceTabs({
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const isProjectChannel = workspace.channel.type === '项目型';
   const isProjectManagementChannel = workspace.channel.id === 'channel-project-management';
+  const isFolderToolActive = activeToolDraft === 'folder';
   const visibleLifecycleStages = channelLifecycleStages.filter(
     (stage) => !(isProjectChannel && stage.key === 'summary'),
   );
@@ -250,7 +253,11 @@ export function ChannelWorkspaceTabs({
 
       <button
         aria-label="讨论"
-        className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
+        className={
+          activeTab === 'discussion' && !isFolderToolActive
+            ? 'channel-tab channel-home-tab active'
+            : 'channel-tab channel-home-tab'
+        }
         onClick={() => onSelectTab('discussion')}
         title="频道 IM 讨论、参与人和即时 AI 介入。"
         type="button"
@@ -283,7 +290,7 @@ export function ChannelWorkspaceTabs({
           })}
           <button
             aria-label="文件夹"
-            className="channel-tab tool"
+            className={isFolderToolActive ? 'channel-tab tool active' : 'channel-tab tool'}
             onClick={() => {
               onSelectTab('discussion');
               onOpenToolDraft?.('folder');

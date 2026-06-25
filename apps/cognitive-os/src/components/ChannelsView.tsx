@@ -1084,10 +1084,12 @@ export function ChannelsView({
       ? channelFolders[0]?.id ?? 'all'
       : selectedSlackFolderId;
   const isSlackFilesPanelVisible = isSlackFilesOpen || activeToolDraft === 'folder';
+  const isFolderToolActive = activeToolDraft === 'folder';
   const isSlackFilesWorkspaceFocus = isSlackFilesPanelVisible && activeTab === 'discussion' && activeToolDraft !== 'folder';
   const isSlackFolderScopeActive = activeToolDraft === 'folder' || effectiveSelectedSlackFolderId !== 'all';
   const isToolFullscreenTab = isChannelToolTab(activeTab);
-  const isChannelSidePanelVisible = isChannelSidePanelOpen && !isToolFullscreenTab && !isSlackFilesWorkspaceFocus;
+  const isChannelSidePanelVisible =
+    isChannelSidePanelOpen && !isToolFullscreenTab && !isSlackFilesWorkspaceFocus && !isFolderToolActive;
   const filteredSlackFileDirectoryItems = slackFileDirectoryItems.filter((item) => {
     const normalizedQuery = slackFilesQuery.trim().toLowerCase();
     const matchesKind = slackFilesKindFilter === 'all' || item.kind === slackFilesKindFilter;
@@ -2684,6 +2686,7 @@ export function ChannelsView({
                   {showTabbar && (
                     <ChannelWorkspaceTabs
                       activeTab={activeTab}
+                      activeToolDraft={activeToolDraft}
                       activeLifecycleStage={activeLifecycleStage}
                       embedded
                       smartLinks={workspace.smartLinks}
@@ -2699,7 +2702,7 @@ export function ChannelsView({
                 </div>
               )}
 
-              {activeTab === 'discussion' ? (
+              {activeTab === 'discussion' && !isFolderToolActive ? (
                 <section className="channel-attention-rail" aria-label="频道关注事项">
                   {attentionItems.map((item) => (
                     <button className="attention-rail-item" key={item.key} type="button">
@@ -2802,6 +2805,11 @@ export function ChannelsView({
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
           />
+        ) : isFolderToolActive ? (
+          <>
+            {isSlackFilesPanelVisible ? renderSlackFilesDirectoryPanel({ workspaceScene: false }) : null}
+            {renderSlackFilesDialogs()}
+          </>
         ) : isSlackFilesWorkspaceFocus ? (
           <>
             {isSlackFilesPanelVisible ? renderSlackFilesDirectoryPanel({ workspaceScene: true }) : null}
