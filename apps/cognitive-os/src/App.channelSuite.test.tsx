@@ -547,13 +547,14 @@ describe('App channel collaboration suite', () => {
   });
 
   it('opens functional Slack-style folders and workflow builder from the channel plus menu', async () => {
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
     await renderChannelSuiteShell();
 
     await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
     const folderMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
 
-    const filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    let filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
     const stableChannelTabs = screen.getByLabelText('频道工作区导航');
     expect(within(stableChannelTabs).getByRole('button', { name: '讨论' })).toBeTruthy();
     expect(within(stableChannelTabs).getByRole('button', { name: /^文档/ })).toBeTruthy();
@@ -565,6 +566,8 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('region', { name: '频道讨论' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
     expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).getByRole('tab', { name: /文件与链接/ }).getAttribute('aria-selected')).toBe('false');
     expect((within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement).disabled).toBe(false);
     expect((within(filesDirectory).getByRole('button', { name: '添加链接' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
@@ -585,6 +588,32 @@ describe('App channel collaboration suite', () => {
     expect(await within(filesDirectory).findByRole('button', { name: '查看文件：市场机会调研链接' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeTruthy();
     expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '打开链接：市场机会调研链接' }));
+    expect(openWindow).toHaveBeenCalledWith('https://example.com/market-research', '_blank', 'noopener,noreferrer');
+
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '详情' }));
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '查看文件：市场机会调研链接' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '关闭文件详情' }));
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '删除文件或链接：市场机会调研链接' }));
+    expect(within(filesDirectory).queryByRole('button', { name: '查看文件：市场机会调研链接' })).toBeNull();
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '删除文件或链接：立项证据-用户访谈.txt' }));
+    expect(within(filesDirectory).queryByRole('button', { name: '查看文件：立项证据-用户访谈.txt' })).toBeNull();
+    expect(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' })).toBeTruthy();
+
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '查看文件：立项证据-数据分析.csv' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: /^文档/ }));
+    expect(screen.queryByRole('region', { name: 'Slack 式文件目录' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: '文件夹' }));
+    filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
 
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));
     const folderDialog = await screen.findByRole('dialog', { name: '新建文件夹' });
@@ -612,6 +641,29 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(scheduleDialog).getByRole('button', { name: '继续' }));
     expect(within(workflowBuilder).getByText('已选择触发器：按时间表')).toBeTruthy();
     expect(within(workflowBuilder).getByText('计划：每天 · 09:00 · Asia/Shanghai')).toBeTruthy();
+  });
+
+  it('resets folder detail state when moving to another channel', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
+    const folderMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
+
+    let filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    await userEvent.click(within(filesDirectory).getByRole('button', { name: '详情' }));
+    expect(within(filesDirectory).getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await userEvent.click(within(channelTree).getByRole('button', { name: '自营业务' }));
+    expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
+
+    const stableChannelTabs = screen.getByLabelText('频道工作区导航');
+    await userEvent.click(within(stableChannelTabs).getByRole('button', { name: '文件夹' }));
+    filesDirectory = await screen.findByRole('region', { name: 'Slack 式文件目录' });
+    expect(within(filesDirectory).getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(filesDirectory).queryByRole('complementary', { name: '文件详情' })).toBeNull();
   });
 
   it('starts Agent workflow test runs in progress and routes Agent step execution to the backend', async () => {
@@ -3775,7 +3827,7 @@ describe('App channel collaboration suite', () => {
     expect(imageBlock.textContent).not.toContain('clipboard-image.png');
   });
 
-  it('opens a slash insertion line below the current text block after pressing Enter twice', async () => {
+  it('keeps repeated Enter inside a text block and uses Ctrl Enter for inline insertion', async () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -3786,6 +3838,13 @@ describe('App channel collaboration suite', () => {
     fireEvent.keyDown(assumptionBlock, { key: 'Enter' });
     expect(document.activeElement).not.toBe(bottomSlashCommandInput);
     fireEvent.keyDown(assumptionBlock, { key: 'Enter' });
+    expect(
+      within(canvasRegion).queryByRole('textbox', {
+        name: '当前行输入 / 添加块：验证假设',
+      }),
+    ).toBeNull();
+
+    fireEvent.keyDown(assumptionBlock, { ctrlKey: true, key: 'Enter' });
 
     const currentLineSlashCommandInput = within(canvasRegion).getByRole('textbox', {
       name: '当前行输入 / 添加块：验证假设',

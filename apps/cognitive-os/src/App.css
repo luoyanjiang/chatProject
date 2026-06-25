@@ -4520,6 +4520,7 @@
   gap: 8px;
   min-height: 46px;
   padding: 6px 8px;
+  width: 100%;
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -4540,8 +4541,8 @@
 }
 
 .channel-workspace-navigation.compact .channel-stage-group {
-  flex: 1 1 auto;
-  min-width: 360px;
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .channel-tool-group {
@@ -8242,19 +8243,19 @@
 
 .channel-utility-bar {
   display: grid;
-  gap: 12px;
-  padding: 8px 18px;
+  gap: 8px;
+  padding: 6px 18px;
   border-bottom: 1px solid var(--border);
   background: #ffffff;
 }
 
 .channel-toolbar-row {
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .channel-workbench-overview {
@@ -9196,7 +9197,7 @@
 
 .slack-list-page {
   display: grid;
-  gap: 14px;
+  gap: 8px;
 }
 
 .slack-list-workbench {
@@ -9213,7 +9214,7 @@
 
 .slack-list-main-column {
   display: grid;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -9226,11 +9227,18 @@
 
 .slack-list-title-header {
   display: flex;
-  align-items: end;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
+  gap: 10px;
+  padding: 2px 0 4px;
   border-bottom: 1px solid var(--border);
+}
+
+.slack-list-title-header > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
 }
 
 .slack-list-title-header span {
@@ -9240,14 +9248,23 @@
   line-height: 1.3;
 }
 
+.slack-list-title-header > div > span,
 .slack-list-directory-breadcrumb {
-  margin-top: 6px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.slack-list-directory-breadcrumb {
+  margin-top: 0;
 }
 
 .slack-list-title-header h3 {
-  margin: 4px 0 0;
+  margin: 1px 0 0;
   color: var(--text-strong);
-  font-size: 24px;
+  font-size: 16px;
   line-height: 1.2;
 }
 
@@ -9258,7 +9275,7 @@
   background: transparent;
   color: var(--text-strong);
   font: inherit;
-  font-size: 24px;
+  font-size: 16px;
   font-weight: 850;
   letter-spacing: 0;
   line-height: 1.2;
@@ -9270,9 +9287,10 @@
 }
 
 .slack-list-title-header p {
-  margin: 8px 0 0;
+  display: none;
+  margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -9283,10 +9301,12 @@
 }
 
 .slack-list-tabs-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 2px 0;
 }
 
 .slack-list-tabs-shell,
@@ -9364,8 +9384,11 @@
 .slack-list-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-height: 34px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .slack-list-view-select,
@@ -9614,9 +9637,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 6px 8px;
   border: 1px solid #e3d7e8;
   border-radius: 8px;
   background: #fbf8fc;
@@ -9656,8 +9679,10 @@
 }
 
 .slack-list-action-buttons {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .slack-list-action-buttons button,
@@ -11228,8 +11253,8 @@
 
 .slack-canvas-topbar {
   justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
+  gap: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -11238,12 +11263,13 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px 10px;
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid #ddd4df;
-  border-radius: 8px;
-  background: #fbf8fc;
+  padding: 4px 0 6px;
+  border: 0;
+  border-bottom: 1px solid #eee8ef;
+  border-radius: 0;
+  background: #ffffff;
 }
 
 .slack-canvas-action-strip > div:first-child {
@@ -11329,9 +11355,11 @@
 
 .slack-canvas-action-buttons {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .slack-canvas-action-shell {
@@ -11346,8 +11374,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 9px;
   border: 1px solid #e3d7e8;
   border-radius: 7px;
   background: #ffffff;
@@ -12456,7 +12484,7 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .slack-canvas-block-operation-toolbar {
   position: relative;
-  z-index: 1;
+  z-index: 20;
   grid-column: 2;
   display: inline-flex;
   align-items: center;
@@ -12468,6 +12496,10 @@ button.slack-canvas-source-summary-card:focus-visible {
   border-radius: 7px;
   background: #ffffff;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.slack-canvas-block-operation-toolbar.menu-open {
+  z-index: 80;
 }
 
 .slack-canvas-maximized-block .slack-canvas-block-operation-toolbar {
@@ -12514,7 +12546,7 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .slack-canvas-block-operation-menu {
   position: absolute;
-  z-index: 5;
+  z-index: 90;
   top: calc(100% + 5px);
   left: 0;
   display: grid;
@@ -12652,6 +12684,11 @@ button.slack-canvas-source-summary-card:focus-visible {
   display: grid;
   gap: 2px;
   min-width: 0;
+  z-index: 1;
+}
+
+.slack-canvas-rich-text-editor.active {
+  z-index: 70;
 }
 
 .slack-canvas-block-body.rich {
@@ -12840,19 +12877,6 @@ button.slack-canvas-source-summary-card:focus-visible {
   border-radius: 3px;
   background: #fff4c2;
   box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.18);
-}
-
-.slack-canvas-rich-text-editor .slack-canvas-format-toolbar {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-
-.slack-canvas-block-shell.selected .slack-canvas-rich-text-editor .slack-canvas-format-toolbar,
-.slack-canvas-block-shell:focus-within .slack-canvas-rich-text-editor .slack-canvas-format-toolbar,
-.slack-canvas-maximized-block:focus-within .slack-canvas-rich-text-editor .slack-canvas-format-toolbar {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 .slack-canvas-todo-list-editor {
@@ -13870,16 +13894,15 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .slack-canvas-format-menu {
-  position: absolute;
-  bottom: -34px;
-  left: 0;
-  z-index: 5;
+  position: relative;
+  z-index: 75;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   width: max-content;
   max-width: min(100%, 320px);
   min-height: 30px;
+  margin-top: 3px;
   padding: 3px;
   border: 1px solid #d9e0dc;
   border-radius: 7px;
@@ -16790,9 +16813,9 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .channel-files-directory-panel {
   display: grid;
-  gap: 14px;
+  gap: 8px;
   margin: 0 0 16px;
-  padding: 14px;
+  padding: 10px;
   border: 1px solid #e3d7e8;
   border-radius: 8px;
   background: #ffffff;
@@ -16808,10 +16831,18 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .channel-files-directory-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+}
+
+.channel-files-directory-panel.workspace-scene .channel-files-directory-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
 }
 
 .channel-files-directory-header > div {
@@ -16819,7 +16850,8 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-header span,
-.channel-files-directory-detail > span {
+.channel-files-directory-detail > span,
+.channel-files-directory-detail-header span {
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 820;
@@ -16833,34 +16865,36 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-header h3 {
-  margin-top: 3px;
+  margin-top: 1px;
   color: var(--text-strong);
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.25;
 }
 
 .channel-files-directory-toolbar {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: minmax(260px, 1fr) auto;
+  gap: 8px;
   align-items: center;
   min-width: 0;
 }
 
 .channel-files-directory-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .channel-files-directory-tool-cluster {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -16996,7 +17030,7 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-folder-context {
-  display: grid;
+  display: none;
   gap: 2px;
 }
 
@@ -17012,11 +17046,9 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-filters button,
-.channel-files-directory-list button {
+.channel-files-directory-row-main,
+.channel-files-directory-row-actions button {
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #ffffff;
   color: var(--text);
   cursor: pointer;
   font: inherit;
@@ -17046,10 +17078,7 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .channel-files-directory-filters button:hover,
 .channel-files-directory-filters button:focus-visible,
-.channel-files-directory-filters button.active,
-.channel-files-directory-list button:hover,
-.channel-files-directory-list button:focus-visible,
-.channel-files-directory-list button.active {
+.channel-files-directory-filters button.active {
   border-color: #b89cc8;
   background: #f4edf7;
   color: var(--text-strong);
@@ -17068,33 +17097,68 @@ button.slack-canvas-source-summary-card:focus-visible {
 
 .channel-files-directory-list {
   display: grid;
-  gap: 7px;
+  gap: 3px;
   min-width: 0;
   max-height: 320px;
   overflow-y: auto;
 }
 
-.channel-files-directory-list button {
+.channel-files-directory-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  gap: 2px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 9px;
+  gap: 6px;
+  min-height: 42px;
+  padding: 2px 5px 2px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.channel-files-directory-row:hover,
+.channel-files-directory-row:focus-within,
+.channel-files-directory-row.active {
+  border-color: #e6dce9;
+  background: #fbfafc;
+}
+
+.channel-files-directory-row-main {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
   text-align: left;
+}
+
+.channel-files-directory-row-main:focus-visible,
+.channel-files-directory-row-actions button:focus-visible {
+  outline: 2px solid #b89cc8;
+  outline-offset: 2px;
 }
 
 .channel-files-directory-kind {
   display: grid;
-  grid-row: span 2;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   background: #f4edf7;
   color: #611f69;
 }
 
+.channel-files-directory-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
 .channel-files-directory-list strong {
+  flex: 0 1 auto;
   overflow: hidden;
   color: var(--text-strong);
   font-size: 13px;
@@ -17104,6 +17168,8 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-list small {
+  flex: 1 1 160px;
+  min-width: 60px;
   overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
@@ -17113,14 +17179,42 @@ button.slack-canvas-source-summary-card:focus-visible {
 }
 
 .channel-files-directory-list em {
-  grid-row: span 2;
-  padding: 4px 7px;
+  padding: 3px 7px;
   border-radius: 999px;
   background: #f1f5f9;
   color: var(--text-muted);
   font-size: 11px;
   font-style: normal;
   font-weight: 820;
+}
+
+.channel-files-directory-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.channel-files-directory-row-actions button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+}
+
+.channel-files-directory-row-actions button:hover {
+  border-color: #ddd4df;
+  background: #ffffff;
+  color: #611f69;
+}
+
+.channel-files-directory-row-actions button.danger:hover {
+  border-color: #fecdd3;
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .channel-files-directory-detail {
@@ -17132,6 +17226,18 @@ button.slack-canvas-source-summary-card:focus-visible {
   border: 1px solid #e3d7e8;
   border-radius: 8px;
   background: #f8fafc;
+}
+
+.channel-files-directory-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.channel-files-directory-detail-header .icon-button {
+  flex: 0 0 auto;
 }
 
 .channel-files-directory-detail h4 {
@@ -22890,19 +22996,22 @@ button:focus-visible {
   .workflow-builder-step-stack li,
   .huddle-launcher-targets,
   .huddle-launcher-screens,
-  .channel-search-results button,
-  .channel-slack-detail-card,
-  .channel-slack-detail-meta,
-  .channel-slack-detail-member-list article,
-  .channel-slack-detail-tool-grid button,
-  .channel-files-directory-toolbar,
-  .channel-files-directory-body,
-  .channel-files-directory-list button,
-  .slack-command-body,
-  .slack-command-action-list button,
-  .slack-command-result-list button {
-    grid-template-columns: 1fr;
-  }
+	  .channel-search-results button,
+	  .channel-slack-detail-card,
+	  .channel-slack-detail-meta,
+	  .channel-slack-detail-member-list article,
+	  .channel-slack-detail-tool-grid button,
+	  .channel-files-directory-toolbar,
+	  .channel-files-directory-body,
+	  .slack-command-body,
+	  .slack-command-action-list button,
+	  .slack-command-result-list button {
+	    grid-template-columns: 1fr;
+	  }
+
+	  .channel-files-directory-body.with-detail {
+	    grid-template-columns: 1fr;
+	  }
 
   .slack-command-overlay {
     padding: 24px 12px;
@@ -23895,13 +24004,15 @@ button:focus-visible {
 .channel-utility-bar {
   display: grid;
   gap: 8px;
-  padding: 7px 22px;
+  padding: 6px 22px;
   border-bottom-color: #eee8ef;
   background: #ffffff;
 }
 
 .channel-toolbar-row {
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
 }
 
 .channel-attention-rail {
@@ -23937,6 +24048,9 @@ button:focus-visible {
   padding: 0;
   border-bottom-color: transparent;
   background: transparent;
+  flex: 0 0 auto;
+  justify-self: end;
+  max-width: min(260px, 34vw);
 }
 
 .channel-slack-actions button,
@@ -25443,6 +25557,259 @@ button:focus-visible {
   color: #5b6578;
   font-size: 0.76rem;
   line-height: 1.35;
+}
+
+.project-tracking-board {
+  align-content: start;
+  gap: 10px;
+}
+
+.project-tracking-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+
+.project-tracking-summary-strip article {
+  display: grid;
+  grid-template-columns: max-content auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 7px 9px;
+}
+
+.project-tracking-summary-strip span,
+.project-tracking-detail-heading span,
+.project-tracking-detail h4 {
+  color: #647086;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-tracking-summary-strip strong {
+  color: #172033;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.project-tracking-summary-strip small {
+  overflow: hidden;
+  color: #647086;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-tracking-layout {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.project-tracking-layout.with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  align-items: start;
+}
+
+.project-tracking-table-section {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.project-tracking-table-section table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+}
+
+.project-tracking-table-section th,
+.project-tracking-table-section td {
+  border-bottom: 1px solid #edf1f7;
+  padding: 9px 10px;
+  color: #334155;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  text-align: left;
+  vertical-align: top;
+}
+
+.project-tracking-table-section th {
+  background: #f8fafc;
+  color: #647086;
+  font-size: 0.68rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.project-tracking-table-section tr.selected td {
+  background: #f2f8ff;
+}
+
+.project-tracking-table-section td:nth-child(1) {
+  width: 170px;
+}
+
+.project-tracking-table-section td:nth-child(2) {
+  width: 150px;
+}
+
+.project-tracking-table-section td:nth-child(3),
+.project-tracking-table-section td:nth-child(4) {
+  width: 260px;
+}
+
+.project-tracking-issue-cell {
+  display: grid;
+  gap: 3px;
+}
+
+.project-tracking-issue-cell strong {
+  color: #0b5cad;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.project-tracking-issue-cell span {
+  color: #475569;
+}
+
+.project-tracking-detail {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  max-height: min(660px, calc(100vh - 300px));
+  overflow: auto;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 10px;
+}
+
+.project-tracking-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #edf1f7;
+  padding-bottom: 8px;
+}
+
+.project-tracking-detail-heading h3,
+.project-tracking-detail h4,
+.project-tracking-detail p {
+  margin: 0;
+}
+
+.project-tracking-detail-heading h3 {
+  color: #172033;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.project-tracking-detail section {
+  display: grid;
+  gap: 6px;
+  border-left: 3px solid #dbeafe;
+  background: #f8fafc;
+  padding: 8px 9px;
+}
+
+.project-tracking-detail p {
+  color: #475569;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.project-tracking-progress-large {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-tracking-progress-large i {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.project-tracking-progress-large b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #0b5cad;
+}
+
+.project-tracking-progress-large span {
+  color: #0b5cad;
+  font-size: 0.76rem;
+  font-weight: 850;
+  white-space: nowrap;
+}
+
+.project-tracking-effect-form label {
+  display: grid;
+  gap: 4px;
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 820;
+}
+
+.project-tracking-effect-form input,
+.project-tracking-effect-form textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 8px;
+}
+
+.project-tracking-effect-form textarea {
+  min-height: 104px;
+  resize: vertical;
+}
+
+.project-tracking-effect-form a {
+  justify-self: start;
+  color: #0b5cad;
+  font-size: 0.76rem;
+  font-weight: 850;
+  text-decoration: none;
+}
+
+.project-tracking-effect-form a:hover,
+.project-tracking-effect-form a:focus-visible {
+  text-decoration: underline;
+}
+
+.project-tracking-empty {
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #647086;
+  font-size: 0.82rem;
+  font-weight: 760;
+  padding: 18px;
 }
 
 .project-initiation-submission-strip {
@@ -27010,4 +27377,195 @@ button:focus-visible {
     padding-right: 0;
     padding-bottom: 10px;
   }
+}
+
+/* Product-level toolbar unification for channel work tools. */
+.channel-utility-bar {
+  gap: 6px;
+  padding: 5px 22px;
+}
+
+.channel-toolbar-row {
+  min-height: 36px;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
+}
+
+.channel-toolbar-row .channel-workspace-navigation.compact.embedded {
+  width: 100%;
+  overflow: hidden;
+}
+
+.channel-toolbar-row .channel-workspace-navigation.compact .channel-stage-group,
+.channel-toolbar-row .channel-workspace-navigation.compact .channel-tool-group {
+  min-width: 0;
+}
+
+.channel-toolbar-row .channel-workspace-navigation.compact .channel-tabbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.channel-toolbar-row .channel-workspace-navigation.compact .channel-tab {
+  min-height: 36px;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+
+.channel-slack-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: max-content;
+  max-width: none;
+  overflow: visible;
+}
+
+.channel-slack-actions button {
+  flex: 0 0 30px;
+}
+
+.slack-canvas-topbar,
+.slack-list-tabs-row,
+.channel-files-directory-toolbar {
+  min-height: 38px;
+}
+
+.slack-canvas-topbar,
+.slack-canvas-action-strip,
+.slack-list-title-header,
+.slack-list-tabs-row,
+.slack-list-action-strip {
+  border-color: #eee8ef;
+}
+
+.slack-canvas-topbar,
+.slack-list-title-header {
+  padding-block: 3px;
+}
+
+.slack-canvas-action-strip,
+.slack-list-action-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid #eee8ef;
+  border-radius: 0;
+  background: #ffffff;
+}
+
+.slack-list-action-summary,
+.slack-canvas-action-strip > div:first-child {
+  min-width: 0;
+}
+
+.slack-list-action-summary svg {
+  flex: 0 0 auto;
+}
+
+.slack-list-action-summary strong,
+.slack-canvas-action-strip strong {
+  font-size: 13px;
+}
+
+.slack-list-action-summary span,
+.slack-canvas-action-strip span {
+  font-size: 11px;
+}
+
+.slack-list-action-buttons,
+.slack-canvas-action-buttons {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
+}
+
+.slack-list-action-buttons button,
+.slack-canvas-action-buttons button {
+  flex: 0 0 auto;
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.slack-list-page,
+.slack-canvas-page {
+  gap: 6px;
+}
+
+.slack-list-title-header {
+  min-height: 30px;
+}
+
+.slack-list-title-header .badge {
+  min-height: 24px;
+}
+
+.slack-list-toolbar {
+  min-height: 32px;
+}
+
+.slack-list-view-select,
+.slack-list-icon-button,
+.slack-list-add-column-button,
+.slack-list-add-row,
+.slack-artifact-directory-toggle,
+.slack-list-create-button {
+  min-height: 30px;
+}
+
+.channel-files-directory-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.channel-files-directory-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.channel-files-directory-toolbar {
+  grid-template-columns: minmax(320px, 1fr) max-content;
+}
+
+.channel-files-directory-tools,
+.channel-files-directory-tool-cluster,
+.channel-files-directory-folders {
+  flex-wrap: nowrap;
+}
+
+.channel-files-directory-tools {
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.channel-files-directory-tools button,
+.channel-files-directory-tools label {
+  flex: 0 0 auto;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
+.channel-files-directory-folders {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.channel-files-directory-row {
+  min-height: 38px;
+}
+
+.channel-files-directory-row-main {
+  min-height: 34px;
 }

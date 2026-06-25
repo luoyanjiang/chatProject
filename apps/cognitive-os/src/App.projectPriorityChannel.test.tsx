@@ -46,7 +46,10 @@ describe('App project priority channel integration', () => {
     expect(within(channelWorkspace).queryByRole('button', { name: /每日洞察/ })).toBeNull();
     expect(within(channelWorkspace).getByRole('region', { name: '项目优先级快捷操作' })).toBeTruthy();
     expect(within(channelWorkspace).queryByRole('region', { name: '频道关注事项' })).toBeNull();
-    expect(channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]')).toBeTruthy();
+    expect(
+      channelWorkspace.querySelector('.channel-toolbar-row .channel-slack-actions[aria-label="项目优先级快捷操作"]'),
+    ).toBeTruthy();
+    expect(channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]')).toBeNull();
     expect(channelWorkspace.querySelector('.project-priority-top-action-row')).toBeNull();
 
     const workspaceNav = within(channelWorkspace).getByLabelText('频道工作区导航');

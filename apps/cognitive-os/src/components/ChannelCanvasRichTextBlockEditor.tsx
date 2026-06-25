@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
 import { Bold, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
@@ -32,8 +32,9 @@ export function ChannelCanvasRichTextBlockEditor({
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
-  const pendingExitEnterRef = useRef(false);
+  const editorShellRef = useRef<HTMLDivElement | null>(null);
   const savedAnnotationRangeRef = useRef<Range | undefined>(undefined);
+  const [isEditorActive, setIsEditorActive] = useState(false);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isFormatMenuOpen, setIsFormatMenuOpen] = useState(false);
   const [annotationAnchorText, setAnnotationAnchorText] = useState('');
@@ -50,6 +51,29 @@ export function ChannelCanvasRichTextBlockEditor({
     editor.innerHTML = normalizedBody;
   }, [block.id, normalizedBody]);
 
+  useEffect(() => {
+    if (!isEditorActive && !isColorPaletteOpen && !isFormatMenuOpen && !isAnnotationComposerOpen) {
+      return undefined;
+    }
+
+    const handlePointerDownOutsideEditor = (event: globalThis.PointerEvent) => {
+      const editorShell = editorShellRef.current;
+      const target = event.target;
+      if (editorShell && target instanceof Node && editorShell.contains(target)) {
+        return;
+      }
+
+      setIsEditorActive(false);
+      setIsColorPaletteOpen(false);
+      setIsFormatMenuOpen(false);
+    };
+
+    window.addEventListener('pointerdown', handlePointerDownOutsideEditor);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDownOutsideEditor);
+    };
+  }, [isAnnotationComposerOpen, isColorPaletteOpen, isEditorActive, isFormatMenuOpen]);
+
   const persistEditorBody = () => {
     const editor = editorRef.current;
     if (!editor) {
@@ -60,18 +84,11 @@ export function ChannelCanvasRichTextBlockEditor({
   };
 
   const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey) {
-      pendingExitEnterRef.current = false;
-      return;
-    }
-
-    if (!pendingExitEnterRef.current) {
-      pendingExitEnterRef.current = true;
+    if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) {
       return;
     }
 
     event.preventDefault();
-    pendingExitEnterRef.current = false;
     persistEditorBody();
     onExitToInsertLine?.();
   };
@@ -230,14 +247,35 @@ export function ChannelCanvasRichTextBlockEditor({
     setIsAnnotationComposerOpen(false);
   };
 
+  const handleEditorFocus = () => {
+    setIsEditorActive(true);
+    onSelect?.();
+  };
+
+  const handleEditorShellBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
+      return;
+    }
+
+    setIsEditorActive(false);
+    setIsColorPaletteOpen(false);
+    setIsFormatMenuOpen(false);
+  };
+
   return (
-    <div className="slack-canvas-rich-text-editor" onFocus={onSelect}>
+    <div
+      className={`slack-canvas-rich-text-editor${isEditorActive ? ' active' : ''}`}
+      onBlur={handleEditorShellBlur}
+      ref={editorShellRef}
+    >
       <div
         aria-label={`编辑块：${blockTitle}`}
         aria-multiline="true"
         className={`slack-canvas-block-body rich${isPlainChannelCanvasTextBlock(block) ? ' compact' : ''}`}
         contentEditable={!isNativeSelectionMode}
         data-placeholder="输入内容"
+        onFocus={handleEditorFocus}
         onInput={persistEditorBody}
         onKeyDown={handleEditorKeyDown}
         ref={editorRef}
@@ -245,21 +283,23 @@ export function ChannelCanvasRichTextBlockEditor({
         suppressContentEditableWarning
         tabIndex={0}
       />
-      <div className="slack-canvas-format-toolbar" role="toolbar" aria-label={`块格式工具：${blockTitle}`}>
-        <button
-          aria-expanded={isFormatMenuOpen}
-          aria-label={`文本操作：${blockTitle}`}
-          onClick={() => {
-            setIsFormatMenuOpen((current) => !current);
-            setIsColorPaletteOpen(false);
-          }}
-          onMouseDown={(event) => event.preventDefault()}
-          title="文本操作"
-          type="button"
-        >
-          <MoreVertical size={14} aria-hidden="true" />
-        </button>
-      </div>
+      {isEditorActive ? (
+        <div className="slack-canvas-format-toolbar" role="toolbar" aria-label={`块格式工具：${blockTitle}`}>
+          <button
+            aria-expanded={isFormatMenuOpen}
+            aria-label={`文本操作：${blockTitle}`}
+            onClick={() => {
+              setIsFormatMenuOpen((current) => !current);
+              setIsColorPaletteOpen(false);
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            title="文本操作"
+            type="button"
+          >
+            <MoreVertical size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {isFormatMenuOpen ? (
         <div className="slack-canvas-format-menu" role="menu" aria-label={`文本操作菜单：${blockTitle}`}>
           <button

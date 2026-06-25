@@ -88,7 +88,7 @@ export const channelCanvasTemplates: readonly ChannelCanvasTemplate[] = [
   },
   {
     blocks: fixedProjectBrdSections.map((section, index) => ({
-      body: `${section.prompt}\n\nAI 可根据频道讨论、已有 Canvas 文档、List、数据分析、用户调研、市场调研和竞对调研辅助补齐。本模板块为项目立项固定块，不建议删除。`,
+      body: section.prompt,
       kind: (index === 3 ? 'evidence' : index === 9 ? 'experiment' : index === 10 ? 'assumption' : 'note') as ChannelCanvasBlock['kind'],
       title: section.title,
     })),

@@ -68,5 +68,6 @@ describe('channelCanvasTemplates', () => {
       '完成标准',
       '资源与成本估算',
     ]);
+    expect(result?.blocks.every((block) => !block.body.includes('本模板块为项目立项固定块'))).toBe(true);
   });
 });

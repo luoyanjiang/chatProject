@@ -19,7 +19,9 @@ import {
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
   type ProjectPriorityProjectTypeLabel,
+  type ProjectPriorityReview,
   type ProjectPriorityReviewStatus,
+  type ProjectPriorityScore,
 } from '../domain/projectPriority';
 import {
   buildProjectOverview,
@@ -34,6 +36,7 @@ import {
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
   channelName: string;
+  onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   selectedModelId: ProjectPriorityModelId;
   submittedInitiations?: ProjectInitiationSnapshot[];
@@ -85,7 +88,7 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
-type ProjectInitiationSnapshotReviewStatus = 'submitted' | 'approved' | 'revision_requested';
+type ProjectInitiationSnapshotReviewStatus = 'approved' | 'revision_requested' | 'submitted' | 'under_review';
 
 const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
@@ -115,6 +118,7 @@ const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotRevie
   approved: '已进入优先级排序池',
   revision_requested: '已驳回修改',
   submitted: '已提交立项申请',
+  under_review: '讨论区评审中',
 };
 
 const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['projectType'], ProjectPriorityProjectTypeLabel> = {
@@ -126,6 +130,17 @@ const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['pro
   partner_customer: '规模',
   scale_growth: '规模',
   user_experience: 'UE',
+};
+
+const initiationProjectTypeByPriorityLabel: Record<
+  ProjectPriorityProjectTypeLabel,
+  ProjectInitiationSnapshot['projectType']
+> = {
+  AI自动化: 'ai_automation',
+  UE: 'user_experience',
+  合规: 'compliance',
+  基建: 'infrastructure',
+  规模: 'scale_growth',
 };
 
 const projectChannelIdByTitle: Record<string, string> = {
@@ -249,6 +264,43 @@ const createPriorityItemFromInitiationSnapshot = (
   title: snapshot.projectTitle,
   userResearch: '来自项目频道讨论、BRD 和证据引用，后续继续补充用户访谈材料。',
 });
+
+const createInitiationSnapshotFromPriorityItem = (
+  item: ProjectPriorityItem,
+  milestones: string[] = [],
+): ProjectInitiationSnapshot => {
+  const submittedAt = new Date().toISOString();
+  const compactSubmittedAt = submittedAt.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+  const projectTypeLabel = item.projectTypes?.[0] ?? '规模';
+  const evidenceRefs = Array.from(
+    new Set([`channel:${projectChannelId}`, `project-priority:${item.id}`, ...item.evidenceRefs]),
+  );
+
+  return {
+    auditId: `audit-initiation-${projectChannelId}-${compactSubmittedAt}`,
+    brdDocumentId: `brd-${projectChannelId}`,
+    brdVersion: 1,
+    committeeReviewerIds: ['member-project-management-admin', 'member-pmo', 'member-tech-lead'],
+    evidenceRefs,
+    id: `initiation-${projectChannelId}-${compactSubmittedAt}`,
+    involvedDomainIds: [item.channelId],
+    milestones: milestones.length > 0 ? milestones : ['M1 方案评审', 'M2 灰度上线', 'M3 效果复盘'],
+    ownerId: item.owner,
+    partnerIds: ['member-product', 'member-tech-lead'],
+    projectChannelId,
+    projectTitle: item.title,
+    projectType: initiationProjectTypeByPriorityLabel[projectTypeLabel],
+    resourceEstimate: item.inputs.effort
+      ? `预计 ${item.inputs.effort} person-month`
+      : item.inputs.jobSize
+        ? `Job size ${item.inputs.jobSize}`
+        : '待委员会评审确认',
+    status: 'submitted',
+    submittedAt,
+    submittedBy: item.owner,
+  };
+};
 
 const resolveOverviewStage = (item: ProjectPriorityItem, reviewStatus: ProjectPriorityReviewStatus): ProjectChannelStage => {
   if (item.status === 'approved') {
@@ -377,6 +429,24 @@ type BusinessPlanExtraBlock = {
   value: string;
 };
 
+type ProjectTrackingItem = {
+  id: string;
+  title: string;
+  owner: string;
+  channelId: string;
+  requirementDone: number;
+  requirementTotal: number;
+  requirementProgress: number;
+  launchSummary: string;
+  prdIssueSummary: string;
+  communicationIssueSummary: string;
+  riskStars: number;
+  riskSummary: string;
+  effectSummary: string;
+  effectLink: string;
+  nextCheckpoint: string;
+};
+
 const hasBriefText = (value: string | undefined, minLength = 30) => (value ?? '').trim().length >= minLength;
 
 const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiationTask => {
@@ -429,9 +499,69 @@ const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiatio
   };
 };
 
+const deriveProjectTrackingMetrics = (
+  item: ProjectPriorityItem,
+  score: ProjectPriorityScore,
+  review: ProjectPriorityReview,
+): ProjectTrackingItem => {
+  const requirementTotal = item.projectTypes?.includes('基建') ? 8 : 10;
+  const baseProgress = item.title.includes('DCN') ? 0.58 : item.title.includes('品类') ? 0.64 : 0.72;
+  const requirementDone = Math.min(requirementTotal, Math.max(1, Math.round(requirementTotal * baseProgress)));
+  const requirementProgress = Math.round((requirementDone / requirementTotal) * 100);
+  const unresolvedIssueCount = Math.max(1, review.findings.length + (item.risks?.length ? 1 : 0));
+  const riskStars = Math.min(
+    5,
+    Math.max(
+      1,
+      review.status === 'blocked'
+        ? 5
+        : review.status === 'needs_review'
+          ? 4
+          : score.effortAxis >= 5 || unresolvedIssueCount >= 3
+            ? 4
+            : unresolvedIssueCount >= 2
+              ? 3
+              : 2,
+    ),
+  );
+
+  return {
+    id: item.id,
+    title: item.title,
+    owner: item.owner,
+    channelId: projectChannelIdByTitle[item.title] ?? item.channelId,
+    requirementDone,
+    requirementTotal,
+    requirementProgress,
+    launchSummary:
+      requirementDone >= requirementTotal
+        ? `${item.title} 已完成本期需求验收，进入上线效果观察。`
+        : `${item.title} 已完成 ${requirementDone} 个需求交付或验收，剩余 ${requirementTotal - requirementDone} 个需求需要 Owner 在项目频道确认优先级。`,
+    prdIssueSummary:
+      review.findings.length > 0
+        ? `PRD 仍需处理：${review.findings.slice(0, 2).map((finding) => finding.title).join('、')}。`
+        : 'PRD 核心范围、完成标准和验收口径已可支持项目跟进。',
+    communicationIssueSummary:
+      item.evidenceRefs.length >= 2
+        ? '项目频道已有讨论、文档和证据引用，需继续同步评审结论和上线变更。'
+        : '沟通证据偏少，建议 Owner 补充项目频道讨论纪要和关键决策链接。',
+    riskStars,
+    riskSummary:
+      item.risks && item.risks.length > 0
+        ? item.risks.join('；')
+        : riskStars >= 4
+          ? 'AI 识别到交付不确定性，需要补齐风险说明。'
+          : '当前风险可控，继续按里程碑观察。',
+    effectSummary: `待项目 Owner 或成员补充上线效果。AI 将对比「${item.completionCriteria || item.goal}」与实际上线数据，生成扩量、修正或关闭建议。`,
+    effectLink: `https://analytics.signalhub.local/projects/${encodeURIComponent(item.id)}`,
+    nextCheckpoint: requirementProgress >= 80 ? '复盘准备' : requirementProgress >= 60 ? '上线观察' : '需求推进',
+  };
+};
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
+  onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
   onScenarioChange,
   selectedModelId,
@@ -453,6 +583,8 @@ export function ProjectPriorityWorkbench({
   const [businessPlanExtraBlocksByProjectId, setBusinessPlanExtraBlocksByProjectId] = useState<
     Record<string, BusinessPlanExtraBlock[]>
   >({});
+  const [trackingEffectSummaryByProjectId, setTrackingEffectSummaryByProjectId] = useState<Record<string, string>>({});
+  const [trackingEffectLinkByProjectId, setTrackingEffectLinkByProjectId] = useState<Record<string, string>>({});
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [submittedInitiationReviewStatusById, setSubmittedInitiationReviewStatusById] = useState<
     Record<string, ProjectInitiationSnapshotReviewStatus>
@@ -482,9 +614,20 @@ export function ProjectPriorityWorkbench({
     [rankedItems],
   );
   const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  const projectTrackingItems = useMemo(
+    () =>
+      rankedItems
+        .filter((entry) => entry.item.status === 'approved')
+        .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review)),
+    [rankedItems],
+  );
   const selectedOverviewProject = useMemo(
     () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
     [overviewItems, selectedOverviewProjectChannelId],
+  );
+  const selectedTrackingItem = useMemo(
+    () => projectTrackingItems.find((item) => item.id === selectedProjectId) ?? projectTrackingItems[0],
+    [projectTrackingItems, selectedProjectId],
   );
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
@@ -685,15 +828,19 @@ export function ProjectPriorityWorkbench({
     }
 
     const approvedItem = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
+    const existingItem = items.find(
+      (item) => item.channelId === snapshot.projectChannelId || item.title === snapshot.projectTitle,
+    );
+    const approvedProjectId = existingItem?.id ?? approvedItem.id;
 
     setItems((currentItems) => {
-      const existingItem = currentItems.find(
+      const currentExistingItem = currentItems.find(
         (item) => item.channelId === snapshot.projectChannelId || item.title === snapshot.projectTitle,
       );
 
-      if (existingItem) {
+      if (currentExistingItem) {
         return currentItems.map((item) =>
-          item.id === existingItem.id
+          item.id === currentExistingItem.id
             ? updateProjectPriorityItem(item, {
                 evidenceRefs: Array.from(new Set([...item.evidenceRefs, ...snapshot.evidenceRefs])),
                 projectTypes: approvedItem.projectTypes,
@@ -705,10 +852,25 @@ export function ProjectPriorityWorkbench({
 
       return [approvedItem, ...currentItems];
     });
+    setSelectedProjectId(approvedProjectId);
+    setUncontrolledActiveScenario('handoff');
+    onScenarioChange?.('handoff');
+  };
+
+  const handleStartSubmittedInitiationReview = (snapshot: ProjectInitiationSnapshot) => {
+    setSubmittedInitiationReviewStatusById((current) => ({
+      ...current,
+      [snapshot.id]: 'under_review',
+    }));
+    onOpenInitiationReviewDiscussion?.(snapshot);
   };
 
   const renderSubmittedInitiationSnapshots = () => {
-    if (!isProjectManagementChannel || submittedInitiations.length === 0) {
+    const visibleSubmittedInitiations = submittedInitiations.filter(
+      (snapshot) => (submittedInitiationReviewStatusById[snapshot.id] ?? 'submitted') !== 'approved',
+    );
+
+    if (!isProjectManagementChannel || visibleSubmittedInitiations.length === 0) {
       return null;
     }
 
@@ -716,10 +878,11 @@ export function ProjectPriorityWorkbench({
       <section aria-label="项目频道提交快照" className="project-initiation-submission-strip">
         <div>
           <span>项目频道提交</span>
-          <strong>{submittedInitiations.length}</strong>
+          <strong>{visibleSubmittedInitiations.length}</strong>
+          <small>评审意见、追问和投票在讨论区线程完成；这里仅记录委员会结论。</small>
         </div>
         <div className="project-initiation-submission-list">
-          {submittedInitiations.map((snapshot) => (
+          {visibleSubmittedInitiations.map((snapshot) => (
             (() => {
               const reviewStatus = submittedInitiationReviewStatusById[snapshot.id] ?? 'submitted';
 
@@ -742,22 +905,40 @@ export function ProjectPriorityWorkbench({
                       打开项目频道
                     </button>
                     {reviewStatus === 'submitted' ? (
+                      <button
+                        aria-label={`进入评审讨论：${snapshot.projectTitle}`}
+                        className="primary-action compact"
+                        onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                        type="button"
+                      >
+                        进入评审讨论
+                      </button>
+                    ) : null}
+                    {reviewStatus === 'under_review' ? (
                       <>
                         <button
-                          aria-label={`通过立项评审：${snapshot.projectTitle}`}
+                          aria-label={`进入评审讨论：${snapshot.projectTitle}`}
+                          className="secondary-action compact"
+                          onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                          type="button"
+                        >
+                          回到讨论
+                        </button>
+                        <button
+                          aria-label={`记录讨论区通过结论：${snapshot.projectTitle}`}
                           className="primary-action compact"
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'approved')}
                           type="button"
                         >
-                          通过
+                          记录通过
                         </button>
                         <button
-                          aria-label={`驳回修改：${snapshot.projectTitle}`}
+                          aria-label={`记录讨论区退回结论：${snapshot.projectTitle}`}
                           className="secondary-action compact"
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'revision_requested')}
                           type="button"
                         >
-                          驳回
+                          记录退回
                         </button>
                       </>
                     ) : null}
@@ -813,6 +994,12 @@ export function ProjectPriorityWorkbench({
       ...current,
       [selectedItem.id]: true,
     }));
+    onOpenInitiationReviewDiscussion?.(
+      createInitiationSnapshotFromPriorityItem(
+        selectedItem,
+        selectedPrecheck?.milestones.map((milestone) => `${milestone.timeframe} ${milestone.title}`),
+      ),
+    );
   };
 
   const handleSelectScenario = (scenario: ProjectManagementScenarioKey) => {
@@ -1417,7 +1604,7 @@ export function ProjectPriorityWorkbench({
                   onClick={handleSubmitToReviewPool}
                   type="button"
                 >
-                  进入评审池
+                  发起评审讨论
                 </button>
               </div>
               {isSubmittedToReviewPool ? <strong className="project-initiation-submitted">已进入评审池</strong> : null}
@@ -1512,29 +1699,198 @@ export function ProjectPriorityWorkbench({
     }
 
     if (activeScenario === 'handoff') {
+      const averageRequirementProgress =
+        projectTrackingItems.reduce((total, item) => total + item.requirementProgress, 0) /
+        Math.max(projectTrackingItems.length, 1);
+      const highRiskCount = projectTrackingItems.filter((item) => item.riskStars >= 4).length;
+      const effectReadyCount = projectTrackingItems.filter((item) =>
+        (trackingEffectSummaryByProjectId[item.id] ?? '').trim(),
+      ).length;
+
       return (
-        <section className="project-management-scenario-panel">
+        <section aria-label="项目跟进看板" className="project-management-scenario-panel project-tracking-board">
           <div className="project-priority-section-heading">
             <div>
               <h3>项目跟进</h3>
-              <p>批准后跟进项目进展、风险和交接回写；执行真相仍由项目频道或外部项目系统维护。</p>
+              <p>批准后跟进需求完成、上线内容、PRD/沟通问题、风险和效果回收；执行真相仍由项目频道或外部项目系统维护。</p>
             </div>
           </div>
-          <div className="project-management-queue">
-            {scenarioModel.handoffReadiness.map((item) => (
-              <button
-                className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
-                key={item.id}
-                onClick={() => setSelectedProjectId(item.id)}
-                type="button"
-              >
-                <span>{item.packageStatus}</span>
-                <strong>{item.title}</strong>
-                <small>{item.nextAction}</small>
-                <small>{item.blockers.length > 0 ? `阻塞：${item.blockers.join('、')}` : '交接包可生成草案'}</small>
-              </button>
-            ))}
+          <div className="project-tracking-summary-strip">
+            <article>
+              <span>已立项跟进</span>
+              <strong>{projectTrackingItems.length}</strong>
+              <small>仅统计已通过立项评审的项目。</small>
+            </article>
+            <article>
+              <span>需求完成均值</span>
+              <strong>{Math.round(averageRequirementProgress)}%</strong>
+              <small>按项目需求完成数 / 总需求数汇总。</small>
+            </article>
+            <article>
+              <span>高风险项目</span>
+              <strong>{highRiskCount}</strong>
+              <small>4 星及以上需要委员会或资源协调。</small>
+            </article>
+            <article>
+              <span>效果已回收</span>
+              <strong>{effectReadyCount}</strong>
+              <small>Owner 或成员已填写效果内容。</small>
+            </article>
           </div>
+          {projectTrackingItems.length > 0 ? (
+            <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
+              <section aria-label="项目跟进列表" className="project-tracking-table-section">
+                <table aria-label="项目跟进项目表">
+                  <thead>
+                    <tr>
+                      <th>项目</th>
+                      <th>需求完成</th>
+                      <th>上线内容</th>
+                      <th>PRD/沟通问题</th>
+                      <th>风险</th>
+                      <th>效果回收</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {projectTrackingItems.map((trackingItem) => {
+                      const effectSummary = trackingEffectSummaryByProjectId[trackingItem.id]?.trim();
+                      const isSelected = selectedTrackingItem?.id === trackingItem.id;
+
+                      return (
+                        <tr className={isSelected ? 'selected' : undefined} key={trackingItem.id}>
+                          <td>
+                            <button
+                              aria-label={`查看项目跟进：${trackingItem.title}`}
+                              className="project-management-project-link"
+                              onClick={() => setSelectedProjectId(trackingItem.id)}
+                              type="button"
+                            >
+                              <strong>{trackingItem.title}</strong>
+                              <span>{trackingItem.nextCheckpoint}</span>
+                            </button>
+                          </td>
+                          <td>
+                            <span className="project-progress-cell">
+                              <i aria-label={`${trackingItem.title} 需求完成 ${trackingItem.requirementProgress}%`}>
+                                <b style={{ width: `${trackingItem.requirementProgress}%` }} />
+                              </i>
+                              <span>
+                                需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
+                              </span>
+                            </span>
+                          </td>
+                          <td>{trackingItem.launchSummary}</td>
+                          <td>
+                            <span className="project-tracking-issue-cell">
+                              <strong>PRD</strong>
+                              <span>{trackingItem.prdIssueSummary}</span>
+                              <strong>沟通</strong>
+                              <span>{trackingItem.communicationIssueSummary}</span>
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
+                              className={`project-risk-stars level-${trackingItem.riskStars}`}
+                            >
+                              {Array.from({ length: 5 }).map((_, index) => (
+                                <span aria-hidden="true" className={index < trackingItem.riskStars ? 'active' : undefined} key={index}>
+                                  ★
+                                </span>
+                              ))}
+                            </span>
+                          </td>
+                          <td>{effectSummary ? '已填写' : '待填写'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+              {selectedTrackingItem ? (
+                <aside aria-label="项目跟进详情" className="project-tracking-detail">
+                  <div className="project-tracking-detail-heading">
+                    <div>
+                      <span>{selectedTrackingItem.owner}</span>
+                      <h3>{selectedTrackingItem.title}</h3>
+                    </div>
+                    <button
+                      aria-label={`打开项目频道：${selectedTrackingItem.title}`}
+                      className="secondary-action compact"
+                      onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
+                      type="button"
+                    >
+                      打开项目频道
+                    </button>
+                  </div>
+                  <section aria-label="需求完成进展">
+                    <h4>需求完成进展</h4>
+                    <div className="project-tracking-progress-large">
+                      <i aria-label={`${selectedTrackingItem.title} 需求完成 ${selectedTrackingItem.requirementProgress}%`}>
+                        <b style={{ width: `${selectedTrackingItem.requirementProgress}%` }} />
+                      </i>
+                      <span>
+                        需求 {selectedTrackingItem.requirementDone}/{selectedTrackingItem.requirementTotal}
+                      </span>
+                    </div>
+                  </section>
+                  <section aria-label="上线内容总结">
+                    <h4>上线内容总结</h4>
+                    <p>{selectedTrackingItem.launchSummary}</p>
+                  </section>
+                  <section aria-label="问题汇总">
+                    <h4>PRD / 沟通问题</h4>
+                    <p>{selectedTrackingItem.prdIssueSummary}</p>
+                    <p>{selectedTrackingItem.communicationIssueSummary}</p>
+                  </section>
+                  <section aria-label="风险评估">
+                    <h4>风险评估</h4>
+                    <p>{selectedTrackingItem.riskSummary}</p>
+                  </section>
+                  <section aria-label="效果总结" className="project-tracking-effect-form">
+                    <h4>效果总结</h4>
+                    <label>
+                      分析链接
+                      <input
+                        aria-label="效果分析链接"
+                        onChange={(event) =>
+                          setTrackingEffectLinkByProjectId((current) => ({
+                            ...current,
+                            [selectedTrackingItem.id]: event.currentTarget.value,
+                          }))
+                        }
+                        value={trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink}
+                      />
+                    </label>
+                    <a
+                      href={trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      查看分析链接
+                    </a>
+                    <label>
+                      效果内容
+                      <textarea
+                        aria-label="效果内容总结"
+                        onChange={(event) =>
+                          setTrackingEffectSummaryByProjectId((current) => ({
+                            ...current,
+                            [selectedTrackingItem.id]: event.currentTarget.value,
+                          }))
+                        }
+                        value={trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectSummary}
+                      />
+                    </label>
+                  </section>
+                </aside>
+              ) : null}
+            </div>
+          ) : (
+            <div className="project-tracking-empty" role="status">
+              暂无已通过立项评审的项目。项目通过立项后会自动进入这里。
+            </div>
+          )}
         </section>
       );
     }

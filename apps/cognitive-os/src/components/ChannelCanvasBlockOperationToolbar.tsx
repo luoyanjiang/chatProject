@@ -57,7 +57,11 @@ export function ChannelCanvasBlockOperationToolbar({
   };
 
   return (
-    <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
+    <div
+      className={`slack-canvas-block-operation-toolbar${isMoreMenuOpen ? ' menu-open' : ''}`}
+      role="toolbar"
+      aria-label={`${operationTargetLabel}操作`}
+    >
       <button
         aria-label={operationBlockCount > 1 ? `剪切选中的 ${operationBlockCount} 个块` : `剪切块：${blockTitle}`}
         disabled={!canCut}

@@ -38,6 +38,7 @@ import {
   SlidersHorizontal,
   Smile,
   Table2,
+  Trash2,
   Underline,
   Upload,
   Video,
@@ -72,7 +73,10 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
-import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
+import {
+  buildProjectInitiationReviewDiscussionDraft,
+  type ProjectInitiationSnapshot,
+} from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
@@ -748,13 +752,12 @@ export function ChannelsView({
   >();
   const [isChannelSearchOpen, setIsChannelSearchOpen] = useState(false);
   const [channelSearchQuery, setChannelSearchQuery] = useState('');
-  const [isSlackFilesOpen, setIsSlackFilesOpen] = useState(false);
+  const [slackFilesOpenChannelId, setSlackFilesOpenChannelId] = useState<string | undefined>();
   const [slackFilesQuery, setSlackFilesQuery] = useState('');
   const [slackFilesKindFilter, setSlackFilesKindFilter] = useState<SlackFileDirectoryKind | 'all'>('all');
   const [slackFilesPanelMode, setSlackFilesPanelMode] = useState<SlackFilesPanelMode>(null);
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [selectedSlackFolderId, setSelectedSlackFolderId] = useState<string>('all');
-  const previousActiveToolDraftRef = useRef<ChannelToolDraftKey | undefined>(activeToolDraft);
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const activeProjectManagementScenario = projectManagementScenario;
   const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
@@ -832,7 +835,7 @@ export function ChannelsView({
       return;
     }
 
-    onOpenToolDraft?.('workflow');
+    handleOpenChannelToolDraft('workflow');
   };
   const handleOpenBlockLinkPreview = useCallback((preview: ChannelMessageBlockLinkPreview) => {
     if (typeof window === 'undefined') {
@@ -852,6 +855,7 @@ export function ChannelsView({
   const defaultWritableSlackFolderId =
     channelFolders.find((folder) => folder.id === 'folder-channel-links')?.id ?? channelFolders[0]?.id ?? 'all';
   const customSlackFileItems = customSlackFileItemsByChannel[workspace.channel.id] ?? [];
+  const customSlackFileItemIds = new Set(customSlackFileItems.map((item) => item.id));
   const discussionGroupAiRoleKeys = discussionGroupAiRoleKeysByChannel[workspace.channel.id] ?? [];
   const customDiscussionGroups = customDiscussionGroupsByChannel[workspace.channel.id] ?? [];
   const slackDetailMembers = useMemo(
@@ -1086,6 +1090,7 @@ export function ChannelsView({
     selectedSlackFolderId !== 'all' && !channelFolders.some((folder) => folder.id === selectedSlackFolderId)
       ? channelFolders[0]?.id ?? 'all'
       : selectedSlackFolderId;
+  const isSlackFilesOpen = slackFilesOpenChannelId === workspace.channel.id;
   const isSlackFilesPanelVisible = isSlackFilesOpen || activeToolDraft === 'folder';
   const isFolderToolActive = activeToolDraft === 'folder';
   const isSlackFilesWorkspaceFocus = isSlackFilesPanelVisible && activeTab === 'discussion' && activeToolDraft !== 'folder';
@@ -1093,16 +1098,16 @@ export function ChannelsView({
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const isChannelSidePanelVisible =
     isChannelSidePanelOpen && !isToolFullscreenTab && !isSlackFilesWorkspaceFocus && !isFolderToolActive;
-
-  useEffect(() => {
-    const wasFolderToolActive = previousActiveToolDraftRef.current === 'folder';
-
-    if (activeToolDraft === 'folder' && !wasFolderToolActive && selectedSlackFolderId === 'all') {
-      setSelectedSlackFolderId(defaultWritableSlackFolderId);
-    }
-
-    previousActiveToolDraftRef.current = activeToolDraft;
-  }, [activeToolDraft, defaultWritableSlackFolderId, selectedSlackFolderId]);
+  const resetSlackFilesInteractionState = useCallback(() => {
+    setSlackFilesPanelMode(null);
+    setSelectedSlackFileId(undefined);
+    setSelectedSlackFolderId('all');
+    setSlackFilesKindFilter('all');
+    setSlackFilesQuery('');
+    setSlackFilesStatus('');
+    setIsSlackFolderCreateOpen(false);
+    setIsSlackLinkModalOpen(false);
+  }, []);
 
   const filteredSlackFileDirectoryItems = slackFileDirectoryItems.filter((item) => {
     const normalizedQuery = slackFilesQuery.trim().toLowerCase();
@@ -1470,18 +1475,75 @@ export function ChannelsView({
     effectiveSelectedSlackFolderId === 'all'
       ? undefined
       : channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId);
-  const openSlackFilesPanel = useCallback((scope: 'all' | 'folder' = 'all') => {
-    setIsSlackFilesOpen(true);
+  const slackWriteTargetFolderId =
+    effectiveSelectedSlackFolderId === 'all' ? defaultWritableSlackFolderId : effectiveSelectedSlackFolderId;
+  const activeSlackWriteFolderRecord = channelFolders.find((folder) => folder.id === slackWriteTargetFolderId);
+  const canWriteToSlackFolder = Boolean(activeSlackWriteFolderRecord);
+  const handleSelectSlackFolder = useCallback((folderId: string) => {
+    setSelectedSlackFolderId(folderId);
+    setSelectedSlackFileId(undefined);
     setSlackFilesPanelMode(null);
-    setSelectedSlackFolderId(scope === 'folder' ? defaultWritableSlackFolderId : 'all');
-  }, [defaultWritableSlackFolderId]);
+  }, []);
+  const openSlackFilesPanel = useCallback((scope: 'all' | 'folder' = 'all') => {
+    void scope;
+    resetSlackFilesInteractionState();
+    setSlackFilesOpenChannelId(workspace.channel.id);
+  }, [resetSlackFilesInteractionState, workspace.channel.id]);
   const closeSlackFilesWorkspace = useCallback(() => {
-    setIsSlackFilesOpen(false);
-    setSelectedSlackFolderId('all');
+    setSlackFilesOpenChannelId(undefined);
+    resetSlackFilesInteractionState();
     if (activeToolDraft === 'folder') {
       onCloseToolDraft?.();
     }
-  }, [activeToolDraft, onCloseToolDraft]);
+  }, [activeToolDraft, onCloseToolDraft, resetSlackFilesInteractionState]);
+  const handleSelectChannelWorkspaceTab = useCallback(
+    (tab: ChannelWorkspaceTabKey) => {
+      if (tab !== activeTab || activeToolDraft === 'folder' || isSlackFilesOpen) {
+        setSlackFilesOpenChannelId(undefined);
+        resetSlackFilesInteractionState();
+      }
+
+      if (activeToolDraft === 'folder') {
+        onCloseToolDraft?.();
+      }
+
+      onSelectTab(tab);
+    },
+    [activeTab, activeToolDraft, isSlackFilesOpen, onCloseToolDraft, onSelectTab, resetSlackFilesInteractionState],
+  );
+  const handleOpenChannelToolDraft = useCallback(
+    (draft: ChannelToolDraftKey) => {
+      if (draft === 'folder') {
+        resetSlackFilesInteractionState();
+        setSlackFilesOpenChannelId(undefined);
+      }
+
+      onOpenToolDraft?.(draft);
+    },
+    [onOpenToolDraft, resetSlackFilesInteractionState],
+  );
+  const handleOpenInitiationReviewDiscussion = useCallback(
+    (snapshot: ProjectInitiationSnapshot) => {
+      const draft = buildProjectInitiationReviewDiscussionDraft(snapshot);
+      const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
+
+      handleSelectChannelWorkspaceTab('discussion');
+      setSelectedComposerShortcutId(undefined);
+      setSelectedWorkflowShortcutTemplateId(undefined);
+      setActiveComposerToolPanel(null);
+      setDraftMessage(nextDraftMessage);
+      setDraftSourceRefs(draft.sourceRefs);
+      setDraftSourceLabel(draft.sourceLabel);
+
+      window.requestAnimationFrame(() => {
+        if (composerInputRef.current) {
+          composerInputRef.current.innerHTML = nextDraftMessage;
+          focusComposerInputEnd(composerInputRef.current);
+        }
+      });
+    },
+    [handleSelectChannelWorkspaceTab],
+  );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -1628,7 +1690,7 @@ export function ChannelsView({
     setSlackFilesStatus(`已创建文件夹：${title}`);
   };
   const handleAddSlackLinkToFolder = () => {
-    if (effectiveSelectedSlackFolderId === 'all') {
+    if (!canWriteToSlackFolder || !activeSlackWriteFolderRecord) {
       return;
     }
 
@@ -1642,12 +1704,11 @@ export function ChannelsView({
     const nextItem: SlackFileDirectoryItem = {
       actionLabel: '打开链接',
       detail: url,
-      folderId: effectiveSelectedSlackFolderId,
+      folderId: slackWriteTargetFolderId,
       id: createChannelUiId('folder-link'),
       kind: 'shared_post',
       owner: currentActorLabel,
-      sourceLabel:
-        channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.title ?? '频道文件夹',
+      sourceLabel: activeSlackWriteFolderRecord.title,
       sourceUrl: url,
       title,
       updatedAt: createdAt,
@@ -1668,7 +1729,7 @@ export function ChannelsView({
     setSlackFilesStatus(`已添加链接：${title}`);
   };
   const handleAddFilesToFolder = async (files: FileList | null) => {
-    if (!files || effectiveSelectedSlackFolderId === 'all') {
+    if (!files || !canWriteToSlackFolder || !activeSlackWriteFolderRecord) {
       return;
     }
 
@@ -1676,12 +1737,11 @@ export function ChannelsView({
       Array.from(files).map(async (file, index) => ({
         actionLabel: '下载文件',
         detail: `${file.type || 'application/octet-stream'} · ${formatSlackDirectoryFileSize(file.size)}`,
-        folderId: effectiveSelectedSlackFolderId,
+        folderId: slackWriteTargetFolderId,
         id: `${createChannelUiId('folder-file')}-${file.name.replace(/[^a-zA-Z0-9_-]/g, '-')}-${file.lastModified || index}`,
         kind: 'attachment' as const,
         owner: currentActorLabel,
-        sourceLabel:
-          channelFolders.find((folder) => folder.id === effectiveSelectedSlackFolderId)?.title ?? '频道文件夹',
+        sourceLabel: activeSlackWriteFolderRecord.title,
         sourceUrl: await fileToDataUrl(file, index),
         title: file.name,
         updatedAt: new Date().toISOString(),
@@ -1695,7 +1755,7 @@ export function ChannelsView({
     setSlackFilesKindFilter('all');
     setSelectedSlackFileId(nextItems[0]?.id);
     setSlackFilesPanelMode('detail');
-    setSlackFilesStatus(`已上传 ${nextItems.length} 个文件到当前文件夹。`);
+    setSlackFilesStatus(`已上传 ${nextItems.length} 个文件到 ${activeSlackWriteFolderRecord.title}。`);
   };
   const handleOpenSlackFileDirectoryItem = (item: SlackFileDirectoryItem) => {
     setSelectedSlackFileId(item.id);
@@ -1740,6 +1800,21 @@ export function ChannelsView({
     }
 
     setSlackFilesStatus(`已选中：${item.title}`);
+  };
+  const handleDeleteSlackFileDirectoryItem = (item: SlackFileDirectoryItem) => {
+    if (!customSlackFileItemIds.has(item.id)) {
+      return;
+    }
+
+    setCustomSlackFileItemsByChannel((current) => ({
+      ...current,
+      [workspace.channel.id]: (current[workspace.channel.id] ?? []).filter((currentItem) => currentItem.id !== item.id),
+    }));
+    if (selectedSlackFileId === item.id) {
+      setSelectedSlackFileId(undefined);
+      setSlackFilesPanelMode(null);
+    }
+    setSlackFilesStatus(`已删除：${item.title}`);
   };
   useEffect(() => {
     if (activeThread?.id) {
@@ -2195,7 +2270,7 @@ export function ChannelsView({
         aria-label="打开频道文件夹"
         className={isSlackFolderScopeActive ? 'active' : undefined}
         onClick={() => {
-          onOpenToolDraft?.('folder');
+          handleOpenChannelToolDraft('folder');
           openSlackFilesPanel('folder');
         }}
         title="文件夹"
@@ -2209,7 +2284,7 @@ export function ChannelsView({
         className={isSlackFilesOpen ? 'active' : undefined}
         onClick={() => {
           if (isSlackFilesOpen && effectiveSelectedSlackFolderId === 'all') {
-            setIsSlackFilesOpen(false);
+            setSlackFilesOpenChannelId(undefined);
             return;
           }
 
@@ -2243,7 +2318,7 @@ export function ChannelsView({
       </button>
       <button
         aria-label="打开工作流程构建器"
-        onClick={() => onOpenToolDraft?.('workflow')}
+        onClick={() => handleOpenChannelToolDraft('workflow')}
         title="工作流"
         type="button"
       >
@@ -2354,7 +2429,7 @@ export function ChannelsView({
               <button
                 className={slackFilesPanelMode === 'detail' ? 'active' : undefined}
                 disabled={!selectedSlackFileDirectoryItem}
-                onClick={() => setSlackFilesPanelMode('detail')}
+                onClick={() => setSlackFilesPanelMode((current) => (current === 'detail' ? null : 'detail'))}
                 title={selectedSlackFileDirectoryItem ? '查看当前条目详情' : '先选择一个文件、链接或文档'}
                 type="button"
               >
@@ -2368,16 +2443,20 @@ export function ChannelsView({
                 新建文件夹
               </button>
               <label
-                className={effectiveSelectedSlackFolderId === 'all' ? 'disabled-file-action' : undefined}
+                className={!canWriteToSlackFolder ? 'disabled-file-action' : undefined}
                 title={
-                  effectiveSelectedSlackFolderId === 'all' ? '先打开一个文件夹，再上传文件。' : '上传文件到当前文件夹'
+                  !canWriteToSlackFolder
+                    ? '先创建一个文件夹，再上传文件。'
+                    : effectiveSelectedSlackFolderId === 'all'
+                      ? `上传到默认文件夹：${activeSlackWriteFolderRecord?.title ?? '文件与链接'}`
+                      : '上传文件到当前文件夹'
                 }
               >
                 <Upload size={15} aria-hidden="true" />
                 上传文件
                 <input
                   aria-label="上传文件到当前文件夹"
-                  disabled={effectiveSelectedSlackFolderId === 'all'}
+                  disabled={!canWriteToSlackFolder}
                   hidden
                   multiple
                   onChange={(event) => {
@@ -2388,10 +2467,14 @@ export function ChannelsView({
                 />
               </label>
               <button
-                disabled={effectiveSelectedSlackFolderId === 'all'}
+                disabled={!canWriteToSlackFolder}
                 onClick={() => setIsSlackLinkModalOpen(true)}
                 title={
-                  effectiveSelectedSlackFolderId === 'all' ? '先打开一个文件夹，再添加链接。' : '添加链接到当前文件夹'
+                  !canWriteToSlackFolder
+                    ? '先创建一个文件夹，再添加链接。'
+                    : effectiveSelectedSlackFolderId === 'all'
+                      ? `添加到默认文件夹：${activeSlackWriteFolderRecord?.title ?? '文件与链接'}`
+                      : '添加链接到当前文件夹'
                 }
                 type="button"
               >
@@ -2405,7 +2488,7 @@ export function ChannelsView({
           <button
             aria-selected={effectiveSelectedSlackFolderId === 'all'}
             className={effectiveSelectedSlackFolderId === 'all' ? 'active' : undefined}
-            onClick={() => setSelectedSlackFolderId('all')}
+            onClick={() => handleSelectSlackFolder('all')}
             role="tab"
             type="button"
           >
@@ -2419,7 +2502,7 @@ export function ChannelsView({
                 aria-selected={effectiveSelectedSlackFolderId === folder.id}
                 className={effectiveSelectedSlackFolderId === folder.id ? 'active' : undefined}
                 key={folder.id}
-                onClick={() => setSelectedSlackFolderId(folder.id)}
+                onClick={() => handleSelectSlackFolder(folder.id)}
                 role="tab"
                 type="button"
               >
@@ -2453,33 +2536,61 @@ export function ChannelsView({
         <div className={`channel-files-directory-body${slackFilesPanelMode === 'detail' ? ' with-detail' : ''}`}>
           <div aria-label="频道文件目录列表" className="channel-files-directory-list">
             {filteredSlackFileDirectoryItems.length > 0 ? (
-              filteredSlackFileDirectoryItems.map((item) => (
-                <button
-                  aria-label={`查看文件：${item.title}`}
-                  className={selectedSlackFileDirectoryItem?.id === item.id ? 'active' : undefined}
-                  key={item.id}
-                  onClick={() => {
-                    setSelectedSlackFileId(item.id);
-                    setSlackFilesPanelMode('detail');
-                  }}
-                  type="button"
-                >
-                  <span className="channel-files-directory-kind" aria-hidden="true">
-                    {item.kind === 'attachment' ? (
-                      <ImageIcon size={17} />
-                    ) : item.kind === 'shared_post' ? (
-                      <Link size={17} />
-                    ) : item.kind === 'document' ? (
-                      <FileText size={17} />
-                    ) : item.kind === 'list' ? (
-                      <Table2 size={17} />
-                    ) : null}
-                  </span>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                  <em>{slackFileDirectoryKindLabels[item.kind]}</em>
-                </button>
-              ))
+              filteredSlackFileDirectoryItems.map((item) => {
+                const isSelected = selectedSlackFileId === item.id;
+                const isRemovable = customSlackFileItemIds.has(item.id);
+                return (
+                  <div className={`channel-files-directory-row${isSelected ? ' active' : ''}`} key={item.id}>
+                    <button
+                      aria-label={`查看文件：${item.title}`}
+                      className="channel-files-directory-row-main"
+                      onClick={() => {
+                        setSelectedSlackFileId(item.id);
+                        setSlackFilesPanelMode('detail');
+                      }}
+                      type="button"
+                    >
+                      <span className="channel-files-directory-kind" aria-hidden="true">
+                        {item.kind === 'attachment' ? (
+                          <ImageIcon size={15} />
+                        ) : item.kind === 'shared_post' ? (
+                          <Link size={15} />
+                        ) : item.kind === 'document' ? (
+                          <FileText size={15} />
+                        ) : item.kind === 'list' ? (
+                          <Table2 size={15} />
+                        ) : null}
+                      </span>
+                      <span className="channel-files-directory-copy">
+                        <strong>{item.title}</strong>
+                        <small>{item.detail}</small>
+                      </span>
+                      <em>{slackFileDirectoryKindLabels[item.kind]}</em>
+                    </button>
+                    <div className="channel-files-directory-row-actions" aria-label={`文件操作：${item.title}`} role="group">
+                      <button
+                        aria-label={`${item.actionLabel}：${item.title}`}
+                        onClick={() => handleOpenSlackFileDirectoryItem(item)}
+                        title={item.actionLabel}
+                        type="button"
+                      >
+                        <ExternalLink size={14} aria-hidden="true" />
+                      </button>
+                      {isRemovable ? (
+                        <button
+                          aria-label={`删除文件或链接：${item.title}`}
+                          className="danger"
+                          onClick={() => handleDeleteSlackFileDirectoryItem(item)}
+                          title="删除"
+                          type="button"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
             ) : (
               <div className="channel-files-directory-empty">
                 <SlidersHorizontal size={18} aria-hidden="true" />
@@ -2491,7 +2602,17 @@ export function ChannelsView({
             <aside className="channel-files-directory-detail" aria-label="文件详情">
               {selectedSlackFileDirectoryItem ? (
                 <>
-                  <span>{slackFileDirectoryKindLabels[selectedSlackFileDirectoryItem.kind]}</span>
+                  <div className="channel-files-directory-detail-header">
+                    <span>{slackFileDirectoryKindLabels[selectedSlackFileDirectoryItem.kind]}</span>
+                    <button
+                      aria-label="关闭文件详情"
+                      className="icon-button"
+                      onClick={() => setSlackFilesPanelMode(null)}
+                      type="button"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </div>
                   <h4>{selectedSlackFileDirectoryItem.title}</h4>
                   <p>{selectedSlackFileDirectoryItem.detail}</p>
                   <dl>
@@ -2680,18 +2801,13 @@ export function ChannelsView({
               onCreateHuddleNote={onCreateHuddleNote}
               onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
               onOpenFilesDirectory={() => {
-                onSelectTab('discussion');
+                handleSelectChannelWorkspaceTab('discussion');
                 openSlackFilesPanel('all');
                 setSlackFilesStatus('已打开频道文件目录。');
               }}
               onOpenNotifications={() => setIsNotificationMenuOpen(true)}
               onInviteMember={onInviteMember}
-              onSelectChannelTool={(tab) => onSelectTab(tab)}
-              extraActions={
-                isProjectPriorityView && !isToolFullscreenTab
-                  ? renderChannelQuickActions('项目优先级快捷操作', 'project-priority-top-actions')
-                  : undefined
-              }
+              onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
             />
 
             <div className="channel-utility-bar">
@@ -2707,12 +2823,16 @@ export function ChannelsView({
                       workspace={workspace}
                       onCreateCanvas={handleCreateCanvasFromToolbar}
                       onCreateList={handleCreateListFromToolbar}
-                      onOpenToolDraft={onOpenToolDraft}
-                      onSelectTab={onSelectTab}
+                      onOpenToolDraft={handleOpenChannelToolDraft}
+                      onSelectTab={handleSelectChannelWorkspaceTab}
                     />
                   )}
 
-                  {!isProjectPriorityView && !isToolFullscreenTab && renderChannelQuickActions()}
+                  {!isToolFullscreenTab &&
+                    renderChannelQuickActions(
+                      isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作',
+                      isProjectPriorityView ? 'project-priority-top-actions' : undefined,
+                    )}
                 </div>
               )}
 
@@ -2766,6 +2886,7 @@ export function ChannelsView({
             channelName={channelDisplayName}
             showScenarioTabs={!isProjectGovernanceChannel}
             onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+            onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
@@ -4025,8 +4146,8 @@ export function ChannelsView({
                 </button>
                 <button
                   onClick={() => {
-                    onSelectTab('discussion');
-                    onOpenToolDraft?.('workflow');
+                    handleSelectChannelWorkspaceTab('discussion');
+                    handleOpenChannelToolDraft('workflow');
                   }}
                   type="button"
                 >
@@ -4036,8 +4157,8 @@ export function ChannelsView({
                 </button>
                 <button
                   onClick={() => {
-                    onSelectTab('discussion');
-                    setIsSlackFilesOpen(true);
+                    handleSelectChannelWorkspaceTab('discussion');
+                    openSlackFilesPanel('all');
                   }}
                   type="button"
                 >

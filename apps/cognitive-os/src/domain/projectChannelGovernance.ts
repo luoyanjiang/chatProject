@@ -112,6 +112,12 @@ export interface ProjectInitiationSnapshot {
   submittedBy: string;
 }
 
+export interface ProjectInitiationReviewDiscussionDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface CreateProjectInitiationSnapshotInput {
   brd: ProjectBusinessRequirementDocument;
   committeeReviewerIds: string[];
@@ -402,6 +408,43 @@ export function createProjectInitiationSnapshot({
     status: 'submitted',
     submittedAt: now,
     submittedBy,
+  };
+}
+
+export function buildProjectInitiationReviewDiscussionDraft(
+  snapshot: ProjectInitiationSnapshot,
+): ProjectInitiationReviewDiscussionDraft {
+  const sourceRefs = Array.from(
+    new Set([
+      `project-initiation:${snapshot.id}`,
+      `channel:${snapshot.projectChannelId}`,
+      ...snapshot.evidenceRefs,
+    ]),
+  );
+  const reviewerLabel =
+    snapshot.committeeReviewerIds.length > 0 ? snapshot.committeeReviewerIds.join('、') : '项目管理委员会';
+  const partnerLabel = snapshot.partnerIds.length > 0 ? snapshot.partnerIds.join('、') : '待补充';
+  const domainLabel = snapshot.involvedDomainIds.length > 0 ? snapshot.involvedDomainIds.join('、') : '待补充';
+  const milestoneLabel = snapshot.milestones.length > 0 ? snapshot.milestones.join('、') : '待补充';
+
+  return {
+    body: [
+      `立项评审：${snapshot.projectTitle}`,
+      '',
+      `评委请在本线程回复意见，并围绕价值、证据、范围、资源和风险提出追问。`,
+      `投票选项：通过 / 有条件通过 / 退回修改 / 不通过。`,
+      `工作流：立项评审。讨论达成结论后，由委员会负责人回到立项管理记录通过或退回。`,
+      '',
+      `Owner：${snapshot.ownerId}`,
+      `项目合伙人：${partnerLabel}`,
+      `涉及领域：${domainLabel}`,
+      `资源估算：${snapshot.resourceEstimate || '待补充'}`,
+      `里程碑：${milestoneLabel}`,
+      `评委：${reviewerLabel}`,
+      `BRD：${snapshot.brdDocumentId} v${snapshot.brdVersion}`,
+    ].join('\n'),
+    sourceLabel: `立项评审 · ${snapshot.projectTitle}`,
+    sourceRefs,
   };
 }
 
