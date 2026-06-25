@@ -754,6 +754,7 @@ export function ChannelsView({
   const [slackFilesPanelMode, setSlackFilesPanelMode] = useState<SlackFilesPanelMode>(null);
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [selectedSlackFolderId, setSelectedSlackFolderId] = useState<string>('all');
+  const previousActiveToolDraftRef = useRef<ChannelToolDraftKey | undefined>(activeToolDraft);
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const activeProjectManagementScenario = projectManagementScenario;
   const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
@@ -848,6 +849,8 @@ export function ChannelsView({
     window.dispatchEvent(hashChangeEvent);
   }, []);
   const channelFolders = channelFoldersByChannel[workspace.channel.id] ?? defaultChannelFolders;
+  const defaultWritableSlackFolderId =
+    channelFolders.find((folder) => folder.id === 'folder-channel-links')?.id ?? channelFolders[0]?.id ?? 'all';
   const customSlackFileItems = customSlackFileItemsByChannel[workspace.channel.id] ?? [];
   const discussionGroupAiRoleKeys = discussionGroupAiRoleKeysByChannel[workspace.channel.id] ?? [];
   const customDiscussionGroups = customDiscussionGroupsByChannel[workspace.channel.id] ?? [];
@@ -1090,6 +1093,17 @@ export function ChannelsView({
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const isChannelSidePanelVisible =
     isChannelSidePanelOpen && !isToolFullscreenTab && !isSlackFilesWorkspaceFocus && !isFolderToolActive;
+
+  useEffect(() => {
+    const wasFolderToolActive = previousActiveToolDraftRef.current === 'folder';
+
+    if (activeToolDraft === 'folder' && !wasFolderToolActive && selectedSlackFolderId === 'all') {
+      setSelectedSlackFolderId(defaultWritableSlackFolderId);
+    }
+
+    previousActiveToolDraftRef.current = activeToolDraft;
+  }, [activeToolDraft, defaultWritableSlackFolderId, selectedSlackFolderId]);
+
   const filteredSlackFileDirectoryItems = slackFileDirectoryItems.filter((item) => {
     const normalizedQuery = slackFilesQuery.trim().toLowerCase();
     const matchesKind = slackFilesKindFilter === 'all' || item.kind === slackFilesKindFilter;
@@ -1459,8 +1473,8 @@ export function ChannelsView({
   const openSlackFilesPanel = useCallback((scope: 'all' | 'folder' = 'all') => {
     setIsSlackFilesOpen(true);
     setSlackFilesPanelMode(null);
-    setSelectedSlackFolderId(scope === 'folder' ? channelFolders[0]?.id ?? 'all' : 'all');
-  }, [channelFolders]);
+    setSelectedSlackFolderId(scope === 'folder' ? defaultWritableSlackFolderId : 'all');
+  }, [defaultWritableSlackFolderId]);
   const closeSlackFilesWorkspace = useCallback(() => {
     setIsSlackFilesOpen(false);
     setSelectedSlackFolderId('all');

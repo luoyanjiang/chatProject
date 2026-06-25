@@ -565,6 +565,8 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('region', { name: '频道讨论' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
     expect(within(filesDirectory).getByRole('heading', { name: '文件与链接' })).toBeTruthy();
+    expect((within(filesDirectory).getByLabelText('上传文件到当前文件夹') as HTMLInputElement).disabled).toBe(false);
+    expect((within(filesDirectory).getByRole('button', { name: '添加链接' }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(filesDirectory).getByRole('tab', { name: /频道资料/ })).toBeTruthy();
     await userEvent.click(within(filesDirectory).getByRole('button', { name: '新建文件夹' }));
     const folderDialog = await screen.findByRole('dialog', { name: '新建文件夹' });
