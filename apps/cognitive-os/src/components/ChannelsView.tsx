@@ -2673,17 +2673,6 @@ export function ChannelsView({
             />
 
             <div className="channel-utility-bar">
-              {activeTab === 'discussion' ? (
-                <section className="channel-attention-rail" aria-label="频道关注事项">
-                  {attentionItems.map((item) => (
-                    <button className="attention-rail-item" key={item.key} type="button">
-                      <span>{item.label}</span>
-                      <strong>{item.count}</strong>
-                    </button>
-                  ))}
-                </section>
-              ) : null}
-
               {(showTabbar || !isToolFullscreenTab) && (
                 <div className="channel-toolbar-row">
                   {showTabbar && (
@@ -2703,6 +2692,17 @@ export function ChannelsView({
                   {!isProjectPriorityView && !isToolFullscreenTab && renderChannelQuickActions()}
                 </div>
               )}
+
+              {activeTab === 'discussion' ? (
+                <section className="channel-attention-rail" aria-label="频道关注事项">
+                  {attentionItems.map((item) => (
+                    <button className="attention-rail-item" key={item.key} type="button">
+                      <span>{item.label}</span>
+                      <strong>{item.count}</strong>
+                    </button>
+                  ))}
+                </section>
+              ) : null}
             </div>
           </>
         )}

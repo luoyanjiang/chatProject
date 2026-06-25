@@ -2554,7 +2554,11 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
 
-    expect(await screen.findByRole('region', { name: '频道关注事项' })).toBeTruthy();
+    const workspaceNavigation = await screen.findByLabelText('频道工作区导航');
+    const attentionRail = await screen.findByRole('region', { name: '频道关注事项' });
+    expect(
+      Boolean(workspaceNavigation.compareDocumentPosition(attentionRail) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
     expect(screen.getByRole('button', { name: /我关注的线程/ })).toBeTruthy();
   });
 
