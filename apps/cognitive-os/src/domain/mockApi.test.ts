@@ -70,8 +70,15 @@ describe('cognitive os mock api', () => {
     expect(snapshot.channelThreads).toEqual([]);
     expect(snapshot.channelDiscussions).toEqual([]);
     expect(snapshot.channelPinnedItems.map((item) => item.label)).toContain('项目业务需求文档');
+    expect(
+      snapshot.channelCanvases
+        .filter((canvas) => canvas.title === 'Idea 验证文档')
+        .map((canvas) => canvas.channelId),
+    ).toEqual(['channel-sales', 'channel-owned', 'channel-c2b']);
     expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual([
       'canvas-channel-sales-idea_validation',
+      'canvas-channel-owned-idea_validation',
+      'canvas-channel-c2b-idea_validation',
       'canvas-channel-project-owned-cars-custom-2026-05-28T00-00-00-000Z',
       'canvas-channel-project-category-motion-custom-2026-05-28T00-00-00-000Z',
       'canvas-channel-project-dcn-custom-2026-05-28T00-00-00-000Z',
@@ -95,7 +102,14 @@ describe('cognitive os mock api', () => {
         }),
       ]),
     );
-    expect(snapshot.channelLists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);
+    expect(snapshot.channelLists.map((list) => `${list.channelId}:${list.kind}`)).toEqual([
+      'channel-sales:experiment_tracker',
+      'channel-sales:decision_tracker',
+      'channel-owned:experiment_tracker',
+      'channel-owned:decision_tracker',
+      'channel-c2b:experiment_tracker',
+      'channel-c2b:decision_tracker',
+    ]);
     expect(snapshot.channelListItems).toEqual([]);
     expect(snapshot.channels[0]).toMatchObject({
       visibility: 'public',

@@ -79,6 +79,7 @@ describe('App Slack standalone Directory workspace integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '目录' }));
     const directoryWorkspace = await screen.findByRole('region', { name: 'SignalHub 目录' });
+    await userEvent.type(within(directoryWorkspace).getByRole('searchbox', { name: '搜索目录' }), 'B2C');
     await userEvent.click(within(directoryWorkspace).getByRole('button', { name: /查看文档：Idea 验证文档/ }));
 
     const detailPanel = within(directoryWorkspace).getByRole('region', { name: '目录详情预览' });

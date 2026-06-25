@@ -94,7 +94,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v5';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v6';
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -504,13 +504,34 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
           }),
         ]
       : [];
-  const initialWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
-    actorId: 'member-sales-owner',
-    channelId: 'channel-sales',
-    now,
-    sourceRefs: ['idea:idea-roi'],
-    templateKind: 'idea_validation',
-  });
+  const domainValidationArtifacts = [
+    {
+      channelId: 'channel-sales',
+      sourceRefs: ['idea:idea-roi'],
+    },
+    {
+      channelId: 'channel-owned',
+      sourceRefs: [],
+    },
+    {
+      channelId: 'channel-c2b',
+      sourceRefs: [],
+    },
+  ].map(({ channelId, sourceRefs }) =>
+    materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId,
+      now,
+      sourceRefs,
+      templateKind: 'idea_validation',
+    }),
+  );
+  const initialWorkArtifacts = {
+    canvasBlocks: domainValidationArtifacts.flatMap((artifact) => artifact.canvasBlocks),
+    canvases: domainValidationArtifacts.flatMap((artifact) => artifact.canvases),
+    listItems: domainValidationArtifacts.flatMap((artifact) => artifact.listItems),
+    lists: domainValidationArtifacts.flatMap((artifact) => artifact.lists),
+  };
   const projectBrdArtifacts = channels
     .filter((channel) => channel.templateKind === 'project_handoff')
     .map((channel) =>
