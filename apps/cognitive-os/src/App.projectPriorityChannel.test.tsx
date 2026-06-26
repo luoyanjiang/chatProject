@@ -477,4 +477,41 @@ describe('App project priority channel integration', () => {
     await user.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目优先级发布/ })).toBeTruthy();
   });
+
+  it('broadcasts a published priority ranking to project channels', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:30:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '优先级管理' }));
+    const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
+
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    expect(
+      await within(projectWorkspace).findByRole('article', { name: /频道消息：项目优先级接收：自营收车/ }),
+    ).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/来自项目管理频道的最新排序已发布/)).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/S级项目/)).toBeTruthy();
+  });
 });

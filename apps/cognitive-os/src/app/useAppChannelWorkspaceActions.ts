@@ -136,6 +136,7 @@ export function useAppChannelWorkspaceActions({
     applySnapshotToState,
     channelMemberRows,
     channelMessageRows,
+    channelRows,
     commandApi: cognitiveOsCommandApi,
     humanActor: humanChannelActor,
     isBackendMode: canUseBackendWrites,
