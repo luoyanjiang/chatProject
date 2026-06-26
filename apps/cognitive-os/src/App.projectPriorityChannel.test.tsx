@@ -258,15 +258,11 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '立项管理' }));
     let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
     let intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
-    let currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
-
-    for (let index = 0; index < 4; index += 1) {
-      await user.click(within(currentTask).getByRole('button', { name: '采纳 AI 建议' }));
-    }
+    expect(within(intakeCopilot).getByRole('region', { name: '当前立项任务' }).textContent).toContain('门店销售');
     await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
 
     const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
-    expect(composer.textContent).toContain('立项评审：自营收车');
+    expect(composer.textContent).toContain('立项评审：门店销售');
 
     await user.click(screen.getByRole('button', { name: '发送' }));
     await waitFor(() => expect(composer.textContent ?? '').toBe(''));
@@ -279,20 +275,16 @@ describe('App project priority channel integration', () => {
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
     intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
-    currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
-
-    for (let index = 0; index < 4; index += 1) {
-      await user.click(within(currentTask).getByRole('button', { name: '采纳 AI 建议' }));
-    }
+    expect(within(intakeCopilot).getByRole('region', { name: '当前立项任务' }).textContent).toContain('门店销售');
     await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
 
-    const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：自营收车/ });
+    const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
     expect(reviewThread).toBeTruthy();
     expect(within(reviewThread).getByRole('textbox', { name: '线程回复输入' }).textContent).toContain(
       '投票：通过 / 有条件通过 / 退回修改 / 不通过',
     );
     expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent ?? '').not.toContain(
-      '立项评审：自营收车',
+      '立项评审：门店销售',
     );
   });
 });

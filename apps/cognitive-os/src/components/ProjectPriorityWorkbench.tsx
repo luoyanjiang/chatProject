@@ -676,7 +676,15 @@ export function ProjectPriorityWorkbench({
       ? focusedInsights
       : scenarioModel.aiInsights.filter((insight) => insight.stage === 'portfolio');
   }, [activeScenario, scenarioModel.aiInsights]);
-  const selectedEntry = rankedItems.find((entry) => entry.item.id === selectedProjectId) ?? rankedItems[0];
+  const preferredIntakeItem =
+    scenarioModel.intakeQueue.find((item) => item.reviewStatus === 'ready') ?? scenarioModel.intakeQueue[0];
+  const shouldUsePreferredIntakeItem =
+    activeScenario === 'intake' &&
+    Boolean(preferredIntakeItem) &&
+    !reviewPoolSubmissionById[selectedProjectId] &&
+    !scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
+  const effectiveSelectedProjectId = shouldUsePreferredIntakeItem ? preferredIntakeItem?.id : selectedProjectId;
+  const selectedEntry = rankedItems.find((entry) => entry.item.id === effectiveSelectedProjectId) ?? rankedItems[0];
   const selectedItem = selectedEntry?.item;
   const selectedModel = getProjectPriorityModel(selectedModelId);
   const selectedScore = selectedItem ? calculateProjectPriorityScore(selectedItem, selectedModelId) : undefined;
@@ -1044,10 +1052,9 @@ export function ProjectPriorityWorkbench({
 
     if (scenario === 'intake') {
       const isSelectedInIntakeQueue = scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
-      const firstIntakeItem = scenarioModel.intakeQueue[0];
 
-      if (!isSelectedInIntakeQueue && firstIntakeItem) {
-        setSelectedProjectId(firstIntakeItem.id);
+      if (!isSelectedInIntakeQueue && preferredIntakeItem) {
+        setSelectedProjectId(preferredIntakeItem.id);
       }
     }
   };

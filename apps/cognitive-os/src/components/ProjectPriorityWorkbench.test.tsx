@@ -130,7 +130,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
 
     expect(within(workbench).getByRole('region', { name: '立项审核池' })).toBeTruthy();
-    expect(within(workbench).getByRole('button', { name: '打开项目频道：品类动效' })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: '打开项目频道：门店销售' })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: '从立项池打开项目频道：品类动效' })).toBeTruthy();
     expect(within(workbench).queryByRole('table', { name: '项目优先级表' })).toBeNull();
     expect(within(workbench).queryByRole('region', { name: '业务方案画布' })).toBeNull();
     expect(within(workbench).queryByRole('button', { name: '编辑业务方案' })).toBeNull();
@@ -273,7 +274,11 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
 
     await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
-    await user.click(within(workbench).getByRole('button', { name: '打开项目频道：品类动效' }));
+    await user.click(within(workbench).getByRole('button', { name: '打开项目频道：门店销售' }));
+
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-store-sales');
+
+    await user.click(within(workbench).getByRole('button', { name: '从立项池打开项目频道：品类动效' }));
 
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-category-motion');
   });
@@ -451,6 +456,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
 
     const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    await user.click(within(intakeCopilot).getByRole('button', { name: '选择立项项目：品类动效' }));
+
     const currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
     expect(within(currentTask).getByText('品类动效')).toBeTruthy();
     expect(within(currentTask).getByRole('heading', { name: '补齐市场机会证据' })).toBeTruthy();
@@ -492,6 +499,64 @@ describe('ProjectPriorityWorkbench', () => {
         status: 'submitted',
       }),
     );
+  });
+
+  it('starts intake on a complete BRD proposal that can immediately launch review discussion', async () => {
+    const user = userEvent.setup();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    const currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
+    expect(within(currentTask).getByText('门店销售')).toBeTruthy();
+    expect(within(currentTask).getByRole('heading', { name: '立项材料可进入评审池' })).toBeTruthy();
+
+    const submitButton = within(intakeCopilot).getByRole('button', { name: '发起评审讨论' });
+    expect((submitButton as HTMLButtonElement).disabled).toBe(false);
+    expect(within(currentTask).getByRole('status', { name: '评审讨论准备状态' }).textContent).toContain(
+      '材料已补齐，可以发起评审讨论',
+    );
+
+    await user.click(submitButton);
+
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectChannelId: 'channel-store-sales',
+        projectTitle: '门店销售',
+        status: 'submitted',
+      }),
+    );
+  });
+
+  it('syncs controlled intake entry to the ready BRD proposal from project navigation', async () => {
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="intake"
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    const currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
+
+    expect(await within(currentTask).findByText('门店销售')).toBeTruthy();
+    expect(within(currentTask).getByRole('heading', { name: '立项材料可进入评审池' })).toBeTruthy();
+    expect((within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('creates intake projects without opening project management BRD canvases', async () => {
