@@ -50,6 +50,8 @@ const PROJECT_PRIORITY_SYNC_POLL_TITLE = '优先级同步确认';
 const PROJECT_PRIORITY_SYNC_POLL_OPTIONS = ['已确认资源', '资源有冲突', '需要 PMO 协调'];
 const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
 const PROJECT_PMO_COORDINATION_BROADCAST_TITLE = 'PMO 协调同步';
+const PROJECT_PMO_COORDINATION_SYNC_POLL_TITLE = 'PMO 协调确认';
+const PROJECT_PMO_COORDINATION_SYNC_POLL_OPTIONS = ['接受调整', '还需协调', '风险升级'];
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -208,13 +210,20 @@ function createProjectPmoCoordinationBroadcastMessages({
     return [];
   }
 
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
   return composeChannelMessage({
     channel: targetChannel,
     channelMembers: channelMemberRows,
     content: buildProjectPmoCoordinationBroadcastContent(targetChannel, coordinationContent),
-    currentMessageCount: currentMessageRows.filter((message) => message.channelId === targetChannel.id).length,
+    currentMessageCount,
     humanActor,
     now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-pmo-coordination-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_PMO_COORDINATION_SYNC_POLL_OPTIONS,
+      title: PROJECT_PMO_COORDINATION_SYNC_POLL_TITLE,
+    }),
     sourceRefs: Array.from(
       new Set([
         ...(sourceRefs ?? []),

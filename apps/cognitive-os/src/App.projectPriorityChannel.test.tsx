@@ -609,6 +609,9 @@ describe('App project priority channel integration', () => {
       await within(updatedProjectWorkspace).findByRole('article', { name: /频道消息：PMO 协调同步：自营收车/ }),
     ).toBeTruthy();
     expect(within(updatedProjectWorkspace).getByText(/来自项目管理频道的 PMO 协调结论/)).toBeTruthy();
+    const coordinationPoll = within(updatedProjectWorkspace).getByRole('radiogroup', { name: 'PMO 协调确认' });
+    await user.click(within(coordinationPoll).getByRole('radio', { name: '接受调整，0 票' }));
+    expect(within(coordinationPoll).getByRole('radio', { name: '接受调整，1 票' })).toBeTruthy();
   });
 
   it('broadcasts a published priority ranking to parent domain channels', async () => {
