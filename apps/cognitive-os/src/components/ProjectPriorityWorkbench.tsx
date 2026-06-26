@@ -91,9 +91,16 @@ const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#256
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 export interface ProjectInitiationReviewDiscussionSignal {
+  leadingVoteOptionLabel?: string;
   messageId: string;
   totalVotes: number;
+  voteOptions?: Array<{
+    label: string;
+    votes: number;
+  }>;
 }
+
+type ProjectInitiationReviewVoteDecision = 'approval' | 'revision' | 'tie' | 'unknown';
 
 type ProjectInitiationSnapshotReviewStatus =
   | 'approved'
@@ -158,6 +165,9 @@ const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotRevie
   waiting_votes: '等待评委投票',
 };
 
+const approvalVoteOptionLabels = new Set(['通过', '有条件通过']);
+const revisionVoteOptionLabels = new Set(['退回修改', '不通过']);
+
 const statusByInitiationSnapshotStatus: Record<ProjectInitiationSnapshot['status'], ProjectInitiationSnapshotReviewStatus> = {
   approved_for_priority: 'approved',
   rejected: 'revision_requested',
@@ -208,6 +218,46 @@ const getSnapshotStatusFromReviewStatus = (
   }
 
   return 'submitted';
+};
+
+const getReviewVoteDecision = (
+  reviewSignal?: ProjectInitiationReviewDiscussionSignal,
+): {
+  kind: ProjectInitiationReviewVoteDecision;
+  summary?: string;
+} => {
+  if (!reviewSignal || reviewSignal.totalVotes === 0) {
+    return { kind: 'unknown' };
+  }
+
+  const votedOptions = (reviewSignal.voteOptions ?? []).filter((option) => option.votes > 0);
+
+  if (votedOptions.length === 0) {
+    return { kind: 'unknown' };
+  }
+
+  const sortedOptions = [...votedOptions].sort((left, right) => right.votes - left.votes);
+  const leadingOption = sortedOptions.find((option) => option.label === reviewSignal.leadingVoteOptionLabel) ?? sortedOptions[0];
+  const nextOption = sortedOptions.find((option) => option.label !== leadingOption.label);
+
+  if (nextOption && nextOption.votes === leadingOption.votes) {
+    return {
+      kind: 'tie',
+      summary: `投票：${leadingOption.votes} 票并列，需继续讨论`,
+    };
+  }
+
+  const summary = `投票：${leadingOption.label} ${leadingOption.votes} 票领先`;
+
+  if (approvalVoteOptionLabels.has(leadingOption.label)) {
+    return { kind: 'approval', summary };
+  }
+
+  if (revisionVoteOptionLabels.has(leadingOption.label)) {
+    return { kind: 'revision', summary };
+  }
+
+  return { kind: 'unknown', summary };
 };
 
 const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['projectType'], ProjectPriorityProjectTypeLabel> = {
@@ -1032,7 +1082,14 @@ export function ProjectPriorityWorkbench({
                 submittedInitiationReviewStatusById,
                 submittedInitiationReviewSignals,
               );
+              const reviewVoteDecision = getReviewVoteDecision(submittedInitiationReviewSignals[snapshot.id]);
               const canRecordReviewDecision = reviewStatus === 'under_review';
+              const canRecordApprovalDecision =
+                canRecordReviewDecision &&
+                (reviewVoteDecision.kind === 'approval' || reviewVoteDecision.kind === 'unknown');
+              const canRecordRevisionDecision =
+                canRecordReviewDecision &&
+                (reviewVoteDecision.kind === 'revision' || reviewVoteDecision.kind === 'unknown');
 
               return (
                 <article key={snapshot.id}>
@@ -1043,6 +1100,7 @@ export function ProjectPriorityWorkbench({
                   <small>
                     Owner {snapshot.ownerId} · {snapshot.submittedAt.slice(0, 10)}
                   </small>
+                  {reviewVoteDecision.summary ? <small>{reviewVoteDecision.summary}</small> : null}
                   <div className="project-initiation-submission-actions">
                     <button
                       aria-label={`打开项目频道：${snapshot.projectTitle}`}
@@ -1075,7 +1133,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`记录讨论区通过结论：${snapshot.projectTitle}`}
                           className="primary-action compact"
-                          disabled={!canRecordReviewDecision}
+                          disabled={!canRecordApprovalDecision}
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'approved')}
                           type="button"
                         >
@@ -1084,7 +1142,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`记录讨论区退回结论：${snapshot.projectTitle}`}
                           className="secondary-action compact"
-                          disabled={!canRecordReviewDecision}
+                          disabled={!canRecordRevisionDecision}
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'revision_requested')}
                           type="button"
                         >

@@ -274,6 +274,18 @@ describe('App project priority channel integration', () => {
 
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(submittedSnapshots).getByText('投票：退回修改 1 票领先')).toBeTruthy();
+    expect(
+      (within(submittedSnapshots).getByRole('button', {
+        name: '记录讨论区通过结论：门店销售',
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(submittedSnapshots).getByRole('button', {
+        name: '记录讨论区退回结论：门店销售',
+      }) as HTMLButtonElement).disabled,
+    ).toBe(false);
     intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
     expect(within(intakeCopilot).getByRole('region', { name: '当前立项任务' }).textContent).toContain('门店销售');
     await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));

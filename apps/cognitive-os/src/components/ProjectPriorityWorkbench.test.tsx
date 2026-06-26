@@ -34,10 +34,20 @@ const createSubmittedInitiationSnapshot = (
   ...overrides,
 });
 
-const createReviewSignalsForSnapshot = (snapshot: ProjectInitiationSnapshot, totalVotes = 1) => ({
+const createReviewSignalsForSnapshot = (
+  snapshot: ProjectInitiationSnapshot,
+  voteOptions = [
+    { label: '通过', votes: 1 },
+    { label: '有条件通过', votes: 0 },
+    { label: '退回修改', votes: 0 },
+    { label: '不通过', votes: 0 },
+  ],
+) => ({
   [snapshot.id]: {
+    leadingVoteOptionLabel: voteOptions.toSorted((left, right) => right.votes - left.votes)[0]?.label,
     messageId: `message-${snapshot.id}`,
-    totalVotes,
+    totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
+    voteOptions,
   },
 });
 
@@ -405,6 +415,54 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).getByText('AI定价专项')).toBeTruthy();
     expect(within(table).getByText('AI自动化')).toBeTruthy();
     expect(within(workbench).getByRole('button', { name: '矩阵选择项目：AI定价专项' })).toBeTruthy();
+  });
+
+  it('aligns committee recording actions with the leading review vote', async () => {
+    const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 0 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 2 },
+          { label: '不通过', votes: 1 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const snapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(snapshots).getByText('投票：退回修改 2 票领先')).toBeTruthy();
+    expect(
+      (within(snapshots).getByRole('button', {
+        name: '记录讨论区通过结论：AI定价专项',
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(snapshots).getByRole('button', {
+        name: '记录讨论区退回结论：AI定价专项',
+      }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    await user.click(within(snapshots).getByRole('button', { name: '记录讨论区退回结论：AI定价专项' }));
+
+    expect(within(snapshots).getByText('已驳回修改')).toBeTruthy();
+    expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
   });
 
   it('focuses AI guidance on the active project management scenario', async () => {

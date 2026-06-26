@@ -1598,9 +1598,19 @@ export function ChannelsView({
         continue;
       }
 
+      const voteOptions =
+        reviewMessage.poll?.options.map((option) => ({
+          label: option.label,
+          votes: option.voterIds.length,
+        })) ?? [];
+      const leadingVoteOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+
       signals[snapshot.id] = {
+        leadingVoteOptionLabel:
+          leadingVoteOption && leadingVoteOption.votes > 0 ? leadingVoteOption.label : undefined,
         messageId: reviewMessage.id,
-        totalVotes: reviewMessage.poll?.options.reduce((sum, option) => sum + option.voterIds.length, 0) ?? 0,
+        totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
+        voteOptions,
       };
     }
 
