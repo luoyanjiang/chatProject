@@ -89,6 +89,11 @@ const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#256
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 type ProjectInitiationSnapshotReviewStatus = 'approved' | 'revision_requested' | 'submitted' | 'under_review';
+type ProjectLifecycleStep = {
+  description: string;
+  label: string;
+  scenario: ProjectManagementScenarioKey;
+};
 
 const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
@@ -113,6 +118,25 @@ const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectMan
   overview: ['portfolio'],
   priority: ['portfolio'],
 };
+
+const activeLifecycleLabelByScenario: Record<ProjectManagementScenarioKey, string> = {
+  decision: '立项评审',
+  handoff: '项目跟进',
+  intake: '立项评审',
+  learning: '结项复盘',
+  overview: '项目总览',
+  priority: '优先级排序',
+};
+
+const projectLifecycleSteps: ProjectLifecycleStep[] = [
+  { description: '组织层扫描所有项目状态', label: '项目总览', scenario: 'overview' },
+  { description: '机会来自领域频道讨论', label: '领域讨论', scenario: 'overview' },
+  { description: 'BRD 在项目频道 Canvas 完成', label: 'BRD Canvas', scenario: 'intake' },
+  { description: '评委在讨论区评论和投票', label: '立项评审', scenario: 'intake' },
+  { description: '委员会校准参数并排序', label: '优先级排序', scenario: 'priority' },
+  { description: '跟踪需求、风险和效果', label: '项目跟进', scenario: 'handoff' },
+  { description: '结项后沉淀经验和假设', label: '结项复盘', scenario: 'learning' },
+];
 
 const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotReviewStatus, string> = {
   approved: '已进入优先级排序池',
@@ -169,6 +193,16 @@ const formatEvaluationBreakdown = (item: ProjectPriorityItem, modelId: ProjectPr
   calculateProjectPriorityScore(item, modelId)
     .breakdown.map((part) => `${part.label} ${formatEvaluationValue(part.value)}`)
     .join(' · ');
+
+const formatCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) => {
+  const multiplierByStatus: Record<ProjectPriorityReviewStatus, number> = {
+    blocked: 0.92,
+    needs_review: 0.96,
+    ready: 1.02,
+  };
+
+  return formatScore(entry.score.score * multiplierByStatus[entry.review.status]);
+};
 
 const clampNumericFieldValue = (value: number, field: ProjectPriorityFieldDefinition) => {
   const minValue = typeof field.min === 'number' ? field.min : Number.NEGATIVE_INFINITY;
@@ -571,6 +605,7 @@ export function ProjectPriorityWorkbench({
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
+  const [selectedTrackingProjectId, setSelectedTrackingProjectId] = useState<string | undefined>();
   const [uncontrolledActiveScenario, setUncontrolledActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
@@ -626,8 +661,8 @@ export function ProjectPriorityWorkbench({
     [overviewItems, selectedOverviewProjectChannelId],
   );
   const selectedTrackingItem = useMemo(
-    () => projectTrackingItems.find((item) => item.id === selectedProjectId) ?? projectTrackingItems[0],
-    [projectTrackingItems, selectedProjectId],
+    () => projectTrackingItems.find((item) => item.id === selectedTrackingProjectId),
+    [projectTrackingItems, selectedTrackingProjectId],
   );
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
@@ -853,6 +888,7 @@ export function ProjectPriorityWorkbench({
       return [approvedItem, ...currentItems];
     });
     setSelectedProjectId(approvedProjectId);
+    setSelectedTrackingProjectId(approvedProjectId);
     setUncontrolledActiveScenario('handoff');
     onScenarioChange?.('handoff');
   };
@@ -1014,6 +1050,32 @@ export function ProjectPriorityWorkbench({
         setSelectedProjectId(firstIntakeItem.id);
       }
     }
+  };
+
+  const renderProjectLifecycleSpine = () => {
+    if (!isProjectManagementChannel) {
+      return null;
+    }
+
+    const activeLifecycleLabel = activeLifecycleLabelByScenario[activeScenario];
+
+    return (
+      <nav aria-label="项目生命周期动线" className="project-lifecycle-spine">
+        {projectLifecycleSteps.map((step, index) => (
+          <button
+            aria-current={activeLifecycleLabel === step.label ? 'step' : undefined}
+            aria-label={`生命周期阶段：${step.label}`}
+            key={step.label}
+            onClick={() => handleSelectScenario(step.scenario)}
+            type="button"
+          >
+            <span>{index + 1}</span>
+            <strong>{step.label}</strong>
+            <small>{step.description}</small>
+          </button>
+        ))}
+      </nav>
+    );
   };
 
   const renderBusinessPlanCanvas = () => {
@@ -1392,6 +1454,14 @@ export function ProjectPriorityWorkbench({
                   type="button"
                 >
                   打开项目频道
+                </button>
+                <button
+                  aria-label="关闭项目总览详情"
+                  className="secondary-action compact"
+                  onClick={() => setSelectedOverviewProjectChannelId(undefined)}
+                  type="button"
+                >
+                  关闭详情
                 </button>
               </aside>
             ) : null}
@@ -1781,7 +1851,10 @@ export function ProjectPriorityWorkbench({
                             <button
                               aria-label={`查看项目跟进：${trackingItem.title}`}
                               className="project-management-project-link"
-                              onClick={() => setSelectedProjectId(trackingItem.id)}
+                              onClick={() => {
+                                setSelectedProjectId(trackingItem.id);
+                                setSelectedTrackingProjectId(trackingItem.id);
+                              }}
                               type="button"
                             >
                               <strong>{trackingItem.title}</strong>
@@ -1833,14 +1906,24 @@ export function ProjectPriorityWorkbench({
                       <span>{selectedTrackingItem.owner}</span>
                       <h3>{selectedTrackingItem.title}</h3>
                     </div>
-                    <button
-                      aria-label={`打开项目频道：${selectedTrackingItem.title}`}
-                      className="secondary-action compact"
-                      onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
-                      type="button"
-                    >
-                      打开项目频道
-                    </button>
+                    <div>
+                      <button
+                        aria-label={`打开项目频道：${selectedTrackingItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
+                        type="button"
+                      >
+                        打开项目频道
+                      </button>
+                      <button
+                        aria-label="关闭项目跟进详情"
+                        className="secondary-action compact"
+                        onClick={() => setSelectedTrackingProjectId(undefined)}
+                        type="button"
+                      >
+                        关闭
+                      </button>
+                    </div>
                   </div>
                   <section aria-label="需求完成进展">
                     <h4>需求完成进展</h4>
@@ -2154,6 +2237,7 @@ export function ProjectPriorityWorkbench({
             ))}
           </div>
         ) : null}
+        {renderProjectLifecycleSpine()}
         <section aria-label="AI 项目组合洞察" className="project-management-ai-insights">
           {focusedAiInsights.map((insight) => (
             <article className={`project-management-ai-line ${insight.tone}`} key={insight.id}>
@@ -2167,18 +2251,19 @@ export function ProjectPriorityWorkbench({
       <div className={shouldShowProjectInspector ? 'project-priority-layout' : 'project-priority-layout scenario-expanded'}>
         <main className="project-priority-main">
           {activeScenario === 'priority' ? (
-            <>
+            <section aria-label="优先级评审会议工作台" className="project-priority-meeting-workspace">
               <section className="project-priority-panel project-priority-table-panel">
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
                       <tr>
-                        <th>Rank</th>
-                        <th>Project</th>
+                        <th>排名</th>
+                        <th>项目</th>
                         <th>评估值</th>
-                        <th>Score</th>
-                        <th>Status</th>
-                        <th>Review</th>
+                        <th>AI 建议分</th>
+                        <th>委员会分</th>
+                        <th>状态</th>
+                        <th>评审</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2206,6 +2291,7 @@ export function ProjectPriorityWorkbench({
                             {formatEvaluationBreakdown(entry.item, selectedModelId)}
                           </td>
                           <td>{formatScore(entry.score.score)}</td>
+                          <td>{formatCommitteeScore(entry)}</td>
                           <td>{statusLabelByStatus[entry.item.status]}</td>
                           <td>
                             <span className={`project-priority-review-pill ${entry.review.status}`}>
@@ -2261,7 +2347,7 @@ export function ProjectPriorityWorkbench({
                   ))}
                 </div>
               </section>
-            </>
+            </section>
           ) : (
             renderScenarioPanel()
           )}

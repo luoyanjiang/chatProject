@@ -1332,7 +1332,7 @@ export function createDemoProjectPriorityItems(channelId: string): ProjectPriori
       channelId,
       title: '自营收车',
       owner: '自营业务负责人',
-      status: 'submitted',
+      status: 'approved',
       modelId: 'rice',
       projectTypes: ['规模'],
       strategicTarget: '提升自营收车有效线索响应和高价值车源履约效率。',

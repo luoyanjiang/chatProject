@@ -148,6 +148,66 @@ describe('ProjectPriorityWorkbench', () => {
     ).toBeTruthy();
   });
 
+  it('renders a compact project lifecycle spine that drives the governance scenarios', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
+    for (const stage of ['领域讨论', 'BRD Canvas', '立项评审', '优先级排序', '项目跟进', '结项复盘']) {
+      expect(within(lifecycle).getByRole('button', { name: `生命周期阶段：${stage}` })).toBeTruthy();
+    }
+    expect(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目总览' }).getAttribute('aria-current')).toBe(
+      'step',
+    );
+
+    await user.click(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目跟进' }));
+
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+    expect(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目跟进' }).getAttribute('aria-current')).toBe(
+      'step',
+    );
+    expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+  });
+
+  it('keeps tracking spacious until selection and lets users close the detail drawer', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
+
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    expect(within(detail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+
+    await user.click(within(detail).getByRole('button', { name: '关闭项目跟进详情' }));
+
+    expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
+  });
+
+  it('presents priority review as a meeting workspace with AI and committee score columns', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
+    const table = within(meetingWorkspace).getByRole('table', { name: '项目优先级表' });
+    for (const column of ['排名', '项目', '评估值', 'AI 建议分', '委员会分', '状态', '评审']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+    expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
+  });
+
   it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
     const user = userEvent.setup();
 
@@ -168,7 +228,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).queryByRole('columnheader', { name: '执行模式' })).toBeNull();
     expect(within(table).getByRole('row', { name: /自营收车/ })).toBeTruthy();
     expect(within(table).getByRole('row', { name: /品类动效/ })).toBeTruthy();
-    expect(within(table).getByLabelText('自营收车 进度 48%')).toBeTruthy();
+    expect(within(table).getByLabelText('自营收车 进度 72%')).toBeTruthy();
     expect(within(table).getByLabelText('C2C专项 风险等级 5 星')).toBeTruthy();
     expect(within(table).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' })).toBeTruthy();
 
