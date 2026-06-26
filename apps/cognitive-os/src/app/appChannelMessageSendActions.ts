@@ -4,6 +4,7 @@ import type {
 } from '../domain/backendApi';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
+import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { composeChannelMessage } from '../domain/selectors';
 import type {
   AuditEvent,
@@ -45,6 +46,8 @@ interface CreateChannelMessageSendActionsOptions {
 const PROJECT_MANAGEMENT_CHANNEL_ID = 'channel-project-management';
 const PROJECT_PRIORITY_ANNOUNCEMENT_TITLE = '项目优先级发布';
 const PROJECT_PRIORITY_BROADCAST_TITLE = '项目优先级接收';
+const PROJECT_PRIORITY_SYNC_POLL_TITLE = '优先级同步确认';
+const PROJECT_PRIORITY_SYNC_POLL_OPTIONS = ['已确认资源', '资源有冲突', '需要 PMO 协调'];
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -174,15 +177,21 @@ function createProjectPriorityBroadcastMessages({
 
   const generatedMessages: ChannelMessage[] = [];
   for (const targetChannel of targetProjectChannels) {
+    const currentMessageCount =
+      currentMessageRows.filter((message) => message.channelId === targetChannel.id).length +
+      generatedMessages.filter((message) => message.channelId === targetChannel.id).length;
     const result = composeChannelMessage({
       channel: targetChannel,
       channelMembers: channelMemberRows,
       content: buildProjectPriorityBroadcastContent(targetChannel, announcementContent),
-      currentMessageCount:
-        currentMessageRows.filter((message) => message.channelId === targetChannel.id).length +
-        generatedMessages.filter((message) => message.channelId === targetChannel.id).length,
+      currentMessageCount,
       humanActor,
       now,
+      poll: buildChannelMessageSingleSelectPoll({
+        id: `poll-project-priority-sync-${targetChannel.id}-${currentMessageCount + 1}`,
+        options: PROJECT_PRIORITY_SYNC_POLL_OPTIONS,
+        title: PROJECT_PRIORITY_SYNC_POLL_TITLE,
+      }),
       sourceRefs: Array.from(
         new Set([
           ...(sourceRefs ?? []),

@@ -513,6 +513,9 @@ describe('App project priority channel integration', () => {
     ).toBeTruthy();
     expect(within(projectWorkspace).getByText(/来自项目管理频道的最新排序已发布/)).toBeTruthy();
     expect(within(projectWorkspace).getByText(/S级项目/)).toBeTruthy();
+    const confirmationPoll = within(projectWorkspace).getByRole('radiogroup', { name: '优先级同步确认' });
+    await user.click(within(confirmationPoll).getByRole('radio', { name: '已确认资源，0 票' }));
+    expect(within(confirmationPoll).getByRole('radio', { name: '已确认资源，1 票' })).toBeTruthy();
   });
 
   it('broadcasts a published priority ranking to parent domain channels', async () => {
