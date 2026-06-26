@@ -443,4 +443,38 @@ describe('App project priority channel integration', () => {
     await user.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目跟进同步：自营收车/ })).toBeTruthy();
   });
+
+  it('drafts a priority ranking announcement in the project management discussion composer', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '优先级管理' }));
+    const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
+
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目优先级发布');
+    expect(composer.textContent).toContain('自营收车');
+    expect(composer.textContent).toContain('S级项目');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目优先级发布/ })).toBeTruthy();
+  });
 });

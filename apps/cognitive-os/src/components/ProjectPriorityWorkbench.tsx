@@ -36,6 +36,7 @@ import {
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
   channelName: string;
+  onDraftProjectPriorityAnnouncement?: (draft: ProjectPriorityAnnouncementDraft) => void;
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
@@ -633,6 +634,12 @@ type ProjectRetrospectiveViewItem = {
   title: string;
 };
 
+export interface ProjectPriorityAnnouncementDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface ProjectTrackingSyncDraft {
   body: string;
   sourceLabel: string;
@@ -840,6 +847,62 @@ const buildProjectTrackingSyncDraft = (
   ),
 });
 
+const buildProjectPriorityAnnouncementDraft = (
+  rankedEntries: Array<{
+    item: ProjectPriorityItem;
+    rank: number;
+    review: ProjectPriorityReview;
+    score: ProjectPriorityScore;
+  }>,
+  modelLabel: string,
+): ProjectPriorityAnnouncementDraft => {
+  const gradedEntries = rankedEntries.map((entry) => ({
+    ...entry,
+    grade: resolveOverviewGrade(entry.rank),
+  }));
+  const sGradeEntries = gradedEntries.filter((entry) => entry.grade === 'S');
+  const readyEntries = gradedEntries.filter((entry) => entry.review.status === 'ready').slice(0, 5);
+  const revisionEntries = gradedEntries.filter((entry) => entry.review.status !== 'ready').slice(0, 3);
+  const formatEntryLine = (entry: (typeof gradedEntries)[number]) =>
+    `#${entry.rank} ${entry.item.title} · ${entry.grade}级 · 委员会分 ${formatCommitteeScore(entry)} · ${statusLabelByStatus[entry.item.status]} · ${reviewLabelByStatus[entry.review.status]}`;
+
+  return {
+    body: [
+      '项目优先级发布',
+      '',
+      `评估模型：${modelLabel}`,
+      '',
+      'S级项目',
+      sGradeEntries.length > 0
+        ? sGradeEntries.map(formatEntryLine).join('\n')
+        : '本轮暂无 S级项目，委员会需继续校准参数和资源约束。',
+      '',
+      '本轮优先保障',
+      readyEntries.map(formatEntryLine).join('\n'),
+      '',
+      '需要补充后再排序',
+      revisionEntries.length > 0
+        ? revisionEntries.map((entry) => `#${entry.rank} ${entry.item.title} · ${entry.review.nextAction}`).join('\n')
+        : '暂无需要退回补充的项目。',
+      '',
+      '发布说明',
+      '请各领域频道基于本次排序调整本周讨论、BRD 补充和资源承诺；项目执行细节仍回到各自项目频道或外部项目系统维护。',
+    ].join('\n'),
+    sourceLabel: `项目优先级排序 · ${modelLabel}`,
+    sourceRefs: Array.from(
+      new Set([
+        'project-priority-ranking',
+        `project-priority-model:${modelLabel}`,
+        ...rankedEntries.flatMap((entry) => [
+          `project:${entry.item.id}`,
+          `project-priority-rank:${entry.rank}:${entry.item.id}`,
+          ...entry.item.evidenceRefs,
+        ]),
+      ]),
+    ),
+  };
+};
+
 const buildProjectRetrospectiveViewItems = (
   items: ProjectPriorityItem[],
   outcomeLearning: Array<{
@@ -917,6 +980,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
+  onDraftProjectPriorityAnnouncement,
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onOpenInitiationReviewDiscussion,
@@ -2803,6 +2867,23 @@ export function ProjectPriorityWorkbench({
           {activeScenario === 'priority' ? (
             <section aria-label="优先级评审会议工作台" className="project-priority-meeting-workspace">
               <section className="project-priority-panel project-priority-table-panel">
+                <div className="project-priority-section-heading">
+                  <div>
+                    <h3>优先级排序</h3>
+                    <p>委员会确认参数后发布排序，其他频道从讨论区接收最新优先级和资源取舍。</p>
+                  </div>
+                  <button
+                    className="primary-action compact"
+                    onClick={() =>
+                      onDraftProjectPriorityAnnouncement?.(
+                        buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label),
+                      )
+                    }
+                    type="button"
+                  >
+                    发布排序
+                  </button>
+                </div>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
