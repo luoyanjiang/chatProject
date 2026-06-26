@@ -36,6 +36,7 @@ import {
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
   channelName: string;
+  onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   onRecordSubmittedInitiationDecision?: (
@@ -631,6 +632,12 @@ type ProjectRetrospectiveViewItem = {
   title: string;
 };
 
+export interface ProjectRetrospectiveNoteDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 const hasBriefText = (value: string | undefined, minLength = 30) => (value ?? '').trim().length >= minLength;
 
 const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiationTask => {
@@ -825,9 +832,39 @@ const buildProjectRetrospectiveViewItems = (
     })
     .filter((item): item is ProjectRetrospectiveViewItem => Boolean(item));
 
+const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem): ProjectRetrospectiveNoteDraft => ({
+  body: [
+    `项目复盘：${item.title}`,
+    '',
+    'AI 复盘草案',
+    item.retrospectiveDraft,
+    '',
+    '假设验证',
+    item.hypothesisSummary,
+    `预期指标：${item.expectedMetric}`,
+    `当前结果：${item.currentProjection}`,
+    '',
+    '知识回流建议',
+    item.knowledgeProposal,
+    '',
+    '下一轮模型校准',
+    item.modelCalibration,
+  ].join('\n'),
+  sourceLabel: `项目复盘 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set([
+      `project-retrospective:${item.id}`,
+      `project:${item.id}`,
+      `channel:${item.project.channelId}`,
+      ...item.project.evidenceRefs,
+    ]),
+  ),
+});
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
+  onDraftProjectRetrospectiveNote,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
   onRecordSubmittedInitiationDecision,
@@ -2423,7 +2460,11 @@ export function ProjectPriorityWorkbench({
                   >
                     打开项目频道
                   </button>
-                  <button className="primary-action compact" type="button">
+                  <button
+                    className="primary-action compact"
+                    onClick={() => onDraftProjectRetrospectiveNote?.(buildProjectRetrospectiveNoteDraft(selectedRetrospectiveItem))}
+                    type="button"
+                  >
                     生成复盘纪要
                   </button>
                 </div>

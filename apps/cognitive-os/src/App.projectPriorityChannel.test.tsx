@@ -372,4 +372,39 @@ describe('App project priority channel integration', () => {
     const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
     expect(within(reviewThread).getByText(/委员会结论：通过/)).toBeTruthy();
   });
+
+  it('drafts a retrospective note in the project management discussion composer', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目复盘：自营收车');
+    expect(composer.textContent).toContain('AI 复盘草案');
+    expect(composer.textContent).toContain('知识回流建议');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
+  });
 });
