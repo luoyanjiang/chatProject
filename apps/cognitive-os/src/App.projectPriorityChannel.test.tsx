@@ -599,6 +599,16 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('PMO 协调：自营收车');
     expect(composer.textContent).toContain('资源有冲突');
     expect(composer.textContent).toContain('项目优先级同步回执');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：PMO 协调：自营收车/ })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const updatedProjectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    expect(
+      await within(updatedProjectWorkspace).findByRole('article', { name: /频道消息：PMO 协调同步：自营收车/ }),
+    ).toBeTruthy();
+    expect(within(updatedProjectWorkspace).getByText(/来自项目管理频道的 PMO 协调结论/)).toBeTruthy();
   });
 
   it('broadcasts a published priority ranking to parent domain channels', async () => {

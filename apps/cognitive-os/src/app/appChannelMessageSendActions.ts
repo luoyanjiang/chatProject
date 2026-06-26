@@ -48,6 +48,8 @@ const PROJECT_PRIORITY_ANNOUNCEMENT_TITLE = '项目优先级发布';
 const PROJECT_PRIORITY_BROADCAST_TITLE = '项目优先级接收';
 const PROJECT_PRIORITY_SYNC_POLL_TITLE = '优先级同步确认';
 const PROJECT_PRIORITY_SYNC_POLL_OPTIONS = ['已确认资源', '资源有冲突', '需要 PMO 协调'];
+const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
+const PROJECT_PMO_COORDINATION_BROADCAST_TITLE = 'PMO 协调同步';
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -131,6 +133,97 @@ function buildDomainPriorityBroadcastContent(
   ]
     .filter((line): line is string => typeof line === 'string')
     .join('\n');
+}
+
+function getProjectPmoCoordinationTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_PMO_COORDINATION_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_PMO_COORDINATION_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function buildProjectPmoCoordinationBroadcastContent(targetChannel: Channel, coordinationContent: string) {
+  const lines = getPriorityAnnouncementLines(coordinationContent);
+  const statusLine = lines.find((line) => line.startsWith('回执状态：'));
+  const actionLine = lines.find((line) => line.startsWith('建议动作：'));
+
+  return [
+    `${PROJECT_PMO_COORDINATION_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的 PMO 协调结论，请项目 Owner 在本频道确认资源、里程碑和负责人。',
+    statusLine,
+    actionLine,
+    '',
+    '本频道动作',
+    '- Owner 确认本周资源承诺和冲突项。',
+    '- 项目成员补充里程碑调整、需求取舍或外部系统变更。',
+    '- PMO 结论确认后，将执行口径回写到项目跟进。',
+  ]
+    .filter((line): line is string => typeof line === 'string')
+    .join('\n');
+}
+
+function createProjectPmoCoordinationBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  coordinationContent,
+  coordinationMessage,
+  currentMessageRows,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  coordinationContent: string;
+  coordinationMessage?: ChannelMessage;
+  currentMessageRows: ChannelMessage[];
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectPmoCoordinationTargetTitle(coordinationContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectPmoCoordinationBroadcastContent(targetChannel, coordinationContent),
+    currentMessageCount: currentMessageRows.filter((message) => message.channelId === targetChannel.id).length,
+    humanActor,
+    now,
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(coordinationMessage ? [`message:${coordinationMessage.id}`] : []),
+        `project-pmo-coordination:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
 }
 
 function createProjectPriorityBroadcastMessages({
@@ -396,19 +489,32 @@ export function createChannelMessageSendActions({
 
     setChannelMessageRows((current) => {
       const nextMessages = [...current, ...composition.result.messages];
+      const priorityBroadcastMessages = createProjectPriorityBroadcastMessages({
+        announcementContent: trimmedContent,
+        announcementMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: nextMessages,
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
+      const pmoCoordinationBroadcastMessages = createProjectPmoCoordinationBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        coordinationContent: trimmedContent,
+        coordinationMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages],
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
       return [
         ...nextMessages,
-        ...createProjectPriorityBroadcastMessages({
-          announcementContent: trimmedContent,
-          announcementMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
-          channelMemberRows,
-          channelRows,
-          currentMessageRows: nextMessages,
-          humanActor,
-          now: composition.now,
-          selectedChannel,
-          sourceRefs,
-        }),
+        ...priorityBroadcastMessages,
+        ...pmoCoordinationBroadcastMessages,
       ];
     });
     updateReplyThreadForLocalMessage(composition.replyToMessage, composition.result.messages, composition.now);
