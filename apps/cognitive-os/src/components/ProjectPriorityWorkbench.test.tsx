@@ -34,6 +34,13 @@ const createSubmittedInitiationSnapshot = (
   ...overrides,
 });
 
+const createReviewSignalsForSnapshot = (snapshot: ProjectInitiationSnapshot, totalVotes = 1) => ({
+  [snapshot.id]: {
+    messageId: `message-${snapshot.id}`,
+    totalVotes,
+  },
+});
+
 describe('ProjectPriorityWorkbench', () => {
   it('renders the priority table, labeled matrix, and detail inspector', () => {
     render(<ProjectPriorityWorkbench channelId="channel-sales" channelName="销售增长项目" selectedModelId="rice" />);
@@ -311,15 +318,22 @@ describe('ProjectPriorityWorkbench', () => {
         projectTitle: '自营收车',
       }),
     );
-    expect(within(snapshots).getByText('讨论区评审中')).toBeTruthy();
-    expect(within(snapshots).getByRole('button', { name: '记录讨论区通过结论：自营收车' })).toBeTruthy();
-    expect(within(snapshots).getByRole('button', { name: '记录讨论区退回结论：自营收车' })).toBeTruthy();
+    expect(within(snapshots).getByText('已提交立项申请')).toBeTruthy();
+    expect(within(snapshots).queryByRole('button', { name: '记录讨论区通过结论：自营收车' })).toBeNull();
     expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
   });
 
   it('moves approved initiation proposals out of intake and into project tracking', async () => {
     const user = userEvent.setup();
     const handleScenarioChange = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+    });
 
     render(
       <ProjectPriorityWorkbench
@@ -327,16 +341,8 @@ describe('ProjectPriorityWorkbench', () => {
         channelName="项目管理"
         selectedModelId="rice"
         onScenarioChange={handleScenarioChange}
-        submittedInitiations={[
-          createSubmittedInitiationSnapshot({
-            auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
-            brdDocumentId: 'brd-channel-project-ai-pricing',
-            id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
-            projectChannelId: 'channel-project-ai-pricing',
-            projectTitle: 'AI定价专项',
-            projectType: 'ai_automation',
-          }),
-        ]}
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot)}
+        submittedInitiations={[submittedSnapshot]}
       />,
     );
 
@@ -370,22 +376,22 @@ describe('ProjectPriorityWorkbench', () => {
 
   it('moves approved project-channel initiation snapshots into the priority ranking pool', async () => {
     const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+    });
 
     render(
       <ProjectPriorityWorkbench
         channelId="channel-project-management"
         channelName="项目管理"
         selectedModelId="rice"
-        submittedInitiations={[
-          createSubmittedInitiationSnapshot({
-            auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
-            brdDocumentId: 'brd-channel-project-ai-pricing',
-            id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
-            projectChannelId: 'channel-project-ai-pricing',
-            projectTitle: 'AI定价专项',
-            projectType: 'ai_automation',
-          }),
-        ]}
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot)}
+        submittedInitiations={[submittedSnapshot]}
       />,
     );
 
@@ -496,7 +502,7 @@ describe('ProjectPriorityWorkbench', () => {
       expect.objectContaining({
         projectChannelId: 'channel-project-category-motion',
         projectTitle: '品类动效',
-        status: 'under_review',
+        status: 'submitted',
       }),
     );
   });
@@ -534,12 +540,12 @@ describe('ProjectPriorityWorkbench', () => {
       expect.objectContaining({
         projectChannelId: 'channel-store-sales',
         projectTitle: '门店销售',
-        status: 'under_review',
+        status: 'submitted',
       }),
     );
   });
 
-  it('keeps locally launched reviews in intake so committee decisions can be recorded', async () => {
+  it('keeps locally launched reviews in intake until discussion votes exist', async () => {
     const user = userEvent.setup();
     const handleOpenInitiationReviewDiscussion = vi.fn();
 
@@ -560,7 +566,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     const snapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
     expect(within(snapshots).getByText('门店销售')).toBeTruthy();
-    expect(within(snapshots).getByText('讨论区评审中')).toBeTruthy();
+    expect(within(snapshots).getByText('已提交立项申请')).toBeTruthy();
+    expect(within(snapshots).queryByRole('button', { name: '记录讨论区通过结论：门店销售' })).toBeNull();
 
     await user.click(within(snapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
 
@@ -568,11 +575,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
       expect.objectContaining({ projectTitle: '门店销售' }),
     );
-
-    await user.click(within(snapshots).getByRole('button', { name: '记录讨论区通过结论：门店销售' }));
-
-    expect(within(workbench).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
-    expect(within(workbench).getByRole('heading', { name: '门店销售', level: 3 })).toBeTruthy();
+    expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
   });
 
   it('syncs controlled intake entry to the ready BRD proposal from project navigation', async () => {

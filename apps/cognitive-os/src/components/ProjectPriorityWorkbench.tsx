@@ -38,6 +38,7 @@ interface ProjectPriorityWorkbenchProps {
   channelName: string;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
+  submittedInitiationReviewSignals?: Record<string, ProjectInitiationReviewDiscussionSignal>;
   onUpsertSubmittedInitiation?: (snapshot: ProjectInitiationSnapshot) => void;
   selectedModelId: ProjectPriorityModelId;
   submittedInitiations?: ProjectInitiationSnapshot[];
@@ -89,7 +90,17 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
-type ProjectInitiationSnapshotReviewStatus = 'approved' | 'revision_requested' | 'submitted' | 'under_review';
+export interface ProjectInitiationReviewDiscussionSignal {
+  messageId: string;
+  totalVotes: number;
+}
+
+type ProjectInitiationSnapshotReviewStatus =
+  | 'approved'
+  | 'revision_requested'
+  | 'submitted'
+  | 'under_review'
+  | 'waiting_votes';
 type ProjectLifecycleStep = {
   description: string;
   label: string;
@@ -144,6 +155,7 @@ const initiationSnapshotReviewStatusLabel: Record<ProjectInitiationSnapshotRevie
   revision_requested: '已驳回修改',
   submitted: '已提交立项申请',
   under_review: '讨论区评审中',
+  waiting_votes: '等待评委投票',
 };
 
 const statusByInitiationSnapshotStatus: Record<ProjectInitiationSnapshot['status'], ProjectInitiationSnapshotReviewStatus> = {
@@ -157,6 +169,7 @@ const statusByInitiationSnapshotStatus: Record<ProjectInitiationSnapshot['status
 const getInitiationSnapshotReviewStatus = (
   snapshot: ProjectInitiationSnapshot,
   reviewStatusBySnapshotId: Record<string, ProjectInitiationSnapshotReviewStatus>,
+  reviewSignalsBySnapshotId: Record<string, ProjectInitiationReviewDiscussionSignal>,
 ) => {
   const statusFromSnapshot = statusByInitiationSnapshotStatus[snapshot.status];
 
@@ -164,7 +177,37 @@ const getInitiationSnapshotReviewStatus = (
     return statusFromSnapshot;
   }
 
-  return reviewStatusBySnapshotId[snapshot.id] ?? statusFromSnapshot;
+  const localStatus = reviewStatusBySnapshotId[snapshot.id] ?? statusFromSnapshot;
+
+  if (localStatus === 'approved' || localStatus === 'revision_requested') {
+    return localStatus;
+  }
+
+  const reviewSignal = reviewSignalsBySnapshotId[snapshot.id];
+
+  if (!reviewSignal) {
+    return 'submitted';
+  }
+
+  return reviewSignal.totalVotes > 0 ? 'under_review' : 'waiting_votes';
+};
+
+const getSnapshotStatusFromReviewStatus = (
+  reviewStatus: ProjectInitiationSnapshotReviewStatus,
+): ProjectInitiationSnapshot['status'] => {
+  if (reviewStatus === 'approved') {
+    return 'approved_for_priority';
+  }
+
+  if (reviewStatus === 'revision_requested') {
+    return 'revision_requested';
+  }
+
+  if (reviewStatus === 'under_review') {
+    return 'under_review';
+  }
+
+  return 'submitted';
 };
 
 const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['projectType'], ProjectPriorityProjectTypeLabel> = {
@@ -619,6 +662,7 @@ export function ProjectPriorityWorkbench({
   channelId,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
+  submittedInitiationReviewSignals = {},
   onUpsertSubmittedInitiation,
   onScenarioChange,
   selectedModelId,
@@ -889,26 +933,18 @@ export function ProjectPriorityWorkbench({
       ...current,
       [snapshot.id]: reviewStatus,
     }));
+    const snapshotStatus = getSnapshotStatusFromReviewStatus(reviewStatus);
+
     onUpsertSubmittedInitiation?.({
       ...snapshot,
-      status:
-        reviewStatus === 'approved'
-          ? 'approved_for_priority'
-          : reviewStatus === 'revision_requested'
-            ? 'revision_requested'
-            : reviewStatus,
+      status: snapshotStatus,
     });
     setLocalSubmittedInitiations((current) =>
       current.map((item) =>
         item.id === snapshot.id
           ? {
               ...item,
-              status:
-                reviewStatus === 'approved'
-                  ? 'approved_for_priority'
-                  : reviewStatus === 'revision_requested'
-                    ? 'revision_requested'
-                    : reviewStatus,
+              status: snapshotStatus,
             }
           : item,
       ),
@@ -950,20 +986,15 @@ export function ProjectPriorityWorkbench({
   };
 
   const handleStartSubmittedInitiationReview = (snapshot: ProjectInitiationSnapshot) => {
-    const underReviewSnapshot: ProjectInitiationSnapshot = {
-      ...snapshot,
-      status: 'under_review',
-    };
-
     setSubmittedInitiationReviewStatusById((current) => ({
       ...current,
-      [snapshot.id]: 'under_review',
+      [snapshot.id]: 'submitted',
     }));
     setLocalSubmittedInitiations((current) =>
-      current.map((item) => (item.id === snapshot.id ? underReviewSnapshot : item)),
+      current.map((item) => (item.id === snapshot.id ? { ...item, status: 'submitted' } : item)),
     );
-    onUpsertSubmittedInitiation?.(underReviewSnapshot);
-    onOpenInitiationReviewDiscussion?.(underReviewSnapshot);
+    onUpsertSubmittedInitiation?.({ ...snapshot, status: 'submitted' });
+    onOpenInitiationReviewDiscussion?.({ ...snapshot, status: 'submitted' });
   };
 
   const renderSubmittedInitiationSnapshots = () => {
@@ -974,7 +1005,12 @@ export function ProjectPriorityWorkbench({
     }
 
     const visibleSubmittedInitiations = Array.from(submittedInitiationsById.values()).filter(
-      (snapshot) => getInitiationSnapshotReviewStatus(snapshot, submittedInitiationReviewStatusById) !== 'approved',
+      (snapshot) =>
+        getInitiationSnapshotReviewStatus(
+          snapshot,
+          submittedInitiationReviewStatusById,
+          submittedInitiationReviewSignals,
+        ) !== 'approved',
     );
 
     if (!isProjectManagementChannel || visibleSubmittedInitiations.length === 0) {
@@ -991,7 +1027,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-initiation-submission-list">
           {visibleSubmittedInitiations.map((snapshot) => (
             (() => {
-              const reviewStatus = getInitiationSnapshotReviewStatus(snapshot, submittedInitiationReviewStatusById);
+              const reviewStatus = getInitiationSnapshotReviewStatus(
+                snapshot,
+                submittedInitiationReviewStatusById,
+                submittedInitiationReviewSignals,
+              );
+              const canRecordReviewDecision = reviewStatus === 'under_review';
 
               return (
                 <article key={snapshot.id}>
@@ -1021,7 +1062,7 @@ export function ProjectPriorityWorkbench({
                         进入评审讨论
                       </button>
                     ) : null}
-                    {reviewStatus === 'under_review' ? (
+                    {reviewStatus === 'waiting_votes' || reviewStatus === 'under_review' ? (
                       <>
                         <button
                           aria-label={`进入评审讨论：${snapshot.projectTitle}`}
@@ -1034,6 +1075,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`记录讨论区通过结论：${snapshot.projectTitle}`}
                           className="primary-action compact"
+                          disabled={!canRecordReviewDecision}
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'approved')}
                           type="button"
                         >
@@ -1042,6 +1084,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`记录讨论区退回结论：${snapshot.projectTitle}`}
                           className="secondary-action compact"
+                          disabled={!canRecordReviewDecision}
                           onClick={() => handleReviewSubmittedInitiation(snapshot, 'revision_requested')}
                           type="button"
                         >
@@ -1101,7 +1144,7 @@ export function ProjectPriorityWorkbench({
         selectedItem,
         selectedPrecheck?.milestones.map((milestone) => `${milestone.timeframe} ${milestone.title}`),
       ),
-      status: 'under_review',
+      status: 'submitted',
     };
 
     patchSelectedProject({ status: 'submitted' });
@@ -1114,7 +1157,7 @@ export function ProjectPriorityWorkbench({
     );
     setSubmittedInitiationReviewStatusById((current) => ({
       ...current,
-      [snapshot.id]: 'under_review',
+      [snapshot.id]: 'submitted',
     }));
     onUpsertSubmittedInitiation?.(snapshot);
     onOpenInitiationReviewDiscussion?.(snapshot);

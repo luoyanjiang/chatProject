@@ -288,7 +288,7 @@ describe('App project priority channel integration', () => {
     );
   });
 
-  it('keeps a launched initiation review available for committee decision recording after returning from discussion', async () => {
+  it('requires a sent review discussion with votes before committee decisions can be recorded', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:30:00.000Z');
 
@@ -319,10 +319,37 @@ describe('App project priority channel integration', () => {
 
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
-    const submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    let submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
     expect(within(submittedSnapshots).getByText('门店销售')).toBeTruthy();
-    expect(within(submittedSnapshots).getByText('讨论区评审中')).toBeTruthy();
+    expect(within(submittedSnapshots).getByText('已提交立项申请')).toBeTruthy();
+    expect(within(submittedSnapshots).queryByRole('button', { name: '记录讨论区通过结论：门店销售' })).toBeNull();
 
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect((screen.getByRole('textbox', { name: '频道消息输入' }).textContent ?? '').trim()).toBe('');
+    });
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(submittedSnapshots).getByText('等待评委投票')).toBeTruthy();
+    expect(
+      (within(submittedSnapshots).getByRole('button', {
+        name: '记录讨论区通过结论：门店销售',
+      }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    const reviewPoll = await screen.findByRole('radiogroup', { name: '立项评审投票' });
+    await user.click(within(reviewPoll).getByRole('radio', { name: '通过，0 票' }));
+    await waitFor(() => {
+      expect(within(reviewPoll).getByRole('radio', { name: '通过，1 票' })).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
     await user.click(within(submittedSnapshots).getByRole('button', { name: '记录讨论区通过结论：门店销售' }));
 
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });

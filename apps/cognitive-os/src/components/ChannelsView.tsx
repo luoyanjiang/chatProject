@@ -72,7 +72,10 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
-import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
+import {
+  ProjectPriorityWorkbench,
+  type ProjectInitiationReviewDiscussionSignal,
+} from './ProjectPriorityWorkbench';
 import {
   buildProjectInitiationReviewDiscussionDraft,
   buildProjectInitiationReviewPoll,
@@ -1585,6 +1588,24 @@ export function ChannelsView({
     },
     [activeThreadRootMessageId, handleSelectChannelWorkspaceTab, onCreateThread, threadReplyDraft, workspace.messages],
   );
+  const projectInitiationReviewSignals = useMemo<Record<string, ProjectInitiationReviewDiscussionSignal>>(() => {
+    const signals: Record<string, ProjectInitiationReviewDiscussionSignal> = {};
+
+    for (const snapshot of projectInitiationSnapshots) {
+      const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (!reviewMessage) {
+        continue;
+      }
+
+      signals[snapshot.id] = {
+        messageId: reviewMessage.id,
+        totalVotes: reviewMessage.poll?.options.reduce((sum, option) => sum + option.voterIds.length, 0) ?? 0,
+      };
+    }
+
+    return signals;
+  }, [projectInitiationSnapshots, workspace.messages]);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -2937,6 +2958,7 @@ export function ChannelsView({
             onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
+            submittedInitiationReviewSignals={projectInitiationReviewSignals}
             onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
