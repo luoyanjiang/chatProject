@@ -558,6 +558,49 @@ describe('App project priority channel integration', () => {
     expect(within(receiptSummary).getByText(/PMO 协调/)).toBeTruthy();
   });
 
+  it('drafts a PMO coordination message from priority sync receipt conflicts', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T13:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '优先级管理' }));
+    const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const confirmationPoll = await within(projectWorkspace).findByRole('radiogroup', { name: '优先级同步确认' });
+    await user.click(within(confirmationPoll).getByRole('radio', { name: '资源有冲突，0 票' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    const receiptSummary = within(trackingBoard).getByRole('region', { name: '优先级同步回执' });
+
+    await user.click(within(receiptSummary).getByRole('button', { name: '生成 PMO 协调：自营收车' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('PMO 协调：自营收车');
+    expect(composer.textContent).toContain('资源有冲突');
+    expect(composer.textContent).toContain('项目优先级同步回执');
+  });
+
   it('broadcasts a published priority ranking to parent domain channels', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:45:00.000Z');

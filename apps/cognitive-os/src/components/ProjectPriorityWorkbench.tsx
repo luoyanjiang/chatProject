@@ -1057,6 +1057,29 @@ const buildProjectPrioritySyncReceipts = (
     };
   });
 
+const buildProjectPrioritySyncCoordinationDraft = (
+  receipt: ProjectPrioritySyncReceipt,
+): ProjectTrackingSyncDraft => ({
+  body: [
+    `PMO 协调：${receipt.projectTitle}`,
+    '',
+    '项目优先级同步回执',
+    `回执状态：${receipt.statusLabel}${receipt.voteCount > 0 ? `（${receipt.voteCount} 票）` : ''}`,
+    `建议动作：${receipt.actionLabel}`,
+    '',
+    '协调事项',
+    '- 确认本周资源承诺是否需要调整。',
+    '- 判断里程碑、范围或人力是否需要重新取舍。',
+    '- 将 PMO 结论同步回项目频道，并指定后续负责人。',
+  ].join('\n'),
+  sourceLabel: `优先级同步回执 · ${receipt.projectTitle}`,
+  sourceRefs: [
+    `project-priority-sync-receipt:${receipt.projectChannelId}`,
+    `project-priority-broadcast:${receipt.projectChannelId}`,
+    `channel:${receipt.projectChannelId}`,
+  ],
+});
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -2451,6 +2474,18 @@ export function ProjectPriorityWorkbench({
                         {receipt.actionLabel}
                         {receipt.voteCount > 0 ? ` · ${receipt.voteCount} 票` : ''}
                       </small>
+                      {onDraftProjectTrackingSync ? (
+                        <button
+                          aria-label={`生成 PMO 协调：${receipt.projectTitle}`}
+                          className="secondary-action compact"
+                          onClick={() =>
+                            onDraftProjectTrackingSync(buildProjectPrioritySyncCoordinationDraft(receipt))
+                          }
+                          type="button"
+                        >
+                          生成协调
+                        </button>
+                      ) : null}
                     </article>
                   ))
                 ) : (

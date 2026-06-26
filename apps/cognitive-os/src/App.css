@@ -25895,7 +25895,7 @@ button:focus-visible {
 
 .project-priority-sync-receipt-list article {
   display: grid;
-  grid-template-columns: minmax(82px, max-content) max-content minmax(0, 1fr);
+  grid-template-columns: minmax(82px, max-content) max-content minmax(0, 1fr) max-content;
   align-items: center;
   gap: 8px;
 }
