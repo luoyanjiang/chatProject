@@ -367,5 +367,9 @@ describe('App project priority channel integration', () => {
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
     expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
     expect(within(workbench).getByRole('heading', { name: '门店销售', level: 3 })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '讨论' }));
+    const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
+    expect(within(reviewThread).getByText(/委员会结论：通过/)).toBeTruthy();
   });
 });

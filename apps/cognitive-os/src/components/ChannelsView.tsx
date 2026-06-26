@@ -81,6 +81,7 @@ import {
   buildProjectInitiationReviewPoll,
   buildProjectInitiationReviewReplyDraft,
   findProjectInitiationReviewMessage,
+  getProjectInitiationReviewSourceRefs,
   type ProjectInitiationSnapshot,
 } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
@@ -1616,6 +1617,43 @@ export function ChannelsView({
 
     return signals;
   }, [projectInitiationSnapshots, workspace.messages]);
+  const handleRecordSubmittedInitiationDecision = useCallback(
+    (snapshot: ProjectInitiationSnapshot, decision: 'approved' | 'revision_requested') => {
+      const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (!reviewMessage) {
+        return;
+      }
+
+      const reviewSignal = projectInitiationReviewSignals[snapshot.id];
+      const leadingVoteSummary = reviewSignal?.leadingVoteOptionLabel
+        ? `投票摘要：${reviewSignal.leadingVoteOptionLabel} ${reviewSignal.voteOptions?.find((option) => option.label === reviewSignal.leadingVoteOptionLabel)?.votes ?? reviewSignal.totalVotes} 票领先`
+        : reviewSignal && reviewSignal.totalVotes > 0
+          ? `投票摘要：共 ${reviewSignal.totalVotes} 票`
+          : '投票摘要：暂无投票';
+      const decisionLabel = decision === 'approved' ? '通过' : '退回修改';
+      const nextStep =
+        decision === 'approved'
+          ? '后续动作：项目进入优先级排序和项目跟进。'
+          : '后续动作：请项目 Owner 回到项目频道补齐 BRD 和证据后再次提交。';
+
+      onSendMessage(
+        formatChannelMessageRichTextBody([
+          `委员会结论：${decisionLabel}`,
+          leadingVoteSummary,
+          nextStep,
+        ].join('\n')),
+        reviewMessage.id,
+        undefined,
+        undefined,
+        [`project-initiation-decision:${snapshot.id}`, ...getProjectInitiationReviewSourceRefs(snapshot)],
+      );
+      setThreadSummaryRootMessageId(undefined);
+      setActiveThreadRootMessageId(reviewMessage.id);
+      onCreateThread(reviewMessage);
+    },
+    [onCreateThread, onSendMessage, projectInitiationReviewSignals, workspace.messages],
+  );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -2968,6 +3006,7 @@ export function ChannelsView({
             onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
+            onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
             submittedInitiationReviewSignals={projectInitiationReviewSignals}
             onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
             submittedInitiations={projectInitiationSnapshots}

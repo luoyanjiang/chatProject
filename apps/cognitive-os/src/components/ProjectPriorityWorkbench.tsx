@@ -38,6 +38,10 @@ interface ProjectPriorityWorkbenchProps {
   channelName: string;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
+  onRecordSubmittedInitiationDecision?: (
+    snapshot: ProjectInitiationSnapshot,
+    decision: 'approved' | 'revision_requested',
+  ) => void;
   submittedInitiationReviewSignals?: Record<string, ProjectInitiationReviewDiscussionSignal>;
   onUpsertSubmittedInitiation?: (snapshot: ProjectInitiationSnapshot) => void;
   selectedModelId: ProjectPriorityModelId;
@@ -712,6 +716,7 @@ export function ProjectPriorityWorkbench({
   channelId,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
+  onRecordSubmittedInitiationDecision,
   submittedInitiationReviewSignals = {},
   onUpsertSubmittedInitiation,
   onScenarioChange,
@@ -989,6 +994,9 @@ export function ProjectPriorityWorkbench({
       ...snapshot,
       status: snapshotStatus,
     });
+    if (reviewStatus === 'approved' || reviewStatus === 'revision_requested') {
+      onRecordSubmittedInitiationDecision?.(snapshot, reviewStatus);
+    }
     setLocalSubmittedInitiations((current) =>
       current.map((item) =>
         item.id === snapshot.id
