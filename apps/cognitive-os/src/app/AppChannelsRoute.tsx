@@ -481,6 +481,7 @@ export function AppChannelsRoute({
       channelNotificationKeywords={channelNotificationKeywords}
       channelNotificationLevel={channelNotificationLevel}
       channelMemberDirectory={snapshotState.channelMemberRows}
+      allChannelMessages={snapshotState.channelMessageRows}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}

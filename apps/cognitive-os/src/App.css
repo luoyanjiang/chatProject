@@ -25832,6 +25832,98 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.project-priority-sync-receipts {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #fbfdff;
+  padding: 8px;
+}
+
+.project-priority-sync-receipt-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.project-priority-sync-receipt-metrics article,
+.project-priority-sync-receipt-list article {
+  min-width: 0;
+  border: 1px solid #e1e7f0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 7px 8px;
+}
+
+.project-priority-sync-receipt-metrics article {
+  display: grid;
+  gap: 2px;
+}
+
+.project-priority-sync-receipt-metrics span,
+.project-priority-sync-receipt-list span {
+  color: #647086;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-priority-sync-receipt-metrics strong {
+  color: #172033;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.project-priority-sync-receipt-metrics small,
+.project-priority-sync-receipt-list small,
+.project-priority-sync-receipt-list p {
+  margin: 0;
+  color: #647086;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.project-priority-sync-receipt-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-priority-sync-receipt-list article {
+  display: grid;
+  grid-template-columns: minmax(82px, max-content) max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.project-priority-sync-receipt-list article > strong {
+  overflow: hidden;
+  color: #172033;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-priority-sync-receipt-list .tone-conflict {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.project-priority-sync-receipt-list .tone-coordination {
+  border-color: #fbcfe8;
+  background: #fdf2f8;
+}
+
+.project-priority-sync-receipt-list .tone-pending {
+  border-color: #dbe3ef;
+  background: #f8fafc;
+}
+
 .project-tracking-layout {
   display: grid;
   gap: 10px;

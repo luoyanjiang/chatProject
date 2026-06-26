@@ -32,8 +32,10 @@ import {
   type ProjectResourcePressure,
   type ProjectRiskLevel,
 } from '../domain/projectChannelGovernance';
+import type { ChannelMessage } from '../domain/types';
 
 interface ProjectPriorityWorkbenchProps {
+  allChannelMessages?: ChannelMessage[];
   channelId: string;
   channelName: string;
   onDraftProjectPriorityAnnouncement?: (draft: ProjectPriorityAnnouncementDraft) => void;
@@ -634,6 +636,16 @@ type ProjectRetrospectiveViewItem = {
   title: string;
 };
 
+type ProjectPrioritySyncReceipt = {
+  actionLabel: string;
+  hasBroadcast: boolean;
+  projectChannelId: string;
+  projectTitle: string;
+  statusLabel: string;
+  tone: 'confirmed' | 'conflict' | 'coordination' | 'pending';
+  voteCount: number;
+};
+
 export interface ProjectPriorityAnnouncementDraft {
   body: string;
   sourceLabel: string;
@@ -977,8 +989,77 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
   ),
 });
 
+const projectPrioritySyncPollTitle = '优先级同步确认';
+const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
+  已确认资源: 'confirmed',
+  资源有冲突: 'conflict',
+  '需要 PMO 协调': 'coordination',
+};
+const prioritySyncReceiptActionByLabel: Record<string, string> = {
+  已确认资源: '无需 PMO 动作，继续按项目频道节奏推进。',
+  资源有冲突: 'PMO 协调资源冲突，确认是否调整人力或里程碑。',
+  '需要 PMO 协调': 'PMO 协调跨项目依赖、范围取舍或外部系统同步。',
+};
+
+const getPrioritySyncReceiptStatus = (message?: ChannelMessage): Omit<ProjectPrioritySyncReceipt, 'projectChannelId' | 'projectTitle'> => {
+  if (!message?.poll || message.poll.title !== projectPrioritySyncPollTitle) {
+    return {
+      actionLabel: '等待项目频道 Owner 回执。',
+      hasBroadcast: Boolean(message),
+      statusLabel: '待确认',
+      tone: 'pending',
+      voteCount: 0,
+    };
+  }
+
+  const leadingOption = [...message.poll.options]
+    .filter((option) => option.voterIds.length > 0)
+    .sort((left, right) => right.voterIds.length - left.voterIds.length)[0];
+
+  if (!leadingOption) {
+    return {
+      actionLabel: '等待项目频道 Owner 回执。',
+      hasBroadcast: true,
+      statusLabel: '待确认',
+      tone: 'pending',
+      voteCount: 0,
+    };
+  }
+
+  return {
+    actionLabel: prioritySyncReceiptActionByLabel[leadingOption.label] ?? 'PMO 查看项目频道确认后续动作。',
+    hasBroadcast: true,
+    statusLabel: leadingOption.label,
+    tone: prioritySyncReceiptToneByLabel[leadingOption.label] ?? 'pending',
+    voteCount: leadingOption.voterIds.length,
+  };
+};
+
+const buildProjectPrioritySyncReceipts = (
+  trackingItems: ProjectTrackingItem[],
+  allChannelMessages: ChannelMessage[],
+): ProjectPrioritySyncReceipt[] =>
+  trackingItems.map((item) => {
+    const latestSyncMessage = allChannelMessages
+      .filter(
+        (message) =>
+          message.channelId === item.channelId &&
+          message.poll?.title === projectPrioritySyncPollTitle &&
+          message.content.startsWith('项目优先级接收：'),
+      )
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
+    const status = getPrioritySyncReceiptStatus(latestSyncMessage);
+
+    return {
+      ...status,
+      projectChannelId: item.channelId,
+      projectTitle: item.title,
+    };
+  });
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
+  allChannelMessages = [],
   channelId,
   onDraftProjectPriorityAnnouncement,
   onDraftProjectTrackingSync,
@@ -1047,6 +1128,19 @@ export function ProjectPriorityWorkbench({
         .filter((entry) => entry.item.status === 'approved')
         .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review)),
     [rankedItems],
+  );
+  const prioritySyncReceipts = useMemo(
+    () => buildProjectPrioritySyncReceipts(projectTrackingItems, allChannelMessages),
+    [allChannelMessages, projectTrackingItems],
+  );
+  const visiblePrioritySyncReceipts = prioritySyncReceipts.filter((receipt) => receipt.hasBroadcast);
+  const prioritySyncConfirmedCount = visiblePrioritySyncReceipts.filter((receipt) => receipt.tone === 'confirmed').length;
+  const prioritySyncConflictCount = visiblePrioritySyncReceipts.filter((receipt) => receipt.tone === 'conflict').length;
+  const prioritySyncCoordinationCount = visiblePrioritySyncReceipts.filter(
+    (receipt) => receipt.tone === 'coordination',
+  ).length;
+  const prioritySyncAttentionReceipts = visiblePrioritySyncReceipts.filter(
+    (receipt) => receipt.tone === 'conflict' || receipt.tone === 'coordination' || receipt.tone === 'pending',
   );
   const allSubmittedInitiations = useMemo(() => {
     const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
@@ -2328,6 +2422,43 @@ export function ProjectPriorityWorkbench({
               <small>Owner 或成员已填写效果内容。</small>
             </article>
           </div>
+          {visiblePrioritySyncReceipts.length > 0 ? (
+            <section aria-label="优先级同步回执" className="project-priority-sync-receipts">
+              <div className="project-priority-sync-receipt-metrics">
+                <article>
+                  <span>已确认</span>
+                  <strong>{prioritySyncConfirmedCount}</strong>
+                  <small>项目频道已确认资源。</small>
+                </article>
+                <article>
+                  <span>冲突项目</span>
+                  <strong>{prioritySyncConflictCount}</strong>
+                  <small>需要 PMO 判断资源取舍。</small>
+                </article>
+                <article>
+                  <span>待协调</span>
+                  <strong>{prioritySyncCoordinationCount}</strong>
+                  <small>等待 PMO 介入依赖或范围。</small>
+                </article>
+              </div>
+              <div className="project-priority-sync-receipt-list">
+                {prioritySyncAttentionReceipts.length > 0 ? (
+                  prioritySyncAttentionReceipts.map((receipt) => (
+                    <article className={`tone-${receipt.tone}`} key={receipt.projectChannelId}>
+                      <strong>{receipt.projectTitle}</strong>
+                      <span>{receipt.statusLabel}</span>
+                      <small>
+                        {receipt.actionLabel}
+                        {receipt.voteCount > 0 ? ` · ${receipt.voteCount} 票` : ''}
+                      </small>
+                    </article>
+                  ))
+                ) : (
+                  <p>全部项目频道已确认本轮资源承诺。</p>
+                )}
+              </div>
+            </section>
+          ) : null}
           {projectTrackingItems.length > 0 ? (
             <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
               <section aria-label="项目跟进列表" className="project-tracking-table-section">

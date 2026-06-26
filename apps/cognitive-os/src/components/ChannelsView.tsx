@@ -450,6 +450,7 @@ export function ChannelsView({
   activeTab,
   activeSmartLink,
   activeToolDraft,
+  allChannelMessages = [],
   actions,
   documentAgentApi,
   externalScanDigest,
@@ -567,6 +568,7 @@ export function ChannelsView({
   activeTab: ChannelWorkspaceTabKey;
   activeSmartLink: ChannelSmartLinkKey;
   activeToolDraft?: ChannelToolDraftKey;
+  allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   externalScanDigest: ExternalInformationScanDigest;
@@ -3052,6 +3054,7 @@ export function ChannelsView({
             onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
+            allChannelMessages={allChannelMessages}
           />
         ) : activeTab === 'governance' ? (
           <div className="channel-governance-main">
