@@ -638,6 +638,8 @@ type ProjectRetrospectiveViewItem = {
 
 type ProjectPrioritySyncReceipt = {
   actionLabel: string;
+  coordinationConfirmationLabel?: string;
+  coordinationConfirmationVoteCount?: number;
   hasBroadcast: boolean;
   projectChannelId: string;
   projectTitle: string;
@@ -990,6 +992,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
 });
 
 const projectPrioritySyncPollTitle = '优先级同步确认';
+const projectPmoCoordinationSyncPollTitle = 'PMO 协调确认';
 const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
   已确认资源: 'confirmed',
   资源有冲突: 'conflict',
@@ -999,6 +1002,28 @@ const prioritySyncReceiptActionByLabel: Record<string, string> = {
   已确认资源: '无需 PMO 动作，继续按项目频道节奏推进。',
   资源有冲突: 'PMO 协调资源冲突，确认是否调整人力或里程碑。',
   '需要 PMO 协调': 'PMO 协调跨项目依赖、范围取舍或外部系统同步。',
+};
+
+const getLeadingPollOption = (message?: ChannelMessage) =>
+  message?.poll
+    ? [...message.poll.options]
+        .filter((option) => option.voterIds.length > 0)
+        .sort((left, right) => right.voterIds.length - left.voterIds.length)[0]
+    : undefined;
+
+const getProjectPmoCoordinationConfirmationStatus = (
+  message?: ChannelMessage,
+): Pick<ProjectPrioritySyncReceipt, 'coordinationConfirmationLabel' | 'coordinationConfirmationVoteCount'> => {
+  if (!message?.poll || message.poll.title !== projectPmoCoordinationSyncPollTitle) {
+    return {};
+  }
+
+  const leadingOption = getLeadingPollOption(message);
+
+  return {
+    coordinationConfirmationLabel: leadingOption?.label ?? '待项目确认',
+    coordinationConfirmationVoteCount: leadingOption?.voterIds.length ?? 0,
+  };
 };
 
 const getPrioritySyncReceiptStatus = (message?: ChannelMessage): Omit<ProjectPrioritySyncReceipt, 'projectChannelId' | 'projectTitle'> => {
@@ -1012,9 +1037,7 @@ const getPrioritySyncReceiptStatus = (message?: ChannelMessage): Omit<ProjectPri
     };
   }
 
-  const leadingOption = [...message.poll.options]
-    .filter((option) => option.voterIds.length > 0)
-    .sort((left, right) => right.voterIds.length - left.voterIds.length)[0];
+  const leadingOption = getLeadingPollOption(message);
 
   if (!leadingOption) {
     return {
@@ -1048,10 +1071,20 @@ const buildProjectPrioritySyncReceipts = (
           message.content.startsWith('项目优先级接收：'),
       )
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
+    const latestPmoCoordinationMessage = allChannelMessages
+      .filter(
+        (message) =>
+          message.channelId === item.channelId &&
+          message.poll?.title === projectPmoCoordinationSyncPollTitle &&
+          message.content.startsWith('PMO 协调同步：'),
+      )
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
     const status = getPrioritySyncReceiptStatus(latestSyncMessage);
+    const coordinationConfirmation = getProjectPmoCoordinationConfirmationStatus(latestPmoCoordinationMessage);
 
     return {
       ...status,
+      ...coordinationConfirmation,
       projectChannelId: item.channelId,
       projectTitle: item.title,
     };
@@ -2473,6 +2506,16 @@ export function ProjectPriorityWorkbench({
                       <small>
                         {receipt.actionLabel}
                         {receipt.voteCount > 0 ? ` · ${receipt.voteCount} 票` : ''}
+                        {receipt.coordinationConfirmationLabel ? (
+                          <>
+                            <br />
+                            <b>PMO 协调确认</b>
+                            {`：${receipt.coordinationConfirmationLabel}`}
+                            {(receipt.coordinationConfirmationVoteCount ?? 0) > 0
+                              ? ` · ${receipt.coordinationConfirmationVoteCount} 票`
+                              : ''}
+                          </>
+                        ) : null}
                       </small>
                       {onDraftProjectTrackingSync ? (
                         <button

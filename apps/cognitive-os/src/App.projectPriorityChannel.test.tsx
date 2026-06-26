@@ -612,6 +612,12 @@ describe('App project priority channel integration', () => {
     const coordinationPoll = within(updatedProjectWorkspace).getByRole('radiogroup', { name: 'PMO 协调确认' });
     await user.click(within(coordinationPoll).getByRole('radio', { name: '接受调整，0 票' }));
     expect(within(coordinationPoll).getByRole('radio', { name: '接受调整，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    const updatedReceiptSummary = within(updatedTrackingBoard).getByRole('region', { name: '优先级同步回执' });
+    expect(within(updatedReceiptSummary).getByText('PMO 协调确认')).toBeTruthy();
+    expect(within(updatedReceiptSummary).getByText(/接受调整/)).toBeTruthy();
   });
 
   it('broadcasts a published priority ranking to parent domain channels', async () => {
