@@ -166,6 +166,55 @@ describe('projectChannelGovernance', () => {
     expect(reviewMessage?.id).toBe('message-review-2');
   });
 
+  it('prefers the review root message with poll over newer committee decision replies', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const reviewMessage = findProjectInitiationReviewMessage(
+      [
+        {
+          content: '立项评审：自营收车',
+          createdAt: '2026-06-24T09:10:00.000Z',
+          id: 'message-review-root',
+          poll: {
+            id: 'poll-project-initiation-channel-project-owned-cars',
+            options: [
+              { id: 'approve', label: '通过', voterIds: ['member-pmo'] },
+              { id: 'revise', label: '退回修改', voterIds: [] },
+            ],
+            title: '立项评审投票',
+            type: 'single_select',
+          },
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+        {
+          content: '委员会结论：通过',
+          createdAt: '2026-06-24T09:30:00.000Z',
+          id: 'message-decision-reply',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+      ],
+      snapshot,
+    );
+
+    expect(reviewMessage?.id).toBe('message-review-root');
+  });
+
   it('builds a structured committee review reply draft for thread-based voting', () => {
     const brd = buildDefaultProjectBrdDocument({
       channelId: 'channel-project-owned-cars',

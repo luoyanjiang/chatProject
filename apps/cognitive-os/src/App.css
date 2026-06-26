@@ -25958,6 +25958,17 @@ button:focus-visible {
   padding: 8px 9px;
 }
 
+.project-tracking-detail .project-tracking-review-context {
+  border-left-color: #7c3aed;
+  background: #faf7ff;
+}
+
+.project-tracking-detail .project-tracking-review-context small {
+  color: #647086;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
 .project-tracking-detail p {
   color: #475569;
   font-size: 0.76rem;

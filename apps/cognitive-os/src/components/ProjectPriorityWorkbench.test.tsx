@@ -375,6 +375,11 @@ describe('ProjectPriorityWorkbench', () => {
     }
     expect(within(trackingTable).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();
     expect(within(tracking).getAllByText('需求 7/10').length).toBeGreaterThan(0);
+    const trackingDetail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
+    expect(within(reviewContext).getByText('委员会结论：通过')).toBeTruthy();
+    expect(within(reviewContext).getByText('投票摘要：通过 1 票领先')).toBeTruthy();
+    expect(within(reviewContext).getByText('BRD：brd-channel-project-ai-pricing v1')).toBeTruthy();
     expect(within(tracking).getByRole('region', { name: '效果总结' })).toBeTruthy();
     expect(within(tracking).getByRole('link', { name: '查看分析链接' })).toBeTruthy();
 

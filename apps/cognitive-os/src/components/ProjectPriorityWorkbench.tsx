@@ -264,6 +264,16 @@ const getReviewVoteDecision = (
   return { kind: 'unknown', summary };
 };
 
+const formatReviewVoteSummary = (reviewSignal?: ProjectInitiationReviewDiscussionSignal) => {
+  const voteDecision = getReviewVoteDecision(reviewSignal);
+
+  if (!voteDecision.summary) {
+    return '投票摘要：暂无投票';
+  }
+
+  return voteDecision.summary.replace(/^投票：/, '投票摘要：');
+};
+
 const priorityProjectTypeByInitiationType: Record<ProjectInitiationSnapshot['projectType'], ProjectPriorityProjectTypeLabel> = {
   ai_automation: 'AI自动化',
   compliance: '合规',
@@ -600,6 +610,13 @@ type ProjectTrackingItem = {
   nextCheckpoint: string;
 };
 
+type ProjectTrackingReviewContext = {
+  brdLabel: string;
+  decisionLabel: string;
+  milestoneLabel: string;
+  voteSummary: string;
+};
+
 const hasBriefText = (value: string | undefined, minLength = 30) => (value ?? '').trim().length >= minLength;
 
 const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiationTask => {
@@ -711,6 +728,44 @@ const deriveProjectTrackingMetrics = (
   };
 };
 
+const findInitiationSnapshotForTrackingItem = (
+  item: ProjectTrackingItem,
+  snapshots: ProjectInitiationSnapshot[],
+) =>
+  snapshots.find(
+    (snapshot) =>
+      snapshot.projectTitle === item.title ||
+      snapshot.projectChannelId === item.channelId ||
+      snapshot.projectChannelId === projectChannelIdByTitle[item.title],
+  );
+
+const buildProjectTrackingReviewContext = (
+  item: ProjectTrackingItem,
+  snapshots: ProjectInitiationSnapshot[],
+  reviewStatusBySnapshotId: Record<string, ProjectInitiationSnapshotReviewStatus>,
+  reviewSignalsBySnapshotId: Record<string, ProjectInitiationReviewDiscussionSignal>,
+): ProjectTrackingReviewContext | undefined => {
+  const snapshot = findInitiationSnapshotForTrackingItem(item, snapshots);
+
+  if (!snapshot) {
+    return undefined;
+  }
+
+  const reviewStatus = getInitiationSnapshotReviewStatus(snapshot, reviewStatusBySnapshotId, reviewSignalsBySnapshotId);
+  const brdLabel = `BRD：${snapshot.brdDocumentId} v${snapshot.brdVersion}`;
+  const milestoneLabel =
+    snapshot.milestones.length > 0
+      ? `里程碑：${snapshot.milestones.slice(0, 2).join('、')}`
+      : '里程碑：等待项目频道补齐';
+
+  return {
+    brdLabel,
+    decisionLabel: reviewStatus === 'approved' ? '委员会结论：通过' : `委员会结论：${initiationSnapshotReviewStatusLabel[reviewStatus]}`,
+    milestoneLabel,
+    voteSummary: formatReviewVoteSummary(reviewSignalsBySnapshotId[snapshot.id]),
+  };
+};
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
@@ -779,6 +834,15 @@ export function ProjectPriorityWorkbench({
         .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review)),
     [rankedItems],
   );
+  const allSubmittedInitiations = useMemo(() => {
+    const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
+
+    for (const snapshot of [...submittedInitiations, ...localSubmittedInitiations]) {
+      snapshotsById.set(snapshot.id, snapshot);
+    }
+
+    return Array.from(snapshotsById.values());
+  }, [localSubmittedInitiations, submittedInitiations]);
   const selectedOverviewProject = useMemo(
     () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
     [overviewItems, selectedOverviewProjectChannelId],
@@ -787,6 +851,14 @@ export function ProjectPriorityWorkbench({
     () => projectTrackingItems.find((item) => item.id === selectedTrackingProjectId),
     [projectTrackingItems, selectedTrackingProjectId],
   );
+  const selectedTrackingReviewContext = selectedTrackingItem
+    ? buildProjectTrackingReviewContext(
+        selectedTrackingItem,
+        allSubmittedInitiations,
+        submittedInitiationReviewStatusById,
+        submittedInitiationReviewSignals,
+      )
+    : undefined;
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
     : projectInspectorSections;
@@ -2115,6 +2187,15 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </div>
                   </div>
+                  {selectedTrackingReviewContext ? (
+                    <section aria-label="立项评审来源" className="project-tracking-review-context">
+                      <h4>立项评审来源</h4>
+                      <p>{selectedTrackingReviewContext.decisionLabel}</p>
+                      <p>{selectedTrackingReviewContext.voteSummary}</p>
+                      <small>{selectedTrackingReviewContext.brdLabel}</small>
+                      <small>{selectedTrackingReviewContext.milestoneLabel}</small>
+                    </section>
+                  ) : null}
                   <section aria-label="需求完成进展">
                     <h4>需求完成进展</h4>
                     <div className="project-tracking-progress-large">

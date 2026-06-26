@@ -429,10 +429,11 @@ export function findProjectInitiationReviewMessage<Message extends ProjectInitia
   snapshot: ProjectInitiationSnapshot,
 ): Message | undefined {
   const reviewSourceRefs = new Set(getProjectInitiationReviewSourceRefs(snapshot));
-
-  return messages
+  const matchedMessages = messages
     .filter((message) => message.sourceRefs?.some((sourceRef) => reviewSourceRefs.has(sourceRef)))
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+  return matchedMessages.find((message) => Boolean((message as { poll?: unknown }).poll)) ?? matchedMessages[0];
 }
 
 export function buildProjectInitiationReviewDiscussionDraft(
