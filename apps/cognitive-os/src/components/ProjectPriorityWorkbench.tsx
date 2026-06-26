@@ -617,6 +617,20 @@ type ProjectTrackingReviewContext = {
   voteSummary: string;
 };
 
+type ProjectRetrospectiveViewItem = {
+  aiJudgement: string;
+  currentProjection: string;
+  expectedMetric: string;
+  hypothesisSummary: string;
+  id: string;
+  knowledgeProposal: string;
+  learningAction: string;
+  modelCalibration: string;
+  project: ProjectPriorityItem;
+  retrospectiveDraft: string;
+  title: string;
+};
+
 const hasBriefText = (value: string | undefined, minLength = 30) => (value ?? '').trim().length >= minLength;
 
 const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiationTask => {
@@ -766,6 +780,51 @@ const buildProjectTrackingReviewContext = (
   };
 };
 
+const buildProjectRetrospectiveViewItems = (
+  items: ProjectPriorityItem[],
+  outcomeLearning: Array<{
+    id: string;
+    title: string;
+    expectedMetric: string;
+    currentProjection: string;
+    aiRetrospectiveDraft: string;
+  }>,
+  modelLabel: string,
+): ProjectRetrospectiveViewItem[] =>
+  outcomeLearning
+    .map((learningItem) => {
+      const project = items.find((item) => item.id === learningItem.id);
+
+      if (!project) {
+        return undefined;
+      }
+
+      const firstAssumption = project.assumptions.find((assumption) => assumption.trim().length > 0);
+      const hypothesisSummary = firstAssumption
+        ? `核心假设：${firstAssumption}`
+        : `核心假设：等待 ${project.owner} 在项目频道补充。`;
+      const hasEvidence = project.evidenceRefs.length > 0;
+      const riskSummary =
+        project.risks && project.risks.length > 0
+          ? `需复核风险：${project.risks.slice(0, 2).join('、')}`
+          : '风险记录较少，复盘时重点确认是否遗漏交付约束。';
+
+      return {
+        aiJudgement: hasEvidence ? '可生成学习提案' : '需补效果证据',
+        currentProjection: learningItem.currentProjection,
+        expectedMetric: learningItem.expectedMetric,
+        hypothesisSummary,
+        id: learningItem.id,
+        knowledgeProposal: `将「${project.title}」的目标、证据、实际结果和风险处理沉淀为知识提案，回流到项目频道与 OntoCore 候选知识。`,
+        learningAction: hasEvidence ? '生成知识提案' : '补齐效果证据',
+        modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
+        project,
+        retrospectiveDraft: `${learningItem.aiRetrospectiveDraft} ${riskSummary}`,
+        title: learningItem.title,
+      };
+    })
+    .filter((item): item is ProjectRetrospectiveViewItem => Boolean(item));
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
@@ -890,6 +949,12 @@ export function ProjectPriorityWorkbench({
   const selectedHandoffItem = scenarioModel.handoffReadiness.find((item) => item.id === selectedItem?.id);
   const selectedIntakeItem = scenarioModel.intakeQueue.find((item) => item.id === selectedItem?.id);
   const selectedPrecheck = selectedIntakeItem?.precheck;
+  const retrospectiveItems = useMemo(
+    () => buildProjectRetrospectiveViewItems(items, scenarioModel.outcomeLearning, selectedModel.shortLabel),
+    [items, scenarioModel.outcomeLearning, selectedModel.shortLabel],
+  );
+  const selectedRetrospectiveItem =
+    retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
   const selectedBusinessPlanExtraBlocks = selectedItem ? businessPlanExtraBlocksByProjectId[selectedItem.id] ?? [] : [];
 
   const patchSelectedProject = (
@@ -2268,28 +2333,120 @@ export function ProjectPriorityWorkbench({
       );
     }
 
+    const completedLearningCount = retrospectiveItems.filter((item) => item.learningAction === '生成知识提案').length;
+
     return (
-      <section className="project-management-scenario-panel">
+      <section
+        aria-label="项目复盘工作台"
+        className="project-management-scenario-panel project-retrospective-workbench"
+      >
         <div className="project-priority-section-heading">
           <div>
             <h3>复盘管理</h3>
-            <p>项目进入交付后，SignalHub 只展示结果投影和学习提案，不接管执行真相。</p>
+            <p>围绕上线结果、假设验证、知识回流和下一轮优先级模型校准组织结项复盘。</p>
           </div>
         </div>
-        <div className="project-management-queue">
-          {scenarioModel.outcomeLearning.map((item) => (
-            <button
-              className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
-              key={item.id}
-              onClick={() => setSelectedProjectId(item.id)}
-              type="button"
-            >
-              <span>Outcome</span>
-              <strong>{item.title}</strong>
-              <small>{item.expectedMetric}</small>
-              <small>{item.aiRetrospectiveDraft}</small>
-            </button>
-          ))}
+        <div className="project-tracking-summary-strip">
+          <article>
+            <span>复盘候选</span>
+            <strong>{retrospectiveItems.length}</strong>
+            <small>已立项项目进入学习闭环。</small>
+          </article>
+          <article>
+            <span>可回流知识</span>
+            <strong>{completedLearningCount}</strong>
+            <small>证据足够生成知识提案。</small>
+          </article>
+          <article>
+            <span>模型校准</span>
+            <strong>{selectedModel.shortLabel}</strong>
+            <small>按实际收益、投入和信心校准。</small>
+          </article>
+        </div>
+        <div className={`project-retrospective-layout${selectedRetrospectiveItem ? ' with-detail' : ''}`}>
+          <section aria-label="项目复盘候选列表" className="project-retrospective-table-section">
+            <table aria-label="项目复盘候选表">
+              <thead>
+                <tr>
+                  <th>项目</th>
+                  <th>预期指标</th>
+                  <th>当前结果</th>
+                  <th>AI判断</th>
+                  <th>学习回流</th>
+                </tr>
+              </thead>
+              <tbody>
+                {retrospectiveItems.map((item) => {
+                  const isSelected = selectedRetrospectiveItem?.id === item.id;
+
+                  return (
+                    <tr className={isSelected ? 'selected' : undefined} key={item.id}>
+                      <td>
+                        <button
+                          aria-label={`查看项目复盘：${item.title}`}
+                          className="project-management-project-link"
+                          onClick={() => setSelectedProjectId(item.id)}
+                          type="button"
+                        >
+                          <strong>{item.title}</strong>
+                          <span>{item.project.owner}</span>
+                        </button>
+                      </td>
+                      <td>{item.expectedMetric}</td>
+                      <td>{item.currentProjection}</td>
+                      <td>{item.aiJudgement}</td>
+                      <td>{item.learningAction}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+          {selectedRetrospectiveItem ? (
+            <aside aria-label="项目复盘详情" className="project-retrospective-detail">
+              <div className="project-tracking-detail-heading">
+                <div>
+                  <span>{selectedRetrospectiveItem.project.owner}</span>
+                  <h3>{selectedRetrospectiveItem.title}</h3>
+                </div>
+                <div>
+                  <button
+                    aria-label={`打开项目频道：${selectedRetrospectiveItem.title}`}
+                    className="secondary-action compact"
+                    onClick={() =>
+                      handleOpenProjectChannel(
+                        selectedRetrospectiveItem.title,
+                        selectedRetrospectiveItem.project.channelId,
+                      )
+                    }
+                    type="button"
+                  >
+                    打开项目频道
+                  </button>
+                  <button className="primary-action compact" type="button">
+                    生成复盘纪要
+                  </button>
+                </div>
+              </div>
+              <section aria-label="AI 复盘草案">
+                <h4>AI 复盘草案</h4>
+                <p>{selectedRetrospectiveItem.retrospectiveDraft}</p>
+              </section>
+              <section aria-label="假设验证">
+                <h4>假设验证</h4>
+                <p>{selectedRetrospectiveItem.hypothesisSummary}</p>
+                <small>{selectedRetrospectiveItem.expectedMetric}</small>
+              </section>
+              <section aria-label="知识回流建议">
+                <h4>知识回流建议</h4>
+                <p>{selectedRetrospectiveItem.knowledgeProposal}</p>
+              </section>
+              <section aria-label="下一轮模型校准">
+                <h4>下一轮模型校准</h4>
+                <p>{selectedRetrospectiveItem.modelCalibration}</p>
+              </section>
+            </aside>
+          ) : null}
         </div>
       </section>
     );

@@ -722,4 +722,29 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(decisionSummary).getByText('风险标记')).toBeTruthy();
     expect(within(decisionSummary).getByText('类型与收益口径')).toBeTruthy();
   });
+
+  it('renders retrospective management as a focused learning loop workbench', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const table = within(retrospective).getByRole('table', { name: '项目复盘候选表' });
+    for (const column of ['项目', '预期指标', '当前结果', 'AI判断', '学习回流']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+    expect(within(table).getByRole('row', { name: /自营收车/ })).toBeTruthy();
+
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    expect(within(detail).getByRole('heading', { name: 'AI 复盘草案' })).toBeTruthy();
+    expect(within(detail).getByRole('region', { name: '假设验证' })).toBeTruthy();
+    expect(within(detail).getByRole('region', { name: '知识回流建议' })).toBeTruthy();
+    expect(within(detail).getByRole('region', { name: '下一轮模型校准' })).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: '生成复盘纪要' })).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+  });
 });

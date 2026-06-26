@@ -26053,6 +26053,122 @@ button:focus-visible {
   padding: 18px;
 }
 
+.project-retrospective-workbench {
+  min-height: 0;
+}
+
+.project-retrospective-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+
+.project-retrospective-layout.with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+}
+
+.project-retrospective-table-section {
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.project-retrospective-table-section table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.project-retrospective-table-section th,
+.project-retrospective-table-section td {
+  border-bottom: 1px solid #edf1f7;
+  color: #475569;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.project-retrospective-table-section th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8fafc;
+  color: #647086;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.project-retrospective-table-section tr.selected td {
+  background: #f2f8ff;
+}
+
+.project-retrospective-table-section td:first-child {
+  width: 16%;
+}
+
+.project-retrospective-table-section td:nth-child(2) {
+  width: 31%;
+}
+
+.project-retrospective-table-section td:nth-child(3) {
+  width: 25%;
+}
+
+.project-retrospective-table-section td:nth-child(4),
+.project-retrospective-table-section td:nth-child(5) {
+  width: 14%;
+}
+
+.project-retrospective-detail {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  max-height: min(660px, calc(100vh - 300px));
+  overflow: auto;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 10px;
+}
+
+.project-retrospective-detail h3,
+.project-retrospective-detail h4,
+.project-retrospective-detail p {
+  margin: 0;
+}
+
+.project-retrospective-detail h3 {
+  color: #172033;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.project-retrospective-detail section {
+  display: grid;
+  gap: 6px;
+  border-left: 3px solid #dbeafe;
+  background: #f8fafc;
+  padding: 8px 9px;
+}
+
+.project-retrospective-detail section:first-of-type {
+  border-left-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.project-retrospective-detail p,
+.project-retrospective-detail small {
+  color: #475569;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
 .project-initiation-submission-strip {
   display: grid;
   grid-template-columns: minmax(120px, 160px) 1fr;
