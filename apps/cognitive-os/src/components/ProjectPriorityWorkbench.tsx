@@ -36,6 +36,7 @@ import {
 interface ProjectPriorityWorkbenchProps {
   channelId: string;
   channelName: string;
+  onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
@@ -632,6 +633,12 @@ type ProjectRetrospectiveViewItem = {
   title: string;
 };
 
+export interface ProjectTrackingSyncDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface ProjectRetrospectiveNoteDraft {
   body: string;
   sourceLabel: string;
@@ -787,6 +794,52 @@ const buildProjectTrackingReviewContext = (
   };
 };
 
+const buildProjectTrackingSyncDraft = (
+  item: ProjectTrackingItem,
+  effectSummary: string,
+  effectLink: string,
+  reviewContext?: ProjectTrackingReviewContext,
+): ProjectTrackingSyncDraft => ({
+  body: [
+    `项目跟进同步：${item.title}`,
+    '',
+    '需求完成',
+    `需求 ${item.requirementDone}/${item.requirementTotal}，完成度 ${item.requirementProgress}%。下一检查点：${item.nextCheckpoint}。`,
+    '',
+    '上线内容',
+    item.launchSummary,
+    '',
+    'PRD / 沟通问题',
+    item.prdIssueSummary,
+    item.communicationIssueSummary,
+    '',
+    '风险评估',
+    item.riskSummary,
+    '',
+    '效果回收',
+    effectSummary,
+    `分析链接：${effectLink}`,
+    '',
+    '立项评审来源',
+    reviewContext
+      ? `${reviewContext.decisionLabel}；${reviewContext.voteSummary}；${reviewContext.milestoneLabel}`
+      : '暂无已关联的立项评审线程，请 Owner 在项目频道补充评审来源。',
+  ].join('\n'),
+  sourceLabel: `项目跟进 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set(
+      [
+        `project-tracking:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.channelId}`,
+        effectLink,
+        reviewContext?.brdLabel,
+        reviewContext?.decisionLabel,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+    ),
+  ),
+});
+
 const buildProjectRetrospectiveViewItems = (
   items: ProjectPriorityItem[],
   outcomeLearning: Array<{
@@ -864,6 +917,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   channelId,
+  onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
@@ -2159,6 +2213,26 @@ export function ProjectPriorityWorkbench({
       const effectReadyCount = projectTrackingItems.filter((item) =>
         (trackingEffectSummaryByProjectId[item.id] ?? '').trim(),
       ).length;
+      const selectedTrackingEffectSummary = selectedTrackingItem
+        ? trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectSummary
+        : '';
+      const selectedTrackingEffectLink = selectedTrackingItem
+        ? trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink
+        : '';
+      const handleDraftSelectedTrackingSync = () => {
+        if (!selectedTrackingItem) {
+          return;
+        }
+
+        onDraftProjectTrackingSync?.(
+          buildProjectTrackingSyncDraft(
+            selectedTrackingItem,
+            selectedTrackingEffectSummary,
+            selectedTrackingEffectLink,
+            selectedTrackingReviewContext,
+          ),
+        );
+      };
 
       return (
         <section aria-label="项目跟进看板" className="project-management-scenario-panel project-tracking-board">
@@ -2280,6 +2354,13 @@ export function ProjectPriorityWorkbench({
                         打开项目频道
                       </button>
                       <button
+                        className="primary-action compact"
+                        onClick={handleDraftSelectedTrackingSync}
+                        type="button"
+                      >
+                        生成跟进同步
+                      </button>
+                      <button
                         aria-label="关闭项目跟进详情"
                         className="secondary-action compact"
                         onClick={() => setSelectedTrackingProjectId(undefined)}
@@ -2334,11 +2415,11 @@ export function ProjectPriorityWorkbench({
                             [selectedTrackingItem.id]: event.currentTarget.value,
                           }))
                         }
-                        value={trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink}
+                        value={selectedTrackingEffectLink}
                       />
                     </label>
                     <a
-                      href={trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink}
+                      href={selectedTrackingEffectLink}
                       rel="noreferrer"
                       target="_blank"
                     >
@@ -2354,7 +2435,7 @@ export function ProjectPriorityWorkbench({
                             [selectedTrackingItem.id]: event.currentTarget.value,
                           }))
                         }
-                        value={trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectSummary}
+                        value={selectedTrackingEffectSummary}
                       />
                     </label>
                   </section>

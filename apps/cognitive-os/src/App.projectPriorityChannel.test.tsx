@@ -407,4 +407,40 @@ describe('App project priority channel integration', () => {
     await user.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
   });
+
+  it('drafts a project tracking sync in the project management discussion composer', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:30:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const detail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成跟进同步' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目跟进同步：自营收车');
+    expect(composer.textContent).toContain('需求完成');
+    expect(composer.textContent).toContain('风险评估');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目跟进同步：自营收车/ })).toBeTruthy();
+  });
 });

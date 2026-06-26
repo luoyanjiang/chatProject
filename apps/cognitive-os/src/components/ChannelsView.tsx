@@ -75,6 +75,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import {
   ProjectPriorityWorkbench,
   type ProjectInitiationReviewDiscussionSignal,
+  type ProjectTrackingSyncDraft,
   type ProjectRetrospectiveNoteDraft,
 } from './ProjectPriorityWorkbench';
 import {
@@ -1655,6 +1656,29 @@ export function ChannelsView({
     },
     [onCreateThread, onSendMessage, projectInitiationReviewSignals, workspace.messages],
   );
+  const handleDraftProjectTrackingSync = useCallback(
+    (draft: ProjectTrackingSyncDraft) => {
+      const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
+
+      handleSelectChannelWorkspaceTab('discussion');
+      setSelectedComposerShortcutId(undefined);
+      setSelectedWorkflowShortcutTemplateId(undefined);
+      setActiveComposerToolPanel(null);
+      setReplyToMessageId(undefined);
+      setDraftMessage(nextDraftMessage);
+      setDraftPoll(undefined);
+      setDraftSourceRefs(draft.sourceRefs);
+      setDraftSourceLabel(draft.sourceLabel);
+
+      window.requestAnimationFrame(() => {
+        if (composerInputRef.current) {
+          composerInputRef.current.innerHTML = nextDraftMessage;
+          focusComposerInputEnd(composerInputRef.current);
+        }
+      });
+    },
+    [handleSelectChannelWorkspaceTab],
+  );
   const handleDraftProjectRetrospectiveNote = useCallback(
     (draft: ProjectRetrospectiveNoteDraft) => {
       const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
@@ -3028,6 +3052,7 @@ export function ChannelsView({
             channelName={channelDisplayName}
             showScenarioTabs={!isProjectGovernanceChannel}
             onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+            onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
             onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
