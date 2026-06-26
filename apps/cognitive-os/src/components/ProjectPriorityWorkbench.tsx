@@ -184,6 +184,7 @@ const statusByInitiationSnapshotStatus: Record<ProjectInitiationSnapshot['status
   submitted: 'submitted',
   under_review: 'under_review',
 };
+const projectInitiationDecisionConfirmationPollTitle = '立项结论确认';
 
 const getInitiationSnapshotReviewStatus = (
   snapshot: ProjectInitiationSnapshot,
@@ -617,6 +618,8 @@ type ProjectTrackingItem = {
 
 type ProjectTrackingReviewContext = {
   brdLabel: string;
+  decisionConfirmationLabel?: string;
+  decisionConfirmationVoteCount?: number;
   decisionLabel: string;
   milestoneLabel: string;
   voteSummary: string;
@@ -788,11 +791,45 @@ const findInitiationSnapshotForTrackingItem = (
       snapshot.projectChannelId === projectChannelIdByTitle[item.title],
   );
 
+function getLeadingPollOption(message?: ChannelMessage) {
+  return message?.poll
+    ? [...message.poll.options]
+        .filter((option) => option.voterIds.length > 0)
+        .sort((left, right) => right.voterIds.length - left.voterIds.length)[0]
+    : undefined;
+}
+
+const getProjectInitiationDecisionConfirmationStatus = (
+  item: ProjectTrackingItem,
+  allChannelMessages: ChannelMessage[],
+): Pick<ProjectTrackingReviewContext, 'decisionConfirmationLabel' | 'decisionConfirmationVoteCount'> => {
+  const latestDecisionConfirmationMessage = allChannelMessages
+    .filter(
+      (message) =>
+        message.channelId === item.channelId &&
+        message.poll?.title === projectInitiationDecisionConfirmationPollTitle &&
+        message.content.startsWith('立项评审结论同步：'),
+    )
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
+
+  if (!latestDecisionConfirmationMessage) {
+    return {};
+  }
+
+  const leadingOption = getLeadingPollOption(latestDecisionConfirmationMessage);
+
+  return {
+    decisionConfirmationLabel: leadingOption?.label ?? '待项目确认',
+    decisionConfirmationVoteCount: leadingOption?.voterIds.length ?? 0,
+  };
+};
+
 const buildProjectTrackingReviewContext = (
   item: ProjectTrackingItem,
   snapshots: ProjectInitiationSnapshot[],
   reviewStatusBySnapshotId: Record<string, ProjectInitiationSnapshotReviewStatus>,
   reviewSignalsBySnapshotId: Record<string, ProjectInitiationReviewDiscussionSignal>,
+  allChannelMessages: ChannelMessage[],
 ): ProjectTrackingReviewContext | undefined => {
   const snapshot = findInitiationSnapshotForTrackingItem(item, snapshots);
 
@@ -809,6 +846,7 @@ const buildProjectTrackingReviewContext = (
 
   return {
     brdLabel,
+    ...getProjectInitiationDecisionConfirmationStatus(item, allChannelMessages),
     decisionLabel: reviewStatus === 'approved' ? '委员会结论：通过' : `委员会结论：${initiationSnapshotReviewStatusLabel[reviewStatus]}`,
     milestoneLabel,
     voteSummary: formatReviewVoteSummary(reviewSignalsBySnapshotId[snapshot.id]),
@@ -1004,13 +1042,6 @@ const prioritySyncReceiptActionByLabel: Record<string, string> = {
   '需要 PMO 协调': 'PMO 协调跨项目依赖、范围取舍或外部系统同步。',
 };
 
-const getLeadingPollOption = (message?: ChannelMessage) =>
-  message?.poll
-    ? [...message.poll.options]
-        .filter((option) => option.voterIds.length > 0)
-        .sort((left, right) => right.voterIds.length - left.voterIds.length)[0]
-    : undefined;
-
 const getProjectPmoCoordinationConfirmationStatus = (
   message?: ChannelMessage,
 ): Pick<ProjectPrioritySyncReceipt, 'coordinationConfirmationLabel' | 'coordinationConfirmationVoteCount'> => {
@@ -1178,12 +1209,49 @@ export function ProjectPriorityWorkbench({
     [rankedItems],
   );
   const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  const allSubmittedInitiations = useMemo(() => {
+    const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
+
+    for (const snapshot of [...submittedInitiations, ...localSubmittedInitiations]) {
+      snapshotsById.set(snapshot.id, snapshot);
+    }
+
+    return Array.from(snapshotsById.values());
+  }, [localSubmittedInitiations, submittedInitiations]);
   const projectTrackingItems = useMemo(
-    () =>
-      rankedItems
+    () => {
+      const rankedTrackingItems = rankedItems
         .filter((entry) => entry.item.status === 'approved')
-        .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review)),
-    [rankedItems],
+        .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review));
+      const rankedTrackingChannelIds = new Set(rankedTrackingItems.map((item) => item.channelId));
+      const approvedSnapshotTrackingItems = allSubmittedInitiations
+        .filter(
+          (snapshot) =>
+            getInitiationSnapshotReviewStatus(
+              snapshot,
+              submittedInitiationReviewStatusById,
+              submittedInitiationReviewSignals,
+            ) === 'approved',
+        )
+        .filter((snapshot) => !rankedTrackingChannelIds.has(snapshot.projectChannelId))
+        .map((snapshot) => {
+          const item = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
+          return deriveProjectTrackingMetrics(
+            item,
+            calculateProjectPriorityScore(item, selectedModelId),
+            reviewProjectInitiationBrief(item),
+          );
+        });
+
+      return [...rankedTrackingItems, ...approvedSnapshotTrackingItems];
+    },
+    [
+      allSubmittedInitiations,
+      rankedItems,
+      selectedModelId,
+      submittedInitiationReviewSignals,
+      submittedInitiationReviewStatusById,
+    ],
   );
   const prioritySyncReceipts = useMemo(
     () => buildProjectPrioritySyncReceipts(projectTrackingItems, allChannelMessages),
@@ -1198,15 +1266,6 @@ export function ProjectPriorityWorkbench({
   const prioritySyncAttentionReceipts = visiblePrioritySyncReceipts.filter(
     (receipt) => receipt.tone === 'conflict' || receipt.tone === 'coordination' || receipt.tone === 'pending',
   );
-  const allSubmittedInitiations = useMemo(() => {
-    const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
-
-    for (const snapshot of [...submittedInitiations, ...localSubmittedInitiations]) {
-      snapshotsById.set(snapshot.id, snapshot);
-    }
-
-    return Array.from(snapshotsById.values());
-  }, [localSubmittedInitiations, submittedInitiations]);
   const selectedOverviewProject = useMemo(
     () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
     [overviewItems, selectedOverviewProjectChannelId],
@@ -1221,6 +1280,7 @@ export function ProjectPriorityWorkbench({
         allSubmittedInitiations,
         submittedInitiationReviewStatusById,
         submittedInitiationReviewSignals,
+        allChannelMessages,
       )
     : undefined;
   const visibleProjectInspectorSections = isProjectManagementChannel
@@ -2648,6 +2708,14 @@ export function ProjectPriorityWorkbench({
                       <h4>立项评审来源</h4>
                       <p>{selectedTrackingReviewContext.decisionLabel}</p>
                       <p>{selectedTrackingReviewContext.voteSummary}</p>
+                      {selectedTrackingReviewContext.decisionConfirmationLabel ? (
+                        <p>
+                          结论确认：{selectedTrackingReviewContext.decisionConfirmationLabel}
+                          {(selectedTrackingReviewContext.decisionConfirmationVoteCount ?? 0) > 0
+                            ? ` · ${selectedTrackingReviewContext.decisionConfirmationVoteCount} 票`
+                            : ''}
+                        </p>
+                      ) : null}
                       <small>{selectedTrackingReviewContext.brdLabel}</small>
                       <small>{selectedTrackingReviewContext.milestoneLabel}</small>
                     </section>

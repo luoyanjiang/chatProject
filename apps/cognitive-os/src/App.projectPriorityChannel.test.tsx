@@ -371,6 +371,25 @@ describe('App project priority channel integration', () => {
     await user.click(screen.getByRole('button', { name: '讨论' }));
     const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
     expect(within(reviewThread).getByText(/委员会结论：通过/)).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '门店销售' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '门店销售 频道工作区' });
+    expect(
+      await within(projectWorkspace).findByRole('article', { name: /频道消息：立项评审结论同步：门店销售/ }),
+    ).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/委员会结论：通过/)).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/投票摘要：通过 1 票领先/)).toBeTruthy();
+    const decisionConfirmationPoll = within(projectWorkspace).getByRole('radiogroup', { name: '立项结论确认' });
+    await user.click(within(decisionConfirmationPoll).getByRole('radio', { name: '已收到结论，0 票' }));
+    expect(within(decisionConfirmationPoll).getByRole('radio', { name: '已收到结论，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(updatedTrackingBoard).getByRole('button', { name: '查看项目跟进：门店销售' }));
+    const trackingDetail = within(updatedTrackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
+    expect(within(reviewContext).getByText(/结论确认：已收到结论/)).toBeTruthy();
   });
 
   it('drafts a retrospective note in the project management discussion composer', async () => {

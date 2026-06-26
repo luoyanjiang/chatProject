@@ -52,6 +52,10 @@ const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
 const PROJECT_PMO_COORDINATION_BROADCAST_TITLE = 'PMO 协调同步';
 const PROJECT_PMO_COORDINATION_SYNC_POLL_TITLE = 'PMO 协调确认';
 const PROJECT_PMO_COORDINATION_SYNC_POLL_OPTIONS = ['接受调整', '还需协调', '风险升级'];
+const PROJECT_INITIATION_DECISION_TITLE_PREFIX = '委员会结论：';
+const PROJECT_INITIATION_DECISION_BROADCAST_TITLE = '立项评审结论同步';
+const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_TITLE = '立项结论确认';
+const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_OPTIONS = ['已收到结论', '需要解释', '已开始后续动作'];
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -145,6 +149,103 @@ function getProjectPmoCoordinationTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_PMO_COORDINATION_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectInitiationDecisionTargetChannelId(sourceRefs?: string[]) {
+  const channelRef = sourceRefs?.find((sourceRef) => sourceRef.startsWith('project-initiation-channel:'));
+
+  return channelRef?.slice('project-initiation-channel:'.length);
+}
+
+function buildProjectInitiationDecisionBroadcastContent(targetChannel: Channel, decisionContent: string) {
+  const lines = getPriorityAnnouncementLines(decisionContent);
+  const decisionLine = lines.find((line) => line.startsWith(PROJECT_INITIATION_DECISION_TITLE_PREFIX));
+  const voteSummaryLine = lines.find((line) => line.startsWith('投票摘要：'));
+  const nextStepLine = lines.find((line) => line.startsWith('后续动作：'));
+
+  return [
+    `${PROJECT_INITIATION_DECISION_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的立项评审结论，请项目 Owner 根据结论更新 BRD、需求拆解和里程碑。',
+    decisionLine,
+    voteSummaryLine,
+    nextStepLine,
+    '',
+    '本频道动作',
+    '- 通过：同步进入项目优先级排序、需求 List 和项目跟进。',
+    '- 退回：Owner 修改 Canvas BRD 后再次申请立项。',
+  ]
+    .filter((line): line is string => typeof line === 'string')
+    .join('\n');
+}
+
+function createProjectInitiationDecisionBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  decisionContent,
+  decisionMessage,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  decisionContent: string;
+  decisionMessage?: ChannelMessage;
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (
+    selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID ||
+    !getPriorityAnnouncementLines(decisionContent)[0]?.startsWith(PROJECT_INITIATION_DECISION_TITLE_PREFIX)
+  ) {
+    return [];
+  }
+
+  const targetChannelId = getProjectInitiationDecisionTargetChannelId(sourceRefs);
+  if (!targetChannelId) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id === targetChannelId &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived',
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectInitiationDecisionBroadcastContent(targetChannel, decisionContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-initiation-decision-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_OPTIONS,
+      title: PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(decisionMessage ? [`message:${decisionMessage.id}`] : []),
+        `project-initiation-decision-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
 }
 
 function buildProjectPmoCoordinationBroadcastContent(targetChannel: Channel, coordinationContent: string) {
@@ -520,10 +621,22 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const initiationDecisionBroadcastMessages = createProjectInitiationDecisionBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages, ...pmoCoordinationBroadcastMessages],
+        decisionContent: trimmedContent,
+        decisionMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
       return [
         ...nextMessages,
         ...priorityBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
+        ...initiationDecisionBroadcastMessages,
       ];
     });
     updateReplyThreadForLocalMessage(composition.replyToMessage, composition.result.messages, composition.now);
