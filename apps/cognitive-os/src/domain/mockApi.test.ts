@@ -36,6 +36,38 @@ describe('cognitive os mock api', () => {
     expect(snapshot.auditEvents).toEqual([]);
   });
 
+  it('backfills newly supported model providers into legacy local snapshots', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-26T00:00:00.000Z');
+    const legacyProviderIds = ['openai', 'anthropic', 'google-gemini', 'deepseek', 'qwen', 'ollama', 'lm-studio', 'vllm'];
+    const legacyProviders = snapshot.agentModelProviders.filter((provider) => legacyProviderIds.includes(provider.id));
+    const legacyCredentials = snapshot.serviceCredentials
+      .filter((credential) => legacyProviderIds.includes(credential.providerId))
+      .map((credential) =>
+        credential.providerId === 'openai'
+          ? {
+              ...credential,
+              secretRef: 'secret://llm/prod-openai-key',
+              status: 'configured' as const,
+            }
+          : credential,
+      );
+
+    const normalized = normalizeCognitiveOsSnapshot({
+      ...snapshot,
+      agentModelProviders: legacyProviders,
+      serviceCredentials: legacyCredentials,
+    });
+
+    expect(normalized.agentModelProviders.map((provider) => provider.id)).toContain('azure-openai');
+    expect(normalized.agentModelProviders.map((provider) => provider.id)).toContain('openai-compatible-custom');
+    expect(normalized.agentModelProviders.map((provider) => provider.id)).toContain('aws-bedrock');
+    expect(normalized.serviceCredentials.map((credential) => credential.providerId)).toContain('azure-openai');
+    expect(normalized.serviceCredentials.find((credential) => credential.providerId === 'openai')).toMatchObject({
+      secretRef: 'secret://llm/prod-openai-key',
+      status: 'configured',
+    });
+  });
+
   it('normalizes saved search subscriptions as durable workspace snapshot data', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       savedSearchSubscriptions: [

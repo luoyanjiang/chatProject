@@ -65,6 +65,8 @@ export function SettingsView({
   serviceCredentials,
   userChannelPreferences,
   onAddExternalScannerRoleBinding,
+  onAgentModelCredentialChange,
+  onAgentModelProviderChange,
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
   onAuditExport,
@@ -96,6 +98,8 @@ export function SettingsView({
   serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
   onAddExternalScannerRoleBinding: () => void;
+  onAgentModelCredentialChange: (credential: AgentModelServiceCredential) => void;
+  onAgentModelProviderChange: (provider: AgentModelProviderCatalogItem) => void;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
   onAuditExport: (filters?: AuditExportFilters) => void;
@@ -163,6 +167,8 @@ export function SettingsView({
         agentModelProviders={agentModelProviders}
         agentModelRoutes={agentModelRoutes}
         serviceCredentials={serviceCredentials}
+        onAgentModelCredentialChange={onAgentModelCredentialChange}
+        onAgentModelProviderChange={onAgentModelProviderChange}
         onAgentModelRouteChange={onAgentModelRouteChange}
         onAgentModelRouteDryRun={onAgentModelRouteDryRun}
       />

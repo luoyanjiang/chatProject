@@ -2,6 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Archive, ArrowRight, Cog, MessageSquareText, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
+import { SettingsAgentModelPanel } from './SettingsAgentModelPanel';
+import type {
+  AgentModelDryRunResult,
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from '../domain/agentModelSettings';
 import { type ChannelCreationGroup } from '../domain/channelCreation';
 import { type ChannelInactivityCandidate } from '../domain/channelLifecycle';
 import {
@@ -43,10 +50,18 @@ function getChannelDefaultPageOptions(channel: Channel) {
 }
 
 export function ChannelManagementView({
+  agentModelDryRunResults,
+  agentModelProviders,
+  agentModelRoutes,
   archiveCandidates,
   channels,
   members,
+  serviceCredentials,
   userChannelPreferences,
+  onAgentModelCredentialChange,
+  onAgentModelProviderChange,
+  onAgentModelRouteChange,
+  onAgentModelRouteDryRun,
   onArchiveChannel,
   onArchiveInactiveChannels,
   onCreateChannel,
@@ -56,10 +71,18 @@ export function ChannelManagementView({
   onToggleFollowChannel,
   onUpdateChannelDefaultTab,
 }: {
+  agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
   archiveCandidates: ChannelInactivityCandidate[];
   channels: Channel[];
   members: ChannelMember[];
+  serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onAgentModelCredentialChange: (credential: AgentModelServiceCredential) => void;
+  onAgentModelProviderChange: (provider: AgentModelProviderCatalogItem) => void;
+  onAgentModelRouteChange: (route: AgentModelRoute) => void;
+  onAgentModelRouteDryRun: (routeId: string) => void;
   onArchiveChannel: (channelId: string) => void;
   onArchiveInactiveChannels: () => void;
   onCreateChannel: (input: {
@@ -163,6 +186,17 @@ export function ChannelManagementView({
           </article>
         </div>
       </div>
+
+      <SettingsAgentModelPanel
+        agentModelDryRunResults={agentModelDryRunResults}
+        agentModelProviders={agentModelProviders}
+        agentModelRoutes={agentModelRoutes}
+        serviceCredentials={serviceCredentials}
+        onAgentModelCredentialChange={onAgentModelCredentialChange}
+        onAgentModelProviderChange={onAgentModelProviderChange}
+        onAgentModelRouteChange={onAgentModelRouteChange}
+        onAgentModelRouteDryRun={onAgentModelRouteDryRun}
+      />
 
       <div className="panel wide">
         <PanelHeader icon={Plus} title="创建频道" detail="领域或部门工作空间" />

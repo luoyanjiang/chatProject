@@ -30,6 +30,8 @@ import {
   buildAgentModelProviderCatalog,
   buildDefaultAgentModelRoutes,
   buildDefaultAgentModelServiceCredentials,
+  mergeAgentModelProviderCatalog,
+  mergeAgentModelServiceCredentials,
   type AgentModelProviderCatalogItem,
   type AgentModelRoute,
   type AgentModelServiceCredential,
@@ -723,7 +725,10 @@ export function normalizeCognitiveOsSnapshot(
       input.connectorRemediationRecords,
       base.connectorRemediationRecords,
     ),
-    agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+    agentModelProviders: mergeAgentModelProviderCatalog(
+      arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+      base.agentModelProviders,
+    ),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
     agentSkills: arrayOr<AgentSkillDefinition>(input.agentSkills, base.agentSkills),
     agentMemories: arrayOr<AgentMemoryRecord>(input.agentMemories, base.agentMemories),
@@ -743,7 +748,10 @@ export function normalizeCognitiveOsSnapshot(
       input.personalAgentSubmissionReceipts,
       base.personalAgentSubmissionReceipts,
     ),
-    serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+    serviceCredentials: mergeAgentModelServiceCredentials(
+      arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+      base.serviceCredentials,
+    ),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(

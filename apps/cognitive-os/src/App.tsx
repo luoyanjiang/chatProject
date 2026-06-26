@@ -401,6 +401,7 @@ function App() {
               onInsertHuddleFollowUpDraftToComposer={handleInsertHuddleFollowUpDraftToComposer}
               onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
               onOpenGlobalSearchFromInbox={handleOpenGlobalSearch}
+              operationsAdminActions={operationsAdminActions}
               runtimeActions={runtimeActions}
               signalHubActions={signalHubActions}
               snapshotState={snapshotState}
