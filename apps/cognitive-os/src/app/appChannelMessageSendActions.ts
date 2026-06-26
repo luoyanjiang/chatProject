@@ -3,6 +3,7 @@ import type {
   CognitiveOsBackendResourceApi,
 } from '../domain/backendApi';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
+import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { composeChannelMessage } from '../domain/selectors';
 import type {
   AuditEvent,
@@ -79,9 +80,10 @@ function buildProjectPriorityBroadcastContent(targetChannel: Channel, announceme
   const modelLine = lines.find((line) => line.startsWith('评估模型：'));
   const targetProjectLine = lines.find((line) => line.includes(`${targetChannel.name} ·`));
   const sGradeLines = getSectionLines(lines, 'S级项目', '本轮优先保障', 3);
+  const targetChannelLabel = getChannelNavigationLabel(targetChannel);
 
   return [
-    `${PROJECT_PRIORITY_BROADCAST_TITLE}：${targetChannel.name}`,
+    `${PROJECT_PRIORITY_BROADCAST_TITLE}：${targetChannelLabel}`,
     '',
     '来自项目管理频道的最新排序已发布，请本频道 Owner 结合 BRD、需求 List 和里程碑更新执行承诺。',
     modelLine,
@@ -91,6 +93,38 @@ function buildProjectPriorityBroadcastContent(targetChannel: Channel, announceme
     ...(sGradeLines.length > 0 ? sGradeLines : ['详见项目管理频道完整排序。']),
     '',
     '下一步：如本频道项目进入 S级或资源优先保障范围，请在讨论区确认本周资源、风险和需求拆解负责人。',
+  ]
+    .filter((line): line is string => typeof line === 'string')
+    .join('\n');
+}
+
+function buildDomainPriorityBroadcastContent(
+  targetChannel: Channel,
+  relatedProjectChannels: Channel[],
+  announcementContent: string,
+) {
+  const lines = getPriorityAnnouncementLines(announcementContent);
+  const modelLine = lines.find((line) => line.startsWith('评估模型：'));
+  const sGradeLines = getSectionLines(lines, 'S级项目', '本轮优先保障', 3);
+  const relatedProjectLines = relatedProjectChannels
+    .map((projectChannel) => lines.find((line) => line.includes(`${projectChannel.name} ·`)))
+    .filter((line): line is string => Boolean(line))
+    .slice(0, 5);
+  const targetChannelLabel = getChannelNavigationLabel(targetChannel);
+
+  return [
+    `${PROJECT_PRIORITY_BROADCAST_TITLE}：${targetChannelLabel}`,
+    '',
+    '来自项目管理频道的最新排序已发布，请本领域结合业务目标、资源承诺和项目频道讨论调整本周推进重点。',
+    modelLine,
+    '',
+    '领域相关项目',
+    ...(relatedProjectLines.length > 0 ? relatedProjectLines : ['本领域暂无本轮排序明细，请查看项目管理频道完整排序。']),
+    '',
+    'S级项目',
+    ...(sGradeLines.length > 0 ? sGradeLines : ['详见项目管理频道完整排序。']),
+    '',
+    '下一步：领域负责人可在本频道收敛资源冲突、风险口径和跨项目依赖，具体 BRD 与需求拆解仍回到项目频道维护。',
   ]
     .filter((line): line is string => typeof line === 'string')
     .join('\n');
@@ -124,16 +158,22 @@ function createProjectPriorityBroadcastMessages({
     return [];
   }
 
-  const targetChannels = channelRows.filter(
+  const targetProjectChannels = channelRows.filter(
     (channel) =>
       channel.id !== selectedChannel.id &&
       channel.type === '项目型' &&
       channel.templateKind === 'project_handoff' &&
       channel.status !== 'Archived',
   );
+  const targetParentChannels = channelRows.filter(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.status !== 'Archived' &&
+      targetProjectChannels.some((projectChannel) => projectChannel.sectionIds?.includes(channel.id)),
+  );
 
   const generatedMessages: ChannelMessage[] = [];
-  for (const targetChannel of targetChannels) {
+  for (const targetChannel of targetProjectChannels) {
     const result = composeChannelMessage({
       channel: targetChannel,
       channelMembers: channelMemberRows,
@@ -149,6 +189,32 @@ function createProjectPriorityBroadcastMessages({
           `channel:${selectedChannel.id}`,
           ...(announcementMessage ? [`message:${announcementMessage.id}`] : []),
           `project-priority-broadcast:${targetChannel.id}`,
+        ]),
+      ),
+    });
+    generatedMessages.push(...result.messages);
+  }
+
+  for (const targetChannel of targetParentChannels) {
+    const relatedProjectChannels = targetProjectChannels.filter((projectChannel) =>
+      projectChannel.sectionIds?.includes(targetChannel.id),
+    );
+    const result = composeChannelMessage({
+      channel: targetChannel,
+      channelMembers: channelMemberRows,
+      content: buildDomainPriorityBroadcastContent(targetChannel, relatedProjectChannels, announcementContent),
+      currentMessageCount:
+        currentMessageRows.filter((message) => message.channelId === targetChannel.id).length +
+        generatedMessages.filter((message) => message.channelId === targetChannel.id).length,
+      humanActor,
+      now,
+      sourceRefs: Array.from(
+        new Set([
+          ...(sourceRefs ?? []),
+          `channel:${selectedChannel.id}`,
+          ...(announcementMessage ? [`message:${announcementMessage.id}`] : []),
+          `project-priority-broadcast:${targetChannel.id}`,
+          ...relatedProjectChannels.map((projectChannel) => `project-priority-parent:${projectChannel.id}`),
         ]),
       ),
     });
