@@ -511,6 +511,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onUpsertProjectInitiationSnapshot,
   onRemoveMember,
   onCloseToolDraft,
   onOpenWorkflowDraft,
@@ -649,6 +650,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
@@ -2935,6 +2937,7 @@ export function ChannelsView({
             onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
+            onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
           />

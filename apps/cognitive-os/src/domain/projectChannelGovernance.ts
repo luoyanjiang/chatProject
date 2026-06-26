@@ -110,7 +110,7 @@ export interface ProjectInitiationSnapshot {
   projectTitle: string;
   projectType: ProjectType;
   resourceEstimate: string;
-  status: 'submitted' | 'approved_for_priority' | 'revision_requested' | 'rejected';
+  status: 'submitted' | 'under_review' | 'approved_for_priority' | 'revision_requested' | 'rejected';
   submittedAt: string;
   submittedBy: string;
 }

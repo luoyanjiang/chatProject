@@ -496,7 +496,7 @@ describe('ProjectPriorityWorkbench', () => {
       expect.objectContaining({
         projectChannelId: 'channel-project-category-motion',
         projectTitle: '品类动效',
-        status: 'submitted',
+        status: 'under_review',
       }),
     );
   });
@@ -534,9 +534,45 @@ describe('ProjectPriorityWorkbench', () => {
       expect.objectContaining({
         projectChannelId: 'channel-store-sales',
         projectTitle: '门店销售',
-        status: 'submitted',
+        status: 'under_review',
       }),
     );
+  });
+
+  it('keeps locally launched reviews in intake so committee decisions can be recorded', async () => {
+    const user = userEvent.setup();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+
+    const snapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(snapshots).getByText('门店销售')).toBeTruthy();
+    expect(within(snapshots).getByText('讨论区评审中')).toBeTruthy();
+
+    await user.click(within(snapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledTimes(2);
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ projectTitle: '门店销售' }),
+    );
+
+    await user.click(within(snapshots).getByRole('button', { name: '记录讨论区通过结论：门店销售' }));
+
+    expect(within(workbench).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
+    expect(within(workbench).getByRole('heading', { name: '门店销售', level: 3 })).toBeTruthy();
   });
 
   it('syncs controlled intake entry to the ready BRD proposal from project navigation', async () => {

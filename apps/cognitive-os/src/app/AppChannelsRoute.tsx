@@ -30,6 +30,7 @@ interface AppChannelsRouteProps {
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
+  onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
@@ -50,6 +51,7 @@ export function AppChannelsRoute({
   onOpenChannelToolDraft,
   onProjectManagementScenarioChange,
   onProjectPriorityModelChange,
+  onUpsertProjectInitiationSnapshot,
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
@@ -536,6 +538,7 @@ export function AppChannelsRoute({
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onProjectPriorityModelChange={onProjectPriorityModelChange}
+      onUpsertProjectInitiationSnapshot={onUpsertProjectInitiationSnapshot}
       onRemoveMember={handleRemoveChannelMember}
       onCloseToolDraft={handleCloseChannelToolDraft}
       onOpenToolDraft={handleOpenChannelToolDraft}

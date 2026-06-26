@@ -40,7 +40,7 @@ function App() {
     useState<ProjectPriorityModelId>('rice');
   const [selectedProjectManagementScenario, setSelectedProjectManagementScenario] =
     useState<ProjectManagementScenarioKey>('overview');
-  const [projectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
+  const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
@@ -193,6 +193,17 @@ function App() {
       id: `huddle-follow-up:${noteId}:${Date.now()}`,
       sourceLabel: draft.title,
       sourceRefs: draft.sourceRefs,
+    });
+  };
+  const handleUpsertProjectInitiationSnapshot = (snapshot: ProjectInitiationSnapshot) => {
+    setProjectInitiationSnapshots((current) => {
+      const existingSnapshot = current.find((item) => item.id === snapshot.id);
+
+      if (!existingSnapshot) {
+        return [snapshot, ...current];
+      }
+
+      return current.map((item) => (item.id === snapshot.id ? snapshot : item));
     });
   };
 
@@ -420,6 +431,7 @@ function App() {
               setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
             }}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onUpsertProjectInitiationSnapshot={handleUpsertProjectInitiationSnapshot}
             onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             projectManagementScenario={selectedProjectManagementScenario}
             onProjectManagementScenarioChange={setSelectedProjectManagementScenario}

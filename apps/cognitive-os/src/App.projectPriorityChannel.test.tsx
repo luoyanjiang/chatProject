@@ -287,4 +287,46 @@ describe('App project priority channel integration', () => {
       '立项评审：门店销售',
     );
   });
+
+  it('keeps a launched initiation review available for committee decision recording after returning from discussion', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:30:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '立项管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+
+    expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent).toContain(
+      '立项评审：门店销售',
+    );
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    expect(within(submittedSnapshots).getByText('门店销售')).toBeTruthy();
+    expect(within(submittedSnapshots).getByText('讨论区评审中')).toBeTruthy();
+
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '记录讨论区通过结论：门店销售' }));
+
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+    expect(within(workbench).getByRole('heading', { name: '门店销售', level: 3 })).toBeTruthy();
+  });
 });
