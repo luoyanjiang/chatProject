@@ -26498,7 +26498,20 @@ button:focus-visible {
 .project-initiation-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.project-initiation-readiness {
+  flex: 1 1 260px;
+  min-width: 220px;
+  color: #92400e;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.project-initiation-readiness.ready {
+  color: #166534;
 }
 
 .project-initiation-submitted {

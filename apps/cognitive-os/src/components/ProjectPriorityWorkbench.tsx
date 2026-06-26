@@ -1413,6 +1413,15 @@ export function ProjectPriorityWorkbench({
     if (activeScenario === 'intake') {
       const isReadyForReviewPool = selectedInitiationReview?.status === 'ready';
       const isSubmittedToReviewPool = Boolean(selectedItem && reviewPoolSubmissionById[selectedItem.id]);
+      const reviewDiscussionReadinessId = selectedItem ? `review-discussion-readiness-${selectedItem.id}` : undefined;
+      const reviewDiscussionReadinessMessage = isSubmittedToReviewPool
+        ? '已进入评审池，可在讨论区继续评审。'
+        : isReadyForReviewPool
+          ? '材料已补齐，可以发起评审讨论。'
+          : selectedInitiationTask
+            ? `发起前需补齐：${selectedInitiationTask.title}。请先采纳 AI 建议，或打开项目频道完善材料。`
+            : '选择一个立项项目后，AI 会判断是否可以发起评审讨论。';
+      const isReviewDiscussionDisabled = !isReadyForReviewPool || isSubmittedToReviewPool;
 
       return (
         <section aria-label="立项审核池" className="project-management-scenario-panel">
@@ -1600,12 +1609,22 @@ export function ProjectPriorityWorkbench({
                 </button>
                 <button
                   className="primary-action"
-                  disabled={!isReadyForReviewPool}
+                  aria-describedby={reviewDiscussionReadinessId}
+                  disabled={isReviewDiscussionDisabled}
                   onClick={handleSubmitToReviewPool}
+                  title={reviewDiscussionReadinessMessage}
                   type="button"
                 >
                   发起评审讨论
                 </button>
+                <span
+                  aria-label="评审讨论准备状态"
+                  className={isReadyForReviewPool ? 'project-initiation-readiness ready' : 'project-initiation-readiness'}
+                  id={reviewDiscussionReadinessId}
+                  role="status"
+                >
+                  {reviewDiscussionReadinessMessage}
+                </span>
               </div>
               {isSubmittedToReviewPool ? <strong className="project-initiation-submitted">已进入评审池</strong> : null}
             </section>

@@ -398,10 +398,16 @@ describe('ProjectPriorityWorkbench', () => {
 
     const submitButton = within(intakeCopilot).getByRole('button', { name: '发起评审讨论' });
     expect((submitButton as HTMLButtonElement).disabled).toBe(true);
+    expect(within(currentTask).getByRole('status', { name: '评审讨论准备状态' }).textContent).toContain(
+      '发起前需补齐：补齐市场机会证据',
+    );
 
     await user.click(within(currentTask).getByRole('button', { name: '采纳 AI 建议' }));
 
     expect(within(currentTask).getByRole('heading', { name: '补齐用户调研证据' })).toBeTruthy();
+    expect(within(currentTask).getByRole('status', { name: '评审讨论准备状态' }).textContent).toContain(
+      '发起前需补齐：补齐用户调研证据',
+    );
     expect(within(currentTask).queryByRole('button', { name: '编辑业务方案' })).toBeNull();
     expect(within(currentTask).getByRole('button', { name: '打开项目频道：品类动效' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: /业务方案 Canvas/ })).toBeNull();
@@ -412,6 +418,9 @@ describe('ProjectPriorityWorkbench', () => {
 
     expect(within(currentTask).getByRole('heading', { name: '立项材料可进入评审池' })).toBeTruthy();
     expect((submitButton as HTMLButtonElement).disabled).toBe(false);
+    expect(within(currentTask).getByRole('status', { name: '评审讨论准备状态' }).textContent).toContain(
+      '材料已补齐，可以发起评审讨论',
+    );
 
     await user.click(submitButton);
 
