@@ -42,6 +42,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onDraftProjectKnowledgeProposal?: (draft: ProjectKnowledgeProposalDraft) => void;
+  onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   onRecordSubmittedInitiationDecision?: (
@@ -644,6 +645,8 @@ type ProjectRetrospectiveViewItem = {
   knowledgeProposalSummary?: string;
   learningAction: string;
   modelCalibration: string;
+  ontocoreReturnRequestMessageId?: string;
+  ontocoreReturnRequestSummary?: string;
   project: ProjectPriorityItem;
   retrospectiveNoteMessageId?: string;
   retrospectiveNoteSummary?: string;
@@ -682,7 +685,19 @@ type ProjectKnowledgeProposalRecap = {
   summary: string;
 };
 
+type ProjectOntoCoreReturnRequestRecap = {
+  messageId: string;
+  projectTitle: string;
+  summary: string;
+};
+
 export interface ProjectPriorityAnnouncementDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
+export interface ProjectOntoCoreReturnRequestDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
@@ -1128,6 +1143,29 @@ const extractProjectKnowledgeProposalRecap = (message: ChannelMessage): ProjectK
   };
 };
 
+const extractProjectOntoCoreReturnRequestRecap = (
+  message: ChannelMessage,
+): ProjectOntoCoreReturnRequestRecap | undefined => {
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^OntoCore 知识回流请求：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const summary = extractProjectMessageSection(normalizedContent, '候选知识');
+
+  if (!summary) {
+    return undefined;
+  }
+
+  return {
+    messageId: message.id,
+    projectTitle,
+    summary,
+  };
+};
+
 const buildLatestProjectEffectRecapByTitle = (messages: ChannelMessage[]) => {
   const recapByTitle = new Map<string, ProjectEffectRecap>();
 
@@ -1161,6 +1199,20 @@ const buildLatestProjectKnowledgeProposalByTitle = (messages: ChannelMessage[]) 
 
   for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
     const recap = extractProjectKnowledgeProposalRecap(message);
+
+    if (recap) {
+      recapByTitle.set(recap.projectTitle, recap);
+    }
+  }
+
+  return recapByTitle;
+};
+
+const buildLatestProjectOntoCoreReturnRequestByTitle = (messages: ChannelMessage[]) => {
+  const recapByTitle = new Map<string, ProjectOntoCoreReturnRequestRecap>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const recap = extractProjectOntoCoreReturnRequestRecap(message);
 
     if (recap) {
       recapByTitle.set(recap.projectTitle, recap);
@@ -1239,6 +1291,7 @@ const buildProjectRetrospectiveViewItems = (
   effectRecapByTitle: Map<string, ProjectEffectRecap>,
   retrospectiveNoteByTitle: Map<string, ProjectRetrospectiveNoteRecap>,
   knowledgeProposalByTitle: Map<string, ProjectKnowledgeProposalRecap>,
+  ontocoreReturnRequestByTitle: Map<string, ProjectOntoCoreReturnRequestRecap>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -1263,9 +1316,13 @@ const buildProjectRetrospectiveViewItems = (
       const hasRetrospectiveNote = Boolean(retrospectiveNote?.summary);
       const knowledgeProposal = knowledgeProposalByTitle.get(project.title);
       const hasKnowledgeProposal = Boolean(knowledgeProposal?.summary);
+      const ontocoreReturnRequest = ontocoreReturnRequestByTitle.get(project.title);
+      const hasOntoCoreReturnRequest = Boolean(ontocoreReturnRequest?.summary);
 
       return {
-        aiJudgement: hasKnowledgeProposal
+        aiJudgement: hasOntoCoreReturnRequest
+          ? '已请求 OntoCore 回流'
+          : hasKnowledgeProposal
           ? '已提交知识提案'
           : hasRetrospectiveNote
           ? '已沉淀复盘'
@@ -1285,13 +1342,17 @@ const buildProjectRetrospectiveViewItems = (
         knowledgeProposalMessageId: knowledgeProposal?.messageId,
         knowledgeProposalSummary: knowledgeProposal?.summary,
         learningAction: hasKnowledgeProposal
-          ? '等待 OntoCore 审核'
+          ? hasOntoCoreReturnRequest
+            ? '等待 OntoCore 入库'
+            : '等待 OntoCore 审核'
           : hasRetrospectiveNote
             ? '已沉淀纪要'
             : hasEffectRecap || hasEvidence
               ? '生成知识提案'
               : '补齐效果证据',
         modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
+        ontocoreReturnRequestMessageId: ontocoreReturnRequest?.messageId,
+        ontocoreReturnRequestSummary: ontocoreReturnRequest?.summary,
         project,
         retrospectiveNoteMessageId: retrospectiveNote?.messageId,
         retrospectiveNoteSummary: retrospectiveNote?.summary,
@@ -1333,6 +1394,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
       item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+      item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
     ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
@@ -1370,6 +1432,43 @@ const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveViewItem):
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
       item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+      item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
+      item.effectRecapLink,
+      ...item.project.evidenceRefs,
+    ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+  ),
+});
+
+const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): ProjectOntoCoreReturnRequestDraft => ({
+  body: [
+    `OntoCore 知识回流请求：${item.title}`,
+    '',
+    '候选知识',
+    item.knowledgeProposalSummary ?? item.knowledgeProposal,
+    '',
+    '来源知识提案',
+    item.knowledgeProposalSummary ?? '等待项目管理委员会补齐知识提案摘要。',
+    '',
+    '复盘依据',
+    item.retrospectiveNoteSummary ?? item.retrospectiveDraft,
+    '',
+    ...(item.effectRecapSummary ? ['效果证据', item.effectRecapSummary, ''] : []),
+    '模型校准建议',
+    item.modelCalibration,
+    '',
+    '治理说明',
+    'SignalHub 仅提交候选知识、证据引用和模型校准建议；正式入库、本体归属、权限和长期记忆由 OntoCore 审核确认。',
+  ].join('\n'),
+  sourceLabel: `OntoCore 知识回流 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set([
+      `ontocore-return-request:${item.id}`,
+      `project:${item.id}`,
+      `channel:${item.project.channelId}`,
+      item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+      item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+      item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+      item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
     ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
@@ -1499,6 +1598,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onDraftProjectKnowledgeProposal,
+  onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
   onRecordSubmittedInitiationDecision,
@@ -1674,6 +1774,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectKnowledgeProposalByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestOntoCoreReturnRequestByTitle = useMemo(
+    () => buildLatestProjectOntoCoreReturnRequestByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
     () =>
       buildProjectRetrospectiveViewItems(
@@ -1683,11 +1787,13 @@ export function ProjectPriorityWorkbench({
         latestEffectRecapByTitle,
         latestRetrospectiveNoteByTitle,
         latestKnowledgeProposalByTitle,
+        latestOntoCoreReturnRequestByTitle,
       ),
     [
       items,
       latestEffectRecapByTitle,
       latestKnowledgeProposalByTitle,
+      latestOntoCoreReturnRequestByTitle,
       latestRetrospectiveNoteByTitle,
       scenarioModel.outcomeLearning,
       selectedModel.shortLabel,
@@ -3371,6 +3477,15 @@ export function ProjectPriorityWorkbench({
                   >
                     生成知识提案
                   </button>
+                  {selectedRetrospectiveItem.knowledgeProposalSummary ? (
+                    <button
+                      className="secondary-action compact"
+                      onClick={() => onDraftOntoCoreReturnRequest?.(buildOntoCoreReturnRequestDraft(selectedRetrospectiveItem))}
+                      type="button"
+                    >
+                      生成 OntoCore 回流请求
+                    </button>
+                  ) : null}
                 </div>
               </div>
               <section aria-label="AI 复盘草案">
@@ -3398,6 +3513,12 @@ export function ProjectPriorityWorkbench({
                 <section aria-label="最近知识提案">
                   <h4>最近知识提案</h4>
                   <p>{selectedRetrospectiveItem.knowledgeProposalSummary}</p>
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.ontocoreReturnRequestSummary ? (
+                <section aria-label="最近 OntoCore 回流请求">
+                  <h4>最近 OntoCore 回流请求</h4>
+                  <p>{selectedRetrospectiveItem.ontocoreReturnRequestSummary}</p>
                 </section>
               ) : null}
               <section aria-label="假设验证">

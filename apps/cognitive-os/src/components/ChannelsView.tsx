@@ -76,6 +76,7 @@ import {
   ProjectPriorityWorkbench,
   type ProjectInitiationReviewDiscussionSignal,
   type ProjectKnowledgeProposalDraft,
+  type ProjectOntoCoreReturnRequestDraft,
   type ProjectPriorityAnnouncementDraft,
   type ProjectTrackingSyncDraft,
   type ProjectRetrospectiveNoteDraft,
@@ -1699,6 +1700,10 @@ export function ChannelsView({
     (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
+  const handleDraftOntoCoreReturnRequest = useCallback(
+    (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -3053,6 +3058,7 @@ export function ChannelsView({
             onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
             onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
             onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
+            onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
             onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
