@@ -665,6 +665,9 @@ describe('App project priority channel integration', () => {
     expect(broadcastMessage).toBeTruthy();
     expect(within(projectWorkspace).getByText(/来自项目管理频道的 OntoCore 知识回流请求/)).toBeTruthy();
     expect(broadcastMessage.textContent).toContain('候选知识');
+    const returnPoll = within(projectWorkspace).getByRole('radiogroup', { name: '知识回流确认' });
+    await user.click(within(returnPoll).getByRole('radio', { name: '确认准确，0 票' }));
+    expect(within(returnPoll).getByRole('radio', { name: '确认准确，1 票' })).toBeTruthy();
   }, 10_000);
 
   it('drafts a project tracking sync in the project management discussion composer', async () => {

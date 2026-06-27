@@ -58,6 +58,8 @@ const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_TITLE = '立项结论确认'
 const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_OPTIONS = ['已收到结论', '需要解释', '已开始后续动作'];
 const PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX = 'OntoCore 知识回流请求：';
 const PROJECT_ONTOCORE_RETURN_BROADCAST_TITLE = '知识回流同步';
+const PROJECT_ONTOCORE_RETURN_SYNC_POLL_TITLE = '知识回流确认';
+const PROJECT_ONTOCORE_RETURN_SYNC_POLL_OPTIONS = ['确认准确', '补充证据', '有异议'];
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -325,13 +327,20 @@ function createProjectOntoCoreReturnBroadcastMessages({
     return [];
   }
 
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
   return composeChannelMessage({
     channel: targetChannel,
     channelMembers: channelMemberRows,
     content: buildProjectOntoCoreReturnBroadcastContent(targetChannel, returnRequestContent),
-    currentMessageCount: currentMessageRows.filter((message) => message.channelId === targetChannel.id).length,
+    currentMessageCount,
     humanActor,
     now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-ontocore-return-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_ONTOCORE_RETURN_SYNC_POLL_OPTIONS,
+      title: PROJECT_ONTOCORE_RETURN_SYNC_POLL_TITLE,
+    }),
     sourceRefs: Array.from(
       new Set([
         ...(sourceRefs ?? []),
