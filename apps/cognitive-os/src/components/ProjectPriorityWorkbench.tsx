@@ -640,6 +640,8 @@ type ProjectRetrospectiveViewItem = {
   hypothesisSummary: string;
   id: string;
   knowledgeProposal: string;
+  knowledgeProposalMessageId?: string;
+  knowledgeProposalSummary?: string;
   learningAction: string;
   modelCalibration: string;
   project: ProjectPriorityItem;
@@ -669,6 +671,12 @@ type ProjectEffectRecap = {
 };
 
 type ProjectRetrospectiveNoteRecap = {
+  messageId: string;
+  projectTitle: string;
+  summary: string;
+};
+
+type ProjectKnowledgeProposalRecap = {
   messageId: string;
   projectTitle: string;
   summary: string;
@@ -1099,6 +1107,27 @@ const extractProjectRetrospectiveNoteRecap = (message: ChannelMessage): ProjectR
   };
 };
 
+const extractProjectKnowledgeProposalRecap = (message: ChannelMessage): ProjectKnowledgeProposalRecap | undefined => {
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^项目知识提案：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const summary = extractProjectMessageSection(normalizedContent, '知识回流建议');
+
+  if (!summary) {
+    return undefined;
+  }
+
+  return {
+    messageId: message.id,
+    projectTitle,
+    summary,
+  };
+};
+
 const buildLatestProjectEffectRecapByTitle = (messages: ChannelMessage[]) => {
   const recapByTitle = new Map<string, ProjectEffectRecap>();
 
@@ -1118,6 +1147,20 @@ const buildLatestProjectRetrospectiveNoteByTitle = (messages: ChannelMessage[]) 
 
   for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
     const recap = extractProjectRetrospectiveNoteRecap(message);
+
+    if (recap) {
+      recapByTitle.set(recap.projectTitle, recap);
+    }
+  }
+
+  return recapByTitle;
+};
+
+const buildLatestProjectKnowledgeProposalByTitle = (messages: ChannelMessage[]) => {
+  const recapByTitle = new Map<string, ProjectKnowledgeProposalRecap>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const recap = extractProjectKnowledgeProposalRecap(message);
 
     if (recap) {
       recapByTitle.set(recap.projectTitle, recap);
@@ -1195,6 +1238,7 @@ const buildProjectRetrospectiveViewItems = (
   modelLabel: string,
   effectRecapByTitle: Map<string, ProjectEffectRecap>,
   retrospectiveNoteByTitle: Map<string, ProjectRetrospectiveNoteRecap>,
+  knowledgeProposalByTitle: Map<string, ProjectKnowledgeProposalRecap>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -1217,9 +1261,13 @@ const buildProjectRetrospectiveViewItems = (
       const hasEffectRecap = Boolean(effectRecap?.summary);
       const retrospectiveNote = retrospectiveNoteByTitle.get(project.title);
       const hasRetrospectiveNote = Boolean(retrospectiveNote?.summary);
+      const knowledgeProposal = knowledgeProposalByTitle.get(project.title);
+      const hasKnowledgeProposal = Boolean(knowledgeProposal?.summary);
 
       return {
-        aiJudgement: hasRetrospectiveNote
+        aiJudgement: hasKnowledgeProposal
+          ? '已提交知识提案'
+          : hasRetrospectiveNote
           ? '已沉淀复盘'
           : hasEffectRecap
             ? '已回收效果'
@@ -1234,7 +1282,15 @@ const buildProjectRetrospectiveViewItems = (
         hypothesisSummary,
         id: learningItem.id,
         knowledgeProposal: `将「${project.title}」的目标、证据、实际结果和风险处理沉淀为知识提案，回流到项目频道与 OntoCore 候选知识。`,
-        learningAction: hasRetrospectiveNote ? '已沉淀纪要' : hasEffectRecap || hasEvidence ? '生成知识提案' : '补齐效果证据',
+        knowledgeProposalMessageId: knowledgeProposal?.messageId,
+        knowledgeProposalSummary: knowledgeProposal?.summary,
+        learningAction: hasKnowledgeProposal
+          ? '等待 OntoCore 审核'
+          : hasRetrospectiveNote
+            ? '已沉淀纪要'
+            : hasEffectRecap || hasEvidence
+              ? '生成知识提案'
+              : '补齐效果证据',
         modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
         project,
         retrospectiveNoteMessageId: retrospectiveNote?.messageId,
@@ -1276,6 +1332,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
       `channel:${item.project.channelId}`,
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+      item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
     ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
@@ -1312,6 +1369,7 @@ const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveViewItem):
       `channel:${item.project.channelId}`,
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+      item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
     ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
@@ -1612,6 +1670,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectRetrospectiveNoteByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestKnowledgeProposalByTitle = useMemo(
+    () => buildLatestProjectKnowledgeProposalByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
     () =>
       buildProjectRetrospectiveViewItems(
@@ -1620,8 +1682,16 @@ export function ProjectPriorityWorkbench({
         selectedModel.shortLabel,
         latestEffectRecapByTitle,
         latestRetrospectiveNoteByTitle,
+        latestKnowledgeProposalByTitle,
       ),
-    [items, latestEffectRecapByTitle, latestRetrospectiveNoteByTitle, scenarioModel.outcomeLearning, selectedModel.shortLabel],
+    [
+      items,
+      latestEffectRecapByTitle,
+      latestKnowledgeProposalByTitle,
+      latestRetrospectiveNoteByTitle,
+      scenarioModel.outcomeLearning,
+      selectedModel.shortLabel,
+    ],
   );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
@@ -3322,6 +3392,12 @@ export function ProjectPriorityWorkbench({
                 <section aria-label="最近复盘纪要">
                   <h4>最近复盘纪要</h4>
                   <p>{selectedRetrospectiveItem.retrospectiveNoteSummary}</p>
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.knowledgeProposalSummary ? (
+                <section aria-label="最近知识提案">
+                  <h4>最近知识提案</h4>
+                  <p>{selectedRetrospectiveItem.knowledgeProposalSummary}</p>
                 </section>
               ) : null}
               <section aria-label="假设验证">
