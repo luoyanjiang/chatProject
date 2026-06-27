@@ -75,6 +75,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import {
   ProjectPriorityWorkbench,
   type ProjectInitiationReviewDiscussionSignal,
+  type ProjectKnowledgeProposalDraft,
   type ProjectPriorityAnnouncementDraft,
   type ProjectTrackingSyncDraft,
   type ProjectRetrospectiveNoteDraft,
@@ -1694,6 +1695,10 @@ export function ChannelsView({
     (draft: ProjectRetrospectiveNoteDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
+  const handleDraftProjectKnowledgeProposal = useCallback(
+    (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
       const nextRoleKeys = current[workspace.channel.id] ?? [];
@@ -3047,6 +3052,7 @@ export function ChannelsView({
             onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
             onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
             onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+            onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
             onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
             onOpenProjectChannel={onOpenProjectChannel}
             onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}

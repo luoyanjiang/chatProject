@@ -41,6 +41,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectPriorityAnnouncement?: (draft: ProjectPriorityAnnouncementDraft) => void;
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
+  onDraftProjectKnowledgeProposal?: (draft: ProjectKnowledgeProposalDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   onRecordSubmittedInitiationDecision?: (
@@ -679,6 +680,12 @@ export interface ProjectPriorityAnnouncementDraft {
   sourceRefs: string[];
 }
 
+export interface ProjectKnowledgeProposalDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface ProjectTrackingSyncDraft {
   body: string;
   sourceLabel: string;
@@ -1275,6 +1282,42 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
   ),
 });
 
+const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveViewItem): ProjectKnowledgeProposalDraft => ({
+  body: [
+    `项目知识提案：${item.title}`,
+    '',
+    '知识回流建议',
+    item.knowledgeProposal,
+    '',
+    '复盘依据',
+    item.retrospectiveNoteSummary ?? item.retrospectiveDraft,
+    '',
+    ...(item.effectRecapSummary ? ['效果证据', item.effectRecapSummary, ''] : []),
+    '假设验证',
+    item.hypothesisSummary,
+    `预期指标：${item.expectedMetric}`,
+    `当前结果：${item.currentProjection}`,
+    '',
+    '模型校准建议',
+    item.modelCalibration,
+    '',
+    '下一步',
+    '提交 OntoCore 候选知识，并同步项目频道 Owner 确认是否纳入后续策略和优先级模型校准。',
+  ].join('\n'),
+  sourceLabel: `项目知识提案 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set([
+      `project-knowledge-proposal:${item.id}`,
+      `project:${item.id}`,
+      `channel:${item.project.channelId}`,
+      item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+      item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+      item.effectRecapLink,
+      ...item.project.evidenceRefs,
+    ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+  ),
+});
+
 const projectPrioritySyncPollTitle = '优先级同步确认';
 const projectPmoCoordinationSyncPollTitle = 'PMO 协调确认';
 const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
@@ -1397,6 +1440,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectPriorityAnnouncement,
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
+  onDraftProjectKnowledgeProposal,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
   onRecordSubmittedInitiationDecision,
@@ -3249,6 +3293,13 @@ export function ProjectPriorityWorkbench({
                     type="button"
                   >
                     生成复盘纪要
+                  </button>
+                  <button
+                    className="secondary-action compact"
+                    onClick={() => onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(selectedRetrospectiveItem))}
+                    type="button"
+                  >
+                    生成知识提案
                   </button>
                 </div>
               </div>
