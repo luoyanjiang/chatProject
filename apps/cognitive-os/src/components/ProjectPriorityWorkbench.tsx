@@ -916,6 +916,80 @@ const buildProjectTrackingSyncDraft = (
   ),
 });
 
+const buildProjectTrackingRiskDiscussionDraft = (
+  item: ProjectTrackingItem,
+  reviewContext?: ProjectTrackingReviewContext,
+): ProjectTrackingSyncDraft => ({
+  body: [
+    `项目风险处理：${item.title}`,
+    '',
+    '风险评估',
+    item.riskSummary,
+    `风险星级：${item.riskStars}/5。`,
+    '',
+    'AI 建议',
+    item.riskStars >= 4
+      ? '建议 PMO 立即拉齐 Owner、资源负责人和依赖方，确认范围收缩、里程碑调整或资源补位。'
+      : '建议项目 Owner 在项目频道补充风险事实、影响范围和下一次检查时间，PMO 观察即可。',
+    '',
+    '处理动作',
+    `1. Owner 在项目频道更新风险说明和缓解动作。`,
+    `2. 关联 ${item.brdCanvasTitle} 与需求 List，确认是否影响 ${item.workflowLabel.replace('租户统一工作流：', '')}。`,
+    '3. 下次项目管理会复核风险星级和资源压力。',
+    '',
+    '立项评审来源',
+    reviewContext
+      ? `${reviewContext.decisionLabel}；${reviewContext.voteSummary}；${reviewContext.milestoneLabel}`
+      : '暂无已关联的立项评审线程，请 Owner 在项目频道补充评审来源。',
+  ].join('\n'),
+  sourceLabel: `项目风险处理 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set(
+      [
+        `project-risk:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.channelId}`,
+        `risk-stars:${item.riskStars}`,
+        item.brdCanvasTitle,
+        reviewContext?.decisionLabel,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+    ),
+  ),
+});
+
+const buildProjectTrackingEffectRecapDraft = (
+  item: ProjectTrackingItem,
+  effectSummary: string,
+  effectLink: string,
+): ProjectTrackingSyncDraft => ({
+  body: [
+    `项目效果回收：${item.title}`,
+    '',
+    '效果内容',
+    effectSummary,
+    `分析链接：${effectLink}`,
+    '',
+    '对比目标',
+    item.launchSummary,
+    '',
+    '复盘建议',
+    `AI 建议在复盘管理中对比「需求 ${item.requirementDone}/${item.requirementTotal}」和实际上线指标，判断是否扩量、修正或关闭项目。`,
+    `若效果仍不稳定，先回到 ${item.brdCanvasTitle} 补充假设证据，再进入复盘会。`,
+  ].join('\n'),
+  sourceLabel: `项目效果回收 · ${item.title}`,
+  sourceRefs: Array.from(
+    new Set(
+      [
+        `project-effect:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.channelId}`,
+        item.brdCanvasTitle,
+        effectLink,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+    ),
+  ),
+});
+
 const buildProjectPriorityAnnouncementDraft = (
   rankedEntries: Array<{
     item: ProjectPriorityItem;
@@ -2538,6 +2612,28 @@ export function ProjectPriorityWorkbench({
           ),
         );
       };
+      const handleDraftSelectedRiskDiscussion = () => {
+        if (!selectedTrackingItem) {
+          return;
+        }
+
+        onDraftProjectTrackingSync?.(
+          buildProjectTrackingRiskDiscussionDraft(selectedTrackingItem, selectedTrackingReviewContext),
+        );
+      };
+      const handleDraftSelectedEffectRecap = () => {
+        if (!selectedTrackingItem) {
+          return;
+        }
+
+        onDraftProjectTrackingSync?.(
+          buildProjectTrackingEffectRecapDraft(
+            selectedTrackingItem,
+            selectedTrackingEffectSummary,
+            selectedTrackingEffectLink,
+          ),
+        );
+      };
 
       return (
         <section aria-label="项目跟进看板" className="project-management-scenario-panel project-tracking-board">
@@ -2812,6 +2908,17 @@ export function ProjectPriorityWorkbench({
                   <section aria-label="风险评估">
                     <h4>风险评估</h4>
                     <p>{selectedTrackingItem.riskSummary}</p>
+                    {onDraftProjectTrackingSync ? (
+                      <div className="project-tracking-inline-actions">
+                        <button
+                          className="secondary-action compact"
+                          onClick={handleDraftSelectedRiskDiscussion}
+                          type="button"
+                        >
+                          生成风险处理讨论
+                        </button>
+                      </div>
+                    ) : null}
                   </section>
                   <section aria-label="效果总结" className="project-tracking-effect-form">
                     <h4>效果总结</h4>
@@ -2819,12 +2926,14 @@ export function ProjectPriorityWorkbench({
                       分析链接
                       <input
                         aria-label="效果分析链接"
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const nextEffectLink = event.currentTarget.value;
+
                           setTrackingEffectLinkByProjectId((current) => ({
                             ...current,
-                            [selectedTrackingItem.id]: event.currentTarget.value,
-                          }))
-                        }
+                            [selectedTrackingItem.id]: nextEffectLink,
+                          }));
+                        }}
                         value={selectedTrackingEffectLink}
                       />
                     </label>
@@ -2839,15 +2948,28 @@ export function ProjectPriorityWorkbench({
                       效果内容
                       <textarea
                         aria-label="效果内容总结"
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const nextEffectSummary = event.currentTarget.value;
+
                           setTrackingEffectSummaryByProjectId((current) => ({
                             ...current,
-                            [selectedTrackingItem.id]: event.currentTarget.value,
-                          }))
-                        }
+                            [selectedTrackingItem.id]: nextEffectSummary,
+                          }));
+                        }}
                         value={selectedTrackingEffectSummary}
                       />
                     </label>
+                    {onDraftProjectTrackingSync ? (
+                      <div className="project-tracking-inline-actions">
+                        <button
+                          className="secondary-action compact"
+                          onClick={handleDraftSelectedEffectRecap}
+                          type="button"
+                        >
+                          生成效果回收同步
+                        </button>
+                      </div>
+                    ) : null}
                   </section>
                 </aside>
               ) : null}

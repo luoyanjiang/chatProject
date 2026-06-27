@@ -26085,6 +26085,14 @@ button:focus-visible {
   gap: 6px;
 }
 
+.project-tracking-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
 .project-tracking-detail .project-tracking-review-context small {
   color: #647086;
   font-size: 0.72rem;

@@ -499,6 +499,59 @@ describe('App project priority channel integration', () => {
     expect(await screen.findByRole('article', { name: /频道消息：项目跟进同步：自营收车/ })).toBeTruthy();
   });
 
+  it('drafts risk handling and effect recap from project tracking detail into discussion', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const detail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成风险处理讨论' }));
+
+    let composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目风险处理：自营收车');
+    expect(composer.textContent).toContain('风险评估');
+    expect(composer.textContent).toContain('AI 建议');
+    expect(composer.textContent).toContain('处理动作');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目风险处理：自营收车/ })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(updatedTrackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const updatedDetail = within(updatedTrackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const effectInput = within(updatedDetail).getByRole('textbox', { name: '效果内容总结' });
+    await user.clear(effectInput);
+    await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，门店反馈需要继续观察库存匹配准确率。');
+    await user.click(within(updatedDetail).getByRole('button', { name: '生成效果回收同步' }));
+
+    composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目效果回收：自营收车');
+    expect(composer.textContent).toContain('效果内容');
+    expect(composer.textContent).toContain('响应时长下降 18%');
+    expect(composer.textContent).toContain('复盘建议');
+  });
+
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:00:00.000Z');
