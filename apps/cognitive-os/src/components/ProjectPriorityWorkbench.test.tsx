@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
+import type { ChannelMessage } from '../domain/types';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 
 afterEach(() => {
@@ -795,5 +796,40 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByRole('button', { name: '生成复盘纪要' })).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+  });
+
+  it('uses posted rich-text effect recaps as retrospective evidence', () => {
+    const effectRecapMessage: ChannelMessage = {
+      authorId: 'member-owner',
+      authorKind: 'human',
+      authorName: '项目 Owner',
+      authorRole: '项目 Owner',
+      channelId: 'channel-project-management',
+      content:
+        '项目效果回收：自营收车<br><br>效果内容<br>试点上线后高价值线索响应时长下降 18%，门店反馈需要继续观察库存匹配准确率。<br>分析链接：https://example.com/effect',
+      createdAt: '2026-06-24T10:00:00.000Z',
+      id: 'message-project-effect-owned-cars',
+      kind: 'message',
+    };
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="learning"
+        allChannelMessages={[effectRecapMessage]}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    const recapRegion = within(detail).getByRole('region', { name: '最近效果回收' });
+    expect(recapRegion).toBeTruthy();
+    expect(within(recapRegion).getByText(/响应时长下降 18%/)).toBeTruthy();
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
   });
 });

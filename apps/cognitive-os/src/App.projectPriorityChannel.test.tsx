@@ -552,6 +552,54 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('复盘建议');
   });
 
+  it('feeds posted effect recaps into retrospective management', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:50:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const trackingDetail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const effectInput = within(trackingDetail).getByRole('textbox', { name: '效果内容总结' });
+    await user.clear(effectInput);
+    await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，门店反馈需要继续观察库存匹配准确率。');
+    await user.click(within(trackingDetail).getByRole('button', { name: '生成效果回收同步' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目效果回收：自营收车/ })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    expect(within(detail).getByRole('region', { name: '最近效果回收' })).toBeTruthy();
+    expect(within(detail).getByText(/响应时长下降 18%/)).toBeTruthy();
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
+
+    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目复盘：自营收车');
+    expect(composer.textContent).toContain('最近效果回收');
+    expect(composer.textContent).toContain('响应时长下降 18%');
+  });
+
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:00:00.000Z');

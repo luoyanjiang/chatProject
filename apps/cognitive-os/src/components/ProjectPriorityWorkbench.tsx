@@ -632,6 +632,9 @@ type ProjectTrackingReviewContext = {
 type ProjectRetrospectiveViewItem = {
   aiJudgement: string;
   currentProjection: string;
+  effectRecapLink?: string;
+  effectRecapMessageId?: string;
+  effectRecapSummary?: string;
   expectedMetric: string;
   hypothesisSummary: string;
   id: string;
@@ -653,6 +656,13 @@ type ProjectPrioritySyncReceipt = {
   statusLabel: string;
   tone: 'confirmed' | 'conflict' | 'coordination' | 'pending';
   voteCount: number;
+};
+
+type ProjectEffectRecap = {
+  link?: string;
+  messageId: string;
+  projectTitle: string;
+  summary: string;
 };
 
 export interface ProjectPriorityAnnouncementDraft {
@@ -990,6 +1000,83 @@ const buildProjectTrackingEffectRecapDraft = (
   ),
 });
 
+const stripProjectMessageMarkupToText = (content: string) =>
+  content
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+
+const extractProjectMessageSection = (content: string, sectionTitle: string) => {
+  const lines = stripProjectMessageMarkupToText(content).split(/\r?\n/);
+  const sectionIndex = lines.findIndex((line) => line.trim() === sectionTitle);
+
+  if (sectionIndex < 0) {
+    return undefined;
+  }
+
+  const sectionLines: string[] = [];
+
+  for (const line of lines.slice(sectionIndex + 1)) {
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith('分析链接：') && sectionLines.length > 0) {
+      break;
+    }
+
+    const isNextSection =
+      trimmedLine.length > 0 &&
+      !trimmedLine.startsWith('http') &&
+      /^[^\s：:]{2,12}[：:]?$/.test(trimmedLine);
+
+    if (isNextSection && sectionLines.length > 0) {
+      break;
+    }
+
+    sectionLines.push(line);
+  }
+
+  return sectionLines.join('\n').trim() || undefined;
+};
+
+const extractProjectEffectRecap = (message: ChannelMessage): ProjectEffectRecap | undefined => {
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^项目效果回收：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const summary = extractProjectMessageSection(normalizedContent, '效果内容');
+
+  if (!summary) {
+    return undefined;
+  }
+
+  return {
+    link: normalizedContent.match(/^分析链接：(.+)$/m)?.[1]?.trim(),
+    messageId: message.id,
+    projectTitle,
+    summary,
+  };
+};
+
+const buildLatestProjectEffectRecapByTitle = (messages: ChannelMessage[]) => {
+  const recapByTitle = new Map<string, ProjectEffectRecap>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const recap = extractProjectEffectRecap(message);
+
+    if (recap) {
+      recapByTitle.set(recap.projectTitle, recap);
+    }
+  }
+
+  return recapByTitle;
+};
+
 const buildProjectPriorityAnnouncementDraft = (
   rankedEntries: Array<{
     item: ProjectPriorityItem;
@@ -1056,9 +1143,10 @@ const buildProjectRetrospectiveViewItems = (
     aiRetrospectiveDraft: string;
   }>,
   modelLabel: string,
+  effectRecapByTitle: Map<string, ProjectEffectRecap>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
-    .map((learningItem) => {
+    .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
       const project = items.find((item) => item.id === learningItem.id);
 
       if (!project) {
@@ -1074,18 +1162,25 @@ const buildProjectRetrospectiveViewItems = (
         project.risks && project.risks.length > 0
           ? `需复核风险：${project.risks.slice(0, 2).join('、')}`
           : '风险记录较少，复盘时重点确认是否遗漏交付约束。';
+      const effectRecap = effectRecapByTitle.get(project.title);
+      const hasEffectRecap = Boolean(effectRecap?.summary);
 
       return {
-        aiJudgement: hasEvidence ? '可生成学习提案' : '需补效果证据',
-        currentProjection: learningItem.currentProjection,
+        aiJudgement: hasEffectRecap ? '已回收效果' : hasEvidence ? '可生成学习提案' : '需补效果证据',
+        currentProjection: effectRecap?.summary ?? learningItem.currentProjection,
+        effectRecapLink: effectRecap?.link,
+        effectRecapMessageId: effectRecap?.messageId,
+        effectRecapSummary: effectRecap?.summary,
         expectedMetric: learningItem.expectedMetric,
         hypothesisSummary,
         id: learningItem.id,
         knowledgeProposal: `将「${project.title}」的目标、证据、实际结果和风险处理沉淀为知识提案，回流到项目频道与 OntoCore 候选知识。`,
-        learningAction: hasEvidence ? '生成知识提案' : '补齐效果证据',
+        learningAction: hasEffectRecap || hasEvidence ? '生成知识提案' : '补齐效果证据',
         modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
         project,
-        retrospectiveDraft: `${learningItem.aiRetrospectiveDraft} ${riskSummary}`,
+        retrospectiveDraft: `${learningItem.aiRetrospectiveDraft} ${
+          effectRecap ? '已收到最近效果回收，优先结合下方实证更新假设判断。' : riskSummary
+        }`,
         title: learningItem.title,
       };
     })
@@ -1098,6 +1193,9 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
     'AI 复盘草案',
     item.retrospectiveDraft,
     '',
+    ...(item.effectRecapSummary
+      ? ['最近效果回收', item.effectRecapSummary, ...(item.effectRecapLink ? [`分析链接：${item.effectRecapLink}`] : []), '']
+      : []),
     '假设验证',
     item.hypothesisSummary,
     `预期指标：${item.expectedMetric}`,
@@ -1115,8 +1213,10 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
       `project-retrospective:${item.id}`,
       `project:${item.id}`,
       `channel:${item.project.channelId}`,
+      item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+      item.effectRecapLink,
       ...item.project.evidenceRefs,
-    ]),
+    ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
   ),
 });
 
@@ -1405,9 +1505,19 @@ export function ProjectPriorityWorkbench({
   const selectedHandoffItem = scenarioModel.handoffReadiness.find((item) => item.id === selectedItem?.id);
   const selectedIntakeItem = scenarioModel.intakeQueue.find((item) => item.id === selectedItem?.id);
   const selectedPrecheck = selectedIntakeItem?.precheck;
+  const latestEffectRecapByTitle = useMemo(
+    () => buildLatestProjectEffectRecapByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
-    () => buildProjectRetrospectiveViewItems(items, scenarioModel.outcomeLearning, selectedModel.shortLabel),
-    [items, scenarioModel.outcomeLearning, selectedModel.shortLabel],
+    () =>
+      buildProjectRetrospectiveViewItems(
+        items,
+        scenarioModel.outcomeLearning,
+        selectedModel.shortLabel,
+        latestEffectRecapByTitle,
+      ),
+    [items, latestEffectRecapByTitle, scenarioModel.outcomeLearning, selectedModel.shortLabel],
   );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
@@ -3086,6 +3196,17 @@ export function ProjectPriorityWorkbench({
                 <h4>AI 复盘草案</h4>
                 <p>{selectedRetrospectiveItem.retrospectiveDraft}</p>
               </section>
+              {selectedRetrospectiveItem.effectRecapSummary ? (
+                <section aria-label="最近效果回收">
+                  <h4>最近效果回收</h4>
+                  <p>{selectedRetrospectiveItem.effectRecapSummary}</p>
+                  {selectedRetrospectiveItem.effectRecapLink ? (
+                    <a href={selectedRetrospectiveItem.effectRecapLink} rel="noreferrer" target="_blank">
+                      查看分析链接
+                    </a>
+                  ) : null}
+                </section>
+              ) : null}
               <section aria-label="假设验证">
                 <h4>假设验证</h4>
                 <p>{selectedRetrospectiveItem.hypothesisSummary}</p>
