@@ -832,4 +832,65 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(recapRegion).getByText(/响应时长下降 18%/)).toBeTruthy();
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
   });
+
+  it('surfaces project channel knowledge return confirmation in retrospective management', () => {
+    const ontoCoreRequestMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: '项目管理委员会',
+      authorRole: 'PMO',
+      channelId: 'channel-project-management',
+      content:
+        'OntoCore 知识回流请求：自营收车<br><br>候选知识<br>将自营收车的实际收益、证据和模型校准建议回流到 OntoCore。',
+      createdAt: '2026-06-24T12:00:00.000Z',
+      id: 'message-ontocore-return-owned-cars',
+      kind: 'message',
+    };
+    const projectConfirmationMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: '项目管理委员会',
+      authorRole: 'PMO',
+      channelId: 'channel-project-owned-cars',
+      content:
+        '知识回流同步：自营收车<br><br>来自项目管理频道的 OntoCore 知识回流请求。<br><br>候选知识<br>将自营收车的实际收益、证据和模型校准建议回流到 OntoCore。',
+      createdAt: '2026-06-24T12:05:00.000Z',
+      id: 'message-knowledge-return-sync-owned-cars',
+      kind: 'message',
+      poll: {
+        id: 'poll-project-ontocore-return-channel-project-owned-cars-1',
+        options: [
+          {
+            id: 'poll-project-ontocore-return-channel-project-owned-cars-1-confirmed',
+            label: '确认准确',
+            voterIds: ['member-owner'],
+          },
+          { id: 'poll-project-ontocore-return-channel-project-owned-cars-1-evidence', label: '补充证据', voterIds: [] },
+          { id: 'poll-project-ontocore-return-channel-project-owned-cars-1-dispute', label: '有异议', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '知识回流确认',
+      },
+    };
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="learning"
+        allChannelMessages={[ontoCoreRequestMessage, projectConfirmationMessage]}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    const confirmationRegion = within(detail).getByRole('region', { name: '项目频道知识回流确认' });
+    expect(within(confirmationRegion).getByText('确认准确 · 1 票')).toBeTruthy();
+    expect(within(confirmationRegion).getByText(/项目 Owner 已确认候选知识/)).toBeTruthy();
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已确认');
+  });
 });

@@ -618,7 +618,7 @@ describe('App project priority channel integration', () => {
 
     const ontocoreRegion = within(detail).getByRole('region', { name: '最近 OntoCore 回流请求' });
     expect(ontocoreRegion.textContent).toContain('候选知识');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('等待 OntoCore 入库');
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('等待项目频道确认');
   }, 10_000);
 
   it('broadcasts OntoCore return requests to the project channel', async () => {
