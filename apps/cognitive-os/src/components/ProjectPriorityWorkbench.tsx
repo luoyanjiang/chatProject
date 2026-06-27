@@ -1613,13 +1613,27 @@ export function ProjectPriorityWorkbench({
                   {reviewVoteDecision.summary ? <small>{reviewVoteDecision.summary}</small> : null}
                   <div className="project-initiation-submission-actions">
                     <button
-                      aria-label={`打开项目频道：${snapshot.projectTitle}`}
+                      aria-label={
+                        reviewStatus === 'revision_requested'
+                          ? `回到项目频道修改：${snapshot.projectTitle}`
+                          : `打开项目频道：${snapshot.projectTitle}`
+                      }
                       className="secondary-action compact"
                       onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
                       type="button"
                     >
-                      打开项目频道
+                      {reviewStatus === 'revision_requested' ? '修改材料' : '打开项目频道'}
                     </button>
+                    {reviewStatus === 'revision_requested' ? (
+                      <button
+                        aria-label={`重新发起评审：${snapshot.projectTitle}`}
+                        className="primary-action compact"
+                        onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                        type="button"
+                      >
+                        重新评审
+                      </button>
+                    ) : null}
                     {reviewStatus === 'submitted' ? (
                       <button
                         aria-label={`进入评审讨论：${snapshot.projectTitle}`}

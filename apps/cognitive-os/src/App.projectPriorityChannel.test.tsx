@@ -274,7 +274,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
-    const submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    let submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
     expect(within(submittedSnapshots).getByText('投票：退回修改 1 票领先')).toBeTruthy();
     expect(
       (within(submittedSnapshots).getByRole('button', {
@@ -288,6 +288,38 @@ describe('App project priority channel integration', () => {
     ).toBe(false);
     intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
     expect(within(intakeCopilot).getByRole('region', { name: '当前立项任务' }).textContent).toContain('门店销售');
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '记录讨论区退回结论：门店销售' }));
+    submittedSnapshots = within(await screen.findByRole('region', { name: '项目优先级工作台' })).getByRole('region', {
+      name: '项目频道提交快照',
+    });
+    expect(within(submittedSnapshots).getByText('已驳回修改')).toBeTruthy();
+    expect(within(submittedSnapshots).getByRole('button', { name: '回到项目频道修改：门店销售' })).toBeTruthy();
+    expect(within(submittedSnapshots).getByRole('button', { name: '重新发起评审：门店销售' })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '门店销售' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '门店销售 频道工作区' });
+    expect(
+      await within(projectWorkspace).findByRole('article', { name: /频道消息：立项评审结论同步：门店销售/ }),
+    ).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/委员会结论：退回修改/)).toBeTruthy();
+    const decisionConfirmationPoll = within(projectWorkspace).getByRole('radiogroup', { name: '立项结论确认' });
+    await user.click(within(decisionConfirmationPoll).getByRole('radio', { name: '已收到结论，0 票' }));
+    expect(within(decisionConfirmationPoll).getByRole('radio', { name: '已收到结论，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '重新发起评审：门店销售' }));
+
+    const reopenedReviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
+    expect(within(reopenedReviewThread).getByRole('textbox', { name: '线程回复输入' }).textContent).toContain(
+      '投票：通过 / 有条件通过 / 退回修改 / 不通过',
+    );
+
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
     await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
 
     const reviewThread = await screen.findByRole('complementary', { name: /线程：立项评审：门店销售/ });
