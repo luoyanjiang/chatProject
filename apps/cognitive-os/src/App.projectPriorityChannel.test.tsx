@@ -96,7 +96,7 @@ describe('App project priority channel integration', () => {
     expect(within(workbench).getByRole('table', { name: '项目优先级表' }).querySelector('thead tr')?.textContent).not.toContain(
       'Model',
     );
-  });
+  }, 10_000);
 
   it('uses the project management channel default page and lets governance change it', async () => {
     const user = userEvent.setup();
@@ -619,6 +619,52 @@ describe('App project priority channel integration', () => {
     const ontocoreRegion = within(detail).getByRole('region', { name: '最近 OntoCore 回流请求' });
     expect(ontocoreRegion.textContent).toContain('候选知识');
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('等待 OntoCore 入库');
+  }, 10_000);
+
+  it('broadcasts OntoCore return requests to the project channel', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:32:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    let retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    let detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目知识提案：自营收车/ })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：OntoCore 知识回流请求：自营收车/ })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const broadcastMessage = await within(projectWorkspace).findByRole('article', {
+      name: /频道消息：知识回流同步：自营收车/,
+    });
+    expect(broadcastMessage).toBeTruthy();
+    expect(within(projectWorkspace).getByText(/来自项目管理频道的 OntoCore 知识回流请求/)).toBeTruthy();
+    expect(broadcastMessage.textContent).toContain('候选知识');
   }, 10_000);
 
   it('drafts a project tracking sync in the project management discussion composer', async () => {

@@ -56,6 +56,8 @@ const PROJECT_INITIATION_DECISION_TITLE_PREFIX = '委员会结论：';
 const PROJECT_INITIATION_DECISION_BROADCAST_TITLE = '立项评审结论同步';
 const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_TITLE = '立项结论确认';
 const PROJECT_INITIATION_DECISION_CONFIRMATION_POLL_OPTIONS = ['已收到结论', '需要解释', '已开始后续动作'];
+const PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX = 'OntoCore 知识回流请求：';
+const PROJECT_ONTOCORE_RETURN_BROADCAST_TITLE = '知识回流同步';
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -151,6 +153,16 @@ function getProjectPmoCoordinationTargetTitle(content: string) {
   return firstLine.slice(PROJECT_PMO_COORDINATION_TITLE_PREFIX.length).trim() || undefined;
 }
 
+function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX.length).trim() || undefined;
+}
+
 function getProjectInitiationDecisionTargetChannelId(sourceRefs?: string[]) {
   const channelRef = sourceRefs?.find((sourceRef) => sourceRef.startsWith('project-initiation-channel:'));
 
@@ -243,6 +255,89 @@ function createProjectInitiationDecisionBroadcastMessages({
         `channel:${selectedChannel.id}`,
         ...(decisionMessage ? [`message:${decisionMessage.id}`] : []),
         `project-initiation-decision-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
+function buildProjectOntoCoreReturnBroadcastContent(targetChannel: Channel, returnRequestContent: string) {
+  const lines = getPriorityAnnouncementLines(returnRequestContent);
+  const candidateLines = getSectionLines(lines, '候选知识', '来源知识提案', 3);
+  const calibrationLines = getSectionLines(lines, '模型校准建议', '治理说明', 2);
+
+  return [
+    `${PROJECT_ONTOCORE_RETURN_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的 OntoCore 知识回流请求。请项目 Owner 和项目成员确认本项目沉淀的假设、证据和模型校准建议是否准确。',
+    '',
+    '候选知识',
+    ...(candidateLines.length > 0 ? candidateLines : ['详见项目管理频道的完整回流请求。']),
+    '',
+    '模型校准建议',
+    ...(calibrationLines.length > 0 ? calibrationLines : ['等待项目管理委员会补齐模型校准口径。']),
+    '',
+    '本频道动作',
+    '- Owner 确认候选知识是否反映真实项目经验。',
+    '- 项目成员补充遗漏证据、风险或上线效果。',
+    '- 若有异议，在本频道讨论后由项目管理频道更新回流请求。',
+  ].join('\n');
+}
+
+function createProjectOntoCoreReturnBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  humanActor,
+  now,
+  returnRequestContent,
+  returnRequestMessage,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  humanActor: ChannelMember;
+  now: string;
+  returnRequestContent: string;
+  returnRequestMessage?: ChannelMessage;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectOntoCoreReturnRequestTargetTitle(returnRequestContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectOntoCoreReturnBroadcastContent(targetChannel, returnRequestContent),
+    currentMessageCount: currentMessageRows.filter((message) => message.channelId === targetChannel.id).length,
+    humanActor,
+    now,
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(returnRequestMessage ? [`message:${returnRequestMessage.id}`] : []),
+        `project-ontocore-return-broadcast:${targetChannel.id}`,
       ]),
     ),
   }).messages;
@@ -632,11 +727,28 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const ontoCoreReturnBroadcastMessages = createProjectOntoCoreReturnBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...pmoCoordinationBroadcastMessages,
+          ...initiationDecisionBroadcastMessages,
+        ],
+        humanActor,
+        now: composition.now,
+        returnRequestContent: trimmedContent,
+        returnRequestMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        selectedChannel,
+        sourceRefs,
+      });
       return [
         ...nextMessages,
         ...priorityBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
         ...initiationDecisionBroadcastMessages,
+        ...ontoCoreReturnBroadcastMessages,
       ];
     });
     updateReplyThreadForLocalMessage(composition.replyToMessage, composition.result.messages, composition.now);
