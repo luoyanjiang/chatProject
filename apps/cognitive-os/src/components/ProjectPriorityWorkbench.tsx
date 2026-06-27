@@ -642,6 +642,8 @@ type ProjectRetrospectiveViewItem = {
   learningAction: string;
   modelCalibration: string;
   project: ProjectPriorityItem;
+  retrospectiveNoteMessageId?: string;
+  retrospectiveNoteSummary?: string;
   retrospectiveDraft: string;
   title: string;
 };
@@ -660,6 +662,12 @@ type ProjectPrioritySyncReceipt = {
 
 type ProjectEffectRecap = {
   link?: string;
+  messageId: string;
+  projectTitle: string;
+  summary: string;
+};
+
+type ProjectRetrospectiveNoteRecap = {
   messageId: string;
   projectTitle: string;
   summary: string;
@@ -1063,11 +1071,46 @@ const extractProjectEffectRecap = (message: ChannelMessage): ProjectEffectRecap 
   };
 };
 
+const extractProjectRetrospectiveNoteRecap = (message: ChannelMessage): ProjectRetrospectiveNoteRecap | undefined => {
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^项目复盘：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const summary = extractProjectMessageSection(normalizedContent, 'AI 复盘草案');
+
+  if (!summary) {
+    return undefined;
+  }
+
+  return {
+    messageId: message.id,
+    projectTitle,
+    summary,
+  };
+};
+
 const buildLatestProjectEffectRecapByTitle = (messages: ChannelMessage[]) => {
   const recapByTitle = new Map<string, ProjectEffectRecap>();
 
   for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
     const recap = extractProjectEffectRecap(message);
+
+    if (recap) {
+      recapByTitle.set(recap.projectTitle, recap);
+    }
+  }
+
+  return recapByTitle;
+};
+
+const buildLatestProjectRetrospectiveNoteByTitle = (messages: ChannelMessage[]) => {
+  const recapByTitle = new Map<string, ProjectRetrospectiveNoteRecap>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const recap = extractProjectRetrospectiveNoteRecap(message);
 
     if (recap) {
       recapByTitle.set(recap.projectTitle, recap);
@@ -1144,6 +1187,7 @@ const buildProjectRetrospectiveViewItems = (
   }>,
   modelLabel: string,
   effectRecapByTitle: Map<string, ProjectEffectRecap>,
+  retrospectiveNoteByTitle: Map<string, ProjectRetrospectiveNoteRecap>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -1164,9 +1208,17 @@ const buildProjectRetrospectiveViewItems = (
           : '风险记录较少，复盘时重点确认是否遗漏交付约束。';
       const effectRecap = effectRecapByTitle.get(project.title);
       const hasEffectRecap = Boolean(effectRecap?.summary);
+      const retrospectiveNote = retrospectiveNoteByTitle.get(project.title);
+      const hasRetrospectiveNote = Boolean(retrospectiveNote?.summary);
 
       return {
-        aiJudgement: hasEffectRecap ? '已回收效果' : hasEvidence ? '可生成学习提案' : '需补效果证据',
+        aiJudgement: hasRetrospectiveNote
+          ? '已沉淀复盘'
+          : hasEffectRecap
+            ? '已回收效果'
+            : hasEvidence
+              ? '可生成学习提案'
+              : '需补效果证据',
         currentProjection: effectRecap?.summary ?? learningItem.currentProjection,
         effectRecapLink: effectRecap?.link,
         effectRecapMessageId: effectRecap?.messageId,
@@ -1175,9 +1227,11 @@ const buildProjectRetrospectiveViewItems = (
         hypothesisSummary,
         id: learningItem.id,
         knowledgeProposal: `将「${project.title}」的目标、证据、实际结果和风险处理沉淀为知识提案，回流到项目频道与 OntoCore 候选知识。`,
-        learningAction: hasEffectRecap || hasEvidence ? '生成知识提案' : '补齐效果证据',
+        learningAction: hasRetrospectiveNote ? '已沉淀纪要' : hasEffectRecap || hasEvidence ? '生成知识提案' : '补齐效果证据',
         modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
         project,
+        retrospectiveNoteMessageId: retrospectiveNote?.messageId,
+        retrospectiveNoteSummary: retrospectiveNote?.summary,
         retrospectiveDraft: `${learningItem.aiRetrospectiveDraft} ${
           effectRecap ? '已收到最近效果回收，优先结合下方实证更新假设判断。' : riskSummary
         }`,
@@ -1214,6 +1268,7 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
       `project:${item.id}`,
       `channel:${item.project.channelId}`,
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+      item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
     ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
@@ -1509,6 +1564,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectEffectRecapByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestRetrospectiveNoteByTitle = useMemo(
+    () => buildLatestProjectRetrospectiveNoteByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
     () =>
       buildProjectRetrospectiveViewItems(
@@ -1516,8 +1575,9 @@ export function ProjectPriorityWorkbench({
         scenarioModel.outcomeLearning,
         selectedModel.shortLabel,
         latestEffectRecapByTitle,
+        latestRetrospectiveNoteByTitle,
       ),
-    [items, latestEffectRecapByTitle, scenarioModel.outcomeLearning, selectedModel.shortLabel],
+    [items, latestEffectRecapByTitle, latestRetrospectiveNoteByTitle, scenarioModel.outcomeLearning, selectedModel.shortLabel],
   );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
@@ -3205,6 +3265,12 @@ export function ProjectPriorityWorkbench({
                       查看分析链接
                     </a>
                   ) : null}
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.retrospectiveNoteSummary ? (
+                <section aria-label="最近复盘纪要">
+                  <h4>最近复盘纪要</h4>
+                  <p>{selectedRetrospectiveItem.retrospectiveNoteSummary}</p>
                 </section>
               ) : null}
               <section aria-label="假设验证">

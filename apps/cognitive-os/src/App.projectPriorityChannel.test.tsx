@@ -459,6 +459,44 @@ describe('App project priority channel integration', () => {
     expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
   });
 
+  it('feeds posted retrospective notes back into retrospective management', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:10:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    let retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    let detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    const noteRegion = within(detail).getByRole('region', { name: '最近复盘纪要' });
+    expect(noteRegion.textContent).toContain('复盘时对比');
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('已沉淀复盘');
+  });
+
   it('drafts a project tracking sync in the project management discussion composer', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:30:00.000Z');
