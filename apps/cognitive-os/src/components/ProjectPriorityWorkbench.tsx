@@ -599,13 +599,17 @@ type BusinessPlanExtraBlock = {
 };
 
 type ProjectTrackingItem = {
+  brdCanvasTitle: string;
+  executionSource: '内置 List' | '外接 Jira';
   id: string;
   title: string;
   owner: string;
   channelId: string;
+  requirementListSummary: string;
   requirementDone: number;
   requirementTotal: number;
   requirementProgress: number;
+  workflowLabel: string;
   launchSummary: string;
   prdIssueSummary: string;
   communicationIssueSummary: string;
@@ -731,6 +735,7 @@ const deriveProjectTrackingMetrics = (
   const requirementDone = Math.min(requirementTotal, Math.max(1, Math.round(requirementTotal * baseProgress)));
   const requirementProgress = Math.round((requirementDone / requirementTotal) * 100);
   const unresolvedIssueCount = Math.max(1, review.findings.length + (item.risks?.length ? 1 : 0));
+  const executionSource = item.projectTypes?.includes('基建') || item.title.includes('DCN') ? '外接 Jira' : '内置 List';
   const riskStars = Math.min(
     5,
     Math.max(
@@ -748,13 +753,17 @@ const deriveProjectTrackingMetrics = (
   );
 
   return {
+    brdCanvasTitle: `${item.title} 业务需求文档`,
+    executionSource,
     id: item.id,
     title: item.title,
     owner: item.owner,
     channelId: projectChannelIdByTitle[item.title] ?? item.channelId,
+    requirementListSummary: '需求 List 字段：Key、标题、PRD 链接、负责人、状态。',
     requirementDone,
     requirementTotal,
     requirementProgress,
+    workflowLabel: executionSource === '外接 Jira' ? '租户统一工作流：Jira 项目交付' : '租户统一工作流：项目需求交付',
     launchSummary:
       requirementDone >= requirementTotal
         ? `${item.title} 已完成本期需求验收，进入上线效果观察。`
@@ -862,6 +871,12 @@ const buildProjectTrackingSyncDraft = (
   body: [
     `项目跟进同步：${item.title}`,
     '',
+    '执行来源',
+    `当前执行源：${item.executionSource}`,
+    item.workflowLabel,
+    item.requirementListSummary,
+    `BRD Canvas：${item.brdCanvasTitle}`,
+    '',
     '需求完成',
     `需求 ${item.requirementDone}/${item.requirementTotal}，完成度 ${item.requirementProgress}%。下一检查点：${item.nextCheckpoint}。`,
     '',
@@ -891,6 +906,8 @@ const buildProjectTrackingSyncDraft = (
         `project-tracking:${item.id}`,
         `project:${item.id}`,
         `channel:${item.channelId}`,
+        `execution:${item.executionSource}`,
+        item.brdCanvasTitle,
         effectLink,
         reviewContext?.brdLabel,
         reviewContext?.decisionLabel,
@@ -2618,6 +2635,7 @@ export function ProjectPriorityWorkbench({
                   <thead>
                     <tr>
                       <th>项目</th>
+                      <th>执行来源</th>
                       <th>需求完成</th>
                       <th>上线内容</th>
                       <th>PRD/沟通问题</th>
@@ -2645,6 +2663,9 @@ export function ProjectPriorityWorkbench({
                               <strong>{trackingItem.title}</strong>
                               <span>{trackingItem.nextCheckpoint}</span>
                             </button>
+                          </td>
+                          <td>
+                            <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
                           </td>
                           <td>
                             <span className="project-progress-cell">
@@ -2734,6 +2755,40 @@ export function ProjectPriorityWorkbench({
                       <small>{selectedTrackingReviewContext.milestoneLabel}</small>
                     </section>
                   ) : null}
+                  <section aria-label="项目工作入口" className="project-tracking-execution-surface">
+                    <div>
+                      <h4>项目工作入口</h4>
+                      <p>当前执行源：{selectedTrackingItem.executionSource}</p>
+                      <p>{selectedTrackingItem.workflowLabel}</p>
+                      <p>{selectedTrackingItem.requirementListSummary}</p>
+                    </div>
+                    <div className="project-tracking-execution-actions">
+                      <button
+                        aria-label={`打开需求 List：${selectedTrackingItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
+                        type="button"
+                      >
+                        需求 List
+                      </button>
+                      <button
+                        aria-label={`打开 BRD Canvas：${selectedTrackingItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
+                        type="button"
+                      >
+                        BRD Canvas
+                      </button>
+                      <button
+                        aria-label={`回到项目讨论：${selectedTrackingItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(selectedTrackingItem.title, selectedTrackingItem.channelId)}
+                        type="button"
+                      >
+                        项目讨论
+                      </button>
+                    </div>
+                  </section>
                   <section aria-label="需求完成进展">
                     <h4>需求完成进展</h4>
                     <div className="project-tracking-progress-large">

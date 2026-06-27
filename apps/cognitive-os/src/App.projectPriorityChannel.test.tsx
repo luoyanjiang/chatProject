@@ -488,6 +488,10 @@ describe('App project priority channel integration', () => {
 
     const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
     expect(composer.textContent).toContain('项目跟进同步：自营收车');
+    expect(composer.textContent).toContain('执行来源');
+    expect(composer.textContent).toContain('当前执行源：内置 List');
+    expect(composer.textContent).toContain('需求 List 字段：Key、标题、PRD 链接、负责人、状态。');
+    expect(composer.textContent).toContain('BRD Canvas：自营收车 业务需求文档');
     expect(composer.textContent).toContain('需求完成');
     expect(composer.textContent).toContain('风险评估');
 

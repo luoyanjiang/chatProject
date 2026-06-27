@@ -210,6 +210,55 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
   });
 
+  it('connects project tracking to each project channel execution surface without flattening details', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const externalSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-dcn',
+      id: 'initiation-channel-project-dcn-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-dcn',
+      projectTitle: 'DCN',
+      projectType: 'infrastructure',
+      status: 'approved_for_priority',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiations={[externalSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
+    expect(within(table).getByRole('columnheader', { name: '执行来源' })).toBeTruthy();
+    expect(within(table).getByRole('row', { name: /自营收车/ }).textContent).toContain('内置 List');
+    expect(within(table).getByRole('row', { name: /DCN/ }).textContent).toContain('外接 Jira');
+
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const executionSurface = within(detail).getByRole('region', { name: '项目工作入口' });
+    expect(within(executionSurface).getByText('当前执行源：内置 List')).toBeTruthy();
+    expect(within(executionSurface).getByText('租户统一工作流：项目需求交付')).toBeTruthy();
+    expect(within(executionSurface).getByText(/Key、标题、PRD 链接、负责人、状态/)).toBeTruthy();
+
+    await user.click(within(executionSurface).getByRole('button', { name: '打开需求 List：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(executionSurface).getByRole('button', { name: '打开 BRD Canvas：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(executionSurface).getByRole('button', { name: '回到项目讨论：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+  });
+
   it('presents priority review as a meeting workspace with AI and committee score columns', async () => {
     const user = userEvent.setup();
 

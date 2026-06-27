@@ -25974,16 +25974,35 @@ button:focus-visible {
 }
 
 .project-tracking-table-section td:nth-child(1) {
-  width: 170px;
+  width: 160px;
 }
 
 .project-tracking-table-section td:nth-child(2) {
+  width: 92px;
+}
+
+.project-tracking-table-section td:nth-child(3) {
   width: 150px;
 }
 
-.project-tracking-table-section td:nth-child(3),
-.project-tracking-table-section td:nth-child(4) {
+.project-tracking-table-section td:nth-child(4),
+.project-tracking-table-section td:nth-child(5) {
   width: 260px;
+}
+
+.project-tracking-source-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.7rem;
+  font-weight: 850;
+  line-height: 1;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .project-tracking-issue-cell {
@@ -26053,6 +26072,17 @@ button:focus-visible {
 .project-tracking-detail .project-tracking-review-context {
   border-left-color: #7c3aed;
   background: #faf7ff;
+}
+
+.project-tracking-detail .project-tracking-execution-surface {
+  border-left-color: #0b5cad;
+  background: #f5faff;
+}
+
+.project-tracking-execution-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .project-tracking-detail .project-tracking-review-context small {
