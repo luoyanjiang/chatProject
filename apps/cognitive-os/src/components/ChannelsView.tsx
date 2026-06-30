@@ -86,6 +86,7 @@ import {
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import type {
   ProjectInitiationReviewDiscussionSignal,
+  ProjectEffectRecapFollowUpDraft,
   ProjectKnowledgeProposalDraft,
   ProjectKnowledgeReturnFollowUpDraft,
   ProjectOntoCoreReturnRequestDraft,
@@ -1832,6 +1833,10 @@ export function ChannelsView({
     (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
+  const handleDraftProjectEffectRecapFollowUp = useCallback(
+    (draft: ProjectEffectRecapFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
   const handleDraftProjectKnowledgeReturnFollowUp = useCallback(
     (draft: ProjectKnowledgeReturnFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
@@ -3195,6 +3200,7 @@ export function ChannelsView({
               onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
               onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
               onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
+              onDraftProjectEffectRecapFollowUp={handleDraftProjectEffectRecapFollowUp}
               onDraftProjectKnowledgeReturnFollowUp={handleDraftProjectKnowledgeReturnFollowUp}
               onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
               onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}

@@ -1164,6 +1164,32 @@ describe('App project priority channel integration', () => {
     const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
     expect(composer.textContent).toContain('项目频道效果回收确认');
     expect(composer.textContent).toContain('数据需补充 · 1 票');
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const refreshedRetrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const refreshedDetail = within(refreshedRetrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const refreshedConfirmation = within(refreshedDetail).getByRole('region', { name: '项目频道效果回收确认' });
+
+    await user.click(within(refreshedConfirmation).getByRole('button', { name: '生成效果回收追问：自营收车' }));
+    const followUpComposer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await waitFor(() => {
+      expect(followUpComposer.textContent).toContain('项目效果回收追问：自营收车');
+    });
+    expect(followUpComposer.textContent).toContain('项目频道确认状态');
+    expect(followUpComposer.textContent).toContain('数据需补充 · 1 票');
+    expect(followUpComposer.textContent).toContain('需要补充');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const updatedProjectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const followUpMessage = await within(updatedProjectWorkspace).findByRole('article', {
+      name: /频道消息：项目效果回收追问：自营收车/,
+    });
+    expect(followUpMessage.textContent).toContain('来自项目管理频道的效果回收追问');
+    expect(followUpMessage.textContent).toContain('补充数据证据');
+    const followUpPoll = within(followUpMessage).getByRole('radiogroup', { name: '效果回收确认' });
+    await user.click(within(followUpPoll).getByRole('radio', { name: '效果已确认，0 票' }));
+    expect(within(followUpPoll).getByRole('radio', { name: '效果已确认，1 票' })).toBeTruthy();
   });
 
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {

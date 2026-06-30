@@ -52,6 +52,7 @@ const PROJECT_TRACKING_SYNC_TITLE_PREFIX = '项目跟进同步：';
 const PROJECT_TRACKING_SYNC_POLL_TITLE = '项目跟进确认';
 const PROJECT_TRACKING_SYNC_POLL_OPTIONS = ['进展已确认', '风险需更新', '需要 PMO 协调'];
 const PROJECT_EFFECT_RECAP_TITLE_PREFIX = '项目效果回收：';
+const PROJECT_EFFECT_RECAP_FOLLOW_UP_TITLE_PREFIX = '项目效果回收追问：';
 const PROJECT_EFFECT_RECAP_SYNC_POLL_TITLE = '效果回收确认';
 const PROJECT_EFFECT_RECAP_SYNC_POLL_OPTIONS = ['效果已确认', '数据需补充', '需要复盘讨论'];
 const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
@@ -176,11 +177,15 @@ function getProjectTrackingSyncTargetTitle(content: string) {
 function getProjectEffectRecapTargetTitle(content: string) {
   const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
 
-  if (!firstLine.startsWith(PROJECT_EFFECT_RECAP_TITLE_PREFIX)) {
-    return undefined;
+  if (firstLine.startsWith(PROJECT_EFFECT_RECAP_FOLLOW_UP_TITLE_PREFIX)) {
+    return firstLine.slice(PROJECT_EFFECT_RECAP_FOLLOW_UP_TITLE_PREFIX.length).trim() || undefined;
   }
 
-  return firstLine.slice(PROJECT_EFFECT_RECAP_TITLE_PREFIX.length).trim() || undefined;
+  if (firstLine.startsWith(PROJECT_EFFECT_RECAP_TITLE_PREFIX)) {
+    return firstLine.slice(PROJECT_EFFECT_RECAP_TITLE_PREFIX.length).trim() || undefined;
+  }
+
+  return undefined;
 }
 
 function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
@@ -801,6 +806,39 @@ function buildProjectEffectRecapBroadcastContent(targetChannel: Channel, effectR
   ].join('\n');
 }
 
+function buildProjectEffectRecapFollowUpBroadcastContent(targetChannel: Channel, followUpContent: string) {
+  const lines = getPriorityAnnouncementLines(followUpContent);
+  const confirmationLines = getSectionLines(lines, '项目频道确认状态', '需要补充', 3);
+  const evidenceLines = getSectionLines(lines, '效果证据', 'PMO 下一步', 4);
+  const requestedLines = getSectionLines(lines, '需要补充', '效果证据', 4);
+  const nextStepLines = getSectionLines(lines, 'PMO 下一步', '本频道动作', 2);
+
+  return [
+    `${PROJECT_EFFECT_RECAP_FOLLOW_UP_TITLE_PREFIX}${targetChannel.name}`,
+    '',
+    '来自项目管理频道的效果回收追问。请项目 Owner 和成员补齐证据或收敛复盘讨论口径后重新确认。',
+    '',
+    '项目频道确认状态',
+    ...(confirmationLines.length > 0 ? confirmationLines : ['等待项目管理频道补齐确认状态。']),
+    '',
+    '需要补充',
+    ...(requestedLines.length > 0 ? requestedLines : ['请补充数据证据、分析链接、用户反馈或上线范围说明。']),
+    '',
+    '效果证据',
+    ...(evidenceLines.length > 0 ? evidenceLines : ['详见项目管理频道的效果回收记录。']),
+    '',
+    'PMO 下一步',
+    ...(nextStepLines.length > 0
+      ? nextStepLines
+      : ['补齐证据并重新确认后，PMO 再生成复盘纪要和知识提案。']),
+    '',
+    '本频道动作',
+    '- Owner 补充数据证据、分析链接和样本口径。',
+    '- 项目成员确认是否仍需复盘讨论。',
+    '- 补齐后在下方重新投票确认，PMO 再定稿复盘。',
+  ].join('\n');
+}
+
 function createProjectEffectRecapBroadcastMessages({
   channelMemberRows,
   channelRows,
@@ -844,11 +882,16 @@ function createProjectEffectRecapBroadcastMessages({
   }
 
   const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+  const isFollowUp = getPriorityAnnouncementLines(effectRecapContent)[0]?.startsWith(
+    PROJECT_EFFECT_RECAP_FOLLOW_UP_TITLE_PREFIX,
+  );
 
   return composeChannelMessage({
     channel: targetChannel,
     channelMembers: channelMemberRows,
-    content: buildProjectEffectRecapBroadcastContent(targetChannel, effectRecapContent),
+    content: isFollowUp
+      ? buildProjectEffectRecapFollowUpBroadcastContent(targetChannel, effectRecapContent)
+      : buildProjectEffectRecapBroadcastContent(targetChannel, effectRecapContent),
     currentMessageCount,
     humanActor,
     now,

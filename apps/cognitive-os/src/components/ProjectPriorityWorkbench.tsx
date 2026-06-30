@@ -44,6 +44,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onDraftProjectKnowledgeProposal?: (draft: ProjectKnowledgeProposalDraft) => void;
+  onDraftProjectEffectRecapFollowUp?: (draft: ProjectEffectRecapFollowUpDraft) => void;
   onDraftProjectKnowledgeReturnFollowUp?: (draft: ProjectKnowledgeReturnFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
@@ -738,6 +739,12 @@ export interface ProjectKnowledgeProposalDraft {
   sourceRefs: string[];
 }
 
+export interface ProjectEffectRecapFollowUpDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface ProjectKnowledgeReturnFollowUpDraft {
   body: string;
   sourceLabel: string;
@@ -1206,7 +1213,7 @@ const extractProjectEffectRecapConfirmation = (
   }
 
   const normalizedContent = stripProjectMessageMarkupToText(message.content);
-  const projectTitle = normalizedContent.match(/^项目效果回收：(.+)$/m)?.[1]?.trim();
+  const projectTitle = normalizedContent.match(/^项目效果回收(?:追问)?：(.+)$/m)?.[1]?.trim();
 
   if (!projectTitle) {
     return undefined;
@@ -1664,6 +1671,50 @@ const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveViewItem):
   ),
 });
 
+const buildProjectEffectRecapFollowUpDraft = (
+  item: ProjectRetrospectiveViewItem,
+): ProjectEffectRecapFollowUpDraft => {
+  const confirmation = item.effectRecapConfirmation;
+  const statusLine = confirmation
+    ? `${confirmation.statusLabel} · ${confirmation.voteCount} 票`
+    : '待项目确认 · 0 票';
+  const actionLine = confirmation?.actionLabel ?? '等待项目 Owner 确认效果口径和证据是否充分。';
+
+  return {
+    body: [
+      `项目效果回收追问：${item.title}`,
+      '',
+      '项目频道确认状态',
+      statusLine,
+      actionLine,
+      '',
+      '需要补充',
+      confirmation?.statusLabel === '需要复盘讨论'
+        ? '请项目 Owner 召集项目成员补充争议口径、用户反馈、上线范围变化和需要 PMO 参与判断的问题。'
+        : '请项目 Owner 补充数据证据、分析链接、样本口径和上线范围说明，避免复盘结论基于不完整数据定稿。',
+      '',
+      '效果证据',
+      item.effectRecapSummary ?? item.currentProjection,
+      ...(item.effectRecapLink ? [`分析链接：${item.effectRecapLink}`] : []),
+      '',
+      'PMO 下一步',
+      '项目频道补齐证据并重新确认后，PMO 再生成复盘纪要、知识提案和模型校准建议。',
+    ].join('\n'),
+    sourceLabel: `效果回收追问 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set([
+        `project-effect-recap-follow-up:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.project.channelId}`,
+        confirmation?.messageId ? `message:${confirmation.messageId}` : undefined,
+        item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+        item.effectRecapLink,
+        ...item.project.evidenceRefs,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+    ),
+  };
+};
+
 const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): ProjectOntoCoreReturnRequestDraft => ({
   body: [
     `OntoCore 知识回流请求：${item.title}`,
@@ -1865,6 +1916,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onDraftProjectKnowledgeProposal,
+  onDraftProjectEffectRecapFollowUp,
   onDraftProjectKnowledgeReturnFollowUp,
   onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
@@ -3804,6 +3856,23 @@ export function ProjectPriorityWorkbench({
                     {selectedRetrospectiveItem.effectRecapConfirmation.voteCount} 票
                   </p>
                   <small>{selectedRetrospectiveItem.effectRecapConfirmation.actionLabel}</small>
+                  {onDraftProjectEffectRecapFollowUp &&
+                  selectedRetrospectiveItem.effectRecapConfirmation.statusLabel !== '效果已确认' ? (
+                    <div className="project-tracking-inline-actions">
+                      <button
+                        aria-label={`生成效果回收追问：${selectedRetrospectiveItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() =>
+                          onDraftProjectEffectRecapFollowUp(
+                            buildProjectEffectRecapFollowUpDraft(selectedRetrospectiveItem),
+                          )
+                        }
+                        type="button"
+                      >
+                        生成效果回收追问
+                      </button>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               {selectedRetrospectiveItem.retrospectiveNoteSummary ? (
