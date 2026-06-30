@@ -2484,6 +2484,8 @@ export function ProjectPriorityWorkbench({
   const isSelectedRetrospectiveEffectBlocked =
     selectedRetrospectiveItem?.effectRecapConfirmation?.statusLabel === '数据需补充' ||
     selectedRetrospectiveItem?.effectRecapConfirmation?.statusLabel === '需要复盘讨论';
+  const isSelectedRetrospectiveClosed =
+    selectedRetrospectiveItem?.learningArchiveConfirmation?.statusLabel === '已归档';
   const selectedBusinessPlanExtraBlocks = selectedItem ? businessPlanExtraBlocksByProjectId[selectedItem.id] ?? [] : [];
 
   const patchSelectedProject = (
@@ -4148,34 +4150,44 @@ export function ProjectPriorityWorkbench({
                   >
                     打开项目频道
                   </button>
-                  <button
-                    className="primary-action compact"
-                    onClick={() => onDraftProjectRetrospectiveNote?.(buildProjectRetrospectiveNoteDraft(selectedRetrospectiveItem))}
-                    type="button"
-                  >
-                    生成复盘纪要
-                  </button>
-                  {!isSelectedRetrospectiveEffectBlocked ? (
-                    <button
-                      className="secondary-action compact"
-                      onClick={() =>
-                        onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(selectedRetrospectiveItem))
-                      }
-                      type="button"
-                    >
-                      生成知识提案
-                    </button>
-                  ) : null}
-                  {selectedRetrospectiveItem.knowledgeProposalSummary &&
-                  selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel === '确认可回流' ? (
-                    <button
-                      className="secondary-action compact"
-                      onClick={() => onDraftOntoCoreReturnRequest?.(buildOntoCoreReturnRequestDraft(selectedRetrospectiveItem))}
-                      type="button"
-                    >
-                      生成 OntoCore 回流请求
-                    </button>
-                  ) : null}
+                  {isSelectedRetrospectiveClosed ? (
+                    <span className="project-management-status-pill success">已完成学习闭环</span>
+                  ) : (
+                    <>
+                      <button
+                        className="primary-action compact"
+                        onClick={() =>
+                          onDraftProjectRetrospectiveNote?.(buildProjectRetrospectiveNoteDraft(selectedRetrospectiveItem))
+                        }
+                        type="button"
+                      >
+                        生成复盘纪要
+                      </button>
+                      {!isSelectedRetrospectiveEffectBlocked ? (
+                        <button
+                          className="secondary-action compact"
+                          onClick={() =>
+                            onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(selectedRetrospectiveItem))
+                          }
+                          type="button"
+                        >
+                          生成知识提案
+                        </button>
+                      ) : null}
+                      {selectedRetrospectiveItem.knowledgeProposalSummary &&
+                      selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel === '确认可回流' ? (
+                        <button
+                          className="secondary-action compact"
+                          onClick={() =>
+                            onDraftOntoCoreReturnRequest?.(buildOntoCoreReturnRequestDraft(selectedRetrospectiveItem))
+                          }
+                          type="button"
+                        >
+                          生成 OntoCore 回流请求
+                        </button>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               </div>
               <section aria-label="AI 复盘草案">

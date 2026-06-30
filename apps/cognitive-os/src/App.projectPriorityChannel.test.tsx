@@ -1070,6 +1070,10 @@ describe('App project priority channel integration', () => {
     expect(within(retrospective).getByText('学习闭环').closest('article')?.textContent).toContain(
       '项目频道确认归档',
     );
+    expect(within(detail).getByText('已完成学习闭环')).toBeTruthy();
+    expect(within(detail).queryByRole('button', { name: '生成复盘纪要' })).toBeNull();
+    expect(within(detail).queryByRole('button', { name: '生成知识提案' })).toBeNull();
+    expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
   }, 10_000);
 
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {
