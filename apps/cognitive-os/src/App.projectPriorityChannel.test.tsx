@@ -992,6 +992,79 @@ describe('App project priority channel integration', () => {
     expect(within(returnPoll).getByRole('radio', { name: '确认准确，1 票' })).toBeTruthy();
   }, 10_000);
 
+  it('archives confirmed learning and syncs the closure back to the project channel', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:34:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    let retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    let detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await confirmOwnedCarKnowledgeProposalCanReturn(user);
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    let projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const returnPoll = await within(projectWorkspace).findByRole('radiogroup', { name: '知识回流确认' });
+    await user.click(within(returnPoll).getByRole('radio', { name: '确认准确，0 票' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const confirmationRegion = within(detail).getByRole('region', { name: '项目频道知识回流确认' });
+
+    await user.click(within(confirmationRegion).getByRole('button', { name: '生成学习归档：自营收车' }));
+
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目学习归档：自营收车');
+    expect(composer.textContent).toContain('确认准确 · 1 票');
+    expect(composer.textContent).toContain('知识回流结论');
+    expect(composer.textContent).toContain('后续模型校准');
+
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: /频道消息：项目学习归档：自营收车/ })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const archiveSyncMessage = await within(projectWorkspace).findByRole('article', {
+      name: /频道消息：学习归档同步：自营收车/,
+    });
+    expect(archiveSyncMessage.textContent).toContain('来自项目管理频道的项目学习归档');
+    expect(archiveSyncMessage.textContent).toContain('知识回流结论');
+    const archivePoll = within(archiveSyncMessage).getByRole('radiogroup', { name: '学习归档确认' });
+    await user.click(within(archivePoll).getByRole('radio', { name: '已归档，0 票' }));
+    expect(within(archivePoll).getByRole('radio', { name: '已归档，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const archiveRegion = within(detail).getByRole('region', { name: '最近学习归档' });
+    expect(archiveRegion.textContent).toContain('候选知识已由项目频道确认准确');
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('完成学习回流');
+  }, 10_000);
+
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:36:00.000Z');

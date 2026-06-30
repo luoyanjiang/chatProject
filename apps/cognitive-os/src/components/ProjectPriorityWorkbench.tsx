@@ -47,6 +47,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectKnowledgeProposalFollowUp?: (draft: ProjectKnowledgeProposalFollowUpDraft) => void;
   onDraftProjectEffectRecapFollowUp?: (draft: ProjectEffectRecapFollowUpDraft) => void;
   onDraftProjectKnowledgeReturnFollowUp?: (draft: ProjectKnowledgeReturnFollowUpDraft) => void;
+  onDraftProjectLearningArchive?: (draft: ProjectLearningArchiveDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
@@ -658,6 +659,8 @@ type ProjectRetrospectiveViewItem = {
   knowledgeProposalConfirmation?: ProjectKnowledgeProposalConfirmation;
   knowledgeProposalMessageId?: string;
   knowledgeProposalSummary?: string;
+  learningArchiveMessageId?: string;
+  learningArchiveSummary?: string;
   learningAction: string;
   modelCalibration: string;
   ontocoreReturnConfirmation?: ProjectKnowledgeReturnConfirmation;
@@ -723,6 +726,12 @@ type ProjectOntoCoreReturnRequestRecap = {
   summary: string;
 };
 
+type ProjectLearningArchiveRecap = {
+  messageId: string;
+  projectTitle: string;
+  summary: string;
+};
+
 type ProjectKnowledgeReturnConfirmation = {
   actionLabel: string;
   messageId: string;
@@ -762,6 +771,12 @@ export interface ProjectEffectRecapFollowUpDraft {
 }
 
 export interface ProjectKnowledgeReturnFollowUpDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
+export interface ProjectLearningArchiveDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
@@ -1349,6 +1364,27 @@ const extractProjectOntoCoreReturnRequestRecap = (
   };
 };
 
+const extractProjectLearningArchiveRecap = (message: ChannelMessage): ProjectLearningArchiveRecap | undefined => {
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^项目学习归档：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const summary = extractProjectMessageSection(normalizedContent, '知识回流结论');
+
+  if (!summary) {
+    return undefined;
+  }
+
+  return {
+    messageId: message.id,
+    projectTitle,
+    summary,
+  };
+};
+
 const projectOntoCoreReturnSyncPollTitle = '知识回流确认';
 const projectOntoCoreReturnConfirmationActionByLabel: Record<string, string> = {
   有异议: '项目频道存在异议，PMO 应回到项目频道收敛争议后更新回流请求。',
@@ -1468,6 +1504,20 @@ const buildLatestProjectOntoCoreReturnRequestByTitle = (messages: ChannelMessage
   return recapByTitle;
 };
 
+const buildLatestProjectLearningArchiveByTitle = (messages: ChannelMessage[]) => {
+  const recapByTitle = new Map<string, ProjectLearningArchiveRecap>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const recap = extractProjectLearningArchiveRecap(message);
+
+    if (recap) {
+      recapByTitle.set(recap.projectTitle, recap);
+    }
+  }
+
+  return recapByTitle;
+};
+
 const buildLatestProjectKnowledgeReturnConfirmationByTitle = (messages: ChannelMessage[]) => {
   const confirmationByTitle = new Map<string, ProjectKnowledgeReturnConfirmation>();
 
@@ -1555,6 +1605,7 @@ const buildProjectRetrospectiveViewItems = (
   knowledgeProposalConfirmationByTitle: Map<string, ProjectKnowledgeProposalConfirmation>,
   ontocoreReturnRequestByTitle: Map<string, ProjectOntoCoreReturnRequestRecap>,
   ontocoreReturnConfirmationByTitle: Map<string, ProjectKnowledgeReturnConfirmation>,
+  learningArchiveByTitle: Map<string, ProjectLearningArchiveRecap>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -1584,7 +1635,11 @@ const buildProjectRetrospectiveViewItems = (
       const ontocoreReturnRequest = ontocoreReturnRequestByTitle.get(project.title);
       const hasOntoCoreReturnRequest = Boolean(ontocoreReturnRequest?.summary);
       const ontocoreReturnConfirmation = ontocoreReturnConfirmationByTitle.get(project.title);
-      let aiJudgement = hasOntoCoreReturnRequest
+      const learningArchive = learningArchiveByTitle.get(project.title);
+      const hasLearningArchive = Boolean(learningArchive?.summary);
+      let aiJudgement = hasLearningArchive
+        ? '学习已归档'
+        : hasOntoCoreReturnRequest
         ? '已请求 OntoCore 回流'
         : hasKnowledgeProposal
           ? '已提交知识提案'
@@ -1595,7 +1650,9 @@ const buildProjectRetrospectiveViewItems = (
               : hasEvidence
                 ? '可生成学习提案'
                 : '需补效果证据';
-      let learningAction = hasOntoCoreReturnRequest
+      let learningAction = hasLearningArchive
+        ? '完成学习回流'
+        : hasOntoCoreReturnRequest
         ? getProjectKnowledgeReturnLearningAction(ontocoreReturnConfirmation)
         : hasKnowledgeProposal
           ? '等待项目频道确认'
@@ -1605,27 +1662,29 @@ const buildProjectRetrospectiveViewItems = (
               ? '生成知识提案'
               : '补齐效果证据';
 
-      if (effectRecapConfirmation?.statusLabel === '数据需补充') {
-        aiJudgement = '效果待补证';
-        learningAction = '回项目频道补证';
-      } else if (effectRecapConfirmation?.statusLabel === '需要复盘讨论') {
-        aiJudgement = '需复盘讨论';
-        learningAction = '组织复盘讨论';
-      }
+      if (!hasLearningArchive) {
+        if (effectRecapConfirmation?.statusLabel === '数据需补充') {
+          aiJudgement = '效果待补证';
+          learningAction = '回项目频道补证';
+        } else if (effectRecapConfirmation?.statusLabel === '需要复盘讨论') {
+          aiJudgement = '需复盘讨论';
+          learningAction = '组织复盘讨论';
+        }
 
-      if (knowledgeProposalConfirmation?.statusLabel === '补充证据') {
-        aiJudgement = '知识待补证';
-        learningAction = '知识提案待补证';
-      } else if (knowledgeProposalConfirmation?.statusLabel === '有异议') {
-        aiJudgement = '知识有异议';
-        learningAction = '收敛知识口径';
-      } else if (
-        knowledgeProposalConfirmation?.statusLabel === '确认可回流' &&
-        hasKnowledgeProposal &&
-        !hasOntoCoreReturnRequest
-      ) {
-        aiJudgement = '项目确认可回流';
-        learningAction = '生成 OntoCore 请求';
+        if (knowledgeProposalConfirmation?.statusLabel === '补充证据') {
+          aiJudgement = '知识待补证';
+          learningAction = '知识提案待补证';
+        } else if (knowledgeProposalConfirmation?.statusLabel === '有异议') {
+          aiJudgement = '知识有异议';
+          learningAction = '收敛知识口径';
+        } else if (
+          knowledgeProposalConfirmation?.statusLabel === '确认可回流' &&
+          hasKnowledgeProposal &&
+          !hasOntoCoreReturnRequest
+        ) {
+          aiJudgement = '项目确认可回流';
+          learningAction = '生成 OntoCore 请求';
+        }
       }
 
       return {
@@ -1642,6 +1701,8 @@ const buildProjectRetrospectiveViewItems = (
         knowledgeProposalConfirmation,
         knowledgeProposalMessageId: knowledgeProposal?.messageId,
         knowledgeProposalSummary: knowledgeProposal?.summary,
+        learningArchiveMessageId: learningArchive?.messageId,
+        learningArchiveSummary: learningArchive?.summary,
         learningAction,
         modelCalibration: `根据实际收益、投入偏差和证据强度，建议校准下一轮 ${modelLabel} 的信心与投入参数。`,
         ontocoreReturnConfirmation,
@@ -1930,6 +1991,50 @@ const buildProjectKnowledgeReturnFollowUpDraft = (
   };
 };
 
+const buildProjectLearningArchiveDraft = (item: ProjectRetrospectiveViewItem): ProjectLearningArchiveDraft => {
+  const confirmation = item.ontocoreReturnConfirmation;
+  const statusLine = confirmation
+    ? `${confirmation.statusLabel} · ${confirmation.voteCount} 票`
+    : '待项目确认 · 0 票';
+
+  return {
+    body: [
+      `项目学习归档：${item.title}`,
+      '',
+      '项目频道确认状态',
+      statusLine,
+      confirmation?.actionLabel ?? '等待项目 Owner 确认候选知识是否准确。',
+      '',
+      '知识回流结论',
+      '候选知识已由项目频道确认准确，可作为 OntoCore 候选知识、项目复盘资产和下一轮优先级模型校准依据。',
+      '',
+      '候选知识',
+      item.ontocoreReturnRequestSummary ?? item.knowledgeProposalSummary ?? item.knowledgeProposal,
+      '',
+      '后续模型校准',
+      item.modelCalibration,
+      '',
+      '项目频道同步',
+      '同步给项目频道，Owner 和成员可在后续项目立项、需求拆解和复盘时引用这次学习结果。',
+    ].join('\n'),
+    sourceLabel: `学习归档 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set([
+        `project-learning-archive:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.project.channelId}`,
+        confirmation?.messageId ? `message:${confirmation.messageId}` : undefined,
+        item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
+        item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+        item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+        item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+        item.effectRecapLink,
+        ...item.project.evidenceRefs,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+    ),
+  };
+};
+
 const projectPrioritySyncPollTitle = '优先级同步确认';
 const projectPmoCoordinationSyncPollTitle = 'PMO 协调确认';
 const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
@@ -2056,6 +2161,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectKnowledgeProposalFollowUp,
   onDraftProjectEffectRecapFollowUp,
   onDraftProjectKnowledgeReturnFollowUp,
+  onDraftProjectLearningArchive,
   onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
@@ -2262,6 +2368,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectKnowledgeReturnConfirmationByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestLearningArchiveByTitle = useMemo(
+    () => buildLatestProjectLearningArchiveByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
     () =>
       buildProjectRetrospectiveViewItems(
@@ -2275,9 +2385,11 @@ export function ProjectPriorityWorkbench({
         latestKnowledgeProposalConfirmationByTitle,
         latestOntoCoreReturnRequestByTitle,
         latestOntoCoreReturnConfirmationByTitle,
+        latestLearningArchiveByTitle,
       ),
     [
       items,
+      latestLearningArchiveByTitle,
       latestOntoCoreReturnConfirmationByTitle,
       latestEffectRecapConfirmationByTitle,
       latestEffectRecapByTitle,
@@ -4100,6 +4212,28 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </div>
                   ) : null}
+                  {onDraftProjectLearningArchive &&
+                  selectedRetrospectiveItem.ontocoreReturnConfirmation.statusLabel === '确认准确' &&
+                  !selectedRetrospectiveItem.learningArchiveSummary ? (
+                    <div className="project-tracking-inline-actions">
+                      <button
+                        aria-label={`生成学习归档：${selectedRetrospectiveItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() =>
+                          onDraftProjectLearningArchive(buildProjectLearningArchiveDraft(selectedRetrospectiveItem))
+                        }
+                        type="button"
+                      >
+                        生成学习归档
+                      </button>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.learningArchiveSummary ? (
+                <section aria-label="最近学习归档">
+                  <h4>最近学习归档</h4>
+                  <p>{selectedRetrospectiveItem.learningArchiveSummary}</p>
                 </section>
               ) : null}
               <section aria-label="假设验证">

@@ -75,6 +75,10 @@ const PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_TITLE = '知识提案确认';
 const PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_OPTIONS = ['确认可回流', '补充证据', '有异议'];
 const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX = '知识回流追问：';
 const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_BROADCAST_TITLE = '知识回流追问同步';
+const PROJECT_LEARNING_ARCHIVE_TITLE_PREFIX = '项目学习归档：';
+const PROJECT_LEARNING_ARCHIVE_BROADCAST_TITLE = '学习归档同步';
+const PROJECT_LEARNING_ARCHIVE_SYNC_POLL_TITLE = '学习归档确认';
+const PROJECT_LEARNING_ARCHIVE_SYNC_POLL_OPTIONS = ['已归档', '需要补充', '不适用'];
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -232,6 +236,16 @@ function getProjectKnowledgeReturnFollowUpTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectLearningArchiveTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_LEARNING_ARCHIVE_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_LEARNING_ARCHIVE_TITLE_PREFIX.length).trim() || undefined;
 }
 
 function getProjectInitiationDecisionTargetChannelId(sourceRefs?: string[]) {
@@ -706,6 +720,100 @@ function createProjectKnowledgeReturnFollowUpBroadcastMessages({
         `channel:${selectedChannel.id}`,
         ...(followUpMessage ? [`message:${followUpMessage.id}`] : []),
         `project-knowledge-return-follow-up-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
+function buildProjectLearningArchiveBroadcastContent(targetChannel: Channel, archiveContent: string) {
+  const lines = getPriorityAnnouncementLines(archiveContent);
+  const conclusionLines = getSectionLines(lines, '知识回流结论', '候选知识', 3);
+  const candidateLines = getSectionLines(lines, '候选知识', '后续模型校准', 3);
+  const calibrationLines = getSectionLines(lines, '后续模型校准', '项目频道同步', 3);
+
+  return [
+    `${PROJECT_LEARNING_ARCHIVE_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的项目学习归档。此条用于把已确认的项目经验沉淀回项目频道，便于后续立项、需求拆解和复盘引用。',
+    '',
+    '知识回流结论',
+    ...(conclusionLines.length > 0 ? conclusionLines : ['候选知识已由项目频道确认准确，可进入组织学习回流。']),
+    '',
+    '候选知识',
+    ...(candidateLines.length > 0 ? candidateLines : ['详见项目管理频道的完整学习归档。']),
+    '',
+    '后续模型校准',
+    ...(calibrationLines.length > 0 ? calibrationLines : ['项目管理频道将根据本次经验校准下一轮优先级模型。']),
+    '',
+    '本频道动作',
+    '- Owner 确认学习归档已进入项目频道上下文。',
+    '- 项目成员可继续补充链接、上线效果或后续追踪材料。',
+    '- 后续相似项目立项时，可引用此归档作为证据。',
+  ].join('\n');
+}
+
+function createProjectLearningArchiveBroadcastMessages({
+  archiveContent,
+  archiveMessage,
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+}: {
+  archiveContent: string;
+  archiveMessage?: ChannelMessage;
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectLearningArchiveTargetTitle(archiveContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectLearningArchiveBroadcastContent(targetChannel, archiveContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-learning-archive-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_LEARNING_ARCHIVE_SYNC_POLL_OPTIONS,
+      title: PROJECT_LEARNING_ARCHIVE_SYNC_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(archiveMessage ? [`message:${archiveMessage.id}`] : []),
+        `project-learning-archive-broadcast:${targetChannel.id}`,
       ]),
     ),
   }).messages;
@@ -1440,6 +1548,28 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const learningArchiveBroadcastMessages = createProjectLearningArchiveBroadcastMessages({
+        archiveContent: trimmedContent,
+        archiveMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
+          ...knowledgeProposalBroadcastMessages,
+          ...knowledgeProposalFollowUpBroadcastMessages,
+          ...pmoCoordinationBroadcastMessages,
+          ...initiationDecisionBroadcastMessages,
+          ...ontoCoreReturnBroadcastMessages,
+          ...knowledgeReturnFollowUpBroadcastMessages,
+        ],
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
       return [
         ...nextMessages,
         ...priorityBroadcastMessages,
@@ -1451,6 +1581,7 @@ export function createChannelMessageSendActions({
         ...initiationDecisionBroadcastMessages,
         ...ontoCoreReturnBroadcastMessages,
         ...knowledgeReturnFollowUpBroadcastMessages,
+        ...learningArchiveBroadcastMessages,
       ];
     });
     updateReplyThreadForLocalMessage(composition.replyToMessage, composition.result.messages, composition.now);
