@@ -4055,7 +4055,10 @@ export function ProjectPriorityWorkbench({
       );
     }
 
-    const completedLearningCount = retrospectiveItems.filter((item) => item.learningAction === '生成知识提案').length;
+    const readyKnowledgeProposalCount = retrospectiveItems.filter((item) => item.learningAction === '生成知识提案').length;
+    const confirmedLearningArchiveCount = retrospectiveItems.filter(
+      (item) => item.learningArchiveConfirmation?.statusLabel === '已归档',
+    ).length;
 
     return (
       <section
@@ -4075,14 +4078,14 @@ export function ProjectPriorityWorkbench({
             <small>已立项项目进入学习闭环。</small>
           </article>
           <article>
-            <span>可回流知识</span>
-            <strong>{completedLearningCount}</strong>
+            <span>待知识提案</span>
+            <strong>{readyKnowledgeProposalCount}</strong>
             <small>证据足够生成知识提案。</small>
           </article>
           <article>
-            <span>模型校准</span>
-            <strong>{selectedModel.shortLabel}</strong>
-            <small>按实际收益、投入和信心校准。</small>
+            <span>学习闭环</span>
+            <strong>{confirmedLearningArchiveCount}</strong>
+            <small>项目频道确认归档，可进入后续项目上下文。</small>
           </article>
         </div>
         <div className={`project-retrospective-layout${selectedRetrospectiveItem ? ' with-detail' : ''}`}>
