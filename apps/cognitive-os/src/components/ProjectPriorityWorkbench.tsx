@@ -654,6 +654,7 @@ type ProjectRetrospectiveViewItem = {
   hypothesisSummary: string;
   id: string;
   knowledgeProposal: string;
+  knowledgeProposalConfirmation?: ProjectKnowledgeProposalConfirmation;
   knowledgeProposalMessageId?: string;
   knowledgeProposalSummary?: string;
   learningAction: string;
@@ -705,6 +706,14 @@ type ProjectKnowledgeProposalRecap = {
   messageId: string;
   projectTitle: string;
   summary: string;
+};
+
+type ProjectKnowledgeProposalConfirmation = {
+  actionLabel: string;
+  messageId: string;
+  projectTitle: string;
+  statusLabel: string;
+  voteCount: number;
 };
 
 type ProjectOntoCoreReturnRequestRecap = {
@@ -1275,6 +1284,41 @@ const extractProjectKnowledgeProposalRecap = (message: ChannelMessage): ProjectK
   };
 };
 
+const projectKnowledgeProposalSyncPollTitle = '知识提案确认';
+const projectKnowledgeProposalConfirmationActionByLabel: Record<string, string> = {
+  有异议: '项目频道存在异议，PMO 应先收敛候选知识口径，再提交 OntoCore。',
+  确认可回流: '项目频道已确认知识提案可回流，可继续生成 OntoCore 回流请求。',
+  补充证据: 'PMO 暂缓 OntoCore 回流，回到项目频道补充证据、上线效果或数据分析。',
+};
+
+const extractProjectKnowledgeProposalConfirmation = (
+  message: ChannelMessage,
+): ProjectKnowledgeProposalConfirmation | undefined => {
+  if (message.poll?.title !== projectKnowledgeProposalSyncPollTitle) {
+    return undefined;
+  }
+
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^知识提案同步：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const leadingOption = getLeadingPollOption(message);
+  const statusLabel = leadingOption?.label ?? '待项目确认';
+  const voteCount = leadingOption?.voterIds.length ?? 0;
+
+  return {
+    actionLabel:
+      projectKnowledgeProposalConfirmationActionByLabel[statusLabel] ?? '等待项目 Owner 确认知识提案是否可回流。',
+    messageId: message.id,
+    projectTitle,
+    statusLabel,
+    voteCount,
+  };
+};
+
 const extractProjectOntoCoreReturnRequestRecap = (
   message: ChannelMessage,
 ): ProjectOntoCoreReturnRequestRecap | undefined => {
@@ -1389,6 +1433,20 @@ const buildLatestProjectKnowledgeProposalByTitle = (messages: ChannelMessage[]) 
   return recapByTitle;
 };
 
+const buildLatestProjectKnowledgeProposalConfirmationByTitle = (messages: ChannelMessage[]) => {
+  const confirmationByTitle = new Map<string, ProjectKnowledgeProposalConfirmation>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const confirmation = extractProjectKnowledgeProposalConfirmation(message);
+
+    if (confirmation) {
+      confirmationByTitle.set(confirmation.projectTitle, confirmation);
+    }
+  }
+
+  return confirmationByTitle;
+};
+
 const buildLatestProjectOntoCoreReturnRequestByTitle = (messages: ChannelMessage[]) => {
   const recapByTitle = new Map<string, ProjectOntoCoreReturnRequestRecap>();
 
@@ -1487,6 +1545,7 @@ const buildProjectRetrospectiveViewItems = (
   effectRecapConfirmationByTitle: Map<string, ProjectEffectRecapConfirmation>,
   retrospectiveNoteByTitle: Map<string, ProjectRetrospectiveNoteRecap>,
   knowledgeProposalByTitle: Map<string, ProjectKnowledgeProposalRecap>,
+  knowledgeProposalConfirmationByTitle: Map<string, ProjectKnowledgeProposalConfirmation>,
   ontocoreReturnRequestByTitle: Map<string, ProjectOntoCoreReturnRequestRecap>,
   ontocoreReturnConfirmationByTitle: Map<string, ProjectKnowledgeReturnConfirmation>,
 ): ProjectRetrospectiveViewItem[] =>
@@ -1514,6 +1573,7 @@ const buildProjectRetrospectiveViewItems = (
       const hasRetrospectiveNote = Boolean(retrospectiveNote?.summary);
       const knowledgeProposal = knowledgeProposalByTitle.get(project.title);
       const hasKnowledgeProposal = Boolean(knowledgeProposal?.summary);
+      const knowledgeProposalConfirmation = knowledgeProposalConfirmationByTitle.get(project.title);
       const ontocoreReturnRequest = ontocoreReturnRequestByTitle.get(project.title);
       const hasOntoCoreReturnRequest = Boolean(ontocoreReturnRequest?.summary);
       const ontocoreReturnConfirmation = ontocoreReturnConfirmationByTitle.get(project.title);
@@ -1546,6 +1606,21 @@ const buildProjectRetrospectiveViewItems = (
         learningAction = '组织复盘讨论';
       }
 
+      if (knowledgeProposalConfirmation?.statusLabel === '补充证据') {
+        aiJudgement = '知识待补证';
+        learningAction = '知识提案待补证';
+      } else if (knowledgeProposalConfirmation?.statusLabel === '有异议') {
+        aiJudgement = '知识有异议';
+        learningAction = '收敛知识口径';
+      } else if (
+        knowledgeProposalConfirmation?.statusLabel === '确认可回流' &&
+        hasKnowledgeProposal &&
+        !hasOntoCoreReturnRequest
+      ) {
+        aiJudgement = '项目确认可回流';
+        learningAction = '生成 OntoCore 请求';
+      }
+
       return {
         aiJudgement,
         currentProjection: effectRecap?.summary ?? learningItem.currentProjection,
@@ -1557,6 +1632,7 @@ const buildProjectRetrospectiveViewItems = (
         hypothesisSummary,
         id: learningItem.id,
         knowledgeProposal: `将「${project.title}」的目标、证据、实际结果和风险处理沉淀为知识提案，回流到项目频道与 OntoCore 候选知识。`,
+        knowledgeProposalConfirmation,
         knowledgeProposalMessageId: knowledgeProposal?.messageId,
         knowledgeProposalSummary: knowledgeProposal?.summary,
         learningAction,
@@ -1725,6 +1801,14 @@ const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): Pr
     '来源知识提案',
     item.knowledgeProposalSummary ?? '等待项目管理委员会补齐知识提案摘要。',
     '',
+    ...(item.knowledgeProposalConfirmation
+      ? [
+          '项目频道知识提案确认',
+          `${item.knowledgeProposalConfirmation.statusLabel} · ${item.knowledgeProposalConfirmation.voteCount} 票`,
+          item.knowledgeProposalConfirmation.actionLabel,
+          '',
+        ]
+      : []),
     '复盘依据',
     item.retrospectiveNoteSummary ?? item.retrospectiveDraft,
     '',
@@ -1744,6 +1828,7 @@ const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): Pr
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
       item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+      item.knowledgeProposalConfirmation ? `message:${item.knowledgeProposalConfirmation.messageId}` : undefined,
       item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
       item.effectRecapLink,
       ...item.project.evidenceRefs,
@@ -2112,6 +2197,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectKnowledgeProposalByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestKnowledgeProposalConfirmationByTitle = useMemo(
+    () => buildLatestProjectKnowledgeProposalConfirmationByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const latestOntoCoreReturnRequestByTitle = useMemo(
     () => buildLatestProjectOntoCoreReturnRequestByTitle(allChannelMessages),
     [allChannelMessages],
@@ -2130,6 +2219,7 @@ export function ProjectPriorityWorkbench({
         latestEffectRecapConfirmationByTitle,
         latestRetrospectiveNoteByTitle,
         latestKnowledgeProposalByTitle,
+        latestKnowledgeProposalConfirmationByTitle,
         latestOntoCoreReturnRequestByTitle,
         latestOntoCoreReturnConfirmationByTitle,
       ),
@@ -2138,6 +2228,7 @@ export function ProjectPriorityWorkbench({
       latestOntoCoreReturnConfirmationByTitle,
       latestEffectRecapConfirmationByTitle,
       latestEffectRecapByTitle,
+      latestKnowledgeProposalConfirmationByTitle,
       latestKnowledgeProposalByTitle,
       latestOntoCoreReturnRequestByTitle,
       latestRetrospectiveNoteByTitle,
@@ -3892,6 +3983,16 @@ export function ProjectPriorityWorkbench({
                 <section aria-label="最近知识提案">
                   <h4>最近知识提案</h4>
                   <p>{selectedRetrospectiveItem.knowledgeProposalSummary}</p>
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.knowledgeProposalConfirmation ? (
+                <section aria-label="项目频道知识提案确认">
+                  <h4>项目频道知识提案确认</h4>
+                  <p>
+                    {selectedRetrospectiveItem.knowledgeProposalConfirmation.statusLabel} ·{' '}
+                    {selectedRetrospectiveItem.knowledgeProposalConfirmation.voteCount} 票
+                  </p>
+                  <small>{selectedRetrospectiveItem.knowledgeProposalConfirmation.actionLabel}</small>
                 </section>
               ) : null}
               {selectedRetrospectiveItem.ontocoreReturnRequestSummary ? (
