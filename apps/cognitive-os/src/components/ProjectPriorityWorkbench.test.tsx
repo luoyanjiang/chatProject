@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
-import type { ChannelMessage } from '../domain/types';
+import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 
 afterEach(() => {
@@ -51,6 +51,72 @@ const createReviewSignalsForSnapshot = (
     voteOptions,
   },
 });
+
+const createProjectRequirementList = (channelId = 'channel-project-owned-cars'): ChannelList => ({
+  channelId,
+  createdAt: '2026-06-24T10:00:00.000Z',
+  createdBy: 'member-owner',
+  fields: [
+    { id: 'title', label: '标题', required: true, type: 'text' },
+    { id: 'key', label: 'Key', required: true, type: 'text' },
+    { id: 'status', label: '状态', required: true, type: 'status' },
+  ],
+  id: `list-${channelId}-requirements`,
+  kind: 'custom',
+  sourceRefs: [`project-requirements:${channelId}`],
+  status: 'active',
+  title: '自营收车 需求 List',
+  updatedAt: '2026-06-24T10:00:00.000Z',
+  updatedBy: 'member-owner',
+});
+
+const createProjectRequirementItems = (listId = 'list-channel-project-owned-cars-requirements'): ChannelListItem[] => [
+  {
+    channelId: 'channel-project-owned-cars',
+    createdAt: '2026-06-24T10:00:00.000Z',
+    createdBy: 'member-owner',
+    fieldValues: { key: 'OWN-REQ-001', status: 'done', title: '车源数据聚合' },
+    id: 'item-owned-req-001',
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId,
+    order: 1,
+    sourceRefs: ['project-requirement:OWN-REQ-001'],
+    status: 'done',
+    title: '车源数据聚合',
+    updatedAt: '2026-06-24T10:00:00.000Z',
+  },
+  {
+    channelId: 'channel-project-owned-cars',
+    createdAt: '2026-06-24T10:00:00.000Z',
+    createdBy: 'member-owner',
+    fieldValues: { key: 'OWN-REQ-002', status: 'done', title: '高价值评分规则' },
+    id: 'item-owned-req-002',
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId,
+    order: 2,
+    sourceRefs: ['project-requirement:OWN-REQ-002'],
+    status: 'done',
+    title: '高价值评分规则',
+    updatedAt: '2026-06-24T10:00:00.000Z',
+  },
+  {
+    channelId: 'channel-project-owned-cars',
+    createdAt: '2026-06-24T10:00:00.000Z',
+    createdBy: 'member-owner',
+    fieldValues: { key: 'OWN-REQ-003', status: 'open', title: '门店负责人确认 List' },
+    id: 'item-owned-req-003',
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId,
+    order: 3,
+    sourceRefs: ['project-requirement:OWN-REQ-003'],
+    status: 'open',
+    title: '门店负责人确认 List',
+    updatedAt: '2026-06-24T10:00:00.000Z',
+  },
+];
 
 describe('ProjectPriorityWorkbench', () => {
   it('renders the priority table, labeled matrix, and detail inspector', () => {
@@ -258,6 +324,36 @@ describe('ProjectPriorityWorkbench', () => {
 
     await user.click(within(executionSurface).getByRole('button', { name: '回到项目讨论：自营收车' }));
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+  });
+
+  it('derives project tracking progress from project-channel requirement Lists when available', async () => {
+    const user = userEvent.setup();
+    const requirementList = createProjectRequirementList();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        projectChannelListItems={createProjectRequirementItems(requirementList.id)}
+        projectChannelLists={[requirementList]}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
+    const ownedCarsRow = within(table).getByRole('row', { name: /自营收车/ });
+
+    expect(ownedCarsRow.textContent).toContain('需求 2/3');
+    expect(within(ownedCarsRow).getByLabelText('自营收车 需求完成 67%')).toBeTruthy();
+
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+
+    expect(detail.textContent).toContain('自营收车 已完成 2 个需求交付或验收，剩余 1 个需求需要 Owner 在项目频道确认优先级。');
   });
 
   it('presents priority review as a meeting workspace with AI and committee score columns', async () => {

@@ -583,6 +583,8 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      projectChannelListItems={snapshotState.channelListItems}
+      projectChannelLists={snapshotState.channelLists}
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
       projectPriorityModelId={projectPriorityModelId}

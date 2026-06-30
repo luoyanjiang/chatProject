@@ -25,6 +25,8 @@ import {
 } from '../domain/projectPriority';
 import {
   buildProjectOverview,
+  calculateRequirementCompletion,
+  getProjectRequirementListSourceRef,
   type ProjectChannelStage,
   type ProjectInitiationSnapshot,
   type ProjectOverviewInput,
@@ -32,7 +34,7 @@ import {
   type ProjectResourcePressure,
   type ProjectRiskLevel,
 } from '../domain/projectChannelGovernance';
-import type { ChannelMessage } from '../domain/types';
+import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
 
 interface ProjectPriorityWorkbenchProps {
   allChannelMessages?: ChannelMessage[];
@@ -52,6 +54,8 @@ interface ProjectPriorityWorkbenchProps {
   ) => void;
   submittedInitiationReviewSignals?: Record<string, ProjectInitiationReviewDiscussionSignal>;
   onUpsertSubmittedInitiation?: (snapshot: ProjectInitiationSnapshot) => void;
+  projectChannelListItems?: ChannelListItem[];
+  projectChannelLists?: ChannelList[];
   selectedModelId: ProjectPriorityModelId;
   submittedInitiations?: ProjectInitiationSnapshot[];
   activeScenario?: ProjectManagementScenarioKey;
@@ -623,6 +627,12 @@ type ProjectTrackingItem = {
   nextCheckpoint: string;
 };
 
+type ProjectRequirementListProgress = {
+  requirementDone: number;
+  requirementProgress: number;
+  requirementTotal: number;
+};
+
 type ProjectTrackingReviewContext = {
   brdLabel: string;
   decisionConfirmationLabel?: string;
@@ -789,15 +799,56 @@ const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectInitiatio
   };
 };
 
+const deriveRequirementListProgress = (
+  projectChannelId: string,
+  lists: ChannelList[],
+  listItems: ChannelListItem[],
+): ProjectRequirementListProgress | undefined => {
+  const requirementSourceRef = getProjectRequirementListSourceRef(projectChannelId);
+  const requirementList = lists.find(
+    (list) =>
+      list.channelId === projectChannelId &&
+      list.status === 'active' &&
+      list.sourceRefs.includes(requirementSourceRef),
+  );
+
+  if (!requirementList) {
+    return undefined;
+  }
+
+  const completion = calculateRequirementCompletion(
+    listItems
+      .filter((item) => item.listId === requirementList.id)
+      .map((item) => ({
+        key: String(item.fieldValues.key ?? item.id),
+        status: item.status,
+      })),
+  );
+
+  return {
+    requirementDone: completion.completed,
+    requirementProgress: completion.percent,
+    requirementTotal: completion.total,
+  };
+};
+
 const deriveProjectTrackingMetrics = (
   item: ProjectPriorityItem,
   score: ProjectPriorityScore,
   review: ProjectPriorityReview,
+  requirementListProgress?: ProjectRequirementListProgress,
 ): ProjectTrackingItem => {
-  const requirementTotal = item.projectTypes?.includes('基建') ? 8 : 10;
+  const fallbackRequirementTotal = item.projectTypes?.includes('基建') ? 8 : 10;
   const baseProgress = item.title.includes('DCN') ? 0.58 : item.title.includes('品类') ? 0.64 : 0.72;
-  const requirementDone = Math.min(requirementTotal, Math.max(1, Math.round(requirementTotal * baseProgress)));
-  const requirementProgress = Math.round((requirementDone / requirementTotal) * 100);
+  const fallbackRequirementDone = Math.min(
+    fallbackRequirementTotal,
+    Math.max(1, Math.round(fallbackRequirementTotal * baseProgress)),
+  );
+  const requirementDone = requirementListProgress?.requirementDone ?? fallbackRequirementDone;
+  const requirementTotal = requirementListProgress?.requirementTotal ?? fallbackRequirementTotal;
+  const requirementProgress =
+    requirementListProgress?.requirementProgress ??
+    Math.round((fallbackRequirementDone / fallbackRequirementTotal) * 100);
   const unresolvedIssueCount = Math.max(1, review.findings.length + (item.risks?.length ? 1 : 0));
   const executionSource = item.projectTypes?.includes('基建') || item.title.includes('DCN') ? '外接 Jira' : '内置 List';
   const riskStars = Math.min(
@@ -1727,6 +1778,8 @@ export function ProjectPriorityWorkbench({
   onRecordSubmittedInitiationDecision,
   submittedInitiationReviewSignals = {},
   onUpsertSubmittedInitiation,
+  projectChannelListItems = [],
+  projectChannelLists = [],
   onScenarioChange,
   selectedModelId,
   showScenarioTabs = true,
@@ -1793,7 +1846,15 @@ export function ProjectPriorityWorkbench({
     () => {
       const rankedTrackingItems = rankedItems
         .filter((entry) => entry.item.status === 'approved')
-        .map((entry) => deriveProjectTrackingMetrics(entry.item, entry.score, entry.review));
+        .map((entry) => {
+          const projectChannelId = projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId;
+          return deriveProjectTrackingMetrics(
+            entry.item,
+            entry.score,
+            entry.review,
+            deriveRequirementListProgress(projectChannelId, projectChannelLists, projectChannelListItems),
+          );
+        });
       const rankedTrackingChannelIds = new Set(rankedTrackingItems.map((item) => item.channelId));
       const approvedSnapshotTrackingItems = allSubmittedInitiations
         .filter(
@@ -1807,10 +1868,12 @@ export function ProjectPriorityWorkbench({
         .filter((snapshot) => !rankedTrackingChannelIds.has(snapshot.projectChannelId))
         .map((snapshot) => {
           const item = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
+          const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
           return deriveProjectTrackingMetrics(
             item,
             calculateProjectPriorityScore(item, selectedModelId),
             reviewProjectInitiationBrief(item),
+            deriveRequirementListProgress(projectChannelId, projectChannelLists, projectChannelListItems),
           );
         });
 
@@ -1818,6 +1881,8 @@ export function ProjectPriorityWorkbench({
     },
     [
       allSubmittedInitiations,
+      projectChannelListItems,
+      projectChannelLists,
       rankedItems,
       selectedModelId,
       submittedInitiationReviewSignals,

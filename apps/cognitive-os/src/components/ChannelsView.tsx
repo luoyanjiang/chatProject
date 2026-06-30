@@ -157,6 +157,8 @@ import type {
   ChannelGovernancePolicy,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
+  ChannelList,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
@@ -619,6 +621,8 @@ export function ChannelsView({
   onThreadFocusSettled,
   pendingComposerDraft,
   onComposerDraftSettled,
+  projectChannelListItems = [],
+  projectChannelLists = [],
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
   projectPriorityModelId,
@@ -775,6 +779,8 @@ export function ChannelsView({
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
+  projectChannelListItems?: ChannelListItem[];
+  projectChannelLists?: ChannelList[];
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
@@ -3189,6 +3195,8 @@ export function ChannelsView({
             onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
             submittedInitiationReviewSignals={projectInitiationReviewSignals}
             onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
+            projectChannelListItems={projectChannelListItems}
+            projectChannelLists={projectChannelLists}
             submittedInitiations={projectInitiationSnapshots}
             selectedModelId={projectPriorityModelId}
             allChannelMessages={allChannelMessages}

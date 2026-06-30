@@ -334,6 +334,13 @@ describe('App project priority channel integration', () => {
     expect(within(table).getByRole('textbox', { name: '编辑标题：车源数据聚合' })).toBeTruthy();
     expect(within(table).getByDisplayValue('OWN-REQ-005')).toBeTruthy();
     expect(within(table).getByRole('textbox', { name: '编辑标题：周度效果复盘看板' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    const trackingTable = within(trackingBoard).getByRole('table', { name: '项目跟进项目表' });
+    const ownedCarsRow = within(trackingTable).getByRole('row', { name: /自营收车/ });
+    expect(ownedCarsRow.textContent).toContain('需求 0/5');
+    expect(within(ownedCarsRow).getByLabelText('自营收车 需求完成 0%')).toBeTruthy();
   }, 10_000);
 
   it('reopens an existing initiation review thread instead of drafting a duplicate review message', async () => {
