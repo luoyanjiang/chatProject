@@ -51,6 +51,9 @@ const PROJECT_PRIORITY_SYNC_POLL_OPTIONS = ['已确认资源', '资源有冲突'
 const PROJECT_TRACKING_SYNC_TITLE_PREFIX = '项目跟进同步：';
 const PROJECT_TRACKING_SYNC_POLL_TITLE = '项目跟进确认';
 const PROJECT_TRACKING_SYNC_POLL_OPTIONS = ['进展已确认', '风险需更新', '需要 PMO 协调'];
+const PROJECT_EFFECT_RECAP_TITLE_PREFIX = '项目效果回收：';
+const PROJECT_EFFECT_RECAP_SYNC_POLL_TITLE = '效果回收确认';
+const PROJECT_EFFECT_RECAP_SYNC_POLL_OPTIONS = ['效果已确认', '数据需补充', '需要复盘讨论'];
 const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
 const PROJECT_PMO_COORDINATION_BROADCAST_TITLE = 'PMO 协调同步';
 const PROJECT_PMO_COORDINATION_SYNC_POLL_TITLE = 'PMO 协调确认';
@@ -168,6 +171,16 @@ function getProjectTrackingSyncTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_TRACKING_SYNC_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectEffectRecapTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_EFFECT_RECAP_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_EFFECT_RECAP_TITLE_PREFIX.length).trim() || undefined;
 }
 
 function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
@@ -761,6 +774,100 @@ function createProjectTrackingSyncBroadcastMessages({
   }).messages;
 }
 
+function buildProjectEffectRecapBroadcastContent(targetChannel: Channel, effectRecapContent: string) {
+  const lines = getPriorityAnnouncementLines(effectRecapContent);
+  const effectLines = getSectionLines(lines, '效果内容', '对比目标', 4);
+  const targetLines = getSectionLines(lines, '对比目标', '复盘建议', 3);
+  const nextStepLines = getSectionLines(lines, '复盘建议', '本频道动作', 3);
+
+  return [
+    `${PROJECT_EFFECT_RECAP_TITLE_PREFIX}${targetChannel.name}`,
+    '',
+    '来自项目管理频道的项目效果回收，请项目 Owner 和成员确认上线效果、分析链接和后续复盘口径。',
+    '',
+    '效果内容',
+    ...(effectLines.length > 0 ? effectLines : ['等待项目管理频道补齐效果数据或分析链接。']),
+    '',
+    '对比目标',
+    ...(targetLines.length > 0 ? targetLines : ['详见项目管理频道的效果回收同步。']),
+    '',
+    '复盘建议',
+    ...(nextStepLines.length > 0 ? nextStepLines : ['请在项目频道补充真实上线效果，再由 PMO 纳入复盘管理。']),
+    '',
+    '本频道动作',
+    '- Owner 确认效果口径和分析链接是否准确。',
+    '- 项目成员补充遗漏的数据证据、用户反馈或风险影响。',
+    '- 如数据不足或口径有争议，请在下方投票并进入复盘讨论。',
+  ].join('\n');
+}
+
+function createProjectEffectRecapBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  effectRecapContent,
+  effectRecapMessage,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  effectRecapContent: string;
+  effectRecapMessage?: ChannelMessage;
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectEffectRecapTargetTitle(effectRecapContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectEffectRecapBroadcastContent(targetChannel, effectRecapContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-effect-recap-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_EFFECT_RECAP_SYNC_POLL_OPTIONS,
+      title: PROJECT_EFFECT_RECAP_SYNC_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(effectRecapMessage ? [`message:${effectRecapMessage.id}`] : []),
+        `project-effect-recap-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
 export function createChannelMessageSendActions({
   addAuditEvent,
   aiActor,
@@ -946,12 +1053,28 @@ export function createChannelMessageSendActions({
         trackingContent: trimmedContent,
         trackingMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
       });
+      const effectRecapBroadcastMessages = createProjectEffectRecapBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages, ...trackingSyncBroadcastMessages],
+        effectRecapContent: trimmedContent,
+        effectRecapMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
       const pmoCoordinationBroadcastMessages = createProjectPmoCoordinationBroadcastMessages({
         channelMemberRows,
         channelRows,
         coordinationContent: trimmedContent,
         coordinationMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
-        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages, ...trackingSyncBroadcastMessages],
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
+        ],
         humanActor,
         now: composition.now,
         selectedChannel,
@@ -964,6 +1087,7 @@ export function createChannelMessageSendActions({
           ...nextMessages,
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
         ],
         decisionContent: trimmedContent,
@@ -980,6 +1104,7 @@ export function createChannelMessageSendActions({
           ...nextMessages,
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
         ],
@@ -997,6 +1122,7 @@ export function createChannelMessageSendActions({
           ...nextMessages,
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
           ...ontoCoreReturnBroadcastMessages,
@@ -1012,6 +1138,7 @@ export function createChannelMessageSendActions({
         ...nextMessages,
         ...priorityBroadcastMessages,
         ...trackingSyncBroadcastMessages,
+        ...effectRecapBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
         ...initiationDecisionBroadcastMessages,
         ...ontoCoreReturnBroadcastMessages,

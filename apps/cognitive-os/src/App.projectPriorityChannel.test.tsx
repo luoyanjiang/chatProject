@@ -1069,6 +1069,54 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
   });
 
+  it('syncs posted project effect recaps back to the project channel for confirmation', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:55:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const trackingDetail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const effectLinkInput = within(trackingDetail).getByRole('textbox', { name: '效果分析链接' });
+    await user.clear(effectLinkInput);
+    await user.type(effectLinkInput, 'https://analytics.example.com/owned-cars-effect');
+    const effectInput = within(trackingDetail).getByRole('textbox', { name: '效果内容总结' });
+    await user.clear(effectInput);
+    await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，库存匹配准确率仍需观察。');
+    await user.click(within(trackingDetail).getByRole('button', { name: '生成效果回收同步' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const effectRecapMessage = await within(projectWorkspace).findByRole('article', {
+      name: /频道消息：项目效果回收：自营收车/,
+    });
+    expect(effectRecapMessage.textContent).toContain('来自项目管理频道的项目效果回收');
+    expect(effectRecapMessage.textContent).toContain('响应时长下降 18%');
+    expect(effectRecapMessage.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
+
+    const effectPoll = within(projectWorkspace).getByRole('radiogroup', { name: '效果回收确认' });
+    await user.click(within(effectPoll).getByRole('radio', { name: '效果已确认，0 票' }));
+    expect(within(effectPoll).getByRole('radio', { name: '效果已确认，1 票' })).toBeTruthy();
+  });
+
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:00:00.000Z');
