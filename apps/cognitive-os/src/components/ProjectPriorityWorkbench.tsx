@@ -1416,7 +1416,7 @@ const extractProjectLearningArchiveConfirmation = (
   }
 
   const normalizedContent = stripProjectMessageMarkupToText(message.content);
-  const projectTitle = normalizedContent.match(/^学习归档同步：(.+)$/m)?.[1]?.trim();
+  const projectTitle = normalizedContent.match(/^学习归档(?:追问)?同步：(.+)$/m)?.[1]?.trim();
 
   if (!projectTitle) {
     return undefined;

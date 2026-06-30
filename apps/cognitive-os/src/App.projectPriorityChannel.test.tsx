@@ -1213,6 +1213,13 @@ describe('App project priority channel integration', () => {
     expect(latestFollowUpPoll).toBeTruthy();
     await user.click(within(latestFollowUpPoll!).getByRole('radio', { name: '已归档，0 票' }));
     expect(within(latestFollowUpPoll!).getByRole('radio', { name: '已归档，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const updatedArchiveConfirmationRegion = within(detail).getByRole('region', { name: '项目频道学习归档确认' });
+    expect(updatedArchiveConfirmationRegion.textContent).toContain('已归档 · 1 票');
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已归档');
   }, 10_000);
 
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {
