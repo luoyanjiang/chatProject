@@ -3727,6 +3727,110 @@ export function ProjectPriorityWorkbench({
         ? trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink
         : '';
       const selectedTrackingEffectLinkHref = selectedTrackingEffectLink.trim();
+      const selectedTrackingHealthCards = selectedTrackingItem
+        ? [
+            {
+              label: '当前阶段',
+              value: selectedTrackingItem.nextCheckpoint,
+              hint: '由需求完成率和上线观察阶段推断。',
+            },
+            {
+              label: '执行源',
+              value: selectedTrackingItem.executionSource,
+              hint: selectedTrackingItem.executionSource === '外接 Jira' ? '管理员已配置外部系统。' : '使用租户内置 List。',
+            },
+            {
+              label: '需求完成',
+              value: `${selectedTrackingItem.requirementDone}/${selectedTrackingItem.requirementTotal}`,
+              hint: `${selectedTrackingItem.requirementProgress}% 完成。`,
+            },
+            {
+              label: '剩余需求',
+              value: String(Math.max(0, selectedTrackingItem.requirementTotal - selectedTrackingItem.requirementDone)),
+              hint: '按需求 List 完成状态计算。',
+            },
+            {
+              label: '风险星级',
+              value: `${selectedTrackingItem.riskStars}/5`,
+              hint: selectedTrackingItem.riskStars >= 4 ? '需要 PMO 介入。' : 'Owner 持续跟进。',
+            },
+            {
+              label: '风险处置',
+              value: selectedTrackingItem.riskStars >= 4 ? '需协调' : '跟进中',
+              hint: selectedTrackingItem.riskSummary,
+            },
+            {
+              label: 'PRD状态',
+              value: selectedTrackingItem.prdIssueSummary.includes('仍需') ? '待处理' : '可跟进',
+              hint: selectedTrackingItem.prdIssueSummary,
+            },
+            {
+              label: '沟通状态',
+              value: selectedTrackingItem.communicationIssueSummary.includes('偏少') ? '待补证' : '有上下文',
+              hint: selectedTrackingItem.communicationIssueSummary,
+            },
+            {
+              label: '效果状态',
+              value: selectedTrackingEffectSummary.trim() ? '已回收' : '待回收',
+              hint: selectedTrackingEffectSummary,
+            },
+            {
+              label: '分析链接',
+              value: selectedTrackingEffectLinkHref ? '已配置' : '待补链接',
+              hint: selectedTrackingEffectLinkHref || 'Owner 需要补充效果分析链接。',
+            },
+            {
+              label: '下次检查点',
+              value: selectedTrackingItem.nextCheckpoint,
+              hint: '用于 PMO 周会快速筛选。',
+            },
+            {
+              label: 'PMO动作',
+              value: selectedTrackingItem.riskStars >= 4 ? '风险讨论' : '跟进同步',
+              hint: selectedTrackingItem.riskStars >= 4 ? '优先生成风险处理讨论。' : '可生成跟进同步。',
+            },
+            {
+              label: 'Owner',
+              value: selectedTrackingItem.owner,
+              hint: '项目频道第一责任人。',
+            },
+            {
+              label: '项目频道',
+              value: selectedTrackingItem.title,
+              hint: selectedTrackingItem.channelId,
+            },
+            {
+              label: 'BRD Canvas',
+              value: selectedTrackingItem.brdCanvasTitle,
+              hint: '项目频道置顶业务需求文档。',
+            },
+            {
+              label: '需求 List',
+              value: '租户模板',
+              hint: selectedTrackingItem.requirementListSummary,
+            },
+            {
+              label: '工作流',
+              value: selectedTrackingItem.workflowLabel,
+              hint: '需求和开发故事使用统一状态流转。',
+            },
+            {
+              label: '证据引用',
+              value: `${selectedItem.evidenceRefs.length} 条`,
+              hint: selectedItem.evidenceRefs.length > 0 ? selectedItem.evidenceRefs.slice(0, 2).join('、') : '待补证据。',
+            },
+            {
+              label: '上线摘要',
+              value: selectedTrackingItem.requirementDone >= selectedTrackingItem.requirementTotal ? '已验收' : '交付中',
+              hint: selectedTrackingItem.launchSummary,
+            },
+            {
+              label: '同步状态',
+              value: selectedTrackingReviewContext?.decisionConfirmationLabel ?? '待频道确认',
+              hint: selectedTrackingReviewContext?.voteSummary ?? '等待项目频道确认评审结论或资源承诺。',
+            },
+          ]
+        : [];
       const handleDraftSelectedTrackingSync = () => {
         if (!selectedTrackingItem) {
           return;
@@ -3963,6 +4067,17 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </div>
                   </div>
+                  {selectedTrackingHealthCards.length > 0 ? (
+                    <section aria-label="项目健康摘要" className="project-tracking-health-grid">
+                      {selectedTrackingHealthCards.map((card) => (
+                        <article aria-label={`健康摘要：${card.label}`} key={card.label}>
+                          <span>{card.label}</span>
+                          <strong>{card.value}</strong>
+                          <small>{card.hint}</small>
+                        </article>
+                      ))}
+                    </section>
+                  ) : null}
                   {selectedTrackingReviewContext ? (
                     <section aria-label="立项评审来源" className="project-tracking-review-context">
                       <h4>立项评审来源</h4>

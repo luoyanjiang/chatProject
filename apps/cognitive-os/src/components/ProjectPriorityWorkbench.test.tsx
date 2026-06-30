@@ -326,6 +326,53 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
   });
 
+  it('summarizes selected project tracking health with compact operational context', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const health = within(detail).getByRole('region', { name: '项目健康摘要' });
+
+    for (const label of [
+      '当前阶段',
+      '执行源',
+      '需求完成',
+      '剩余需求',
+      '风险星级',
+      '风险处置',
+      'PRD状态',
+      '沟通状态',
+      '效果状态',
+      '分析链接',
+      '下次检查点',
+      'PMO动作',
+      'Owner',
+      '项目频道',
+      'BRD Canvas',
+      '需求 List',
+      '工作流',
+      '证据引用',
+      '上线摘要',
+      '同步状态',
+    ]) {
+      expect(within(health).getByRole('article', { name: `健康摘要：${label}` })).toBeTruthy();
+    }
+
+    expect(within(health).getByRole('article', { name: '健康摘要：执行源' }).textContent).toContain('内置 List');
+    expect(within(health).getByRole('article', { name: '健康摘要：需求完成' }).textContent).toContain('7/10');
+    expect(within(health).getByRole('article', { name: '健康摘要：工作流' }).textContent).toContain('项目需求交付');
+    expect(within(health).getByRole('article', { name: '健康摘要：BRD Canvas' }).textContent).toContain(
+      '自营收车 业务需求文档',
+    );
+  });
+
   it('derives project tracking progress from project-channel requirement Lists when available', async () => {
     const user = userEvent.setup();
     const requirementList = createProjectRequirementList();
