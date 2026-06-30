@@ -1159,6 +1159,7 @@ describe('App project priority channel integration', () => {
     const confirmation = within(detail).getByRole('region', { name: '项目频道效果回收确认' });
     expect(confirmation.textContent).toContain('数据需补充 · 1 票');
     expect(confirmation.textContent).toContain('PMO 暂缓复盘定稿');
+    expect(within(detail).queryByRole('button', { name: '生成知识提案' })).toBeNull();
 
     await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
     const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
@@ -1190,6 +1191,14 @@ describe('App project priority channel integration', () => {
     const followUpPoll = within(followUpMessage).getByRole('radiogroup', { name: '效果回收确认' });
     await user.click(within(followUpPoll).getByRole('radio', { name: '效果已确认，0 票' }));
     expect(within(followUpPoll).getByRole('radio', { name: '效果已确认，1 票' })).toBeTruthy();
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const finalRetrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const finalDetail = within(finalRetrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const finalConfirmation = within(finalDetail).getByRole('region', { name: '项目频道效果回收确认' });
+    expect(finalConfirmation.textContent).toContain('效果已确认 · 1 票');
+    expect(within(finalConfirmation).queryByRole('button', { name: '生成效果回收追问：自营收车' })).toBeNull();
+    expect(within(finalDetail).getByRole('button', { name: '生成知识提案' })).toBeTruthy();
   });
 
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {

@@ -2147,6 +2147,9 @@ export function ProjectPriorityWorkbench({
   );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
+  const isSelectedRetrospectiveEffectBlocked =
+    selectedRetrospectiveItem?.effectRecapConfirmation?.statusLabel === '数据需补充' ||
+    selectedRetrospectiveItem?.effectRecapConfirmation?.statusLabel === '需要复盘讨论';
   const selectedBusinessPlanExtraBlocks = selectedItem ? businessPlanExtraBlocksByProjectId[selectedItem.id] ?? [] : [];
 
   const patchSelectedProject = (
@@ -3815,13 +3818,17 @@ export function ProjectPriorityWorkbench({
                   >
                     生成复盘纪要
                   </button>
-                  <button
-                    className="secondary-action compact"
-                    onClick={() => onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(selectedRetrospectiveItem))}
-                    type="button"
-                  >
-                    生成知识提案
-                  </button>
+                  {!isSelectedRetrospectiveEffectBlocked ? (
+                    <button
+                      className="secondary-action compact"
+                      onClick={() =>
+                        onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(selectedRetrospectiveItem))
+                      }
+                      type="button"
+                    >
+                      生成知识提案
+                    </button>
+                  ) : null}
                   {selectedRetrospectiveItem.knowledgeProposalSummary ? (
                     <button
                       className="secondary-action compact"
