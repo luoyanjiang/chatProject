@@ -21,6 +21,24 @@ describe('App project priority channel integration', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  const confirmOwnedCarKnowledgeProposalCanReturn = async (user: ReturnType<typeof userEvent.setup>) => {
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const proposalMessages = await within(projectWorkspace).findAllByRole('article', {
+      name: /频道消息：知识提案(?:追问)?同步：自营收车/,
+    });
+    const latestProposalMessage = proposalMessages.at(-1);
+    expect(latestProposalMessage).toBeTruthy();
+
+    const proposalPoll = within(latestProposalMessage!).getByRole('radiogroup', { name: '知识提案确认' });
+    await user.click(within(proposalPoll).getByRole('radio', { name: '确认可回流，0 票' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    return channelTree;
+  };
+
   it('opens project priority channel tab and recalculates ranking from inspector edits', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:00:00.000Z');
@@ -678,6 +696,43 @@ describe('App project priority channel integration', () => {
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('已提交知识提案');
   }, 10_000);
 
+  it('waits for project-channel knowledge proposal confirmation before drafting OntoCore return', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:25:30.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    let retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    let detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
+    const proposalRegion = within(detail).getByRole('region', { name: '最近知识提案' });
+    expect(proposalRegion.textContent).toContain('等待项目频道确认可回流后，再生成 OntoCore 回流请求');
+  }, 10_000);
+
   it('broadcasts posted knowledge proposals to the project channel for owner confirmation', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:26:00.000Z');
@@ -764,11 +819,8 @@ describe('App project priority channel integration', () => {
     expect(confirmationRegion.textContent).toContain('补充证据 · 1 票');
     expect(confirmationRegion.textContent).toContain('PMO 暂缓 OntoCore 回流');
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('知识提案待补证');
-
-    await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));
-    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
-    expect(composer.textContent).toContain('项目频道知识提案确认');
-    expect(composer.textContent).toContain('补充证据 · 1 票');
+    expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
+    expect(within(confirmationRegion).getByRole('button', { name: '生成知识提案追问：自营收车' })).toBeTruthy();
   }, 10_000);
 
   it('drafts a knowledge proposal follow-up and syncs it back to the project channel', async () => {
@@ -868,8 +920,7 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目知识提案：自营收车/ })).toBeTruthy();
 
-    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
-    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const channelTree = await confirmOwnedCarKnowledgeProposalCanReturn(user);
     retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
 
@@ -921,8 +972,7 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目知识提案：自营收车/ })).toBeTruthy();
 
-    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
-    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const channelTree = await confirmOwnedCarKnowledgeProposalCanReturn(user);
     retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));
@@ -969,8 +1019,7 @@ describe('App project priority channel integration', () => {
     await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
-    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
-    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const channelTree = await confirmOwnedCarKnowledgeProposalCanReturn(user);
     retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));
@@ -1021,8 +1070,7 @@ describe('App project priority channel integration', () => {
     await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
-    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
-    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const channelTree = await confirmOwnedCarKnowledgeProposalCanReturn(user);
     retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     await user.click(within(detail).getByRole('button', { name: '生成 OntoCore 回流请求' }));

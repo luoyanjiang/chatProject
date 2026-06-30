@@ -1598,7 +1598,7 @@ const buildProjectRetrospectiveViewItems = (
       let learningAction = hasOntoCoreReturnRequest
         ? getProjectKnowledgeReturnLearningAction(ontocoreReturnConfirmation)
         : hasKnowledgeProposal
-          ? '等待 OntoCore 审核'
+          ? '等待项目频道确认'
           : hasRetrospectiveNote
             ? '已沉淀纪要'
             : hasEffectRecap || hasEvidence
@@ -3973,7 +3973,8 @@ export function ProjectPriorityWorkbench({
                       生成知识提案
                     </button>
                   ) : null}
-                  {selectedRetrospectiveItem.knowledgeProposalSummary ? (
+                  {selectedRetrospectiveItem.knowledgeProposalSummary &&
+                  selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel === '确认可回流' ? (
                     <button
                       className="secondary-action compact"
                       onClick={() => onDraftOntoCoreReturnRequest?.(buildOntoCoreReturnRequestDraft(selectedRetrospectiveItem))}
@@ -4036,6 +4037,9 @@ export function ProjectPriorityWorkbench({
                 <section aria-label="最近知识提案">
                   <h4>最近知识提案</h4>
                   <p>{selectedRetrospectiveItem.knowledgeProposalSummary}</p>
+                  {selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel !== '确认可回流' ? (
+                    <small>等待项目频道确认可回流后，再生成 OntoCore 回流请求。</small>
+                  ) : null}
                 </section>
               ) : null}
               {selectedRetrospectiveItem.knowledgeProposalConfirmation ? (
