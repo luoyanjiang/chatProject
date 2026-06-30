@@ -42,6 +42,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onDraftProjectKnowledgeProposal?: (draft: ProjectKnowledgeProposalDraft) => void;
+  onDraftProjectKnowledgeReturnFollowUp?: (draft: ProjectKnowledgeReturnFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
@@ -713,6 +714,12 @@ export interface ProjectOntoCoreReturnRequestDraft {
 }
 
 export interface ProjectKnowledgeProposalDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
+export interface ProjectKnowledgeReturnFollowUpDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
@@ -1548,6 +1555,48 @@ const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): Pr
   ),
 });
 
+const buildProjectKnowledgeReturnFollowUpDraft = (
+  item: ProjectRetrospectiveViewItem,
+): ProjectKnowledgeReturnFollowUpDraft => {
+  const confirmation = item.ontocoreReturnConfirmation;
+  const statusLine = confirmation
+    ? `${confirmation.statusLabel} · ${confirmation.voteCount} 票`
+    : '待项目确认 · 0 票';
+  const actionLine = confirmation?.actionLabel ?? '等待项目 Owner 确认候选知识是否准确。';
+
+  return {
+    body: [
+      `知识回流追问：${item.title}`,
+      '',
+      '项目频道确认状态',
+      statusLine,
+      actionLine,
+      '',
+      '需要补充',
+      confirmation?.statusLabel === '有异议'
+        ? '请项目 Owner 和项目成员说明哪些候选知识、证据或模型校准建议不准确，并给出可替换表述。'
+        : '请项目 Owner 补充可被 OntoCore 审核的证据链接、上线效果、用户反馈或数据分析结论。',
+      '',
+      '候选知识',
+      item.ontocoreReturnRequestSummary ?? item.knowledgeProposalSummary ?? item.knowledgeProposal,
+      '',
+      'PMO 下一步',
+      '补齐后由项目管理频道更新 OntoCore 回流请求，并同步项目频道重新确认。',
+    ].join('\n'),
+    sourceLabel: `知识回流追问 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set([
+        `project-knowledge-return-follow-up:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.project.channelId}`,
+        confirmation?.messageId ? `message:${confirmation.messageId}` : undefined,
+        item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
+        item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+    ),
+  };
+};
+
 const projectPrioritySyncPollTitle = '优先级同步确认';
 const projectPmoCoordinationSyncPollTitle = 'PMO 协调确认';
 const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
@@ -1671,6 +1720,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onDraftProjectKnowledgeProposal,
+  onDraftProjectKnowledgeReturnFollowUp,
   onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
@@ -3608,6 +3658,23 @@ export function ProjectPriorityWorkbench({
                     {selectedRetrospectiveItem.ontocoreReturnConfirmation.voteCount} 票
                   </p>
                   <small>{selectedRetrospectiveItem.ontocoreReturnConfirmation.actionLabel}</small>
+                  {onDraftProjectKnowledgeReturnFollowUp &&
+                  selectedRetrospectiveItem.ontocoreReturnConfirmation.statusLabel !== '确认准确' ? (
+                    <div className="project-tracking-inline-actions">
+                      <button
+                        aria-label={`生成回流追问：${selectedRetrospectiveItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() =>
+                          onDraftProjectKnowledgeReturnFollowUp(
+                            buildProjectKnowledgeReturnFollowUpDraft(selectedRetrospectiveItem),
+                          )
+                        }
+                        type="button"
+                      >
+                        生成回流追问
+                      </button>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               <section aria-label="假设验证">
