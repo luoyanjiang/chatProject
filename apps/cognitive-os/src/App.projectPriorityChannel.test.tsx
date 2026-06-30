@@ -1117,6 +1117,55 @@ describe('App project priority channel integration', () => {
     expect(within(effectPoll).getByRole('radio', { name: '效果已确认，1 票' })).toBeTruthy();
   });
 
+  it('surfaces project-channel effect recap confirmation in retrospective management', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:58:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '项目跟进' }));
+    const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const trackingDetail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const effectInput = within(trackingDetail).getByRole('textbox', { name: '效果内容总结' });
+    await user.clear(effectInput);
+    await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，库存匹配准确率仍需补充数据。');
+    await user.click(within(trackingDetail).getByRole('button', { name: '生成效果回收同步' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const effectPoll = await within(projectWorkspace).findByRole('radiogroup', { name: '效果回收确认' });
+    await user.click(within(effectPoll).getByRole('radio', { name: '数据需补充，0 票' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
+    const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const confirmation = within(detail).getByRole('region', { name: '项目频道效果回收确认' });
+    expect(confirmation.textContent).toContain('数据需补充 · 1 票');
+    expect(confirmation.textContent).toContain('PMO 暂缓复盘定稿');
+
+    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('项目频道效果回收确认');
+    expect(composer.textContent).toContain('数据需补充 · 1 票');
+  });
+
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T12:00:00.000Z');
