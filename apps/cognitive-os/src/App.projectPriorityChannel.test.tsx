@@ -128,12 +128,12 @@ describe('App project priority channel integration', () => {
     expect(within(projectWorkspaceNav).queryByRole('button', { name: '项目跟进' })).toBeNull();
     expect(within(projectWorkspaceNav).queryByRole('button', { name: '复盘管理' })).toBeNull();
     expect(within(projectWorkspace).queryByRole('tablist', { name: '项目管理场景' })).toBeNull();
-    expect(within(projectWorkspace).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
-    expect(within(projectWorkspace).getByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
+    expect(await within(projectWorkspace).findByRole('region', { name: '项目组合总览' })).toBeTruthy();
+    expect(await within(projectWorkspace).findByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '立项管理' }));
     const intakeWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    expect(within(intakeWorkspace).getByRole('region', { name: '立项审核池' })).toBeTruthy();
+    expect(await within(intakeWorkspace).findByRole('region', { name: '立项审核池' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '频道管理' }));
     const channelManagement = await screen.findByRole('region', { name: '频道管理工作台' });
@@ -172,7 +172,9 @@ describe('App project priority channel integration', () => {
     render(<App />);
 
     const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    const projectWorkbench = within(projectManagementWorkspace).getByRole('region', { name: '项目优先级工作台' });
+    const projectWorkbench = await within(projectManagementWorkspace).findByRole('region', {
+      name: '项目优先级工作台',
+    });
 
     await user.click(within(projectWorkbench).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' }));
 
@@ -265,7 +267,7 @@ describe('App project priority channel integration', () => {
     const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
     await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
     const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    const initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    const initiationPool = await within(managementWorkspace).findByRole('region', { name: '立项审核池' });
     expect(within(initiationPool).getByText('自营收车')).toBeTruthy();
     const reviewButton = within(initiationPool).getByRole('button', { name: '进入评审讨论：自营收车' });
     expect((reviewButton as HTMLButtonElement).disabled).toBe(false);
@@ -304,7 +306,7 @@ describe('App project priority channel integration', () => {
     const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
     await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
     let managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    let initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    let initiationPool = await within(managementWorkspace).findByRole('region', { name: '立项审核池' });
     await user.click(within(initiationPool).getByRole('button', { name: '进入评审讨论：自营收车' }));
     await user.click(screen.getByRole('button', { name: '发送' }));
 
@@ -316,7 +318,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
     managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
-    initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    initiationPool = await within(managementWorkspace).findByRole('region', { name: '立项审核池' });
     await user.click(within(initiationPool).getByRole('button', { name: '记录讨论区通过结论：自营收车' }));
 
     await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));

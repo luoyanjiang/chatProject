@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  lazy,
   useLayoutEffect,
   useMemo,
   useRef,
+  Suspense,
   useState,
   type CSSProperties,
   type FormEvent,
@@ -82,15 +84,14 @@ import {
   type ProjectBrdCanvasSubmissionResult,
 } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
-import {
-  ProjectPriorityWorkbench,
-  type ProjectInitiationReviewDiscussionSignal,
-  type ProjectKnowledgeProposalDraft,
-  type ProjectKnowledgeReturnFollowUpDraft,
-  type ProjectOntoCoreReturnRequestDraft,
-  type ProjectPriorityAnnouncementDraft,
-  type ProjectTrackingSyncDraft,
-  type ProjectRetrospectiveNoteDraft,
+import type {
+  ProjectInitiationReviewDiscussionSignal,
+  ProjectKnowledgeProposalDraft,
+  ProjectKnowledgeReturnFollowUpDraft,
+  ProjectOntoCoreReturnRequestDraft,
+  ProjectPriorityAnnouncementDraft,
+  ProjectTrackingSyncDraft,
+  ProjectRetrospectiveNoteDraft,
 } from './ProjectPriorityWorkbench';
 import {
   buildProjectBrdDocumentFromCanvas,
@@ -119,6 +120,7 @@ import {
   sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
+
 import {
   buildChannelMessageBlockLinkPreviews,
   type ChannelMessageBlockLinkPreview,
@@ -179,6 +181,10 @@ import type {
   ManagedAgentDefinition,
   Signal,
 } from '../domain/types';
+
+const ProjectPriorityWorkbench = lazy(() =>
+  import('./ProjectPriorityWorkbench').then((module) => ({ default: module.ProjectPriorityWorkbench })),
+);
 
 const fileToChannelMessageAttachmentInput = (file: File, index: number): ChannelMessageAttachmentInput => {
   const mimeType = file.type || 'application/octet-stream';
@@ -3178,29 +3184,31 @@ export function ChannelsView({
             onOpenWorkflow={handleOpenWorkflowFromWorkbench}
           />
         ) : activeTab === 'priority' ? (
-          <ProjectPriorityWorkbench
-            activeScenario={isProjectGovernanceChannel ? activeProjectManagementScenario : undefined}
-            channelId={workspace.channel.id}
-            channelName={channelDisplayName}
-            showScenarioTabs={!isProjectGovernanceChannel}
-            onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
-            onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
-            onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
-            onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
-            onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
-            onDraftProjectKnowledgeReturnFollowUp={handleDraftProjectKnowledgeReturnFollowUp}
-            onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
-            onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
-            onOpenProjectChannel={onOpenProjectChannel}
-            onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
-            submittedInitiationReviewSignals={projectInitiationReviewSignals}
-            onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
-            projectChannelListItems={projectChannelListItems}
-            projectChannelLists={projectChannelLists}
-            submittedInitiations={projectInitiationSnapshots}
-            selectedModelId={projectPriorityModelId}
-            allChannelMessages={allChannelMessages}
-          />
+          <Suspense fallback={<div className="channel-main-loading">正在加载项目优先级...</div>}>
+            <ProjectPriorityWorkbench
+              activeScenario={isProjectGovernanceChannel ? activeProjectManagementScenario : undefined}
+              channelId={workspace.channel.id}
+              channelName={channelDisplayName}
+              showScenarioTabs={!isProjectGovernanceChannel}
+              onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+              onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+              onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+              onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+              onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
+              onDraftProjectKnowledgeReturnFollowUp={handleDraftProjectKnowledgeReturnFollowUp}
+              onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
+              onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+              onOpenProjectChannel={onOpenProjectChannel}
+              onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
+              submittedInitiationReviewSignals={projectInitiationReviewSignals}
+              onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
+              projectChannelListItems={projectChannelListItems}
+              projectChannelLists={projectChannelLists}
+              submittedInitiations={projectInitiationSnapshots}
+              selectedModelId={projectPriorityModelId}
+              allChannelMessages={allChannelMessages}
+            />
+          </Suspense>
         ) : activeTab === 'governance' ? (
           <div className="channel-governance-main">
             <ChannelGovernancePanel

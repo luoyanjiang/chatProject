@@ -2640,7 +2640,7 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
-    expect(within(builderWorkspace).getByRole('region', { name: '个人智能体草稿构建器' })).toBeTruthy();
+    expect(await within(builderWorkspace).findByRole('region', { name: '个人智能体草稿构建器' })).toBeTruthy();
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));

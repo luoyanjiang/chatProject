@@ -82,6 +82,10 @@ export default defineConfig(({ mode }) => {
                 return 'channel-canvas-directory-dialog'
               }
 
+              if (normalizedId.includes('/src/components/channelCanvasExportModel')) {
+                return 'channel-canvas-export'
+              }
+
               if (
                 normalizedId.includes('/src/components/ChannelCanvas') ||
                 normalizedId.includes('/src/components/channelCanvas') ||
@@ -101,11 +105,12 @@ export default defineConfig(({ mode }) => {
                 return 'workflow-builder'
               }
 
-              if (
-                normalizedId.includes('/src/components/SignalHubWorkflowDashboard') ||
-                normalizedId.includes('/src/components/PersonalAgentBuilderView')
-              ) {
+              if (normalizedId.includes('/src/components/SignalHubWorkflowDashboard')) {
                 return 'workflow-dashboard'
+              }
+
+              if (normalizedId.includes('/src/components/PersonalAgentBuilderView')) {
+                return 'personal-agent-builder'
               }
 
               if (normalizedId.includes('/src/domain/channelWorkflowDrafts')) {
@@ -318,6 +323,10 @@ export default defineConfig(({ mode }) => {
                 normalizedId.includes('/src/components/ProjectWorkflowViews')
               ) {
                 return 'project-delivery'
+              }
+
+              if (normalizedId.includes('/src/components/ProjectPriorityWorkbench')) {
+                return 'project-priority-workbench'
               }
 
               if (normalizedId.includes('/src/components/') || normalizedId.includes('/src/app/')) {

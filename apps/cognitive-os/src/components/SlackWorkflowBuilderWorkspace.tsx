@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { DragEvent } from 'react';
 import { buildChannelWorkflowSchedulePreviewTicks } from '../domain/channelWorkflowDrafts';
@@ -46,8 +46,13 @@ import type {
   WorkflowGenerationValidationIssue,
 } from '../domain/workflowGeneration';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
-import { PersonalAgentBuilderView } from './PersonalAgentBuilderView';
-import { SignalHubWorkflowDashboard } from './SignalHubWorkflowDashboard';
+
+const PersonalAgentBuilderView = lazy(() =>
+  import('./PersonalAgentBuilderView').then((module) => ({ default: module.PersonalAgentBuilderView })),
+);
+const SignalHubWorkflowDashboard = lazy(() =>
+  import('./SignalHubWorkflowDashboard').then((module) => ({ default: module.SignalHubWorkflowDashboard })),
+);
 
 const workflowBuilderTriggerOptions = [
   '从链接启动',
@@ -5340,27 +5345,29 @@ export function SlackWorkflowBuilderWorkspace({
         {activeWorkflowBuilderView === 'activity' ? (
           renderWorkflowActivityLog()
         ) : activeWorkflowBuilderView === 'dashboard' ? (
-          <SignalHubWorkflowDashboard
-            auditEvents={auditEvents}
-            channelMembers={channelMembers}
-            currentActorId={currentActorId}
-            workflowDrafts={workflowDrafts}
-            workflowOutboxItems={workflowOutboxItems}
-            workflowRuns={workflowRuns}
-            onDisableWorkflow={handleDisableWorkflowDraft}
-            onOpenBuilder={(item, mode = 'edit') => {
-              if (!item) {
-                setActiveWorkflowBuilderView('workflow');
-                return;
-              }
+          <Suspense fallback={<div className="channel-main-loading">正在加载工作流看板...</div>}>
+            <SignalHubWorkflowDashboard
+              auditEvents={auditEvents}
+              channelMembers={channelMembers}
+              currentActorId={currentActorId}
+              workflowDrafts={workflowDrafts}
+              workflowOutboxItems={workflowOutboxItems}
+              workflowRuns={workflowRuns}
+              onDisableWorkflow={handleDisableWorkflowDraft}
+              onOpenBuilder={(item, mode = 'edit') => {
+                if (!item) {
+                  setActiveWorkflowBuilderView('workflow');
+                  return;
+                }
 
-              applyWorkflowBuilderSource(item, mode);
-            }}
-            onOpenRunActivity={(runId) => {
-              setSelectedWorkflowActivityRunId(runId ?? null);
-              setActiveWorkflowBuilderView('activity');
-            }}
-          />
+                applyWorkflowBuilderSource(item, mode);
+              }}
+              onOpenRunActivity={(runId) => {
+                setSelectedWorkflowActivityRunId(runId ?? null);
+                setActiveWorkflowBuilderView('activity');
+              }}
+            />
+          </Suspense>
         ) : (
           <div className="slack-workflow-builder-canvas">
             {workflowBuilderSourceContext ? (
@@ -5795,7 +5802,9 @@ export function SlackWorkflowBuilderWorkspace({
                 <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
               )}
             </section>
-            <PersonalAgentBuilderView fallbackChannel={{ id: channelId, name: channelName }} />
+            <Suspense fallback={<div className="channel-main-loading">正在加载个人 Agent Builder...</div>}>
+              <PersonalAgentBuilderView fallbackChannel={{ id: channelId, name: channelName }} />
+            </Suspense>
           </div>
         )}
       </section>
