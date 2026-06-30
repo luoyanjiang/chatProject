@@ -824,6 +824,19 @@ describe('App project priority channel integration', () => {
 
     await user.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目跟进同步：自营收车/ })).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const trackingSyncMessage = await within(projectWorkspace).findByRole('article', {
+      name: /频道消息：项目跟进同步：自营收车/,
+    });
+    expect(trackingSyncMessage.textContent).toContain('来自项目管理频道的项目跟进同步');
+    expect(trackingSyncMessage.textContent).toContain('需求 7/10');
+    expect(trackingSyncMessage.textContent).toContain('风险评估');
+    const trackingPoll = within(projectWorkspace).getByRole('radiogroup', { name: '项目跟进确认' });
+    await user.click(within(trackingPoll).getByRole('radio', { name: '进展已确认，0 票' }));
+    expect(within(trackingPoll).getByRole('radio', { name: '进展已确认，1 票' })).toBeTruthy();
   });
 
   it('drafts risk handling and effect recap from project tracking detail into discussion', async () => {

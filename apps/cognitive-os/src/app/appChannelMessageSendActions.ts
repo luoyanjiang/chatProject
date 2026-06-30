@@ -48,6 +48,9 @@ const PROJECT_PRIORITY_ANNOUNCEMENT_TITLE = '项目优先级发布';
 const PROJECT_PRIORITY_BROADCAST_TITLE = '项目优先级接收';
 const PROJECT_PRIORITY_SYNC_POLL_TITLE = '优先级同步确认';
 const PROJECT_PRIORITY_SYNC_POLL_OPTIONS = ['已确认资源', '资源有冲突', '需要 PMO 协调'];
+const PROJECT_TRACKING_SYNC_TITLE_PREFIX = '项目跟进同步：';
+const PROJECT_TRACKING_SYNC_POLL_TITLE = '项目跟进确认';
+const PROJECT_TRACKING_SYNC_POLL_OPTIONS = ['进展已确认', '风险需更新', '需要 PMO 协调'];
 const PROJECT_PMO_COORDINATION_TITLE_PREFIX = 'PMO 协调：';
 const PROJECT_PMO_COORDINATION_BROADCAST_TITLE = 'PMO 协调同步';
 const PROJECT_PMO_COORDINATION_SYNC_POLL_TITLE = 'PMO 协调确认';
@@ -155,6 +158,16 @@ function getProjectPmoCoordinationTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_PMO_COORDINATION_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectTrackingSyncTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_TRACKING_SYNC_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_TRACKING_SYNC_TITLE_PREFIX.length).trim() || undefined;
 }
 
 function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
@@ -646,6 +659,108 @@ function createProjectPriorityBroadcastMessages({
   return generatedMessages;
 }
 
+function buildProjectTrackingSyncBroadcastContent(targetChannel: Channel, trackingContent: string) {
+  const lines = getPriorityAnnouncementLines(trackingContent);
+  const executionLines = getSectionLines(lines, '执行来源', '需求完成', 4);
+  const requirementLines = getSectionLines(lines, '需求完成', '上线内容', 2);
+  const launchLines = getSectionLines(lines, '上线内容', 'PRD / 沟通问题', 2);
+  const riskLines = getSectionLines(lines, '风险评估', '效果回收', 3);
+  const effectLines = getSectionLines(lines, '效果回收', '立项评审来源', 2);
+
+  return [
+    `${PROJECT_TRACKING_SYNC_TITLE_PREFIX}${targetChannel.name}`,
+    '',
+    '来自项目管理频道的项目跟进同步。请项目 Owner 对需求完成、风险、里程碑和效果回收状态确认。',
+    '',
+    '需求完成',
+    ...(requirementLines.length > 0 ? requirementLines : ['等待项目管理频道补齐需求完成口径。']),
+    '',
+    '风险评估',
+    ...(riskLines.length > 0 ? riskLines : ['暂无新的风险摘要，请 Owner 在项目频道补充。']),
+    '',
+    '上线内容',
+    ...(launchLines.length > 0 ? launchLines : ['暂无上线内容摘要。']),
+    '',
+    '效果回收',
+    ...(effectLines.length > 0 ? effectLines : ['等待项目 Owner 补充效果数据或分析链接。']),
+    '',
+    '执行来源',
+    ...(executionLines.length > 0 ? executionLines : ['详见项目管理频道的跟进同步。']),
+    '',
+    '本频道动作',
+    '- Owner 确认需求完成、风险和里程碑是否准确。',
+    '- 项目成员在讨论区补充阻塞、范围变化或上线效果。',
+    '- 如风险需更新或需要 PMO 协调，请在下方投票并补充说明。',
+  ].join('\n');
+}
+
+function createProjectTrackingSyncBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+  trackingContent,
+  trackingMessage,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+  trackingContent: string;
+  trackingMessage?: ChannelMessage;
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectTrackingSyncTargetTitle(trackingContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectTrackingSyncBroadcastContent(targetChannel, trackingContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-tracking-sync-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_TRACKING_SYNC_POLL_OPTIONS,
+      title: PROJECT_TRACKING_SYNC_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(trackingMessage ? [`message:${trackingMessage.id}`] : []),
+        `project-tracking-sync-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
 export function createChannelMessageSendActions({
   addAuditEvent,
   aiActor,
@@ -820,12 +935,23 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const trackingSyncBroadcastMessages = createProjectTrackingSyncBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages],
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+        trackingContent: trimmedContent,
+        trackingMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+      });
       const pmoCoordinationBroadcastMessages = createProjectPmoCoordinationBroadcastMessages({
         channelMemberRows,
         channelRows,
         coordinationContent: trimmedContent,
         coordinationMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
-        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages],
+        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages, ...trackingSyncBroadcastMessages],
         humanActor,
         now: composition.now,
         selectedChannel,
@@ -834,7 +960,12 @@ export function createChannelMessageSendActions({
       const initiationDecisionBroadcastMessages = createProjectInitiationDecisionBroadcastMessages({
         channelMemberRows,
         channelRows,
-        currentMessageRows: [...nextMessages, ...priorityBroadcastMessages, ...pmoCoordinationBroadcastMessages],
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
+          ...pmoCoordinationBroadcastMessages,
+        ],
         decisionContent: trimmedContent,
         decisionMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
         humanActor,
@@ -848,6 +979,7 @@ export function createChannelMessageSendActions({
         currentMessageRows: [
           ...nextMessages,
           ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
         ],
@@ -864,6 +996,7 @@ export function createChannelMessageSendActions({
         currentMessageRows: [
           ...nextMessages,
           ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
           ...ontoCoreReturnBroadcastMessages,
@@ -878,6 +1011,7 @@ export function createChannelMessageSendActions({
       return [
         ...nextMessages,
         ...priorityBroadcastMessages,
+        ...trackingSyncBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
         ...initiationDecisionBroadcastMessages,
         ...ontoCoreReturnBroadcastMessages,
