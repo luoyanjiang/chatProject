@@ -110,6 +110,7 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
+type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
 export interface ProjectInitiationReviewDiscussionSignal {
   leadingVoteOptionLabel?: string;
   messageId: string;
@@ -2304,6 +2305,7 @@ export function ProjectPriorityWorkbench({
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
   const [selectedTrackingProjectId, setSelectedTrackingProjectId] = useState<string | undefined>();
+  const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [uncontrolledActiveScenario, setUncontrolledActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
@@ -3713,13 +3715,57 @@ export function ProjectPriorityWorkbench({
     }
 
     if (activeScenario === 'handoff') {
+      const resolveRecordedTrackingEffectSummary = (item: ProjectTrackingItem) =>
+        (trackingEffectSummaryByProjectId[item.id] ?? '').trim();
+      const matchesProjectTrackingFilter = (item: ProjectTrackingItem, filter: ProjectTrackingViewFilter) => {
+        switch (filter) {
+          case 'externalJira':
+            return item.executionSource === '外接 Jira';
+          case 'highRisk':
+            return item.riskStars >= 4;
+          case 'internalList':
+            return item.executionSource === '内置 List';
+          case 'needsEffect':
+            return !resolveRecordedTrackingEffectSummary(item);
+          case 'all':
+          default:
+            return true;
+        }
+      };
       const averageRequirementProgress =
         projectTrackingItems.reduce((total, item) => total + item.requirementProgress, 0) /
         Math.max(projectTrackingItems.length, 1);
       const highRiskCount = projectTrackingItems.filter((item) => item.riskStars >= 4).length;
-      const effectReadyCount = projectTrackingItems.filter((item) =>
-        (trackingEffectSummaryByProjectId[item.id] ?? '').trim(),
-      ).length;
+      const effectReadyCount = projectTrackingItems.filter((item) => resolveRecordedTrackingEffectSummary(item)).length;
+      const trackingFilterOptions: Array<{ key: ProjectTrackingViewFilter; label: string; count: number }> = [
+        { key: 'all', label: '全部', count: projectTrackingItems.length },
+        { key: 'highRisk', label: '高风险', count: highRiskCount },
+        {
+          key: 'needsEffect',
+          label: '待效果',
+          count: projectTrackingItems.filter((item) => !resolveRecordedTrackingEffectSummary(item)).length,
+        },
+        {
+          key: 'internalList',
+          label: '内置 List',
+          count: projectTrackingItems.filter((item) => item.executionSource === '内置 List').length,
+        },
+        {
+          key: 'externalJira',
+          label: '外接 Jira',
+          count: projectTrackingItems.filter((item) => item.executionSource === '外接 Jira').length,
+        },
+      ];
+      const filteredProjectTrackingItems = projectTrackingItems.filter((item) =>
+        matchesProjectTrackingFilter(item, projectTrackingViewFilter),
+      );
+      const handleSelectProjectTrackingViewFilter = (nextFilter: ProjectTrackingViewFilter) => {
+        setProjectTrackingViewFilter(nextFilter);
+
+        if (selectedTrackingItem && !matchesProjectTrackingFilter(selectedTrackingItem, nextFilter)) {
+          setSelectedTrackingProjectId(undefined);
+        }
+      };
       const selectedTrackingEffectSummary = selectedTrackingItem
         ? trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectSummary
         : '';
@@ -3898,6 +3944,20 @@ export function ProjectPriorityWorkbench({
               <small>Owner 或成员已填写效果内容。</small>
             </article>
           </div>
+          <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
+            {trackingFilterOptions.map((filter) => (
+              <button
+                aria-label={`筛选项目跟进：${filter.label}，${filter.count} 项`}
+                aria-pressed={projectTrackingViewFilter === filter.key}
+                key={filter.key}
+                onClick={() => handleSelectProjectTrackingViewFilter(filter.key)}
+                type="button"
+              >
+                <span>{filter.label}</span>
+                <strong>{filter.count}</strong>
+              </button>
+            ))}
+          </div>
           {visiblePrioritySyncReceipts.length > 0 ? (
             <section aria-label="优先级同步回执" className="project-priority-sync-receipts">
               <div className="project-priority-sync-receipt-metrics">
@@ -3960,79 +4020,89 @@ export function ProjectPriorityWorkbench({
           {projectTrackingItems.length > 0 ? (
             <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
               <section aria-label="项目跟进列表" className="project-tracking-table-section">
-                <table aria-label="项目跟进项目表">
-                  <thead>
-                    <tr>
-                      <th>项目</th>
-                      <th>执行来源</th>
-                      <th>需求完成</th>
-                      <th>上线内容</th>
-                      <th>PRD/沟通问题</th>
-                      <th>风险</th>
-                      <th>效果回收</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {projectTrackingItems.map((trackingItem) => {
-                      const effectSummary = trackingEffectSummaryByProjectId[trackingItem.id]?.trim();
-                      const isSelected = selectedTrackingItem?.id === trackingItem.id;
+                {filteredProjectTrackingItems.length > 0 ? (
+                  <table aria-label="项目跟进项目表">
+                    <thead>
+                      <tr>
+                        <th>项目</th>
+                        <th>执行来源</th>
+                        <th>需求完成</th>
+                        <th>上线内容</th>
+                        <th>PRD/沟通问题</th>
+                        <th>风险</th>
+                        <th>效果回收</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredProjectTrackingItems.map((trackingItem) => {
+                        const effectSummary = resolveRecordedTrackingEffectSummary(trackingItem);
+                        const isSelected = selectedTrackingItem?.id === trackingItem.id;
 
-                      return (
-                        <tr className={isSelected ? 'selected' : undefined} key={trackingItem.id}>
-                          <td>
-                            <button
-                              aria-label={`查看项目跟进：${trackingItem.title}`}
-                              className="project-management-project-link"
-                              onClick={() => {
-                                setSelectedProjectId(trackingItem.id);
-                                setSelectedTrackingProjectId(trackingItem.id);
-                              }}
-                              type="button"
-                            >
-                              <strong>{trackingItem.title}</strong>
-                              <span>{trackingItem.nextCheckpoint}</span>
-                            </button>
-                          </td>
-                          <td>
-                            <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
-                          </td>
-                          <td>
-                            <span className="project-progress-cell">
-                              <i aria-label={`${trackingItem.title} 需求完成 ${trackingItem.requirementProgress}%`}>
-                                <b style={{ width: `${trackingItem.requirementProgress}%` }} />
-                              </i>
-                              <span>
-                                需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
-                              </span>
-                            </span>
-                          </td>
-                          <td>{trackingItem.launchSummary}</td>
-                          <td>
-                            <span className="project-tracking-issue-cell">
-                              <strong>PRD</strong>
-                              <span>{trackingItem.prdIssueSummary}</span>
-                              <strong>沟通</strong>
-                              <span>{trackingItem.communicationIssueSummary}</span>
-                            </span>
-                          </td>
-                          <td>
-                            <span
-                              aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
-                              className={`project-risk-stars level-${trackingItem.riskStars}`}
-                            >
-                              {Array.from({ length: 5 }).map((_, index) => (
-                                <span aria-hidden="true" className={index < trackingItem.riskStars ? 'active' : undefined} key={index}>
-                                  ★
+                        return (
+                          <tr className={isSelected ? 'selected' : undefined} key={trackingItem.id}>
+                            <td>
+                              <button
+                                aria-label={`查看项目跟进：${trackingItem.title}`}
+                                className="project-management-project-link"
+                                onClick={() => {
+                                  setSelectedProjectId(trackingItem.id);
+                                  setSelectedTrackingProjectId(trackingItem.id);
+                                }}
+                                type="button"
+                              >
+                                <strong>{trackingItem.title}</strong>
+                                <span>{trackingItem.nextCheckpoint}</span>
+                              </button>
+                            </td>
+                            <td>
+                              <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
+                            </td>
+                            <td>
+                              <span className="project-progress-cell">
+                                <i aria-label={`${trackingItem.title} 需求完成 ${trackingItem.requirementProgress}%`}>
+                                  <b style={{ width: `${trackingItem.requirementProgress}%` }} />
+                                </i>
+                                <span>
+                                  需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
                                 </span>
-                              ))}
-                            </span>
-                          </td>
-                          <td>{effectSummary ? '已填写' : '待填写'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                              </span>
+                            </td>
+                            <td>{trackingItem.launchSummary}</td>
+                            <td>
+                              <span className="project-tracking-issue-cell">
+                                <strong>PRD</strong>
+                                <span>{trackingItem.prdIssueSummary}</span>
+                                <strong>沟通</strong>
+                                <span>{trackingItem.communicationIssueSummary}</span>
+                              </span>
+                            </td>
+                            <td>
+                              <span
+                                aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
+                                className={`project-risk-stars level-${trackingItem.riskStars}`}
+                              >
+                                {Array.from({ length: 5 }).map((_, index) => (
+                                  <span
+                                    aria-hidden="true"
+                                    className={index < trackingItem.riskStars ? 'active' : undefined}
+                                    key={index}
+                                  >
+                                    ★
+                                  </span>
+                                ))}
+                              </span>
+                            </td>
+                            <td>{effectSummary ? '已填写' : '待填写'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
+                  <div className="project-tracking-empty" role="status">
+                    当前筛选下暂无项目。
+                  </div>
+                )}
               </section>
               {selectedTrackingItem ? (
                 <aside aria-label="项目跟进详情" className="project-tracking-detail">

@@ -326,6 +326,56 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
   });
 
+  it('filters project tracking by PMO operational views and closes stale details', async () => {
+    const user = userEvent.setup();
+    const externalSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-dcn',
+      id: 'initiation-channel-project-dcn-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-dcn',
+      projectTitle: 'DCN',
+      projectType: 'infrastructure',
+      status: 'approved_for_priority',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiations={[externalSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const filters = within(tracking).getByRole('toolbar', { name: '项目跟进视图筛选' });
+    expect(
+      within(filters).getByRole('button', { name: '筛选项目跟进：全部，2 项' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(within(filters).getByRole('button', { name: '筛选项目跟进：待效果，2 项' })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: '筛选项目跟进：内置 List，1 项' })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: '筛选项目跟进：外接 Jira，1 项' })).toBeTruthy();
+    expect(within(filters).getByRole('button', { name: /筛选项目跟进：高风险，\d+ 项/ })).toBeTruthy();
+
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    expect(within(tracking).getByRole('complementary', { name: '项目跟进详情' })).toBeTruthy();
+
+    await user.click(within(filters).getByRole('button', { name: '筛选项目跟进：外接 Jira，1 项' }));
+
+    const jiraTable = within(tracking).getByRole('table', { name: '项目跟进项目表' });
+    expect(within(jiraTable).getByRole('row', { name: /DCN/ })).toBeTruthy();
+    expect(within(jiraTable).queryByRole('row', { name: /自营收车/ })).toBeNull();
+    expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
+
+    await user.click(within(filters).getByRole('button', { name: '筛选项目跟进：内置 List，1 项' }));
+
+    const listTable = within(tracking).getByRole('table', { name: '项目跟进项目表' });
+    expect(within(listTable).getByRole('row', { name: /自营收车/ })).toBeTruthy();
+    expect(within(listTable).queryByRole('row', { name: /DCN/ })).toBeNull();
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

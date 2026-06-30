@@ -25853,6 +25853,54 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.project-tracking-view-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-tracking-view-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  border: 1px solid #dbe3ef;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 850;
+  line-height: 1;
+  padding: 0 10px;
+}
+
+.project-tracking-view-filters button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  background: #eff6ff;
+  color: #0b5cad;
+}
+
+.project-tracking-view-filters button strong {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  min-height: 18px;
+  border-radius: 999px;
+  background: #edf1f7;
+  color: inherit;
+  font-size: 0.68rem;
+  line-height: 1;
+  padding: 0 5px;
+}
+
+.project-tracking-view-filters button[aria-pressed='true'] strong {
+  background: #dbeafe;
+}
+
 .project-priority-sync-receipts {
   display: grid;
   grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1fr);
