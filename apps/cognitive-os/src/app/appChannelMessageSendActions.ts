@@ -67,6 +67,10 @@ const PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX = 'OntoCore 知识回流请�
 const PROJECT_ONTOCORE_RETURN_BROADCAST_TITLE = '知识回流同步';
 const PROJECT_ONTOCORE_RETURN_SYNC_POLL_TITLE = '知识回流确认';
 const PROJECT_ONTOCORE_RETURN_SYNC_POLL_OPTIONS = ['确认准确', '补充证据', '有异议'];
+const PROJECT_KNOWLEDGE_PROPOSAL_TITLE_PREFIX = '项目知识提案：';
+const PROJECT_KNOWLEDGE_PROPOSAL_BROADCAST_TITLE = '知识提案同步';
+const PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_TITLE = '知识提案确认';
+const PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_OPTIONS = ['确认可回流', '补充证据', '有异议'];
 const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX = '知识回流追问：';
 const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_BROADCAST_TITLE = '知识回流追问同步';
 
@@ -196,6 +200,16 @@ function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectKnowledgeProposalTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_KNOWLEDGE_PROPOSAL_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_KNOWLEDGE_PROPOSAL_TITLE_PREFIX.length).trim() || undefined;
 }
 
 function getProjectKnowledgeReturnFollowUpTargetTitle(content: string) {
@@ -390,6 +404,104 @@ function createProjectOntoCoreReturnBroadcastMessages({
         `channel:${selectedChannel.id}`,
         ...(returnRequestMessage ? [`message:${returnRequestMessage.id}`] : []),
         `project-ontocore-return-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
+function buildProjectKnowledgeProposalBroadcastContent(targetChannel: Channel, proposalContent: string) {
+  const lines = getPriorityAnnouncementLines(proposalContent);
+  const suggestionLines = getSectionLines(lines, '知识回流建议', '复盘依据', 3);
+  const evidenceLines = getSectionLines(lines, '效果证据', '假设验证', 3);
+  const hypothesisLines = getSectionLines(lines, '假设验证', '模型校准建议', 3);
+  const calibrationLines = getSectionLines(lines, '模型校准建议', '下一步', 3);
+
+  return [
+    `${PROJECT_KNOWLEDGE_PROPOSAL_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的项目知识提案。请项目 Owner 和成员确认这份经验、证据和模型校准建议是否真实可回流。',
+    '',
+    '知识回流建议',
+    ...(suggestionLines.length > 0 ? suggestionLines : ['详见项目管理频道的完整知识提案。']),
+    '',
+    '效果证据',
+    ...(evidenceLines.length > 0 ? evidenceLines : ['等待项目频道补充实际效果、数据分析或用户反馈。']),
+    '',
+    '假设验证',
+    ...(hypothesisLines.length > 0 ? hypothesisLines : ['请 Owner 确认核心假设是否被实际结果支持。']),
+    '',
+    '模型校准建议',
+    ...(calibrationLines.length > 0 ? calibrationLines : ['等待项目管理委员会补齐模型校准口径。']),
+    '',
+    '本频道动作',
+    '- Owner 确认该知识是否反映真实项目经验。',
+    '- 项目成员补充遗漏证据、风险或上线效果。',
+    '- 若有异议，请在下方投票并在讨论区说明修正口径。',
+  ].join('\n');
+}
+
+function createProjectKnowledgeProposalBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  humanActor,
+  now,
+  proposalContent,
+  proposalMessage,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  humanActor: ChannelMember;
+  now: string;
+  proposalContent: string;
+  proposalMessage?: ChannelMessage;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectKnowledgeProposalTargetTitle(proposalContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectKnowledgeProposalBroadcastContent(targetChannel, proposalContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-knowledge-proposal-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_OPTIONS,
+      title: PROJECT_KNOWLEDGE_PROPOSAL_SYNC_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(proposalMessage ? [`message:${proposalMessage.id}`] : []),
+        `project-knowledge-proposal-broadcast:${targetChannel.id}`,
       ]),
     ),
   }).messages;
@@ -1107,6 +1219,22 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const knowledgeProposalBroadcastMessages = createProjectKnowledgeProposalBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...trackingSyncBroadcastMessages,
+          ...effectRecapBroadcastMessages,
+        ],
+        humanActor,
+        now: composition.now,
+        proposalContent: trimmedContent,
+        proposalMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        selectedChannel,
+        sourceRefs,
+      });
       const pmoCoordinationBroadcastMessages = createProjectPmoCoordinationBroadcastMessages({
         channelMemberRows,
         channelRows,
@@ -1117,6 +1245,7 @@ export function createChannelMessageSendActions({
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
           ...effectRecapBroadcastMessages,
+          ...knowledgeProposalBroadcastMessages,
         ],
         humanActor,
         now: composition.now,
@@ -1131,6 +1260,7 @@ export function createChannelMessageSendActions({
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
           ...effectRecapBroadcastMessages,
+          ...knowledgeProposalBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
         ],
         decisionContent: trimmedContent,
@@ -1148,6 +1278,7 @@ export function createChannelMessageSendActions({
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
           ...effectRecapBroadcastMessages,
+          ...knowledgeProposalBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
         ],
@@ -1166,6 +1297,7 @@ export function createChannelMessageSendActions({
           ...priorityBroadcastMessages,
           ...trackingSyncBroadcastMessages,
           ...effectRecapBroadcastMessages,
+          ...knowledgeProposalBroadcastMessages,
           ...pmoCoordinationBroadcastMessages,
           ...initiationDecisionBroadcastMessages,
           ...ontoCoreReturnBroadcastMessages,
@@ -1182,6 +1314,7 @@ export function createChannelMessageSendActions({
         ...priorityBroadcastMessages,
         ...trackingSyncBroadcastMessages,
         ...effectRecapBroadcastMessages,
+        ...knowledgeProposalBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
         ...initiationDecisionBroadcastMessages,
         ...ontoCoreReturnBroadcastMessages,

@@ -678,6 +678,48 @@ describe('App project priority channel integration', () => {
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('已提交知识提案');
   }, 10_000);
 
+  it('broadcasts posted knowledge proposals to the project channel for owner confirmation', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:26:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '复盘管理' }));
+    const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+
+    await user.click(within(detail).getByRole('button', { name: '生成知识提案' }));
+    await user.click(await screen.findByRole('button', { name: '发送' }));
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const proposalMessage = await within(projectWorkspace).findByRole('article', {
+      name: /频道消息：知识提案同步：自营收车/,
+    });
+    expect(proposalMessage.textContent).toContain('来自项目管理频道的项目知识提案');
+    expect(proposalMessage.textContent).toContain('知识回流建议');
+    expect(proposalMessage.textContent).toContain('模型校准建议');
+
+    const proposalPoll = within(proposalMessage).getByRole('radiogroup', { name: '知识提案确认' });
+    await user.click(within(proposalPoll).getByRole('radio', { name: '确认可回流，0 票' }));
+    expect(within(proposalPoll).getByRole('radio', { name: '确认可回流，1 票' })).toBeTruthy();
+  }, 10_000);
+
   it('drafts and surfaces OntoCore return requests from posted knowledge proposals', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:28:00.000Z');
