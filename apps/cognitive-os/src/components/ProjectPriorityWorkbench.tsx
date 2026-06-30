@@ -44,6 +44,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectTrackingSync?: (draft: ProjectTrackingSyncDraft) => void;
   onDraftProjectRetrospectiveNote?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onDraftProjectKnowledgeProposal?: (draft: ProjectKnowledgeProposalDraft) => void;
+  onDraftProjectKnowledgeProposalFollowUp?: (draft: ProjectKnowledgeProposalFollowUpDraft) => void;
   onDraftProjectEffectRecapFollowUp?: (draft: ProjectEffectRecapFollowUpDraft) => void;
   onDraftProjectKnowledgeReturnFollowUp?: (draft: ProjectKnowledgeReturnFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
@@ -748,6 +749,12 @@ export interface ProjectKnowledgeProposalDraft {
   sourceRefs: string[];
 }
 
+export interface ProjectKnowledgeProposalFollowUpDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
 export interface ProjectEffectRecapFollowUpDraft {
   body: string;
   sourceLabel: string;
@@ -1299,7 +1306,7 @@ const extractProjectKnowledgeProposalConfirmation = (
   }
 
   const normalizedContent = stripProjectMessageMarkupToText(message.content);
-  const projectTitle = normalizedContent.match(/^知识提案同步：(.+)$/m)?.[1]?.trim();
+  const projectTitle = normalizedContent.match(/^知识提案(?:追问)?同步：(.+)$/m)?.[1]?.trim();
 
   if (!projectTitle) {
     return undefined;
@@ -1836,6 +1843,51 @@ const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewItem): Pr
   ),
 });
 
+const buildProjectKnowledgeProposalFollowUpDraft = (
+  item: ProjectRetrospectiveViewItem,
+): ProjectKnowledgeProposalFollowUpDraft => {
+  const confirmation = item.knowledgeProposalConfirmation;
+  const statusLine = confirmation
+    ? `${confirmation.statusLabel} · ${confirmation.voteCount} 票`
+    : '待项目确认 · 0 票';
+  const actionLine = confirmation?.actionLabel ?? '等待项目 Owner 确认知识提案是否可回流。';
+
+  return {
+    body: [
+      `知识提案追问：${item.title}`,
+      '',
+      '项目频道确认状态',
+      statusLine,
+      actionLine,
+      '',
+      '需要补充',
+      confirmation?.statusLabel === '有异议'
+        ? '请项目 Owner 和成员说明哪些经验、证据或模型校准建议不准确，并给出可替换表述。'
+        : '请项目 Owner 补充上线效果、数据分析或用户反馈，说明该经验是否可被项目管理委员会提交 OntoCore。',
+      '',
+      '知识提案',
+      item.knowledgeProposalSummary ?? item.knowledgeProposal,
+      '',
+      'PMO 下一步',
+      '补齐后由项目管理频道更新知识提案，并同步项目频道重新确认。',
+    ].join('\n'),
+    sourceLabel: `知识提案追问 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set([
+        `project-knowledge-proposal-follow-up:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.project.channelId}`,
+        confirmation?.messageId ? `message:${confirmation.messageId}` : undefined,
+        item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+        item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
+        item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
+        item.effectRecapLink,
+        ...item.project.evidenceRefs,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+    ),
+  };
+};
+
 const buildProjectKnowledgeReturnFollowUpDraft = (
   item: ProjectRetrospectiveViewItem,
 ): ProjectKnowledgeReturnFollowUpDraft => {
@@ -2001,6 +2053,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectTrackingSync,
   onDraftProjectRetrospectiveNote,
   onDraftProjectKnowledgeProposal,
+  onDraftProjectKnowledgeProposalFollowUp,
   onDraftProjectEffectRecapFollowUp,
   onDraftProjectKnowledgeReturnFollowUp,
   onDraftOntoCoreReturnRequest,
@@ -3993,6 +4046,23 @@ export function ProjectPriorityWorkbench({
                     {selectedRetrospectiveItem.knowledgeProposalConfirmation.voteCount} 票
                   </p>
                   <small>{selectedRetrospectiveItem.knowledgeProposalConfirmation.actionLabel}</small>
+                  {onDraftProjectKnowledgeProposalFollowUp &&
+                  selectedRetrospectiveItem.knowledgeProposalConfirmation.statusLabel !== '确认可回流' ? (
+                    <div className="project-tracking-inline-actions">
+                      <button
+                        aria-label={`生成知识提案追问：${selectedRetrospectiveItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() =>
+                          onDraftProjectKnowledgeProposalFollowUp(
+                            buildProjectKnowledgeProposalFollowUpDraft(selectedRetrospectiveItem),
+                          )
+                        }
+                        type="button"
+                      >
+                        生成知识提案追问
+                      </button>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               {selectedRetrospectiveItem.ontocoreReturnRequestSummary ? (
