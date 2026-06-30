@@ -175,6 +175,9 @@ export function ChannelListsSurface({
     list: activeList,
   }));
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
+  const primaryFieldDisplayLabel = activeList?.sourceRefs.some((sourceRef) => sourceRef.startsWith('project-requirements:'))
+    ? primaryField?.label
+    : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
   const savedListViews = activeList?.views ?? [];
@@ -190,7 +193,7 @@ export function ChannelListsSurface({
     channelListViewOptions[0].label;
   const sortableFields = [
     { id: 'completion', label: '完成' },
-    { id: 'name', label: '名称' },
+    { id: 'name', label: primaryFieldDisplayLabel ?? '名称' },
     ...editableFields.map((field) => ({ id: field.id, label: field.label })),
     { id: 'dueDate', label: '截止日期' },
   ];
@@ -1215,6 +1218,7 @@ export function ChannelListsSurface({
                       newColumnType={newColumnType}
                       normalizedListSearchQuery={normalizedListSearchQuery}
                       pendingFocusInputRef={pendingFocusInputRef}
+                      primaryFieldLabel={primaryFieldDisplayLabel}
                       renderedTableColumnCount={renderedTableColumnCount}
                       targetFocusItemId={targetFocusItemId}
                       visibleListRows={visibleListRows}

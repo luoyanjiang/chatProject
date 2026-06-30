@@ -277,6 +277,65 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('BRD：brd-channel-project-owned-cars v1');
   }, 10_000);
 
+  it('creates the project requirement List in the project channel after initiation approval', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T09:30:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    let projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
+    await user.click(within(canvasSurface).getByRole('button', { name: '申请立项' }));
+
+    const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    let managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    let initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    await user.click(within(initiationPool).getByRole('button', { name: '进入评审讨论：自营收车' }));
+    await user.click(screen.getByRole('button', { name: '发送' }));
+
+    const reviewPoll = await screen.findByRole('radiogroup', { name: '立项评审投票' });
+    await user.click(within(reviewPoll).getByRole('radio', { name: '通过，0 票' }));
+    await waitFor(() => {
+      expect(within(reviewPoll).getByRole('radio', { name: '通过，1 票' })).toBeTruthy();
+    });
+
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    await user.click(within(initiationPool).getByRole('button', { name: '记录讨论区通过结论：自营收车' }));
+
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    expect(within(projectWorkspace).getByRole('button', { name: 'Lists 1' })).toBeTruthy();
+
+    await user.click(within(projectWorkspace).getByRole('button', { name: 'Lists 1' }));
+    const listsRegion = await within(projectWorkspace).findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getByRole('tab', { name: '自营收车 需求 List' })).toBeTruthy();
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    for (const column of ['Key', '标题', '描述', '需求文档链接', '产品经理', '开发负责人', '测试负责人', '状态']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+    expect(within(table).getByDisplayValue('OWN-REQ-001')).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑标题：车源数据聚合' })).toBeTruthy();
+    expect(within(table).getByDisplayValue('OWN-REQ-005')).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑标题：周度效果复盘看板' })).toBeTruthy();
+  }, 10_000);
+
   it('reopens an existing initiation review thread instead of drafting a duplicate review message', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:00:00.000Z');

@@ -27,6 +27,7 @@ interface AppChannelsRouteProps {
   models: ReturnType<typeof useAppWorkspaceModels>;
   onCloseChannelToolDraft?: () => void;
   onComposerDraftSettled?: (draftId: string) => void;
+  onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
@@ -48,6 +49,7 @@ export function AppChannelsRoute({
   models,
   onCloseChannelToolDraft,
   onComposerDraftSettled,
+  onEnsureProjectRequirementList,
   onOpenChannelToolDraft,
   onProjectManagementScenarioChange,
   onProjectPriorityModelChange,
@@ -539,6 +541,7 @@ export function AppChannelsRoute({
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onProjectPriorityModelChange={onProjectPriorityModelChange}
+      onEnsureProjectRequirementList={onEnsureProjectRequirementList}
       onUpsertProjectInitiationSnapshot={onUpsertProjectInitiationSnapshot}
       onRemoveMember={handleRemoveChannelMember}
       onCloseToolDraft={handleCloseChannelToolDraft}

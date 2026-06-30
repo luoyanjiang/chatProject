@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDefaultProjectBrdDocument,
+  buildProjectRequirementListFromBrd,
   buildProjectBrdDocumentFromCanvas,
   buildProjectInitiationReviewDiscussionDraft,
   buildProjectInitiationReviewReplyDraft,
@@ -343,5 +344,43 @@ describe('projectChannelGovernance', () => {
       'priority',
       'tags',
     ]);
+  });
+
+  it('creates a SignalHub Basic PM requirement List from BRD requirement outline', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+      sectionContent: {
+        requirementOutline:
+          'OWN-REQ-001 车源数据聚合；OWN-REQ-002 高价值评分规则；OWN-REQ-003 门店负责人确认 List',
+      },
+      sourceRefs: ['canvas:canvas-owned-cars-brd'],
+    });
+
+    const result = buildProjectRequirementListFromBrd({
+      actorId: 'member-owner',
+      brd,
+      now: '2026-06-24T10:00:00.000Z',
+      ownerId: 'member-owner',
+    });
+
+    expect(result.list.title).toBe('自营收车 需求 List');
+    expect(result.list.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'project-requirements:channel-project-owned-cars',
+        'brd:brd-channel-project-owned-cars',
+        'canvas:canvas-owned-cars-brd',
+      ]),
+    );
+    expect(new Set(result.list.fields.map((field) => field.id))).toEqual(
+      new Set(defaultProjectRequirementFields.map((field) => field.id)),
+    );
+    expect(result.list.fields.map((field) => field.id).slice(0, 3)).toEqual(['title', 'key', 'description']);
+    expect(result.items.map((item) => item.fieldValues.key)).toEqual(['OWN-REQ-001', 'OWN-REQ-002', 'OWN-REQ-003']);
+    expect(result.items[0].fieldValues.title).toBe('车源数据聚合');
+    expect(result.items[0].fieldValues.productManager).toBe('member-owner');
+    expect(result.items[0].fieldValues.status).toBe('open');
+    expect(result.items[0].sourceRefs).toContain('project-requirements:channel-project-owned-cars');
   });
 });

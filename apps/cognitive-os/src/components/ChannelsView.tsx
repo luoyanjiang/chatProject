@@ -582,6 +582,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onEnsureProjectRequirementList,
   onUpsertProjectInitiationSnapshot,
   onRemoveMember,
   onCloseToolDraft,
@@ -722,6 +723,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
@@ -1772,9 +1774,12 @@ export function ChannelsView({
       );
       setThreadSummaryRootMessageId(undefined);
       setActiveThreadRootMessageId(reviewMessage.id);
+      if (decision === 'approved') {
+        onEnsureProjectRequirementList?.(snapshot);
+      }
       onCreateThread(reviewMessage);
     },
-    [onCreateThread, onSendMessage, projectInitiationReviewSignals, workspace.messages],
+    [onCreateThread, onEnsureProjectRequirementList, onSendMessage, projectInitiationReviewSignals, workspace.messages],
   );
   const draftProjectManagementDiscussionMessage = useCallback(
     (draft: { body: string; sourceLabel: string; sourceRefs: string[] }) => {
