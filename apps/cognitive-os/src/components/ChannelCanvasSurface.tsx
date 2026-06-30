@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -50,9 +50,6 @@ import type {
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
-import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
-import { ChannelCanvasDirectoryManagerDialog } from './ChannelCanvasDirectoryManagerDialog';
-import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentOutlineMenu } from './ChannelCanvasDocumentOutlineMenu';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
@@ -64,18 +61,15 @@ import {
   ChannelCanvasMaximizedDocumentLayer,
 } from './ChannelCanvasDocumentChrome';
 import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
-import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDeletedBlockRestoreBar } from './ChannelCanvasDeletedBlockRestoreBar';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
-import { ChannelCanvasEvidenceWorkbench } from './ChannelCanvasEvidenceWorkbench';
 import type {
   ChannelCanvasEvidenceExcerpt,
   ChannelCanvasEvidenceGap,
 } from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
-import { ChannelArtifactPermissionsPanel } from './ChannelArtifactPermissionsPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   buildChannelArtifactPageUrl,
@@ -102,6 +96,31 @@ import type {
   ChannelListItemPatch,
   ChannelListPatch,
 } from './channelWorkArtifactTypes';
+
+const ChannelCanvasVersionHistoryDialog = lazy(() =>
+  import('./ChannelCanvasVersionHistoryDialog').then((module) => ({
+    default: module.ChannelCanvasVersionHistoryDialog,
+  })),
+);
+const ChannelCanvasDirectoryManagerDialog = lazy(() =>
+  import('./ChannelCanvasDirectoryManagerDialog').then((module) => ({
+    default: module.ChannelCanvasDirectoryManagerDialog,
+  })),
+);
+const ChannelCanvasDocumentDiscussionPanel = lazy(() =>
+  import('./ChannelCanvasDocumentDiscussionPanel').then((module) => ({
+    default: module.ChannelCanvasDocumentDiscussionPanel,
+  })),
+);
+const ChannelCanvasDocumentComments = lazy(() =>
+  import('./ChannelCanvasDocumentComments').then((module) => ({ default: module.ChannelCanvasDocumentComments })),
+);
+const ChannelCanvasEvidenceWorkbench = lazy(() =>
+  import('./ChannelCanvasEvidenceWorkbench').then((module) => ({ default: module.ChannelCanvasEvidenceWorkbench })),
+);
+const ChannelArtifactPermissionsPanel = lazy(() =>
+  import('./ChannelArtifactPermissionsPanel').then((module) => ({ default: module.ChannelArtifactPermissionsPanel })),
+);
 
 type CanvasSidePanelMode = 'discussion' | 'comments' | 'evidence' | 'sharing';
 
@@ -1337,75 +1356,81 @@ export function ChannelCanvasSurface({
                     </button>
                   </div>
                   <div className="slack-canvas-side-panel-body">
-                    {canvasSidePanelMode === 'discussion' ? (
-                      <ChannelCanvasDocumentDiscussionPanel
-                        activeCanvasTitle={activeCanvasTitle}
-                        availableAgentKeys={documentDiscussionAvailableAgentKeys}
-                        availableManagedAgents={documentDiscussionAvailableManagedAgents}
-                        availableMembers={documentDiscussionAvailableMembers}
-                        draft={documentDiscussionDraft}
-                        isAgentPickerOpen={isDocumentDiscussionAgentPickerOpen}
-                        isMemberPickerOpen={isDocumentDiscussionMemberPickerOpen}
-                        managedAgents={documentDiscussionManagedAgents}
-                        members={documentDiscussionMembers}
-                        messages={documentDiscussionMessages}
-                        roleKeys={documentDiscussionRoleKeys}
-                        onAddAgent={handleAddDocumentDiscussionAgent}
-                        onAddManagedAgent={handleAddDocumentDiscussionManagedAgent}
-                        onAddMember={handleAddDocumentDiscussionMember}
-                        onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
-                        onChangeDraft={setDocumentDiscussionDraft}
-                        onRequestAction={handleDocumentDiscussionAction}
-                        onSubmitMessage={handleSubmitDocumentDiscussionMessage}
-                        onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
-                        onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
-                      />
-                    ) : null}
-                    {canvasSidePanelMode === 'comments' ? (
-                      <aside className="slack-canvas-comment-dock" aria-label="Slack 式文档评论抽屉" role="complementary">
-                        <ChannelCanvasDocumentComments
+                    <Suspense fallback={<div className="slack-canvas-side-panel-loading">正在加载文档辅助栏...</div>}>
+                      {canvasSidePanelMode === 'discussion' ? (
+                        <ChannelCanvasDocumentDiscussionPanel
                           activeCanvasTitle={activeCanvasTitle}
-                          comments={activeCanvasComments}
-                          draft={documentCommentDraft}
-                          onChangeDraft={setDocumentCommentDraft}
-                          onFocusBlock={focusCanvasBlock}
-                          onReopen={handleReopenCanvasComment}
-                          onReply={handleReplyCanvasComment}
-                          onResolve={handleResolveCanvasComment}
-                          onSubmit={handleSubmitDocumentComment}
+                          availableAgentKeys={documentDiscussionAvailableAgentKeys}
+                          availableManagedAgents={documentDiscussionAvailableManagedAgents}
+                          availableMembers={documentDiscussionAvailableMembers}
+                          draft={documentDiscussionDraft}
+                          isAgentPickerOpen={isDocumentDiscussionAgentPickerOpen}
+                          isMemberPickerOpen={isDocumentDiscussionMemberPickerOpen}
+                          managedAgents={documentDiscussionManagedAgents}
+                          members={documentDiscussionMembers}
+                          messages={documentDiscussionMessages}
+                          roleKeys={documentDiscussionRoleKeys}
+                          onAddAgent={handleAddDocumentDiscussionAgent}
+                          onAddManagedAgent={handleAddDocumentDiscussionManagedAgent}
+                          onAddMember={handleAddDocumentDiscussionMember}
+                          onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
+                          onChangeDraft={setDocumentDiscussionDraft}
+                          onRequestAction={handleDocumentDiscussionAction}
+                          onSubmitMessage={handleSubmitDocumentDiscussionMessage}
+                          onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
+                          onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
                         />
-                      </aside>
-                    ) : null}
-                    {canvasSidePanelMode === 'evidence' ? (
-                      <ChannelCanvasEvidenceWorkbench
-                        blocks={activeCanvasBlocks}
-                        canCreateGapListItem={Boolean(evidenceGapTargetList)}
-                        canvas={activeCanvas}
-                        gapListTargetLabel={evidenceGapTargetList?.title}
-                        messages={workspace.messages}
-                        onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
-                        onCreateGapListItem={handleCreateEvidenceGapListItem}
-                        onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
-                      />
-                    ) : null}
-                    {canvasSidePanelMode === 'sharing' ? (
-                      <ChannelArtifactPermissionsPanel
-                        artifactTitle={activeCanvasTitle}
-                        channel={workspace.channel}
-                        kind="document"
-                        members={workspaceMembers}
-                        onChangePermissions={(permissions) => onUpdateCanvas(activeCanvas.id, { permissions })}
-                        permissions={
-                          activeCanvas.permissions ?? {
-                            allowExport: true,
-                            editorMemberIds: [activeCanvas.createdBy],
-                            viewerMemberIds: [],
-                            visibility: 'channel_members',
+                      ) : null}
+                      {canvasSidePanelMode === 'comments' ? (
+                        <aside
+                          className="slack-canvas-comment-dock"
+                          aria-label="Slack 式文档评论抽屉"
+                          role="complementary"
+                        >
+                          <ChannelCanvasDocumentComments
+                            activeCanvasTitle={activeCanvasTitle}
+                            comments={activeCanvasComments}
+                            draft={documentCommentDraft}
+                            onChangeDraft={setDocumentCommentDraft}
+                            onFocusBlock={focusCanvasBlock}
+                            onReopen={handleReopenCanvasComment}
+                            onReply={handleReplyCanvasComment}
+                            onResolve={handleResolveCanvasComment}
+                            onSubmit={handleSubmitDocumentComment}
+                          />
+                        </aside>
+                      ) : null}
+                      {canvasSidePanelMode === 'evidence' ? (
+                        <ChannelCanvasEvidenceWorkbench
+                          blocks={activeCanvasBlocks}
+                          canCreateGapListItem={Boolean(evidenceGapTargetList)}
+                          canvas={activeCanvas}
+                          gapListTargetLabel={evidenceGapTargetList?.title}
+                          messages={workspace.messages}
+                          onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
+                          onCreateGapListItem={handleCreateEvidenceGapListItem}
+                          onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
+                        />
+                      ) : null}
+                      {canvasSidePanelMode === 'sharing' ? (
+                        <ChannelArtifactPermissionsPanel
+                          artifactTitle={activeCanvasTitle}
+                          channel={workspace.channel}
+                          kind="document"
+                          members={workspaceMembers}
+                          onChangePermissions={(permissions) => onUpdateCanvas(activeCanvas.id, { permissions })}
+                          permissions={
+                            activeCanvas.permissions ?? {
+                              allowExport: true,
+                              editorMemberIds: [activeCanvas.createdBy],
+                              viewerMemberIds: [],
+                              visibility: 'channel_members',
+                            }
                           }
-                        }
-                        sourceCount={activeCanvas.sourceRefs.length}
-                      />
-                    ) : null}
+                          sourceCount={activeCanvas.sourceRefs.length}
+                        />
+                      ) : null}
+                    </Suspense>
                   </div>
                 </aside>
               )}
@@ -1492,29 +1517,33 @@ export function ChannelCanvasSurface({
         </ChannelCanvasMaximizedDocumentLayer>
       )}
       {isVersionHistoryOpen && activeCanvas && (
-        <ChannelCanvasVersionHistoryDialog
-          activeCanvasCurrentVersion={activeCanvasCurrentVersion}
-          activeCanvasTitle={activeCanvasTitle}
-          activeCanvasVersions={activeCanvasVersions}
-          checkedVersionIds={checkedVersionIds}
-          compareCanvasVersion={compareCanvasVersion}
-          selectedCanvasVersion={selectedCanvasVersion}
-          onClose={handleCloseVersionHistory}
-          onCompareWithVersion={handleCompareWithVersion}
-          onRestoreVersion={handleRestoreVersion}
-          onSaveCurrentVersion={handleSaveCurrentVersion}
-          onSelectVersion={handleSelectVersion}
-          onToggleVersionComparison={handleToggleVersionComparison}
-        />
+        <Suspense fallback={<div className="modal-overlay">正在加载版本历史...</div>}>
+          <ChannelCanvasVersionHistoryDialog
+            activeCanvasCurrentVersion={activeCanvasCurrentVersion}
+            activeCanvasTitle={activeCanvasTitle}
+            activeCanvasVersions={activeCanvasVersions}
+            checkedVersionIds={checkedVersionIds}
+            compareCanvasVersion={compareCanvasVersion}
+            selectedCanvasVersion={selectedCanvasVersion}
+            onClose={handleCloseVersionHistory}
+            onCompareWithVersion={handleCompareWithVersion}
+            onRestoreVersion={handleRestoreVersion}
+            onSaveCurrentVersion={handleSaveCurrentVersion}
+            onSelectVersion={handleSelectVersion}
+            onToggleVersionComparison={handleToggleVersionComparison}
+          />
+        </Suspense>
       )}
       {isDirectoryManagerOpen && activeCanvas ? (
-        <ChannelCanvasDirectoryManagerDialog
-          activeCanvasTitle={activeCanvasTitle}
-          currentPath={getChannelCanvasDirectoryPath(activeCanvas)}
-          directoryEntries={directoryEntries}
-          onClose={() => setIsDirectoryManagerOpen(false)}
-          onMoveCanvas={handleMoveCanvasToDirectory}
-        />
+        <Suspense fallback={<div className="modal-overlay">正在加载目录管理...</div>}>
+          <ChannelCanvasDirectoryManagerDialog
+            activeCanvasTitle={activeCanvasTitle}
+            currentPath={getChannelCanvasDirectoryPath(activeCanvas)}
+            directoryEntries={directoryEntries}
+            onClose={() => setIsDirectoryManagerOpen(false)}
+            onMoveCanvas={handleMoveCanvasToDirectory}
+          />
+        </Suspense>
       ) : null}
       <ChannelCanvasDeleteConfirmations
         deleteBlockCandidate={deleteBlockCandidate}
