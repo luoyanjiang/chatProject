@@ -376,6 +376,52 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(listTable).queryByRole('row', { name: /DCN/ })).toBeNull();
   });
 
+  it('surfaces PMO follow-up actions that focus projects and reuse discussion drafts', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+    const externalSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-dcn',
+      id: 'initiation-channel-project-dcn-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-dcn',
+      projectTitle: 'DCN',
+      projectType: 'infrastructure',
+      status: 'approved_for_priority',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+        submittedInitiations={[externalSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const followUps = within(tracking).getByRole('region', { name: 'PMO 跟进待办' });
+    expect(within(followUps).getByRole('article', { name: '跟进待办：高风险协调' }).textContent).toContain('DCN');
+    expect(within(followUps).getByRole('article', { name: '跟进待办：效果回收' }).textContent).toContain('自营收车');
+    expect(within(followUps).getByRole('article', { name: '跟进待办：外部同步' }).textContent).toContain('DCN');
+
+    await user.click(within(followUps).getByRole('button', { name: '查看待办项目：高风险协调 DCN' }));
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    expect(within(detail).getByRole('heading', { name: 'DCN' })).toBeTruthy();
+
+    await user.click(within(followUps).getByRole('button', { name: '生成待办草稿：高风险协调 DCN' }));
+    expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceLabel: '项目风险处理 · DCN' }),
+    );
+
+    await user.click(within(followUps).getByRole('button', { name: '生成待办草稿：效果回收 自营收车' }));
+    expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceLabel: '项目效果回收 · 自营收车' }),
+    );
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

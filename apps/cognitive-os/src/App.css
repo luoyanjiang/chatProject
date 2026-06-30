@@ -25901,6 +25901,98 @@ button:focus-visible {
   background: #dbeafe;
 }
 
+.project-tracking-follow-up-queue {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.24fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #fbfdff;
+  padding: 8px;
+}
+
+.project-tracking-follow-up-heading,
+.project-tracking-follow-up-list article {
+  min-width: 0;
+  border: 1px solid #e1e7f0;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 9px;
+}
+
+.project-tracking-follow-up-heading {
+  display: grid;
+  gap: 2px;
+}
+
+.project-tracking-follow-up-heading span,
+.project-tracking-follow-up-list article > span {
+  color: #647086;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-tracking-follow-up-heading strong {
+  color: #172033;
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+
+.project-tracking-follow-up-heading small,
+.project-tracking-follow-up-list article small {
+  color: #647086;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.project-tracking-follow-up-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.project-tracking-follow-up-list article {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+}
+
+.project-tracking-follow-up-list article.tone-critical {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.project-tracking-follow-up-list article.tone-warning {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.project-tracking-follow-up-list article.tone-info {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.project-tracking-follow-up-list article > strong {
+  overflow: hidden;
+  color: #172033;
+  font-size: 0.86rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-tracking-follow-up-list article > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
 .project-priority-sync-receipts {
   display: grid;
   grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1fr);

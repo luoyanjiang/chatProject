@@ -632,6 +632,15 @@ type ProjectTrackingItem = {
   nextCheckpoint: string;
 };
 
+type ProjectTrackingFollowUpAction = {
+  draft: () => ProjectTrackingSyncDraft;
+  item: ProjectTrackingItem;
+  key: 'effect' | 'risk' | 'sync';
+  label: string;
+  summary: string;
+  tone: 'critical' | 'info' | 'warning';
+};
+
 type ProjectRequirementListProgress = {
   requirementDone: number;
   requirementProgress: number;
@@ -3766,6 +3775,74 @@ export function ProjectPriorityWorkbench({
           setSelectedTrackingProjectId(undefined);
         }
       };
+      const resolveTrackingReviewContext = (item: ProjectTrackingItem) =>
+        buildProjectTrackingReviewContext(
+          item,
+          allSubmittedInitiations,
+          submittedInitiationReviewStatusById,
+          submittedInitiationReviewSignals,
+          allChannelMessages,
+        );
+      const handleOpenProjectTrackingItem = (item: ProjectTrackingItem) => {
+        setSelectedProjectId(item.id);
+        setSelectedTrackingProjectId(item.id);
+      };
+      const highRiskTrackingItem = projectTrackingItems.find((item) => item.riskStars >= 4);
+      const needsEffectTrackingItem = projectTrackingItems.find((item) => !resolveRecordedTrackingEffectSummary(item));
+      const externalTrackingItem = projectTrackingItems.find((item) => item.executionSource === '外接 Jira');
+      const projectTrackingFollowUpActions: ProjectTrackingFollowUpAction[] = [
+        ...(highRiskTrackingItem
+          ? [
+              {
+                draft: () =>
+                  buildProjectTrackingRiskDiscussionDraft(
+                    highRiskTrackingItem,
+                    resolveTrackingReviewContext(highRiskTrackingItem),
+                  ),
+                item: highRiskTrackingItem,
+                key: 'risk' as const,
+                label: '高风险协调',
+                summary: `${highRiskTrackingItem.riskStars}星 · ${highRiskTrackingItem.riskSummary}`,
+                tone: 'critical' as const,
+              },
+            ]
+          : []),
+        ...(needsEffectTrackingItem
+          ? [
+              {
+                draft: () =>
+                  buildProjectTrackingEffectRecapDraft(
+                    needsEffectTrackingItem,
+                    trackingEffectSummaryByProjectId[needsEffectTrackingItem.id] ?? needsEffectTrackingItem.effectSummary,
+                    trackingEffectLinkByProjectId[needsEffectTrackingItem.id] ?? needsEffectTrackingItem.effectLink,
+                  ),
+                item: needsEffectTrackingItem,
+                key: 'effect' as const,
+                label: '效果回收',
+                summary: `${needsEffectTrackingItem.nextCheckpoint} · 等待 Owner 填写上线效果和分析链接`,
+                tone: 'warning' as const,
+              },
+            ]
+          : []),
+        ...(externalTrackingItem
+          ? [
+              {
+                draft: () =>
+                  buildProjectTrackingSyncDraft(
+                    externalTrackingItem,
+                    trackingEffectSummaryByProjectId[externalTrackingItem.id] ?? externalTrackingItem.effectSummary,
+                    trackingEffectLinkByProjectId[externalTrackingItem.id] ?? externalTrackingItem.effectLink,
+                    resolveTrackingReviewContext(externalTrackingItem),
+                  ),
+                item: externalTrackingItem,
+                key: 'sync' as const,
+                label: '外部同步',
+                summary: `${externalTrackingItem.executionSource} · ${externalTrackingItem.workflowLabel}`,
+                tone: 'info' as const,
+              },
+            ]
+          : []),
+      ];
       const selectedTrackingEffectSummary = selectedTrackingItem
         ? trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectSummary
         : '';
@@ -3958,6 +4035,48 @@ export function ProjectPriorityWorkbench({
               </button>
             ))}
           </div>
+          {projectTrackingFollowUpActions.length > 0 ? (
+            <section aria-label="PMO 跟进待办" className="project-tracking-follow-up-queue">
+              <div className="project-tracking-follow-up-heading">
+                <span>PMO 待办</span>
+                <strong>{projectTrackingFollowUpActions.length}</strong>
+                <small>优先处理风险、效果和外部系统同步。</small>
+              </div>
+              <div className="project-tracking-follow-up-list">
+                {projectTrackingFollowUpActions.map((action) => (
+                  <article
+                    aria-label={`跟进待办：${action.label}`}
+                    className={`tone-${action.tone}`}
+                    key={action.key}
+                  >
+                    <span>{action.label}</span>
+                    <strong>{action.item.title}</strong>
+                    <small>{action.summary}</small>
+                    <div>
+                      <button
+                        aria-label={`查看待办项目：${action.label} ${action.item.title}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectTrackingItem(action.item)}
+                        type="button"
+                      >
+                        查看
+                      </button>
+                      {onDraftProjectTrackingSync ? (
+                        <button
+                          aria-label={`生成待办草稿：${action.label} ${action.item.title}`}
+                          className="secondary-action compact"
+                          onClick={() => onDraftProjectTrackingSync(action.draft())}
+                          type="button"
+                        >
+                          生成草稿
+                        </button>
+                      ) : null}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
           {visiblePrioritySyncReceipts.length > 0 ? (
             <section aria-label="优先级同步回执" className="project-priority-sync-receipts">
               <div className="project-priority-sync-receipt-metrics">
@@ -4044,10 +4163,7 @@ export function ProjectPriorityWorkbench({
                               <button
                                 aria-label={`查看项目跟进：${trackingItem.title}`}
                                 className="project-management-project-link"
-                                onClick={() => {
-                                  setSelectedProjectId(trackingItem.id);
-                                  setSelectedTrackingProjectId(trackingItem.id);
-                                }}
+                                onClick={() => handleOpenProjectTrackingItem(trackingItem)}
                                 type="button"
                               >
                                 <strong>{trackingItem.title}</strong>
