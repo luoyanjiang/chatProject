@@ -977,59 +977,69 @@ const buildProjectTrackingReviewContext = (
   };
 };
 
+const getAnalysisLinkLines = (effectLink: string) => {
+  const normalizedEffectLink = effectLink.trim();
+
+  return normalizedEffectLink ? [`分析链接：${normalizedEffectLink}`] : [];
+};
+
 const buildProjectTrackingSyncDraft = (
   item: ProjectTrackingItem,
   effectSummary: string,
   effectLink: string,
   reviewContext?: ProjectTrackingReviewContext,
-): ProjectTrackingSyncDraft => ({
-  body: [
-    `项目跟进同步：${item.title}`,
-    '',
-    '执行来源',
-    `当前执行源：${item.executionSource}`,
-    item.workflowLabel,
-    item.requirementListSummary,
-    `BRD Canvas：${item.brdCanvasTitle}`,
-    '',
-    '需求完成',
-    `需求 ${item.requirementDone}/${item.requirementTotal}，完成度 ${item.requirementProgress}%。下一检查点：${item.nextCheckpoint}。`,
-    '',
-    '上线内容',
-    item.launchSummary,
-    '',
-    'PRD / 沟通问题',
-    item.prdIssueSummary,
-    item.communicationIssueSummary,
-    '',
-    '风险评估',
-    item.riskSummary,
-    '',
-    '效果回收',
-    effectSummary,
-    `分析链接：${effectLink}`,
-    '',
-    '立项评审来源',
-    reviewContext
-      ? `${reviewContext.decisionLabel}；${reviewContext.voteSummary}；${reviewContext.milestoneLabel}`
-      : '暂无已关联的立项评审线程，请 Owner 在项目频道补充评审来源。',
-  ].join('\n'),
-  sourceLabel: `项目跟进 · ${item.title}`,
-  sourceRefs: Array.from(
-    new Set(
-      [
-        `project-tracking:${item.id}`,
-        `project:${item.id}`,
-        `channel:${item.channelId}`,
-        `execution:${item.executionSource}`,
-        item.brdCanvasTitle,
-        effectLink,
-        reviewContext?.brdLabel,
-        reviewContext?.decisionLabel,
-      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+): ProjectTrackingSyncDraft => {
+  const normalizedEffectLink = effectLink.trim();
+
+  return {
+    body: [
+      `项目跟进同步：${item.title}`,
+      '',
+      '执行来源',
+      `当前执行源：${item.executionSource}`,
+      item.workflowLabel,
+      item.requirementListSummary,
+      `BRD Canvas：${item.brdCanvasTitle}`,
+      '',
+      '需求完成',
+      `需求 ${item.requirementDone}/${item.requirementTotal}，完成度 ${item.requirementProgress}%。下一检查点：${item.nextCheckpoint}。`,
+      '',
+      '上线内容',
+      item.launchSummary,
+      '',
+      'PRD / 沟通问题',
+      item.prdIssueSummary,
+      item.communicationIssueSummary,
+      '',
+      '风险评估',
+      item.riskSummary,
+      '',
+      '效果回收',
+      effectSummary,
+      ...getAnalysisLinkLines(effectLink),
+      '',
+      '立项评审来源',
+      reviewContext
+        ? `${reviewContext.decisionLabel}；${reviewContext.voteSummary}；${reviewContext.milestoneLabel}`
+        : '暂无已关联的立项评审线程，请 Owner 在项目频道补充评审来源。',
+    ].join('\n'),
+    sourceLabel: `项目跟进 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set(
+        [
+          `project-tracking:${item.id}`,
+          `project:${item.id}`,
+          `channel:${item.channelId}`,
+          `execution:${item.executionSource}`,
+          item.brdCanvasTitle,
+          normalizedEffectLink,
+          reviewContext?.brdLabel,
+          reviewContext?.decisionLabel,
+        ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+      ),
     ),
-  ),
-});
+  };
+};
 
 const buildProjectTrackingRiskDiscussionDraft = (
   item: ProjectTrackingItem,
@@ -1076,34 +1086,38 @@ const buildProjectTrackingEffectRecapDraft = (
   item: ProjectTrackingItem,
   effectSummary: string,
   effectLink: string,
-): ProjectTrackingSyncDraft => ({
-  body: [
-    `项目效果回收：${item.title}`,
-    '',
-    '效果内容',
-    effectSummary,
-    `分析链接：${effectLink}`,
-    '',
-    '对比目标',
-    item.launchSummary,
-    '',
-    '复盘建议',
-    `AI 建议在复盘管理中对比「需求 ${item.requirementDone}/${item.requirementTotal}」和实际上线指标，判断是否扩量、修正或关闭项目。`,
-    `若效果仍不稳定，先回到 ${item.brdCanvasTitle} 补充假设证据，再进入复盘会。`,
-  ].join('\n'),
-  sourceLabel: `项目效果回收 · ${item.title}`,
-  sourceRefs: Array.from(
-    new Set(
-      [
-        `project-effect:${item.id}`,
-        `project:${item.id}`,
-        `channel:${item.channelId}`,
-        item.brdCanvasTitle,
-        effectLink,
-      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+): ProjectTrackingSyncDraft => {
+  const normalizedEffectLink = effectLink.trim();
+
+  return {
+    body: [
+      `项目效果回收：${item.title}`,
+      '',
+      '效果内容',
+      effectSummary,
+      ...getAnalysisLinkLines(effectLink),
+      '',
+      '对比目标',
+      item.launchSummary,
+      '',
+      '复盘建议',
+      `AI 建议在复盘管理中对比「需求 ${item.requirementDone}/${item.requirementTotal}」和实际上线指标，判断是否扩量、修正或关闭项目。`,
+      `若效果仍不稳定，先回到 ${item.brdCanvasTitle} 补充假设证据，再进入复盘会。`,
+    ].join('\n'),
+    sourceLabel: `项目效果回收 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set(
+        [
+          `project-effect:${item.id}`,
+          `project:${item.id}`,
+          `channel:${item.channelId}`,
+          item.brdCanvasTitle,
+          normalizedEffectLink,
+        ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
+      ),
     ),
-  ),
-});
+  };
+};
 
 const stripProjectMessageMarkupToText = (content: string) =>
   content
@@ -3182,6 +3196,7 @@ export function ProjectPriorityWorkbench({
       const selectedTrackingEffectLink = selectedTrackingItem
         ? trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink
         : '';
+      const selectedTrackingEffectLinkHref = selectedTrackingEffectLink.trim();
       const handleDraftSelectedTrackingSync = () => {
         if (!selectedTrackingItem) {
           return;
@@ -3521,13 +3536,11 @@ export function ProjectPriorityWorkbench({
                         value={selectedTrackingEffectLink}
                       />
                     </label>
-                    <a
-                      href={selectedTrackingEffectLink}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      查看分析链接
-                    </a>
+                    {selectedTrackingEffectLinkHref ? (
+                      <a href={selectedTrackingEffectLinkHref} rel="noreferrer" target="_blank">
+                        查看分析链接
+                      </a>
+                    ) : null}
                     <label>
                       效果内容
                       <textarea

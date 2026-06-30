@@ -1026,10 +1026,24 @@ describe('App project priority channel integration', () => {
     const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
     await user.click(within(trackingBoard).getByRole('button', { name: '查看项目跟进：自营收车' }));
     const trackingDetail = within(trackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    const effectLinkInput = within(trackingDetail).getByRole('textbox', { name: '效果分析链接' });
+    await user.clear(effectLinkInput);
+
+    await waitFor(() => {
+      expect(within(trackingDetail).queryByText('查看分析链接')).toBeNull();
+    });
+
+    await user.type(effectLinkInput, 'https://analytics.example.com/owned-cars-effect');
+    expect(within(trackingDetail).getByRole('link', { name: '查看分析链接' }).getAttribute('href')).toBe(
+      'https://analytics.example.com/owned-cars-effect',
+    );
+
     const effectInput = within(trackingDetail).getByRole('textbox', { name: '效果内容总结' });
     await user.clear(effectInput);
     await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，门店反馈需要继续观察库存匹配准确率。');
     await user.click(within(trackingDetail).getByRole('button', { name: '生成效果回收同步' }));
+    let composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
     await user.click(await screen.findByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目效果回收：自营收车/ })).toBeTruthy();
 
@@ -1038,16 +1052,21 @@ describe('App project priority channel integration', () => {
     const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
 
-    expect(within(detail).getByRole('region', { name: '最近效果回收' })).toBeTruthy();
+    const recapRegion = within(detail).getByRole('region', { name: '最近效果回收' });
+    expect(recapRegion).toBeTruthy();
+    expect(within(recapRegion).getByRole('link', { name: '查看分析链接' }).getAttribute('href')).toBe(
+      'https://analytics.example.com/owned-cars-effect',
+    );
     expect(within(detail).getByText(/响应时长下降 18%/)).toBeTruthy();
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
 
     await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
 
-    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    composer = await screen.findByRole('textbox', { name: '频道消息输入' });
     expect(composer.textContent).toContain('项目复盘：自营收车');
     expect(composer.textContent).toContain('最近效果回收');
     expect(composer.textContent).toContain('响应时长下降 18%');
+    expect(composer.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
   });
 
   it('drafts a priority ranking announcement in the project management discussion composer', async () => {
