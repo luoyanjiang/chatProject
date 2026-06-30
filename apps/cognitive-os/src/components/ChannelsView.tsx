@@ -91,6 +91,7 @@ import type {
   ProjectKnowledgeProposalDraft,
   ProjectKnowledgeReturnFollowUpDraft,
   ProjectLearningArchiveDraft,
+  ProjectLearningArchiveFollowUpDraft,
   ProjectOntoCoreReturnRequestDraft,
   ProjectPriorityAnnouncementDraft,
   ProjectTrackingSyncDraft,
@@ -1851,6 +1852,10 @@ export function ChannelsView({
     (draft: ProjectLearningArchiveDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
+  const handleDraftProjectLearningArchiveFollowUp = useCallback(
+    (draft: ProjectLearningArchiveFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
   const handleDraftOntoCoreReturnRequest = useCallback(
     (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
@@ -3214,6 +3219,7 @@ export function ChannelsView({
               onDraftProjectEffectRecapFollowUp={handleDraftProjectEffectRecapFollowUp}
               onDraftProjectKnowledgeReturnFollowUp={handleDraftProjectKnowledgeReturnFollowUp}
               onDraftProjectLearningArchive={handleDraftProjectLearningArchive}
+              onDraftProjectLearningArchiveFollowUp={handleDraftProjectLearningArchiveFollowUp}
               onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
               onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
               onOpenProjectChannel={onOpenProjectChannel}

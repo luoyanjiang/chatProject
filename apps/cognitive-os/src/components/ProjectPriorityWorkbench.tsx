@@ -48,6 +48,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectEffectRecapFollowUp?: (draft: ProjectEffectRecapFollowUpDraft) => void;
   onDraftProjectKnowledgeReturnFollowUp?: (draft: ProjectKnowledgeReturnFollowUpDraft) => void;
   onDraftProjectLearningArchive?: (draft: ProjectLearningArchiveDraft) => void;
+  onDraftProjectLearningArchiveFollowUp?: (draft: ProjectLearningArchiveFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
@@ -786,6 +787,12 @@ export interface ProjectKnowledgeReturnFollowUpDraft {
 }
 
 export interface ProjectLearningArchiveDraft {
+  body: string;
+  sourceLabel: string;
+  sourceRefs: string[];
+}
+
+export interface ProjectLearningArchiveFollowUpDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
@@ -2107,6 +2114,51 @@ const buildProjectLearningArchiveDraft = (item: ProjectRetrospectiveViewItem): P
   };
 };
 
+const buildProjectLearningArchiveFollowUpDraft = (
+  item: ProjectRetrospectiveViewItem,
+): ProjectLearningArchiveFollowUpDraft => {
+  const confirmation = item.learningArchiveConfirmation;
+  const statusLine = confirmation
+    ? `${confirmation.statusLabel} · ${confirmation.voteCount} 票`
+    : '待项目确认 · 0 票';
+  const actionLine = confirmation?.actionLabel ?? '等待项目频道确认学习归档是否进入后续项目上下文。';
+
+  return {
+    body: [
+      `学习归档追问：${item.title}`,
+      '',
+      '项目频道确认状态',
+      statusLine,
+      actionLine,
+      '',
+      '需要补充',
+      confirmation?.statusLabel === '不适用'
+        ? '请项目 Owner 说明这份学习归档不适用于哪些后续场景，并给出可保留、需删除或需改写的边界。'
+        : '请项目 Owner 补充归档材料、效果链接、适用范围和可引用限制，帮助 PMO 判断是否可进入后续项目上下文。',
+      '',
+      '学习归档',
+      item.learningArchiveSummary ?? item.ontocoreReturnRequestSummary ?? item.knowledgeProposalSummary ?? item.knowledgeProposal,
+      '',
+      'PMO 下一步',
+      '补齐后由项目管理频道更新学习归档，并同步项目频道重新确认。',
+    ].join('\n'),
+    sourceLabel: `学习归档追问 · ${item.title}`,
+    sourceRefs: Array.from(
+      new Set([
+        `project-learning-archive-follow-up:${item.id}`,
+        `project:${item.id}`,
+        `channel:${item.project.channelId}`,
+        confirmation?.messageId ? `message:${confirmation.messageId}` : undefined,
+        item.learningArchiveMessageId ? `message:${item.learningArchiveMessageId}` : undefined,
+        item.ontocoreReturnRequestMessageId ? `message:${item.ontocoreReturnRequestMessageId}` : undefined,
+        item.knowledgeProposalMessageId ? `message:${item.knowledgeProposalMessageId}` : undefined,
+        item.effectRecapLink,
+        ...item.project.evidenceRefs,
+      ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+    ),
+  };
+};
+
 const projectPrioritySyncPollTitle = '优先级同步确认';
 const projectPmoCoordinationSyncPollTitle = 'PMO 协调确认';
 const prioritySyncReceiptToneByLabel: Record<string, ProjectPrioritySyncReceipt['tone']> = {
@@ -2234,6 +2286,7 @@ export function ProjectPriorityWorkbench({
   onDraftProjectEffectRecapFollowUp,
   onDraftProjectKnowledgeReturnFollowUp,
   onDraftProjectLearningArchive,
+  onDraftProjectLearningArchiveFollowUp,
   onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
@@ -4337,6 +4390,23 @@ export function ProjectPriorityWorkbench({
                     {selectedRetrospectiveItem.learningArchiveConfirmation.voteCount} 票
                   </p>
                   <small>{selectedRetrospectiveItem.learningArchiveConfirmation.actionLabel}</small>
+                  {onDraftProjectLearningArchiveFollowUp &&
+                  selectedRetrospectiveItem.learningArchiveConfirmation.statusLabel !== '已归档' ? (
+                    <div className="project-tracking-inline-actions">
+                      <button
+                        aria-label={`生成学习归档追问：${selectedRetrospectiveItem.title}`}
+                        className="secondary-action compact"
+                        onClick={() =>
+                          onDraftProjectLearningArchiveFollowUp(
+                            buildProjectLearningArchiveFollowUpDraft(selectedRetrospectiveItem),
+                          )
+                        }
+                        type="button"
+                      >
+                        生成学习归档追问
+                      </button>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               <section aria-label="假设验证">
