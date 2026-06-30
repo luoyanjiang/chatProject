@@ -1062,7 +1062,10 @@ describe('App project priority channel integration', () => {
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     const archiveRegion = within(detail).getByRole('region', { name: '最近学习归档' });
     expect(archiveRegion.textContent).toContain('候选知识已由项目频道确认准确');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('完成学习回流');
+    const archiveConfirmationRegion = within(detail).getByRole('region', { name: '项目频道学习归档确认' });
+    expect(archiveConfirmationRegion.textContent).toContain('已归档 · 1 票');
+    expect(archiveConfirmationRegion.textContent).toContain('项目频道已确认学习归档进入后续项目上下文');
+    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已归档');
   }, 10_000);
 
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {

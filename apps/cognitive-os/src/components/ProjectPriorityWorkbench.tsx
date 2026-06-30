@@ -659,6 +659,7 @@ type ProjectRetrospectiveViewItem = {
   knowledgeProposalConfirmation?: ProjectKnowledgeProposalConfirmation;
   knowledgeProposalMessageId?: string;
   knowledgeProposalSummary?: string;
+  learningArchiveConfirmation?: ProjectLearningArchiveConfirmation;
   learningArchiveMessageId?: string;
   learningArchiveSummary?: string;
   learningAction: string;
@@ -730,6 +731,14 @@ type ProjectLearningArchiveRecap = {
   messageId: string;
   projectTitle: string;
   summary: string;
+};
+
+type ProjectLearningArchiveConfirmation = {
+  actionLabel: string;
+  messageId: string;
+  projectTitle: string;
+  statusLabel: string;
+  voteCount: number;
 };
 
 type ProjectKnowledgeReturnConfirmation = {
@@ -1385,6 +1394,41 @@ const extractProjectLearningArchiveRecap = (message: ChannelMessage): ProjectLea
   };
 };
 
+const projectLearningArchiveSyncPollTitle = '学习归档确认';
+const projectLearningArchiveConfirmationActionByLabel: Record<string, string> = {
+  不适用: '项目频道认为该归档暂不适用，PMO 应回到项目频道说明适用边界。',
+  已归档: '项目频道已确认学习归档进入后续项目上下文，可作为相似项目证据引用。',
+  需要补充: '项目频道需要继续补充归档材料，PMO 应追踪补齐链接、效果或适用范围。',
+};
+
+const extractProjectLearningArchiveConfirmation = (
+  message: ChannelMessage,
+): ProjectLearningArchiveConfirmation | undefined => {
+  if (message.poll?.title !== projectLearningArchiveSyncPollTitle) {
+    return undefined;
+  }
+
+  const normalizedContent = stripProjectMessageMarkupToText(message.content);
+  const projectTitle = normalizedContent.match(/^学习归档同步：(.+)$/m)?.[1]?.trim();
+
+  if (!projectTitle) {
+    return undefined;
+  }
+
+  const leadingOption = getLeadingPollOption(message);
+  const statusLabel = leadingOption?.label ?? '待项目确认';
+  const voteCount = leadingOption?.voterIds.length ?? 0;
+
+  return {
+    actionLabel:
+      projectLearningArchiveConfirmationActionByLabel[statusLabel] ?? '等待项目 Owner 确认学习归档是否进入项目频道上下文。',
+    messageId: message.id,
+    projectTitle,
+    statusLabel,
+    voteCount,
+  };
+};
+
 const projectOntoCoreReturnSyncPollTitle = '知识回流确认';
 const projectOntoCoreReturnConfirmationActionByLabel: Record<string, string> = {
   有异议: '项目频道存在异议，PMO 应回到项目频道收敛争议后更新回流请求。',
@@ -1518,6 +1562,20 @@ const buildLatestProjectLearningArchiveByTitle = (messages: ChannelMessage[]) =>
   return recapByTitle;
 };
 
+const buildLatestProjectLearningArchiveConfirmationByTitle = (messages: ChannelMessage[]) => {
+  const confirmationByTitle = new Map<string, ProjectLearningArchiveConfirmation>();
+
+  for (const message of [...messages].sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))) {
+    const confirmation = extractProjectLearningArchiveConfirmation(message);
+
+    if (confirmation) {
+      confirmationByTitle.set(confirmation.projectTitle, confirmation);
+    }
+  }
+
+  return confirmationByTitle;
+};
+
 const buildLatestProjectKnowledgeReturnConfirmationByTitle = (messages: ChannelMessage[]) => {
   const confirmationByTitle = new Map<string, ProjectKnowledgeReturnConfirmation>();
 
@@ -1606,6 +1664,7 @@ const buildProjectRetrospectiveViewItems = (
   ontocoreReturnRequestByTitle: Map<string, ProjectOntoCoreReturnRequestRecap>,
   ontocoreReturnConfirmationByTitle: Map<string, ProjectKnowledgeReturnConfirmation>,
   learningArchiveByTitle: Map<string, ProjectLearningArchiveRecap>,
+  learningArchiveConfirmationByTitle: Map<string, ProjectLearningArchiveConfirmation>,
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -1637,6 +1696,7 @@ const buildProjectRetrospectiveViewItems = (
       const ontocoreReturnConfirmation = ontocoreReturnConfirmationByTitle.get(project.title);
       const learningArchive = learningArchiveByTitle.get(project.title);
       const hasLearningArchive = Boolean(learningArchive?.summary);
+      const learningArchiveConfirmation = learningArchiveConfirmationByTitle.get(project.title);
       let aiJudgement = hasLearningArchive
         ? '学习已归档'
         : hasOntoCoreReturnRequest
@@ -1687,6 +1747,17 @@ const buildProjectRetrospectiveViewItems = (
         }
       }
 
+      if (learningArchiveConfirmation?.statusLabel === '已归档') {
+        aiJudgement = '学习已确认';
+        learningAction = '项目频道已归档';
+      } else if (learningArchiveConfirmation?.statusLabel === '需要补充') {
+        aiJudgement = '归档待补充';
+        learningAction = '补齐归档材料';
+      } else if (learningArchiveConfirmation?.statusLabel === '不适用') {
+        aiJudgement = '归档不适用';
+        learningAction = '说明适用边界';
+      }
+
       return {
         aiJudgement,
         currentProjection: effectRecap?.summary ?? learningItem.currentProjection,
@@ -1701,6 +1772,7 @@ const buildProjectRetrospectiveViewItems = (
         knowledgeProposalConfirmation,
         knowledgeProposalMessageId: knowledgeProposal?.messageId,
         knowledgeProposalSummary: knowledgeProposal?.summary,
+        learningArchiveConfirmation,
         learningArchiveMessageId: learningArchive?.messageId,
         learningArchiveSummary: learningArchive?.summary,
         learningAction,
@@ -2372,6 +2444,10 @@ export function ProjectPriorityWorkbench({
     () => buildLatestProjectLearningArchiveByTitle(allChannelMessages),
     [allChannelMessages],
   );
+  const latestLearningArchiveConfirmationByTitle = useMemo(
+    () => buildLatestProjectLearningArchiveConfirmationByTitle(allChannelMessages),
+    [allChannelMessages],
+  );
   const retrospectiveItems = useMemo(
     () =>
       buildProjectRetrospectiveViewItems(
@@ -2386,9 +2462,11 @@ export function ProjectPriorityWorkbench({
         latestOntoCoreReturnRequestByTitle,
         latestOntoCoreReturnConfirmationByTitle,
         latestLearningArchiveByTitle,
+        latestLearningArchiveConfirmationByTitle,
       ),
     [
       items,
+      latestLearningArchiveConfirmationByTitle,
       latestLearningArchiveByTitle,
       latestOntoCoreReturnConfirmationByTitle,
       latestEffectRecapConfirmationByTitle,
@@ -4234,6 +4312,16 @@ export function ProjectPriorityWorkbench({
                 <section aria-label="最近学习归档">
                   <h4>最近学习归档</h4>
                   <p>{selectedRetrospectiveItem.learningArchiveSummary}</p>
+                </section>
+              ) : null}
+              {selectedRetrospectiveItem.learningArchiveConfirmation ? (
+                <section aria-label="项目频道学习归档确认">
+                  <h4>项目频道学习归档确认</h4>
+                  <p>
+                    {selectedRetrospectiveItem.learningArchiveConfirmation.statusLabel} ·{' '}
+                    {selectedRetrospectiveItem.learningArchiveConfirmation.voteCount} 票
+                  </p>
+                  <small>{selectedRetrospectiveItem.learningArchiveConfirmation.actionLabel}</small>
                 </section>
               ) : null}
               <section aria-label="假设验证">
