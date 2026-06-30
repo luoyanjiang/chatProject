@@ -235,6 +235,48 @@ describe('App project priority channel integration', () => {
     expect(within(canvasSurface).getByRole('menuitem', { name: '取消固定' })).toBeTruthy();
   });
 
+  it('submits a ready project BRD from the project channel Canvas into initiation management review', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T09:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
+    expect(within(canvasSurface).getByLabelText('AI 立项预检').textContent).toContain('100% · 可提交');
+
+    await user.click(within(canvasSurface).getByRole('button', { name: '申请立项' }));
+    expect(await within(canvasSurface).findByText('已提交立项申请，项目管理频道立项池可发起评审讨论。')).toBeTruthy();
+
+    const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const initiationPool = within(managementWorkspace).getByRole('region', { name: '立项审核池' });
+    expect(within(initiationPool).getByText('自营收车')).toBeTruthy();
+    const reviewButton = within(initiationPool).getByRole('button', { name: '进入评审讨论：自营收车' });
+    expect((reviewButton as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(reviewButton);
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    expect(composer.textContent).toContain('立项评审：自营收车');
+    expect(composer.textContent).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过。');
+    expect(composer.textContent).toContain('BRD：brd-channel-project-owned-cars v1');
+  }, 10_000);
+
   it('reopens an existing initiation review thread instead of drafting a duplicate review message', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:00:00.000Z');

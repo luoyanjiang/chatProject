@@ -11484,6 +11484,27 @@
   color: #611f69;
 }
 
+.project-brd-readiness-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid #f4d58d;
+  border-radius: 999px;
+  background: #fff8e1;
+  color: #7c4a03;
+  font-size: 12px;
+  font-weight: 820;
+  white-space: nowrap;
+}
+
+.project-brd-readiness-chip.ready {
+  border-color: #9ccfbd;
+  background: #eef8f4;
+  color: #0f5f58;
+}
+
 .slack-canvas-popover {
   position: absolute;
   top: calc(100% + 8px);

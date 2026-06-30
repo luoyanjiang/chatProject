@@ -70,7 +70,17 @@ import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './Channe
 import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
-import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
+import {
+  ChannelCanvasSurface,
+  ChannelListsSurface,
+  type ChannelCanvasBlockPatch,
+  type ChannelCanvasPatch,
+  type ChannelListCreateOptions,
+  type ChannelListItemPatch,
+  type ChannelListPatch,
+  type ProjectBrdCanvasSubmissionRequest,
+  type ProjectBrdCanvasSubmissionResult,
+} from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import {
   ProjectPriorityWorkbench,
@@ -83,12 +93,16 @@ import {
   type ProjectRetrospectiveNoteDraft,
 } from './ProjectPriorityWorkbench';
 import {
+  buildProjectBrdDocumentFromCanvas,
   buildProjectInitiationReviewDiscussionDraft,
   buildProjectInitiationReviewPoll,
   buildProjectInitiationReviewReplyDraft,
+  createProjectInitiationSnapshot,
   findProjectInitiationReviewMessage,
   getProjectInitiationReviewSourceRefs,
+  type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
+  type ProjectType,
 } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
@@ -213,6 +227,52 @@ const createChannelUiId = (prefix: string) => {
   channelUiSequence += 1;
   return `${prefix}-${channelUiSequence.toString(36)}`;
 };
+
+const inferProjectTypeFromChannel = (channel: Channel): ProjectType => {
+  const text = `${channel.name} ${channel.summary}`.toLowerCase();
+
+  if (/合规|法规|审计|风控/.test(text)) {
+    return 'compliance';
+  }
+
+  if (/动效|ue|体验|用户/.test(text)) {
+    return 'user_experience';
+  }
+
+  if (/dcn|基建|架构|平台|稳定性/.test(text)) {
+    return 'infrastructure';
+  }
+
+  if (/数据|指标|分析/.test(text)) {
+    return 'data';
+  }
+
+  if (/ai|自动化|agent/.test(text)) {
+    return 'ai_automation';
+  }
+
+  if (/门店|运营|销售/.test(text)) {
+    return 'operations';
+  }
+
+  if (/加盟|经销|c2c|伙伴|客户/.test(text)) {
+    return 'partner_customer';
+  }
+
+  return 'scale_growth';
+};
+
+const getProjectBrdSectionContent = (
+  brd: ReturnType<typeof buildProjectBrdDocumentFromCanvas>,
+  sectionKey: ProjectBrdSectionKey,
+) => brd.sections.find((section) => section.key === sectionKey)?.content.trim() ?? '';
+
+const extractProjectInitiationMilestones = (content: string) =>
+  content
+    .split(/\n|；|;/)
+    .map((item) => item.replace(/^[-\d.\s、]+/, '').trim())
+    .filter(Boolean)
+    .slice(0, 5);
 
 const formatSlackDirectoryFileSize = (size: number) => {
   if (size < 1024) {
@@ -1625,6 +1685,60 @@ export function ChannelsView({
 
     return signals;
   }, [projectInitiationSnapshots, workspace.messages]);
+  const handleSubmitProjectInitiationFromCanvas = useCallback(
+    (request: ProjectBrdCanvasSubmissionRequest): ProjectBrdCanvasSubmissionResult => {
+      if (!onUpsertProjectInitiationSnapshot) {
+        return {
+          statusMessage: '已标记申请立项；当前环境未连接项目管理频道立项池。',
+          submitted: false,
+        };
+      }
+
+      const existingOpenSnapshot = projectInitiationSnapshots.find(
+        (snapshot) =>
+          snapshot.projectChannelId === workspace.channel.id &&
+          (snapshot.status === 'submitted' || snapshot.status === 'under_review'),
+      );
+
+      if (existingOpenSnapshot) {
+        return {
+          statusMessage: `已在立项池：${existingOpenSnapshot.projectTitle}，请到项目管理频道继续评审。`,
+          submitted: true,
+        };
+      }
+
+      const brd = buildProjectBrdDocumentFromCanvas({
+        blocks: request.blocks,
+        canvas: request.canvas,
+        projectTitle: workspace.channel.name,
+      });
+      const milestoneContent = getProjectBrdSectionContent(brd, 'milestonePlan');
+      const resourceEstimate = getProjectBrdSectionContent(brd, 'resourceCost') || '待项目 Owner 补充资源估算';
+      const milestones = extractProjectInitiationMilestones(milestoneContent);
+      const snapshot = createProjectInitiationSnapshot({
+        brd,
+        committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
+        involvedDomainIds: workspace.channel.sectionIds ?? [],
+        milestones: milestones.length > 0 ? milestones : ['待项目 Owner 补充里程碑计划'],
+        now: new Date().toISOString(),
+        ownerId: workspace.admins[0]?.id ?? currentActorId,
+        partnerIds: workspace.participants.slice(0, 3).map((member) => member.id),
+        projectType: inferProjectTypeFromChannel(workspace.channel),
+        resourceEstimate,
+        submittedBy: currentActorId,
+      });
+
+      onUpsertProjectInitiationSnapshot(snapshot);
+
+      return {
+        statusMessage: request.readiness.readyToSubmit
+          ? '已提交立项申请，项目管理频道立项池可发起评审讨论。'
+          : `已提交立项申请；AI 预检仍发现 ${request.readiness.findings.length} 项待补，评审前建议继续完善。`,
+        submitted: true,
+      };
+    },
+    [currentActorId, onUpsertProjectInitiationSnapshot, projectInitiationSnapshots, workspace.admins, workspace.channel, workspace.participants],
+  );
   const handleRecordSubmittedInitiationDecision = useCallback(
     (snapshot: ProjectInitiationSnapshot, decision: 'approved' | 'revision_requested') => {
       const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
@@ -3105,6 +3219,7 @@ export function ChannelsView({
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}
+            onSubmitProjectInitiation={handleSubmitProjectInitiationFromCanvas}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
             onUpdateList={onUpdateList}

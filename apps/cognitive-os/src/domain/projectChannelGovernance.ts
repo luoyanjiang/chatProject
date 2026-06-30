@@ -1,5 +1,5 @@
 import { buildChannelMessageSingleSelectPoll } from './channelMessages';
-import type { ChannelMessagePoll } from './types';
+import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessagePoll } from './types';
 
 export type ProjectChannelStage =
   | 'discussion'
@@ -93,6 +93,12 @@ export interface BuildProjectBrdDocumentInput {
   projectTitle: string;
   sectionContent?: Partial<Record<ProjectBrdSectionKey, string>>;
   sourceRefs?: string[];
+}
+
+export interface BuildProjectBrdDocumentFromCanvasInput {
+  blocks: Array<Pick<ChannelCanvasBlock, 'body' | 'sourceRefs' | 'title'>>;
+  canvas: Pick<ChannelCanvas, 'channelId' | 'createdAt' | 'id' | 'sourceRefs' | 'updatedAt'>;
+  projectTitle: string;
 }
 
 export interface ProjectInitiationSnapshot {
@@ -277,6 +283,8 @@ const allProjectStages: ProjectChannelStage[] = [
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
 const getSectionContent = (
   section: ProjectBrdSectionDefinition,
   sectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {},
@@ -337,6 +345,47 @@ export function buildDefaultProjectBrdDocument({
     status: 'draft',
     updatedAt: createdAt,
     version: 1,
+  };
+}
+
+export function buildProjectBrdDocumentFromCanvas({
+  blocks,
+  canvas,
+  projectTitle,
+}: BuildProjectBrdDocumentFromCanvasInput): ProjectBusinessRequirementDocument {
+  const sourceRefs = uniqueStrings([
+    `canvas:${canvas.id}`,
+    ...canvas.sourceRefs,
+    ...blocks.flatMap((block) => block.sourceRefs),
+  ]);
+  const sectionContent = fixedProjectBrdSections.reduce<Partial<Record<ProjectBrdSectionKey, string>>>(
+    (contentBySection, section) => {
+      const matchingBlockBodies = blocks
+        .filter((block) => block.title.trim() === section.title)
+        .map((block) => block.body.trim())
+        .filter(Boolean);
+
+      if (matchingBlockBodies.length > 0) {
+        contentBySection[section.key] = matchingBlockBodies.join('\n\n');
+      }
+
+      return contentBySection;
+    },
+    {},
+  );
+  const brd = buildDefaultProjectBrdDocument({
+    channelId: canvas.channelId,
+    createdAt: canvas.createdAt,
+    projectTitle,
+    sectionContent,
+    sourceRefs,
+  });
+
+  return {
+    ...brd,
+    canvasId: canvas.id,
+    sourceRefs,
+    updatedAt: canvas.updatedAt,
   };
 }
 

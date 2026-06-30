@@ -38,7 +38,13 @@ import {
   projectBrdSubmittedSourceRef,
   type ChannelCanvasTemplateId,
 } from '../domain/channelCanvasTemplates';
+import {
+  buildProjectBrdDocumentFromCanvas,
+  reviewProjectBrdReadiness,
+  type ProjectBrdReadinessReview,
+} from '../domain/projectChannelGovernance';
 import type {
+  ChannelCanvas,
   ChannelCanvasBlock,
   ChannelList,
   ChannelWorkspace,
@@ -99,6 +105,17 @@ import type {
 
 type CanvasSidePanelMode = 'discussion' | 'comments' | 'evidence' | 'sharing';
 
+export interface ProjectBrdCanvasSubmissionRequest {
+  blocks: ChannelCanvasBlock[];
+  canvas: ChannelCanvas;
+  readiness: ProjectBrdReadinessReview;
+}
+
+export interface ProjectBrdCanvasSubmissionResult {
+  statusMessage: string;
+  submitted: boolean;
+}
+
 const getInitialCanvasFocusStatus = (focusBlockId?: string) => {
   if (focusBlockId) {
     return '已定位文档块';
@@ -133,6 +150,7 @@ export function ChannelCanvasSurface({
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
+  onSubmitProjectInitiation,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateList,
@@ -157,6 +175,7 @@ export function ChannelCanvasSurface({
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
+  onSubmitProjectInitiation?: (request: ProjectBrdCanvasSubmissionRequest) => ProjectBrdCanvasSubmissionResult | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -285,23 +304,44 @@ export function ChannelCanvasSurface({
     [activeCanvasBlocks],
   );
   const isActiveCanvasProjectBrd = isProjectBrdCanvas(activeCanvas);
+  const activeProjectBrdReadiness = useMemo(() => {
+    if (!activeCanvas || !isActiveCanvasProjectBrd) {
+      return undefined;
+    }
+
+    return reviewProjectBrdReadiness(
+      buildProjectBrdDocumentFromCanvas({
+        blocks: activeCanvasBlocks,
+        canvas: activeCanvas,
+        projectTitle: workspace.channel.name,
+      }),
+    );
+  }, [activeCanvas, activeCanvasBlocks, isActiveCanvasProjectBrd, workspace.channel.name]);
   const isActiveCanvasProjectBrdSubmitted = Boolean(activeCanvas?.sourceRefs.includes(projectBrdSubmittedSourceRef));
   const isProjectBrdBlockDeletionLocked = useCallback(
     (block: ChannelCanvasBlock) => isActiveCanvasProjectBrd && isFixedProjectBrdTemplateBlock(block),
     [isActiveCanvasProjectBrd],
   );
   const handleSubmitProjectInitiation = () => {
-    if (!activeCanvas || !isActiveCanvasProjectBrd) {
+    if (!activeCanvas || !isActiveCanvasProjectBrd || !activeProjectBrdReadiness) {
       return;
     }
 
-    if (!isActiveCanvasProjectBrdSubmitted) {
+    const submissionResult = onSubmitProjectInitiation?.({
+      blocks: activeCanvasBlocks,
+      canvas: activeCanvas,
+      readiness: activeProjectBrdReadiness,
+    });
+
+    const shouldMarkSubmitted = submissionResult?.submitted ?? true;
+
+    if (shouldMarkSubmitted && !isActiveCanvasProjectBrdSubmitted) {
       onUpdateCanvas(activeCanvas.id, {
         sourceRefs: [...activeCanvas.sourceRefs, projectBrdSubmittedSourceRef],
         updatedBy: workspaceActorId,
       });
     }
-    setSlackCanvasStatus('已提交立项申请，等待项目管理频道评审池处理');
+    setSlackCanvasStatus(submissionResult?.statusMessage ?? '已提交立项申请，等待项目管理频道评审池处理');
   };
   const handleDeleteCanvasBlockRequest = useCallback(
     (blockId: string) => {
@@ -955,15 +995,28 @@ export function ChannelCanvasSurface({
                         }}
                       />
                       {isActiveCanvasProjectBrd ? (
-                        <button
-                          className={isActiveCanvasProjectBrdSubmitted ? 'active' : undefined}
-                          onClick={handleSubmitProjectInitiation}
-                          title={isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
-                          type="button"
-                        >
-                          <Send size={15} aria-hidden="true" />
-                          {isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
-                        </button>
+                        <>
+                          {activeProjectBrdReadiness ? (
+                            <span
+                              aria-label="AI 立项预检"
+                              className={`project-brd-readiness-chip ${activeProjectBrdReadiness.readyToSubmit ? 'ready' : 'blocked'}`}
+                            >
+                              AI 预检 {activeProjectBrdReadiness.score}% ·{' '}
+                              {activeProjectBrdReadiness.readyToSubmit
+                                ? '可提交'
+                                : `${activeProjectBrdReadiness.findings.length} 项待补`}
+                            </span>
+                          ) : null}
+                          <button
+                            className={isActiveCanvasProjectBrdSubmitted ? 'active' : undefined}
+                            onClick={handleSubmitProjectInitiation}
+                            title={isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
+                            type="button"
+                          >
+                            <Send size={15} aria-hidden="true" />
+                            {isActiveCanvasProjectBrdSubmitted ? '已申请立项' : '申请立项'}
+                          </button>
+                        </>
                       ) : null}
                       <span className="slack-canvas-action-shell">
                         <button

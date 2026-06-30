@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDefaultProjectBrdDocument,
+  buildProjectBrdDocumentFromCanvas,
   buildProjectInitiationReviewDiscussionDraft,
   buildProjectInitiationReviewReplyDraft,
   buildProjectOverview,
@@ -81,6 +82,50 @@ describe('projectChannelGovernance', () => {
     expect(snapshot.status).toBe('submitted');
     expect(snapshot.evidenceRefs).toContain('canvas:project-brd-channel-project-owned-cars');
     expect(snapshot.auditId).toBe('audit-initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z');
+  });
+
+  it('builds a BRD document from the project channel Canvas fixed blocks', () => {
+    const brd = buildProjectBrdDocumentFromCanvas({
+      canvas: {
+        channelId: 'channel-project-owned-cars',
+        createdAt: '2026-06-24T08:00:00.000Z',
+        id: 'canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z',
+        sourceRefs: ['channel:channel-project-owned-cars', 'template:channel_canvas:project_brd'],
+        updatedAt: '2026-06-24T09:00:00.000Z',
+      },
+      blocks: [
+        {
+          body: '门店销售反馈高价值车源响应慢，已有漏斗数据分析和用户访谈支撑。',
+          sourceRefs: ['message:owned-cars-1'],
+          title: '市场机会',
+        },
+        {
+          body: '数据分析、用户访谈、市场调研和竞对调研均指向高价值车源需优先分配。',
+          sourceRefs: ['research:owned-cars'],
+          title: '核心假设证据',
+        },
+        {
+          body: 'Q3 完成灰度上线，响应时长降低 30%，覆盖率达到 85%。',
+          sourceRefs: ['metric:owned-cars-q3'],
+          title: '完成标准',
+        },
+      ],
+      projectTitle: '自营收车',
+    });
+
+    expect(brd.canvasId).toBe('canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z');
+    expect(brd.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'canvas:canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z',
+        'message:owned-cars-1',
+        'research:owned-cars',
+      ]),
+    );
+    expect(brd.sections.find((section) => section.key === 'marketOpportunity')?.content).toContain('高价值车源响应慢');
+    expect(brd.sections.find((section) => section.key === 'assumptionEvidence')?.evidenceRefs).toEqual(
+      expect.arrayContaining(['evidence:data-analysis', 'evidence:user-research', 'evidence:market-research', 'evidence:competitor-research']),
+    );
+    expect(brd.updatedAt).toBe('2026-06-24T09:00:00.000Z');
   });
 
   it('builds a discussion composer draft for committee initiation review', () => {
