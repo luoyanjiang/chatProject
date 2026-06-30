@@ -51,6 +51,7 @@ export default defineConfig(({ mode }) => {
 
               if (
                 normalizedId.includes('/src/components/ChannelCanvas') ||
+                normalizedId.includes('/src/components/ChannelWorkArtifacts') ||
                 normalizedId.includes('/src/components/channelCanvas') ||
                 normalizedId.includes('/src/components/ChannelList') ||
                 normalizedId.includes('/src/components/channelList')
@@ -73,9 +74,20 @@ export default defineConfig(({ mode }) => {
                 return 'channel-discussion'
               }
 
+              if (normalizedId.includes('/src/components/ChannelsView')) {
+                return 'channels-view'
+              }
+
               if (
-                normalizedId.includes('/src/app/AppChannelsRoute') ||
-                normalizedId.includes('/src/components/ChannelsView') ||
+                normalizedId.includes('/src/components/ChannelGovernance') ||
+                normalizedId.includes('/src/components/ChannelSmart') ||
+                normalizedId.includes('/src/components/ChannelWorkbench') ||
+                normalizedId.includes('/src/components/ChannelWorkspace')
+              ) {
+                return 'channel-shell'
+              }
+
+              if (
                 normalizedId.includes('/src/components/Channel')
               ) {
                 return 'channels'
