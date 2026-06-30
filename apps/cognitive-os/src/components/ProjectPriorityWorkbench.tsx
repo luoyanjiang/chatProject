@@ -1197,7 +1197,7 @@ const extractProjectKnowledgeReturnConfirmation = (
   }
 
   const normalizedContent = stripProjectMessageMarkupToText(message.content);
-  const projectTitle = normalizedContent.match(/^知识回流同步：(.+)$/m)?.[1]?.trim();
+  const projectTitle = normalizedContent.match(/^知识回流(?:追问)?同步：(.+)$/m)?.[1]?.trim();
 
   if (!projectTitle) {
     return undefined;

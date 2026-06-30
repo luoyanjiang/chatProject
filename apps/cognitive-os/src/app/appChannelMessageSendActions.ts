@@ -60,6 +60,8 @@ const PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX = 'OntoCore 知识回流请�
 const PROJECT_ONTOCORE_RETURN_BROADCAST_TITLE = '知识回流同步';
 const PROJECT_ONTOCORE_RETURN_SYNC_POLL_TITLE = '知识回流确认';
 const PROJECT_ONTOCORE_RETURN_SYNC_POLL_OPTIONS = ['确认准确', '补充证据', '有异议'];
+const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX = '知识回流追问：';
+const PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_BROADCAST_TITLE = '知识回流追问同步';
 
 function stripChannelMessageMarkupToText(content: string) {
   return content
@@ -163,6 +165,16 @@ function getProjectOntoCoreReturnRequestTargetTitle(content: string) {
   }
 
   return firstLine.slice(PROJECT_ONTOCORE_RETURN_REQUEST_TITLE_PREFIX.length).trim() || undefined;
+}
+
+function getProjectKnowledgeReturnFollowUpTargetTitle(content: string) {
+  const firstLine = getPriorityAnnouncementLines(content)[0] ?? '';
+
+  if (!firstLine.startsWith(PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX)) {
+    return undefined;
+  }
+
+  return firstLine.slice(PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_TITLE_PREFIX.length).trim() || undefined;
 }
 
 function getProjectInitiationDecisionTargetChannelId(sourceRefs?: string[]) {
@@ -347,6 +359,100 @@ function createProjectOntoCoreReturnBroadcastMessages({
         `channel:${selectedChannel.id}`,
         ...(returnRequestMessage ? [`message:${returnRequestMessage.id}`] : []),
         `project-ontocore-return-broadcast:${targetChannel.id}`,
+      ]),
+    ),
+  }).messages;
+}
+
+function buildProjectKnowledgeReturnFollowUpBroadcastContent(targetChannel: Channel, followUpContent: string) {
+  const lines = getPriorityAnnouncementLines(followUpContent);
+  const confirmationLines = getSectionLines(lines, '项目频道确认状态', '需要补充', 2);
+  const evidenceLines = getSectionLines(lines, '需要补充', '候选知识', 3);
+  const nextStepLines = getSectionLines(lines, 'PMO 下一步', '本频道动作', 2);
+
+  return [
+    `${PROJECT_KNOWLEDGE_RETURN_FOLLOW_UP_BROADCAST_TITLE}：${targetChannel.name}`,
+    '',
+    '来自项目管理频道的知识回流追问。请项目 Owner 补充证据、修正表述或说明异议后，在本频道重新确认。',
+    '',
+    '上一轮确认状态',
+    ...(confirmationLines.length > 0 ? confirmationLines : ['等待项目管理频道补齐确认状态。']),
+    '',
+    '需要补充',
+    ...(evidenceLines.length > 0 ? evidenceLines : ['请补充可被 OntoCore 审核的证据链接、上线效果或数据分析结论。']),
+    '',
+    'PMO 下一步',
+    ...(nextStepLines.length > 0 ? nextStepLines : ['补齐后由项目管理频道更新回流请求，并同步项目频道重新确认。']),
+    '',
+    '本频道动作',
+    '- Owner 补齐证据或修订候选知识表述。',
+    '- 项目成员在讨论区补充遗漏的风险、上线效果和数据分析。',
+    '- 补齐后重新投票确认，PMO 再提交 OntoCore 审核。',
+  ].join('\n');
+}
+
+function createProjectKnowledgeReturnFollowUpBroadcastMessages({
+  channelMemberRows,
+  channelRows,
+  currentMessageRows,
+  followUpContent,
+  followUpMessage,
+  humanActor,
+  now,
+  selectedChannel,
+  sourceRefs,
+}: {
+  channelMemberRows: ChannelMember[];
+  channelRows: Channel[];
+  currentMessageRows: ChannelMessage[];
+  followUpContent: string;
+  followUpMessage?: ChannelMessage;
+  humanActor: ChannelMember;
+  now: string;
+  selectedChannel: Channel;
+  sourceRefs?: string[];
+}) {
+  if (selectedChannel.id !== PROJECT_MANAGEMENT_CHANNEL_ID) {
+    return [];
+  }
+
+  const targetTitle = getProjectKnowledgeReturnFollowUpTargetTitle(followUpContent);
+  if (!targetTitle) {
+    return [];
+  }
+
+  const targetChannel = channelRows.find(
+    (channel) =>
+      channel.id !== selectedChannel.id &&
+      channel.type === '项目型' &&
+      channel.templateKind === 'project_handoff' &&
+      channel.status !== 'Archived' &&
+      channel.name === targetTitle,
+  );
+  if (!targetChannel) {
+    return [];
+  }
+
+  const currentMessageCount = currentMessageRows.filter((message) => message.channelId === targetChannel.id).length;
+
+  return composeChannelMessage({
+    channel: targetChannel,
+    channelMembers: channelMemberRows,
+    content: buildProjectKnowledgeReturnFollowUpBroadcastContent(targetChannel, followUpContent),
+    currentMessageCount,
+    humanActor,
+    now,
+    poll: buildChannelMessageSingleSelectPoll({
+      id: `poll-project-knowledge-return-follow-up-${targetChannel.id}-${currentMessageCount + 1}`,
+      options: PROJECT_ONTOCORE_RETURN_SYNC_POLL_OPTIONS,
+      title: PROJECT_ONTOCORE_RETURN_SYNC_POLL_TITLE,
+    }),
+    sourceRefs: Array.from(
+      new Set([
+        ...(sourceRefs ?? []),
+        `channel:${selectedChannel.id}`,
+        ...(followUpMessage ? [`message:${followUpMessage.id}`] : []),
+        `project-knowledge-return-follow-up-broadcast:${targetChannel.id}`,
       ]),
     ),
   }).messages;
@@ -752,12 +858,30 @@ export function createChannelMessageSendActions({
         selectedChannel,
         sourceRefs,
       });
+      const knowledgeReturnFollowUpBroadcastMessages = createProjectKnowledgeReturnFollowUpBroadcastMessages({
+        channelMemberRows,
+        channelRows,
+        currentMessageRows: [
+          ...nextMessages,
+          ...priorityBroadcastMessages,
+          ...pmoCoordinationBroadcastMessages,
+          ...initiationDecisionBroadcastMessages,
+          ...ontoCoreReturnBroadcastMessages,
+        ],
+        followUpContent: trimmedContent,
+        followUpMessage: composition.result.messages.find((message) => message.authorKind === 'human'),
+        humanActor,
+        now: composition.now,
+        selectedChannel,
+        sourceRefs,
+      });
       return [
         ...nextMessages,
         ...priorityBroadcastMessages,
         ...pmoCoordinationBroadcastMessages,
         ...initiationDecisionBroadcastMessages,
         ...ontoCoreReturnBroadcastMessages,
+        ...knowledgeReturnFollowUpBroadcastMessages,
       ];
     });
     updateReplyThreadForLocalMessage(composition.replyToMessage, composition.result.messages, composition.now);
