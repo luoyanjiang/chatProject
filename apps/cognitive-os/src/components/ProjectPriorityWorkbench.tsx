@@ -2592,6 +2592,21 @@ export function ProjectPriorityWorkbench({
   const selectedItem = selectedEntry?.item;
   const selectedModel = getProjectPriorityModel(selectedModelId);
   const selectedScore = selectedItem ? calculateProjectPriorityScore(selectedItem, selectedModelId) : undefined;
+  const selectedPriorityInitiationSnapshot = selectedItem
+    ? allSubmittedInitiations.find(
+        (snapshot) =>
+          snapshot.projectTitle === selectedItem.title ||
+          snapshot.projectChannelId === selectedItem.channelId ||
+          snapshot.projectChannelId === projectChannelIdByTitle[selectedItem.title],
+      )
+    : undefined;
+  const selectedPriorityInitiationStatus = selectedPriorityInitiationSnapshot
+    ? getInitiationSnapshotReviewStatus(
+        selectedPriorityInitiationSnapshot,
+        submittedInitiationReviewStatusById,
+        submittedInitiationReviewSignals,
+      )
+    : undefined;
   const selectedInitiationReview = selectedItem ? reviewProjectInitiationBrief(selectedItem) : undefined;
   const selectedInitiationBrief = selectedItem ? buildProjectInitiationBrief(selectedItem) : undefined;
   const selectedInitiationTask = selectedItem ? buildProjectInitiationTask(selectedItem) : undefined;
@@ -5206,6 +5221,46 @@ export function ProjectPriorityWorkbench({
           <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
           <small>{selectedScore.formulaLabel}</small>
         </div>
+        {selectedPriorityInitiationSnapshot && selectedPriorityInitiationStatus ? (
+          <section aria-label="优先级立项来源" className="project-priority-initiation-source">
+            <h3>立项来源</h3>
+            <p>
+              委员会结论：
+              {selectedPriorityInitiationStatus === 'approved'
+                ? '通过'
+                : initiationSnapshotReviewStatusLabel[selectedPriorityInitiationStatus]}
+            </p>
+            <p>{formatReviewVoteSummary(submittedInitiationReviewSignals[selectedPriorityInitiationSnapshot.id])}</p>
+            <small>
+              BRD：{selectedPriorityInitiationSnapshot.brdDocumentId} v
+              {selectedPriorityInitiationSnapshot.brdVersion}
+            </small>
+            <small>审计：{selectedPriorityInitiationSnapshot.auditId}</small>
+            <div className="project-priority-initiation-source-actions">
+              <button
+                aria-label={`从优先级详情进入评审讨论：${selectedPriorityInitiationSnapshot.projectTitle}`}
+                className="secondary-action compact"
+                onClick={() => handleStartSubmittedInitiationReview(selectedPriorityInitiationSnapshot)}
+                type="button"
+              >
+                评审讨论
+              </button>
+              <button
+                aria-label={`从优先级详情打开项目频道：${selectedPriorityInitiationSnapshot.projectTitle}`}
+                className="secondary-action compact"
+                onClick={() =>
+                  handleOpenProjectChannel(
+                    selectedPriorityInitiationSnapshot.projectTitle,
+                    selectedPriorityInitiationSnapshot.projectChannelId,
+                  )
+                }
+                type="button"
+              >
+                项目频道
+              </button>
+            </div>
+          </section>
+        ) : null}
       </section>
     );
   };

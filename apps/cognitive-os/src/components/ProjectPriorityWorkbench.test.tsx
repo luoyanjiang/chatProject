@@ -963,6 +963,56 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('button', { name: '矩阵选择项目：AI定价专项' })).toBeTruthy();
   });
 
+  it('keeps initiation provenance available while calibrating priority parameters', async () => {
+    const user = userEvent.setup();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const handleOpenProjectChannel = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot)}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '进入评审讨论：AI定价专项' }));
+    await user.click(within(workbench).getByRole('button', { name: '记录讨论区通过结论：AI定价专项' }));
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    const provenance = within(inspector).getByRole('region', { name: '优先级立项来源' });
+    expect(within(provenance).getByText('委员会结论：通过')).toBeTruthy();
+    expect(within(provenance).getByText('投票摘要：通过 1 票领先')).toBeTruthy();
+    expect(within(provenance).getByText('BRD：brd-channel-project-ai-pricing v1')).toBeTruthy();
+    expect(within(provenance).getByText('审计：audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z')).toBeTruthy();
+
+    await user.click(within(provenance).getByRole('button', { name: '从优先级详情进入评审讨论：AI定价专项' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectChannelId: 'channel-project-ai-pricing',
+        projectTitle: 'AI定价专项',
+      }),
+    );
+
+    await user.click(within(provenance).getByRole('button', { name: '从优先级详情打开项目频道：AI定价专项' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-ai-pricing');
+  });
+
   it('aligns committee recording actions with the leading review vote', async () => {
     const user = userEvent.setup();
     const submittedSnapshot = createSubmittedInitiationSnapshot({
