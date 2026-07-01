@@ -2926,6 +2926,28 @@ export function ProjectPriorityWorkbench({
                       <span>委员会记录</span>
                       <strong>{committeeRecordLabel}</strong>
                       <small>记录后同步到优先级池或退回项目频道</small>
+                      {reviewStatus === 'waiting_votes' || reviewStatus === 'under_review' ? (
+                        <div className="project-initiation-flow-node-actions">
+                          <button
+                            aria-label={`从流转记录通过：${snapshot.projectTitle}`}
+                            className="primary-action compact"
+                            disabled={!canRecordApprovalDecision}
+                            onClick={() => handleReviewSubmittedInitiation(snapshot, 'approved')}
+                            type="button"
+                          >
+                            通过
+                          </button>
+                          <button
+                            aria-label={`从流转记录退回：${snapshot.projectTitle}`}
+                            className="secondary-action compact"
+                            disabled={!canRecordRevisionDecision}
+                            onClick={() => handleReviewSubmittedInitiation(snapshot, 'revision_requested')}
+                            type="button"
+                          >
+                            退回
+                          </button>
+                        </div>
+                      ) : null}
                     </article>
                   </section>
                   <div className="project-initiation-submission-actions">

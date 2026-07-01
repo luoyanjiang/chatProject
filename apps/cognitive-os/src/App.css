@@ -26635,6 +26635,17 @@ button:focus-visible {
   margin-top: 2px;
 }
 
+.project-initiation-flow-node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.project-initiation-flow-node-actions button {
+  margin-top: 0;
+}
+
 .project-initiation-workflow {
   display: grid;
   gap: 10px;
