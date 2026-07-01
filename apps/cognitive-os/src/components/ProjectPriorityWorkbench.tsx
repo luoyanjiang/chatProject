@@ -1480,6 +1480,7 @@ const buildProjectTrackingSyncDraft = (
 const buildProjectTrackingRiskDiscussionDraft = (
   item: ProjectTrackingItem,
   reviewContext?: ProjectTrackingReviewContext,
+  ownerRiskNote?: string,
 ): ProjectTrackingSyncDraft => ({
   body: [
     `项目风险处理：${item.title}`,
@@ -1487,6 +1488,13 @@ const buildProjectTrackingRiskDiscussionDraft = (
     '风险评估',
     item.riskSummary,
     `风险星级：${item.riskStars}/5。`,
+    ...(ownerRiskNote?.trim()
+      ? [
+          '',
+          'Owner 风险描述',
+          ownerRiskNote.trim(),
+        ]
+      : []),
     '',
     'AI 建议',
     item.riskStars >= 4
@@ -2698,6 +2706,7 @@ export function ProjectPriorityWorkbench({
   const [savedTrackingRiskNoteByProjectId, setSavedTrackingRiskNoteByProjectId] = useState<Record<string, string>>({});
   const [selectedExecutionSystem, setSelectedExecutionSystem] = useState<ProjectExecutionSystemKey>('internalList');
   const [localReviewVoteBySnapshotId, setLocalReviewVoteBySnapshotId] = useState<Record<string, string>>({});
+  const [syncedReviewVoteBySnapshotId, setSyncedReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [localSubmittedInitiations, setLocalSubmittedInitiations] = useState<ProjectInitiationSnapshot[]>([]);
@@ -3325,6 +3334,7 @@ export function ProjectPriorityWorkbench({
               );
               const reviewSignal = buildReviewSignalWithLocalVote(snapshot.id);
               const localReviewVoteLabel = localReviewVoteBySnapshotId[snapshot.id];
+              const syncedReviewVoteLabel = syncedReviewVoteBySnapshotId[snapshot.id];
               const reviewVoteDecision = getReviewVoteDecision(reviewSignal);
               const canRecordReviewDecision = reviewStatus === 'under_review';
               const canRecordApprovalDecision =
@@ -3477,12 +3487,21 @@ export function ProjectPriorityWorkbench({
                           aria-label={`投票选项：${option.label} ${option.votes} 票`}
                           className={option.label === reviewSignal?.leadingVoteOptionLabel ? 'selected' : undefined}
                           key={option.label}
-                          onClick={() =>
+                          onClick={() => {
                             setLocalReviewVoteBySnapshotId((current) => ({
                               ...current,
                               [snapshot.id]: option.label,
-                            }))
-                          }
+                            }));
+                            setSyncedReviewVoteBySnapshotId((current) => {
+                              if (current[snapshot.id] === option.label) {
+                                return current;
+                              }
+
+                              const next = { ...current };
+                              delete next[snapshot.id];
+                              return next;
+                            });
+                          }}
                           type="button"
                         >
                           <span>{option.label}</span>
@@ -3491,7 +3510,30 @@ export function ProjectPriorityWorkbench({
                       ))}
                     </div>
                     {localReviewVoteLabel ? (
-                      <span className="project-initiation-review-my-vote">我的投票：{localReviewVoteLabel}</span>
+                      <div className="project-initiation-review-sync">
+                        <span className="project-initiation-review-my-vote">我的投票：{localReviewVoteLabel}</span>
+                        <button
+                          className="secondary-action compact"
+                          onClick={() =>
+                            setSyncedReviewVoteBySnapshotId((current) => ({
+                              ...current,
+                              [snapshot.id]: localReviewVoteLabel,
+                            }))
+                          }
+                          type="button"
+                        >
+                          同步我的投票到讨论区
+                        </button>
+                        {syncedReviewVoteLabel === localReviewVoteLabel ? (
+                          <span
+                            aria-label="评审投票同步状态"
+                            className="project-initiation-review-sync-status"
+                            role="status"
+                          >
+                            投票已同步到讨论区
+                          </span>
+                        ) : null}
+                      </div>
                     ) : null}
                     <div className="project-initiation-review-minutes">
                       <article>
@@ -4936,7 +4978,11 @@ export function ProjectPriorityWorkbench({
         }
 
         onDraftProjectTrackingSync?.(
-          buildProjectTrackingRiskDiscussionDraft(selectedTrackingItem, selectedTrackingReviewContext),
+          buildProjectTrackingRiskDiscussionDraft(
+            selectedTrackingItem,
+            selectedTrackingReviewContext,
+            savedSelectedTrackingRiskNote || selectedTrackingOwnerRiskNote,
+          ),
         );
       };
       const handleDraftSelectedEffectRecap = () => {
@@ -5021,6 +5067,24 @@ export function ProjectPriorityWorkbench({
               </ul>
               <p>{executionSystemWarning}</p>
             </div>
+          </section>
+          <section aria-label="执行配置影响" className="project-tracking-execution-impact">
+            <article>
+              <span>租户默认</span>
+              <strong>当前默认执行系统：{selectedExecutionSystemOption.label}</strong>
+              <small>
+                {selectedExecutionSystem === 'jira'
+                  ? '新通过立项项目将默认创建 Jira 对接任务。'
+                  : selectedExecutionSystem === 'external'
+                    ? '新通过立项项目将默认进入外部项目系统同步队列。'
+                    : '新通过立项项目将默认使用 SignalHub 内置 List 承接需求。'}
+              </small>
+            </article>
+            <article>
+              <span>跟进事实</span>
+              <strong>执行来源不被覆盖</strong>
+              <small>项目跟进列表会继续显示真实执行来源，避免把租户默认配置误当成项目事实。</small>
+            </article>
           </section>
           <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
             {trackingFilterOptions.map((filter) => (
@@ -6193,6 +6257,16 @@ export function ProjectPriorityWorkbench({
                       <strong>{priorityPublishHistory[0]?.modelLabel}</strong>
                       <small>{priorityPublishHistory[0]?.projectCount} 个项目</small>
                       <span>等待频道回执</span>
+                      <button
+                        className="secondary-action compact"
+                        onClick={() => {
+                          setUncontrolledActiveScenario('handoff');
+                          onScenarioChange?.('handoff');
+                        }}
+                        type="button"
+                      >
+                        查看频道回执
+                      </button>
                     </div>
                     <article>
                       <span>{priorityPublishHistory[0]?.sourceLabel}</span>

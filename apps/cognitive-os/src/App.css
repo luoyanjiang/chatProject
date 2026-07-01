@@ -26065,6 +26065,7 @@ button:focus-visible {
 }
 
 .project-tracking-execution-config,
+.project-tracking-execution-impact,
 .project-tracking-resource-heatmap {
   display: grid;
   gap: 8px;
@@ -26079,8 +26080,13 @@ button:focus-visible {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.project-tracking-execution-impact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .project-tracking-execution-config > div,
-.project-tracking-execution-config > button {
+.project-tracking-execution-config > button,
+.project-tracking-execution-impact article {
   display: grid;
   gap: 3px;
   min-width: 0;
@@ -26099,6 +26105,7 @@ button:focus-visible {
 }
 
 .project-tracking-execution-config span,
+.project-tracking-execution-impact span,
 .project-tracking-resource-heatmap-heading span,
 .project-tracking-resource-heatmap-grid span {
   color: #647086;
@@ -26109,6 +26116,7 @@ button:focus-visible {
 }
 
 .project-tracking-execution-config strong,
+.project-tracking-execution-impact strong,
 .project-tracking-resource-heatmap-heading strong,
 .project-tracking-resource-heatmap-grid strong {
   overflow: hidden;
@@ -26120,6 +26128,7 @@ button:focus-visible {
 }
 
 .project-tracking-execution-config small,
+.project-tracking-execution-impact small,
 .project-tracking-resource-heatmap-heading small,
 .project-tracking-resource-heatmap-grid small {
   color: #647086;
@@ -26133,7 +26142,8 @@ button:focus-visible {
 
 .project-tracking-execution-config-mapping em,
 .project-tracking-save-status,
-.project-initiation-review-my-vote {
+.project-initiation-review-my-vote,
+.project-initiation-review-sync-status {
   justify-self: start;
   border-radius: 999px;
   background: #e0f2fe;
@@ -26170,6 +26180,13 @@ button:focus-visible {
   color: #92400e;
   font-size: 0.72rem;
   line-height: 1.35;
+}
+
+.project-initiation-review-sync {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 
 .project-tracking-resource-heatmap {
