@@ -2265,6 +2265,144 @@ const getProjectRetrospectiveRecommendedEntryLabel = (item: ProjectRetrospective
   return '生成项目频道复盘文档';
 };
 
+const buildProjectRetrospectiveAcceptanceModel = (item: ProjectRetrospectiveViewItem) => {
+  const hasRetrospectiveDocument = Boolean(item.retrospectiveNoteSummary || item.learningArchiveSummary);
+  const hasEffectEvidence = Boolean(item.effectRecapSummary);
+  const isEffectBlocked =
+    item.effectRecapConfirmation?.statusLabel === '数据需补充' ||
+    item.effectRecapConfirmation?.statusLabel === '需要复盘讨论';
+  const isEffectConfirmed = item.effectRecapConfirmation?.statusLabel === '效果已确认';
+  const hasProjectConfirmation = Boolean(
+    isEffectConfirmed ||
+      item.knowledgeProposalConfirmation?.statusLabel === '确认可回流' ||
+      item.ontocoreReturnConfirmation?.statusLabel === '确认准确' ||
+      item.learningArchiveConfirmation?.statusLabel === '已归档',
+  );
+  const projectRiskLessons = (item.project.risks ?? []).filter((risk) => risk.trim().length > 0);
+  const hasRiskLesson = projectRiskLessons.length > 0;
+  const isArchived = item.learningArchiveConfirmation?.statusLabel === '已归档';
+  const statusLabel = isArchived
+    ? '已验收归档'
+    : isEffectBlocked
+      ? '暂缓验收'
+      : !hasRetrospectiveDocument
+        ? '待项目频道复盘文档'
+        : !hasEffectEvidence
+          ? '待上线效果数据'
+          : '可进入验收';
+  const statusDetail = isArchived
+    ? '项目频道已确认学习归档，管理频道只保留经验收集与模型校准线索。'
+    : isEffectBlocked
+      ? item.effectRecapConfirmation?.actionLabel ?? '项目频道需要补齐效果证据或组织复盘讨论。'
+      : !hasRetrospectiveDocument
+        ? '先由项目管理 Agent 把 BRD、讨论、需求和策略整理成项目频道 Canvas 复盘文档。'
+        : !hasEffectEvidence
+          ? '等待 Owner 补充上线效果数据、分析链接和样本口径。'
+          : '复盘材料、效果证据和学习回流线索已具备，可以进入 PMO 验收。';
+
+  return {
+    dataNeeds: [
+      {
+        detail: item.effectRecapLink ? `已关联分析链接：${item.effectRecapLink}` : '需要 Owner 补充指标口径、样本范围和分析链接。',
+        label: '上线效果数据',
+      },
+      {
+        detail: `${item.currentProjection}；验收时对齐需求 List 完成明细和上线范围。`,
+        label: '需求 List 完成明细',
+      },
+      {
+        detail: `复核 ${getProjectRetrospectiveChannelId(item)} 中的关键讨论、评审追问、风险描述和决策记录。`,
+        label: '关键讨论与决策',
+      },
+    ],
+    gates: [
+      {
+        detail: hasRetrospectiveDocument
+          ? '已发现项目频道复盘材料，可作为验收入口。'
+          : '等待项目频道 Canvas 复盘文档生成或更新。',
+        label: '复盘文档',
+        statusLabel: hasRetrospectiveDocument ? '已满足' : '待补齐',
+      },
+      {
+        detail: hasEffectEvidence ? item.currentProjection : '需要补齐上线效果、分析链接和口径说明。',
+        label: '效果证据',
+        statusLabel: hasEffectEvidence ? '已满足' : '待补齐',
+      },
+      {
+        detail: item.hypothesisSummary,
+        label: '假设验证',
+        statusLabel: item.hypothesisSummary.includes('等待') ? '待补齐' : '已满足',
+      },
+      {
+        detail: `对照 ${item.expectedMetric}`,
+        label: '需求完成',
+        statusLabel: item.currentProjection.includes('等待') ? '待补齐' : '已满足',
+      },
+      {
+        detail: hasRiskLesson ? projectRiskLessons.slice(0, 2).join('；') : '风险记录较少，复盘验收时确认是否遗漏风险。',
+        label: '风险处理',
+        statusLabel: hasRiskLesson ? '已满足' : '待复核',
+      },
+      {
+        detail: hasProjectConfirmation ? '项目频道已有确认或归档投票，可进入管理侧验收。' : '等待项目频道确认效果、知识或学习归档。',
+        label: '项目频道确认',
+        statusLabel: hasProjectConfirmation ? '已满足' : '待确认',
+      },
+    ],
+    governanceActions: [
+      {
+        detail: hasRetrospectiveDocument && hasEffectEvidence ? 'PMO 可验收复盘文档和证据完整性。' : '等待文档和效果证据补齐后再验收。',
+        label: '验收复盘',
+      },
+      {
+        detail: isEffectBlocked ? statusDetail : '如证据不足，退回项目频道补证，不在管理频道重写复盘正文。',
+        label: '退回补证',
+      },
+      {
+        detail: item.knowledgeProposalSummary ? '已形成知识提案，等待确认回流。' : '从复盘文档中抽取可复用经验、反例和适用边界。',
+        label: '收集经验',
+      },
+      {
+        detail: item.modelCalibration,
+        label: '纳入模型校准',
+      },
+    ],
+    lessons: [
+      {
+        detail:
+          item.project.implementationStrategy ||
+          item.project.scope ||
+          '等待项目频道复盘文档补齐实际策略、范围取舍和关键路径。',
+        label: '可复用策略',
+      },
+      {
+        detail: hasRiskLesson ? projectRiskLessons.slice(0, 2).join('；') : '风险记录较少，需要在验收时确认是否有被低估的依赖。',
+        label: '风险教训',
+      },
+      {
+        detail: `${item.currentProjection}；同步检查 PRD 变更、需求拆解和沟通成本。`,
+        label: '需求/PRD 教训',
+      },
+      {
+        detail: item.modelCalibration,
+        label: '模型校准建议',
+      },
+    ],
+    returnTargets: [
+      {
+        detail: item.knowledgeProposalSummary ?? item.knowledgeProposal,
+        label: 'OntoCore 候选知识',
+      },
+      {
+        detail: '进入同类项目的 BRD 模板提示、风险提醒和优先级模型校准上下文。',
+        label: '后续项目上下文',
+      },
+    ],
+    statusDetail,
+    statusLabel,
+  };
+};
+
 const getProjectRetrospectiveResearchSummary = (project: ProjectPriorityItem) =>
   [
     project.marketOpportunity,
@@ -6173,6 +6311,74 @@ export function ProjectPriorityWorkbench({
                   })()}
                 </article>
               </section>
+              {(() => {
+                const acceptanceModel = buildProjectRetrospectiveAcceptanceModel(selectedRetrospectiveItem);
+
+                return (
+                  <section aria-label="复盘验收控制台" className="project-retrospective-acceptance-board">
+                    <div className="project-retrospective-acceptance-heading">
+                      <div>
+                        <span>验收状态</span>
+                        <strong>{acceptanceModel.statusLabel}</strong>
+                      </div>
+                      <small>{acceptanceModel.statusDetail}</small>
+                    </div>
+                    <div className="project-retrospective-acceptance-grid">
+                      <article aria-label="复盘验收门禁">
+                        <span>验收门禁</span>
+                        <ul>
+                          {acceptanceModel.gates.map((gate) => (
+                            <li key={gate.label}>
+                              <strong>{gate.label}</strong>
+                              <em>{gate.statusLabel}</em>
+                              <small>{gate.detail}</small>
+                            </li>
+                          ))}
+                        </ul>
+                      </article>
+                      <article aria-label="经验教训收集">
+                        <span>经验教训</span>
+                        <dl>
+                          {acceptanceModel.lessons.map((lesson) => (
+                            <div key={lesson.label}>
+                              <dt>{lesson.label}</dt>
+                              <dd>{lesson.detail}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                      <article aria-label="复盘治理动作">
+                        <span>治理动作</span>
+                        <dl>
+                          {acceptanceModel.governanceActions.map((action) => (
+                            <div key={action.label}>
+                              <dt>{action.label}</dt>
+                              <dd>{action.detail}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                      <article aria-label="数据与回流准备">
+                        <span>数据准备</span>
+                        <dl>
+                          {acceptanceModel.dataNeeds.map((dataNeed) => (
+                            <div key={dataNeed.label}>
+                              <dt>{dataNeed.label}</dt>
+                              <dd>{dataNeed.detail}</dd>
+                            </div>
+                          ))}
+                          {acceptanceModel.returnTargets.map((target) => (
+                            <div key={target.label}>
+                              <dt>{target.label}</dt>
+                              <dd>{target.detail}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                    </div>
+                  </section>
+                );
+              })()}
               <section aria-label="项目频道复盘文档准备" className="project-retrospective-document-prep">
                 <div className="project-retrospective-document-prep-heading">
                   <div>

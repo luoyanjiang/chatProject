@@ -26936,6 +26936,102 @@ button:focus-visible {
   justify-self: start;
 }
 
+.project-retrospective-detail .project-retrospective-acceptance-board {
+  border-left-color: #1d4ed8;
+  background: #f8fbff;
+}
+
+.project-retrospective-acceptance-heading {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.project-retrospective-acceptance-heading > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-retrospective-acceptance-heading span,
+.project-retrospective-acceptance-grid article > span {
+  color: #1d4ed8;
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-retrospective-acceptance-heading strong {
+  color: #172033;
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.project-retrospective-acceptance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.project-retrospective-acceptance-grid article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px;
+}
+
+.project-retrospective-acceptance-grid ul,
+.project-retrospective-acceptance-grid dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+
+.project-retrospective-acceptance-grid li,
+.project-retrospective-acceptance-grid dl > div {
+  display: grid;
+  grid-template-columns: minmax(84px, 100px) minmax(56px, 78px) 1fr;
+  gap: 6px;
+  min-width: 0;
+  align-items: start;
+  list-style: none;
+}
+
+.project-retrospective-acceptance-grid dt,
+.project-retrospective-acceptance-grid li strong {
+  color: #172033;
+  font-size: 0.7rem;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.project-retrospective-acceptance-grid dd,
+.project-retrospective-acceptance-grid li small {
+  min-width: 0;
+  margin: 0;
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.project-retrospective-acceptance-grid li em {
+  color: #0f766e;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.project-retrospective-acceptance-grid dl > div {
+  grid-template-columns: minmax(84px, 110px) 1fr;
+}
+
 .project-retrospective-detail .project-retrospective-document-prep {
   border-left-color: #0f766e;
   background: #f0fdfa;

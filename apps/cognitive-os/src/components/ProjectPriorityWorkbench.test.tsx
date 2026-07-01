@@ -2220,7 +2220,7 @@ describe('ProjectPriorityWorkbench', () => {
     }
     expect(within(documentPrep).getByText('项目频道文档')).toBeTruthy();
     expect(within(retrospective).getByText('复盘验收')).toBeTruthy();
-    expect(within(retrospective).getByText('经验教训')).toBeTruthy();
+    expect(within(retrospective).getAllByText('经验教训').length).toBeGreaterThan(0);
 
     await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
 
@@ -2234,6 +2234,48 @@ describe('ProjectPriorityWorkbench', () => {
         sourceLabel: '项目频道复盘文档 · 自营收车',
       }),
     );
+  });
+
+  it('renders a management-only retrospective acceptance board with lessons learned collection', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const acceptanceBoard = within(detail).getByRole('region', { name: '复盘验收控制台' });
+
+    for (const label of [
+      '验收状态',
+      '待项目频道复盘文档',
+      '复盘文档',
+      '效果证据',
+      '假设验证',
+      '需求完成',
+      '风险处理',
+      '项目频道确认',
+      '可复用策略',
+      '风险教训',
+      '需求/PRD 教训',
+      '模型校准建议',
+      '验收复盘',
+      '退回补证',
+      '收集经验',
+      '纳入模型校准',
+      '上线效果数据',
+      '需求 List 完成明细',
+      '关键讨论与决策',
+      'OntoCore 候选知识',
+      '后续项目上下文',
+    ]) {
+      expect(within(acceptanceBoard).getByText(label)).toBeTruthy();
+    }
+
+    expect(within(acceptanceBoard).queryByRole('textbox')).toBeNull();
+    expect(within(acceptanceBoard).queryByRole('button', { name: /新建文档|编辑 BRD/ })).toBeNull();
   });
 
   it('keeps retrospective connected to effect evidence, hypothesis judgement, and OntoCore learning', async () => {
