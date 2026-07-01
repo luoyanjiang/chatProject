@@ -26562,6 +26562,98 @@ button:focus-visible {
   justify-self: start;
 }
 
+.project-tracking-detail .project-tracking-command-board {
+  border-left-color: #1d4ed8;
+  background: #f8fbff;
+}
+
+.project-tracking-command-heading {
+  display: grid;
+  grid-template-columns: minmax(128px, 170px) 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.project-tracking-command-heading > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-tracking-command-heading span,
+.project-tracking-command-grid article > span {
+  color: #1d4ed8;
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-tracking-command-heading strong {
+  color: #172033;
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.project-tracking-command-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.24fr) minmax(0, 0.9fr);
+  gap: 7px;
+}
+
+.project-tracking-command-grid article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px;
+}
+
+.project-tracking-command-grid dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.project-tracking-command-grid dl > div {
+  display: grid;
+  grid-template-columns: minmax(76px, 96px) 1fr;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-tracking-command-grid dt {
+  color: #172033;
+  font-size: 0.7rem;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.project-tracking-command-grid dd {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.project-tracking-command-grid dd strong {
+  overflow: hidden;
+  color: #0b5cad;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-tracking-command-grid dd small,
+.project-tracking-command-heading small {
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
 .project-tracking-health-grid article {
   display: grid;
   gap: 3px;

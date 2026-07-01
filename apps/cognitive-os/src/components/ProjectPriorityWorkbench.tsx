@@ -1603,6 +1603,161 @@ const getProjectTrackingNextAction = (
   };
 };
 
+const isPlaceholderProjectEffectSummary = (summary: string) =>
+  summary.trim().startsWith('待项目 Owner') || summary.trim().startsWith('待项目成员');
+
+const buildProjectTrackingCommandModel = (
+  item: ProjectTrackingItem,
+  effectSummary: string,
+  effectLink: string,
+  nextAction: ProjectTrackingNextAction,
+  reviewContext?: ProjectTrackingReviewContext,
+  savedRiskNote?: string,
+) => {
+  const remainingRequirementCount = Math.max(0, item.requirementTotal - item.requirementDone);
+  const hasRecordedEffect = effectSummary.trim().length > 0 && !isPlaceholderProjectEffectSummary(effectSummary);
+  const hasEffectLink = effectLink.trim().length > 0;
+  const statusLabel =
+    item.riskStars >= 4
+      ? '需要 PMO 协调'
+      : item.requirementProgress >= 80 && hasRecordedEffect
+        ? '复盘准备'
+        : item.nextCheckpoint;
+  const statusDetail =
+    item.riskStars >= 4
+      ? '风险等级较高，优先协调范围、资源和里程碑。'
+      : item.requirementProgress >= 80
+        ? '需求接近完成，重点补齐效果证据并准备复盘。'
+        : '需求仍在推进，PMO 重点观察完成度、风险和效果回收。';
+  const ownerRiskNote = savedRiskNote?.trim() || '等待 Owner 补充风险描述或确认当前无新增风险。';
+
+  return {
+    actionRows: [
+      {
+        detail: nextAction.summary,
+        label: '下一步动作',
+        value: nextAction.label,
+      },
+      {
+        detail: '生成项目频道同步，保留需求、风险、上线和效果证据。',
+        label: '跟进同步',
+        value: item.requirementProgress >= 80 || hasRecordedEffect ? '建议生成' : '按需生成',
+      },
+      {
+        detail: item.riskStars >= 4 ? item.riskSummary : '风险低于 4 星时保持观察，必要时由 Owner 补充风险描述。',
+        label: '风险处理讨论',
+        value: item.riskStars >= 4 ? '优先' : '观察',
+      },
+      {
+        detail: hasRecordedEffect ? effectSummary : '等待 Owner 填写效果内容并同步到项目频道。',
+        label: '效果回收同步',
+        value: hasRecordedEffect ? '可同步' : '待补充',
+      },
+      {
+        detail: item.requirementProgress >= 80 ? '可准备复盘材料和上线效果验证。' : '继续完成剩余需求后再进入复盘准备。',
+        label: '复盘准备',
+        value: item.requirementProgress >= 80 ? '已接近' : '未到达',
+      },
+    ],
+    gateRows: [
+      {
+        detail: `${item.requirementProgress}% 完成，需求 ${item.requirementDone}/${item.requirementTotal}。`,
+        label: '需求门禁',
+        value: item.requirementProgress >= 80 ? '接近完成' : '推进中',
+      },
+      {
+        detail: `需求 ${item.requirementDone}/${item.requirementTotal}，剩余 ${remainingRequirementCount}。`,
+        label: '需求完成',
+        value: `${item.requirementDone}/${item.requirementTotal}`,
+      },
+      {
+        detail: '按需求 List 状态实时计算。',
+        label: '剩余需求',
+        value: String(remainingRequirementCount),
+      },
+      {
+        detail: item.overdueRequirementCount > 0 ? '存在逾期未完成需求。' : '未发现逾期未完成需求。',
+        label: '逾期需求',
+        value: String(item.overdueRequirementCount),
+      },
+      {
+        detail: item.missingOwnerRequirementCount > 0 ? '存在未完成需求缺少负责人。' : '未完成需求已有负责人字段。',
+        label: 'Owner 缺口',
+        value: String(item.missingOwnerRequirementCount),
+      },
+      {
+        detail: item.missingPrdLinkRequirementCount > 0 ? '存在未完成需求缺少 PRD 链接。' : '未完成需求已有 PRD 链接。',
+        label: 'PRD 缺口',
+        value: String(item.missingPrdLinkRequirementCount),
+      },
+      {
+        detail: item.riskSummary,
+        label: '风险门禁',
+        value: item.riskStars >= 4 ? '需协调' : '可控',
+      },
+      {
+        detail: '一星低风险，五星高风险。',
+        label: '风险星级',
+        value: `${item.riskStars}/5`,
+      },
+      {
+        detail: ownerRiskNote,
+        label: 'Owner 风险',
+        value: savedRiskNote?.trim() ? '已补充' : '待补充',
+      },
+      {
+        detail: item.communicationIssueSummary,
+        label: '沟通问题',
+        value: item.communicationIssueSummary.includes('偏少') ? '待补证' : '有上下文',
+      },
+      {
+        detail: item.launchSummary,
+        label: '上线门禁',
+        value: item.requirementDone >= item.requirementTotal ? '已验收' : '交付中',
+      },
+      {
+        detail: item.launchSummary,
+        label: '上线内容',
+        value: item.requirementDone >= item.requirementTotal ? '本期完成' : '阶段完成',
+      },
+      {
+        detail: hasRecordedEffect ? effectSummary : '等待 Owner 或成员补充上线效果。',
+        label: '效果回收',
+        value: hasRecordedEffect ? '已填写' : '待填写',
+      },
+      {
+        detail: hasEffectLink ? effectLink.trim() : '需要补充分析链接。',
+        label: '分析链接',
+        value: hasEffectLink ? '已配置' : '待补链接',
+      },
+    ],
+    sourceRows: [
+      {
+        detail: `当前执行源：${item.executionSource}`,
+        label: '执行真相',
+        value: item.executionSource,
+      },
+      {
+        detail: item.executionSource === '内置 List' ? item.requirementListSummary : item.workflowLabel,
+        label: '内置 List',
+        value: item.executionSource === '内置 List' ? '使用中' : '非当前源',
+      },
+      {
+        detail: item.workflowLabel,
+        label: '租户工作流',
+        value: item.workflowLabel.replace(/^租户统一工作流：/, ''),
+      },
+      {
+        detail: reviewContext?.voteSummary ?? '等待项目频道确认评审结论或资源承诺。',
+        label: '立项结论',
+        value: reviewContext?.decisionLabel ?? '待频道确认',
+      },
+    ],
+    statusDetail,
+    statusLabel,
+  };
+};
+
 const stripProjectMessageMarkupToText = (content: string) =>
   content
     .replace(/<br\s*\/?>/gi, '\n')
@@ -5255,6 +5410,17 @@ export function ProjectPriorityWorkbench({
       const selectedTrackingNextActionStatus = selectedTrackingItem
         ? trackingNextActionStatusByProjectId[selectedTrackingItem.id]
         : undefined;
+      const selectedTrackingCommandModel =
+        selectedTrackingItem && selectedTrackingNextAction
+          ? buildProjectTrackingCommandModel(
+              selectedTrackingItem,
+              selectedTrackingEffectSummary,
+              selectedTrackingEffectLink,
+              selectedTrackingNextAction,
+              selectedTrackingReviewContext,
+              savedSelectedTrackingRiskNote,
+            )
+          : undefined;
       const selectedTrackingHealthCards = selectedTrackingItem
         ? [
             {
@@ -5886,6 +6052,61 @@ export function ProjectPriorityWorkbench({
                           </span>
                         ) : null}
                       </article>
+                    </section>
+                  ) : null}
+                  {selectedTrackingCommandModel ? (
+                    <section aria-label="项目跟进控制台" className="project-tracking-command-board">
+                      <div className="project-tracking-command-heading">
+                        <div>
+                          <span>控制状态</span>
+                          <strong>{selectedTrackingCommandModel.statusLabel}</strong>
+                        </div>
+                        <small>{selectedTrackingCommandModel.statusDetail}</small>
+                      </div>
+                      <div className="project-tracking-command-grid">
+                        <article aria-label="执行真相与评审来源">
+                          <span>执行真相</span>
+                          <dl>
+                            {selectedTrackingCommandModel.sourceRows.map((row) => (
+                              <div key={row.label}>
+                                <dt>{row.label}</dt>
+                                <dd>
+                                  <strong>{row.value}</strong>
+                                  <small>{row.detail}</small>
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </article>
+                        <article aria-label="需求与风险门禁">
+                          <span>需求门禁</span>
+                          <dl>
+                            {selectedTrackingCommandModel.gateRows.map((row) => (
+                              <div key={row.label}>
+                                <dt>{row.label}</dt>
+                                <dd>
+                                  <strong>{row.value}</strong>
+                                  <small>{row.detail}</small>
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </article>
+                        <article aria-label="跟进动作建议">
+                          <span>下一步动作</span>
+                          <dl>
+                            {selectedTrackingCommandModel.actionRows.map((row) => (
+                              <div key={row.label}>
+                                <dt>{row.label}</dt>
+                                <dd>
+                                  <strong>{row.value}</strong>
+                                  <small>{row.detail}</small>
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </article>
+                      </div>
                     </section>
                   ) : null}
                   {selectedTrackingHealthCards.length > 0 ? (

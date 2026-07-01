@@ -507,6 +507,54 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('renders a PMO project tracking command board with delivery gates and next actions', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const commandBoard = within(detail).getByRole('region', { name: '项目跟进控制台' });
+
+    for (const label of [
+      '控制状态',
+      '上线观察',
+      '执行真相',
+      '内置 List',
+      '租户工作流',
+      '立项结论',
+      '需求门禁',
+      '需求完成',
+      '剩余需求',
+      '逾期需求',
+      'Owner 缺口',
+      'PRD 缺口',
+      '风险门禁',
+      '风险星级',
+      'Owner 风险',
+      '沟通问题',
+      '上线门禁',
+      '上线内容',
+      '效果回收',
+      '分析链接',
+      '下一步动作',
+      '跟进同步',
+      '风险处理讨论',
+      '效果回收同步',
+      '复盘准备',
+    ]) {
+      expect(within(commandBoard).getAllByText(label).length).toBeGreaterThan(0);
+    }
+
+    expect(within(commandBoard).queryByRole('textbox')).toBeNull();
+    expect(within(commandBoard).queryByRole('button', { name: /保存|编辑/ })).toBeNull();
+  });
+
   it('saves owner risk notes in the project tracking detail without leaving the workbench', async () => {
     const user = userEvent.setup();
 
