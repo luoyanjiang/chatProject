@@ -25585,6 +25585,57 @@ button:focus-visible {
   overflow: visible;
 }
 
+.project-overview-saved-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-overview-saved-views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  border: 1px solid #dbe3ef;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 850;
+  line-height: 1;
+  padding: 0 9px;
+}
+
+.project-overview-saved-views button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  background: #eff6ff;
+  color: #0b5cad;
+}
+
+.project-overview-saved-views button strong {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  min-height: 18px;
+  border-radius: 999px;
+  background: #edf1f7;
+  color: inherit;
+  font-size: 0.66rem;
+  line-height: 1;
+  padding: 0 5px;
+}
+
+.project-overview-saved-views small {
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
 .project-management-overview-portfolio {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -26537,6 +26588,11 @@ button:focus-visible {
   background: #f0fdf4;
 }
 
+.project-retrospective-detail .project-retrospective-calibration-return {
+  border-left-color: #7c3aed;
+  background: #faf7ff;
+}
+
 .project-retrospective-detail p,
 .project-retrospective-detail small {
   color: #475569;
@@ -26664,6 +26720,72 @@ button:focus-visible {
 
 .project-initiation-flow-node-actions button {
   margin-top: 0;
+}
+
+.project-initiation-review-summary,
+.project-initiation-version-chain {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.45fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #fbfdff;
+  padding: 7px 8px;
+}
+
+.project-initiation-review-summary div,
+.project-initiation-version-chain > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.project-initiation-review-summary span,
+.project-initiation-version-chain span {
+  color: #647086;
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-initiation-review-summary strong,
+.project-initiation-version-chain strong {
+  color: #172033;
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+.project-initiation-review-summary small,
+.project-initiation-version-chain small {
+  color: #647086;
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.project-initiation-version-chain {
+  border-color: #c7d2fe;
+  background: #f8fbff;
+}
+
+.project-initiation-version-chain ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-initiation-version-chain li {
+  display: grid;
+  gap: 2px;
+  min-width: 118px;
+  border: 1px solid #e1e7f0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 5px 7px;
 }
 
 .project-initiation-revision-loop {

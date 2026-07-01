@@ -499,6 +499,167 @@ describe('ProjectPriorityWorkbench', () => {
     expect(detail.textContent).toContain('自营收车 已完成 2 个需求交付或验收，剩余 1 个需求需要 Owner 在项目频道确认优先级。');
   });
 
+  it('derives overdue, owner, and PRD health risks from project-channel requirement Lists', async () => {
+    const user = userEvent.setup();
+    const requirementList = createProjectRequirementList();
+    const requirementItems = createProjectRequirementItems(requirementList.id).map((item) =>
+      item.id === 'item-owned-req-003'
+        ? {
+            ...item,
+            fieldValues: {
+              ...item.fieldValues,
+              '产品经理': '',
+              '开发负责人': '',
+              '测试负责人': 'QA 负责人',
+              '完成日期': '2026-06-20',
+              '需求文档链接': '',
+            },
+          }
+        : {
+            ...item,
+            fieldValues: {
+              ...item.fieldValues,
+              '产品经理': '产品负责人',
+              '开发负责人': '开发负责人',
+              '测试负责人': '测试负责人',
+              '完成日期': '2026-06-25',
+              '需求文档链接': 'https://docs.signalhub.local/prd',
+            },
+          },
+    );
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        projectChannelListItems={requirementItems}
+        projectChannelLists={[requirementList]}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const health = within(detail).getByRole('region', { name: '项目健康摘要' });
+    expect(within(health).getByRole('article', { name: '健康摘要：逾期需求' }).textContent).toContain('1');
+    expect(within(health).getByRole('article', { name: '健康摘要：负责人缺失' }).textContent).toContain('1');
+    expect(within(health).getByRole('article', { name: '健康摘要：PRD 缺失' }).textContent).toContain('1');
+    expect(within(detail).getByRole('region', { name: '问题汇总' }).textContent).toContain(
+      '逾期 1、负责人缺失 1、PRD 缺失 1',
+    );
+  });
+
+  it('uses channel announcement receipts to surface priority publish conflicts and PMO coordination', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+    const approvedDcnSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-dcn',
+      id: 'initiation-channel-project-dcn-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-dcn',
+      projectTitle: 'DCN',
+      projectType: 'infrastructure',
+      status: 'approved_for_priority',
+    });
+    const messages: ChannelMessage[] = [
+      {
+        authorId: 'member-pmo',
+        authorKind: 'human',
+        authorName: '项目管理委员会',
+        authorRole: 'PMO',
+        channelId: 'channel-project-owned-cars',
+        content: '项目优先级接收：自营收车<br><br>本轮项目优先级已发布，请项目频道确认资源承诺。',
+        createdAt: '2026-06-25T09:00:00.000Z',
+        id: 'message-priority-sync-owned-cars',
+        kind: 'message',
+        poll: {
+          id: 'poll-priority-sync-owned-cars',
+          options: [
+            { id: 'poll-priority-sync-owned-cars-confirmed', label: '已确认资源', voterIds: ['member-owner'] },
+            { id: 'poll-priority-sync-owned-cars-conflict', label: '资源有冲突', voterIds: [] },
+            { id: 'poll-priority-sync-owned-cars-pmo', label: '需要 PMO 协调', voterIds: [] },
+          ],
+          selectionMode: 'single',
+          title: '优先级同步确认',
+        },
+      },
+      {
+        authorId: 'member-pmo',
+        authorKind: 'human',
+        authorName: '项目管理委员会',
+        authorRole: 'PMO',
+        channelId: 'channel-project-dcn',
+        content: '项目优先级接收：DCN<br><br>本轮项目优先级已发布，请项目频道确认资源承诺。',
+        createdAt: '2026-06-25T09:01:00.000Z',
+        id: 'message-priority-sync-dcn',
+        kind: 'message',
+        poll: {
+          id: 'poll-priority-sync-dcn',
+          options: [
+            { id: 'poll-priority-sync-dcn-confirmed', label: '已确认资源', voterIds: [] },
+            { id: 'poll-priority-sync-dcn-conflict', label: '资源有冲突', voterIds: ['member-owner'] },
+            { id: 'poll-priority-sync-dcn-pmo', label: '需要 PMO 协调', voterIds: [] },
+          ],
+          selectionMode: 'single',
+          title: '优先级同步确认',
+        },
+      },
+      {
+        authorId: 'member-pmo',
+        authorKind: 'human',
+        authorName: '项目管理委员会',
+        authorRole: 'PMO',
+        channelId: 'channel-project-dcn',
+        content: 'PMO 协调同步：DCN<br><br>已记录资源冲突，等待项目频道确认调整方案。',
+        createdAt: '2026-06-25T10:00:00.000Z',
+        id: 'message-pmo-coordination-dcn',
+        kind: 'message',
+        poll: {
+          id: 'poll-pmo-coordination-dcn',
+          options: [
+            { id: 'poll-pmo-coordination-dcn-adjusted', label: '已调整里程碑', voterIds: ['member-owner'] },
+            { id: 'poll-pmo-coordination-dcn-open', label: '仍需协调', voterIds: [] },
+          ],
+          selectionMode: 'single',
+          title: 'PMO 协调确认',
+        },
+      },
+    ];
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="handoff"
+        allChannelMessages={messages}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+        showScenarioTabs={false}
+        submittedInitiations={[approvedDcnSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
+    expect(within(receipts).getByText('已确认')).toBeTruthy();
+    expect(within(receipts).getByText('冲突项目')).toBeTruthy();
+    expect(within(receipts).getByText('待协调')).toBeTruthy();
+    expect(within(receipts).getByText('资源有冲突')).toBeTruthy();
+    expect(within(receipts).getByText(/PMO 协调确认：已调整里程碑/)).toBeTruthy();
+
+    await user.click(within(receipts).getByRole('button', { name: '生成 PMO 协调：DCN' }));
+    expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('PMO 协调：DCN'),
+        sourceLabel: '优先级同步回执 · DCN',
+      }),
+    );
+  });
+
   it('presents priority review as a meeting workspace with AI and committee score columns', async () => {
     const user = userEvent.setup();
 
@@ -570,6 +731,31 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByText('风险内容描述')).toBeTruthy();
     expect(within(detail).getByText(/进度落后/)).toBeTruthy();
     expect(within(detail).getByText(/项目 Owner 描述/)).toBeTruthy();
+  });
+
+  it('keeps project overview manageable with saved views for stage, risk, and resource pressure', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const overview = screen.getByRole('region', { name: '项目组合总览' });
+    const savedViews = within(overview).getByRole('toolbar', { name: '项目总览保存视图' });
+    expect(within(savedViews).getByRole('button', { name: /保存视图：全部/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(savedViews).getByRole('button', { name: /保存视图：按阶段/ })).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：高风险/ })).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：资源压力/ })).toBeTruthy();
+
+    await user.click(within(savedViews).getByRole('button', { name: /保存视图：高风险/ }));
+
+    expect(within(savedViews).getByRole('button', { name: /保存视图：高风险/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(overview).getByText('当前视图：高风险')).toBeTruthy();
+    const table = within(overview).getByRole('table', { name: '项目组合表' });
+    expect(within(table).getByRole('row', { name: /C2C专项/ })).toBeTruthy();
+
+    await user.click(within(savedViews).getByRole('button', { name: /保存视图：资源压力/ }));
+
+    expect(within(overview).getByText('当前视图：资源压力')).toBeTruthy();
+    expect(within(table).getAllByRole('row').length).toBeGreaterThan(1);
   });
 
   it('surfaces project-channel initiation snapshots in the overview before approval', async () => {
@@ -872,6 +1058,98 @@ describe('ProjectPriorityWorkbench', () => {
       }),
     );
     expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
+  });
+
+  it('keeps BRD revision history visible when a returned proposal is resubmitted', async () => {
+    const user = userEvent.setup();
+    const firstVersion = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      brdVersion: 1,
+      id: 'initiation-channel-project-ai-pricing-v1',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'revision_requested',
+      submittedAt: '2026-06-24T09:00:00.000Z',
+    });
+    const secondVersion = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      brdVersion: 2,
+      id: 'initiation-channel-project-ai-pricing-v2',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+      submittedAt: '2026-06-25T09:00:00.000Z',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={{
+          ...createReviewSignalsForSnapshot(firstVersion, [
+            { label: '通过', votes: 0 },
+            { label: '有条件通过', votes: 0 },
+            { label: '退回修改', votes: 2 },
+            { label: '不通过', votes: 0 },
+          ]),
+          ...createReviewSignalsForSnapshot(secondVersion, [
+            { label: '通过', votes: 1 },
+            { label: '有条件通过', votes: 0 },
+            { label: '退回修改', votes: 0 },
+            { label: '不通过', votes: 0 },
+          ]),
+        }}
+        submittedInitiations={[firstVersion, secondVersion]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const versionChain = within(workbench).getByRole('region', { name: 'BRD 版本链：AI定价专项' });
+    expect(within(versionChain).getByText('v1 退回')).toBeTruthy();
+    expect(within(versionChain).getByText('v2 再审')).toBeTruthy();
+    expect(within(versionChain).getByText(/BRD v1 退回后，v2 已重新进入评审线程/)).toBeTruthy();
+  });
+
+  it('summarizes review discussion votes, missing reviewers, and follow-up questions from the discussion thread', async () => {
+    const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance', 'member-ops'],
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 1 },
+          { label: '有条件通过', votes: 1 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const reviewSummary = within(workbench).getByRole('region', { name: '评审讨论摘要：AI定价专项' });
+    expect(within(reviewSummary).getByText('评委意见摘要')).toBeTruthy();
+    expect(within(reviewSummary).getByText(/投票摘要：1 票并列/)).toBeTruthy();
+    expect(within(reviewSummary).getByText('未投票 2')).toBeTruthy();
+    expect(within(reviewSummary).getByText(/待追问：投票分歧仍未收敛/)).toBeTruthy();
   });
 
   it('moves approved initiation proposals out of intake and into project tracking', async () => {
@@ -1469,6 +1747,67 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(confirmationRegion).getByText('确认准确 · 1 票')).toBeTruthy();
     expect(within(confirmationRegion).getByText(/项目 Owner 已确认候选知识/)).toBeTruthy();
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已确认');
+  });
+
+  it('connects confirmed OntoCore learning proposals back to model calibration in retrospective management', () => {
+    const ontoCoreRequestMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: '项目管理委员会',
+      authorRole: 'PMO',
+      channelId: 'channel-project-management',
+      content:
+        'OntoCore 知识回流请求：自营收车<br><br>候选知识<br>将自营收车的实际收益、证据和模型校准建议回流到 OntoCore。',
+      createdAt: '2026-06-24T12:00:00.000Z',
+      id: 'message-ontocore-return-owned-cars',
+      kind: 'message',
+    };
+    const projectConfirmationMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: '项目管理委员会',
+      authorRole: 'PMO',
+      channelId: 'channel-project-owned-cars',
+      content:
+        '知识回流同步：自营收车<br><br>来自项目管理频道的 OntoCore 知识回流请求。<br><br>候选知识<br>将自营收车的实际收益、证据和模型校准建议回流到 OntoCore。',
+      createdAt: '2026-06-24T12:05:00.000Z',
+      id: 'message-knowledge-return-sync-owned-cars',
+      kind: 'message',
+      poll: {
+        id: 'poll-project-ontocore-return-channel-project-owned-cars-1',
+        options: [
+          {
+            id: 'poll-project-ontocore-return-channel-project-owned-cars-1-confirmed',
+            label: '确认准确',
+            voterIds: ['member-owner'],
+          },
+          { id: 'poll-project-ontocore-return-channel-project-owned-cars-1-evidence', label: '补充证据', voterIds: [] },
+          { id: 'poll-project-ontocore-return-channel-project-owned-cars-1-dispute', label: '有异议', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '知识回流确认',
+      },
+    };
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="learning"
+        allChannelMessages={[ontoCoreRequestMessage, projectConfirmationMessage]}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const calibration = within(detail).getByRole('region', { name: 'OntoCore 学习提案与模型校准' });
+
+    expect(within(calibration).getByText(/候选知识已由项目频道确认/)).toBeTruthy();
+    expect(within(calibration).getByText(/模型校准回写/)).toBeTruthy();
+    expect(within(calibration).getByText(/RICE/)).toBeTruthy();
   });
 
   it('drafts a follow-up discussion when project knowledge return needs more evidence', async () => {
