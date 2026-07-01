@@ -2284,6 +2284,75 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('packages BRD, review, delivery, effect, and meeting prep into a compact retrospective material packet', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectRetrospectiveNote = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const materialPacket = within(detail).getByRole('region', { name: '项目复盘材料包' });
+
+    for (const group of ['立项与证据', '评审与优先级', '执行与范围', '效果与风险', '复盘会议准备']) {
+      expect(within(materialPacket).getByRole('article', { name: group })).toBeTruthy();
+    }
+
+    for (const label of [
+      'BRD 目标',
+      '战略支撑',
+      '调研证据',
+      '核心假设',
+      '评审追问',
+      '优先级模型',
+      '资源承诺',
+      '决策结论',
+      '已实现需求',
+      '范围变化',
+      '采取策略',
+      '上线内容',
+      '效果指标',
+      '分析链接',
+      '风险处理',
+      '沟通问题',
+      '复盘人',
+      '重点复盘内容',
+      '准备数据',
+      '待确认问题',
+    ]) {
+      expect(within(materialPacket).getByText(label)).toBeTruthy();
+    }
+
+    expect(within(materialPacket).queryByRole('textbox')).toBeNull();
+    expect(within(materialPacket).queryByRole('button', { name: /编辑|删除/ })).toBeNull();
+
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
+
+    expect(handleDraftProjectRetrospectiveNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('复盘材料包'),
+        documentPlacement: expect.objectContaining({
+          channelId: 'channel-project-owned-cars',
+          locationLabel: '项目频道文档',
+        }),
+      }),
+    );
+    const draftBody = handleDraftProjectRetrospectiveNote.mock.calls[0]?.[0].body ?? '';
+    for (const expected of ['战略支撑', '评审追问', '上线内容', '待确认问题']) {
+      expect(draftBody).toContain(expected);
+    }
+  });
+
   it('renders a management-only retrospective acceptance board with lessons learned collection', async () => {
     const user = userEvent.setup();
 

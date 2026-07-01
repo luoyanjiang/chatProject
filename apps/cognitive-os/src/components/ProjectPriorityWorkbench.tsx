@@ -2616,6 +2616,123 @@ const buildProjectRetrospectiveFrameworkSuggestions = (item: ProjectRetrospectiv
   },
 ];
 
+type ProjectRetrospectiveMaterialPacketGroup = {
+  label: string;
+  summary: string;
+  items: Array<{
+    label: string;
+    value: string;
+  }>;
+};
+
+const buildProjectRetrospectiveMaterialPacket = (
+  item: ProjectRetrospectiveViewItem,
+): ProjectRetrospectiveMaterialPacketGroup[] => {
+  const project = item.project;
+  const review = reviewProjectInitiationBrief(project);
+  const model = getProjectPriorityModel(project.modelId);
+  const score = calculateProjectPriorityScore(project, project.modelId);
+  const researchSummary = getProjectRetrospectiveResearchSummary(project);
+  const riskSummary =
+    project.risks && project.risks.length > 0
+      ? project.risks.slice(0, 2).join('；')
+      : '风险记录较少，复盘时需要确认是否遗漏进度、资源或外部依赖。';
+  const milestoneSummary =
+    project.milestones && project.milestones.length > 0
+      ? project.milestones
+          .slice(0, 2)
+          .map((milestone) => `${milestone.timeframe} ${milestone.title}`)
+          .join('；')
+      : '等待 Owner 补充里程碑承诺和验收窗口。';
+  const confirmationSummary =
+    item.effectRecapConfirmation?.statusLabel ??
+    item.knowledgeProposalConfirmation?.statusLabel ??
+    item.ontocoreReturnConfirmation?.statusLabel ??
+    '等待项目频道确认效果、知识或学习归档。';
+  const pendingQuestions = [
+    !item.effectRecapSummary ? '上线效果样本、分析链接和指标口径' : undefined,
+    item.hypothesisSummary.includes('等待') ? '核心假设证据' : undefined,
+    project.risks && project.risks.length > 0 ? undefined : '风险是否被低估',
+  ].filter((question): question is string => Boolean(question));
+
+  return [
+    {
+      items: [
+        { label: 'BRD 目标', value: project.goal || project.expectedOutcome },
+        { label: '战略支撑', value: project.strategicTarget || project.expectedOutcome },
+        { label: '调研证据', value: researchSummary },
+        {
+          label: '核心假设',
+          value: project.assumptions.length > 0 ? project.assumptions.join('；') : item.hypothesisSummary,
+        },
+      ],
+      label: '立项与证据',
+      summary: '从项目 BRD 和频道证据抽取复盘基线。',
+    },
+    {
+      items: [
+        { label: '评审追问', value: review.nextAction },
+        {
+          label: '优先级模型',
+          value: `${model.shortLabel} · AI 建议分 ${Math.round(score.score)}，用于对比委员会当时的资源取舍。`,
+        },
+        { label: '资源承诺', value: milestoneSummary },
+        { label: '决策结论', value: `${confirmationSummary}；复盘时只验收结论和证据，不重写项目事实。` },
+      ],
+      label: '评审与优先级',
+      summary: '保留当时为什么立项、为什么排这个优先级。',
+    },
+    {
+      items: [
+        { label: '已实现需求', value: `${item.currentProjection}；对照 ${item.expectedMetric}` },
+        { label: '范围变化', value: project.scope || project.nonGoals || '等待项目频道复盘文档补齐范围变化。' },
+        {
+          label: '采取策略',
+          value: project.implementationStrategy || '等待项目 Owner 补充实际策略、取舍和关键路径。',
+        },
+        { label: '上线内容', value: item.effectRecapSummary || item.currentProjection },
+      ],
+      label: '执行与范围',
+      summary: '把需求完成、实际策略和上线内容放在同一判断口径里。',
+    },
+    {
+      items: [
+        { label: '效果指标', value: `${item.expectedMetric}；当前结果：${item.currentProjection}` },
+        { label: '分析链接', value: item.effectRecapLink || '等待 Owner 补充分析链接或效果看板。' },
+        { label: '风险处理', value: riskSummary },
+        {
+          label: '沟通问题',
+          value: `复核 ${getProjectRetrospectiveChannelId(item)} 的关键讨论、评审追问、风险描述和决策记录。`,
+        },
+      ],
+      label: '效果与风险',
+      summary: '复盘重点放在事实证据、风险处理和沟通成本。',
+    },
+    {
+      items: [
+        { label: '复盘人', value: `${project.owner}、产品负责人、研发负责人、数据分析、PMO、项目管理 Agent` },
+        {
+          label: '重点复盘内容',
+          value: '目标达成、假设成立度、需求完成质量、策略取舍、风险处理、上线效果和可复用经验。',
+        },
+        {
+          label: '准备数据',
+          value: 'BRD、项目频道讨论、需求 List 完成明细、上线效果指标、分析链接、风险和决策记录。',
+        },
+        {
+          label: '待确认问题',
+          value:
+            pendingQuestions.length > 0
+              ? pendingQuestions.join('；')
+              : '确认学习归档范围、适用边界和下一轮优先级模型校准口径。',
+        },
+      ],
+      label: '复盘会议准备',
+      summary: '让复盘会议聚焦少量待确认问题，而不是重新阅读全部材料。',
+    },
+  ];
+};
+
 const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem): ProjectRetrospectiveNoteDraft => ({
   body: [
     `项目复盘文档：${item.title}`,
@@ -2626,6 +2743,13 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
     '项目管理 Agent 初步复盘材料',
     item.retrospectiveDraft,
     '',
+    '复盘材料包',
+    ...buildProjectRetrospectiveMaterialPacket(item).flatMap((group) => [
+      group.label,
+      group.summary,
+      ...group.items.flatMap((packetItem) => [packetItem.label, packetItem.value]),
+      '',
+    ]),
     '材料来源',
     ...buildProjectRetrospectiveDocumentSources(item).flatMap((source) => [source.label, source.value, '']),
     '复盘框架建议',
@@ -6600,6 +6724,33 @@ export function ProjectPriorityWorkbench({
                   </section>
                 );
               })()}
+              <section aria-label="项目复盘材料包" className="project-retrospective-material-packet">
+                <div className="project-retrospective-material-packet-heading">
+                  <div>
+                    <h4>项目复盘材料包</h4>
+                    <p>把 BRD、评审、交付、效果和会议准备收拢成项目频道 Canvas 文档初稿。</p>
+                  </div>
+                  <span>20 项</span>
+                </div>
+                <div className="project-retrospective-material-packet-grid">
+                  {buildProjectRetrospectiveMaterialPacket(selectedRetrospectiveItem).map((group) => (
+                    <article aria-label={group.label} key={group.label}>
+                      <div>
+                        <span>{group.label}</span>
+                        <small>{group.summary}</small>
+                      </div>
+                      <dl>
+                        {group.items.map((packetItem) => (
+                          <div key={packetItem.label}>
+                            <dt>{packetItem.label}</dt>
+                            <dd>{packetItem.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </article>
+                  ))}
+                </div>
+              </section>
               <section aria-label="项目频道复盘文档准备" className="project-retrospective-document-prep">
                 <div className="project-retrospective-document-prep-heading">
                   <div>
