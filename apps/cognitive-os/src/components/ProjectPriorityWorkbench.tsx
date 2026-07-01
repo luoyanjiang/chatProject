@@ -1024,6 +1024,11 @@ export interface ProjectTrackingSyncDraft {
 
 export interface ProjectRetrospectiveNoteDraft {
   body: string;
+  documentPlacement?: {
+    channelId: string;
+    documentTitle: string;
+    locationLabel: string;
+  };
   sourceLabel: string;
   sourceRefs: string[];
 }
@@ -1664,7 +1669,7 @@ const extractProjectEffectRecap = (message: ChannelMessage): ProjectEffectRecap 
 const projectEffectRecapSyncPollTitle = '效果回收确认';
 const projectEffectRecapConfirmationActionByLabel: Record<string, string> = {
   数据需补充: 'PMO 暂缓复盘定稿，回到项目频道补充数据证据和分析链接。',
-  效果已确认: '项目频道已确认上线效果，可继续生成复盘纪要和知识提案。',
+  效果已确认: '项目频道已确认上线效果，可继续生成复盘文档和知识提案。',
   需要复盘讨论: '项目频道请求复盘讨论，PMO 应组织 Owner、成员和相关评审人收敛口径。',
 };
 
@@ -1698,13 +1703,15 @@ const extractProjectEffectRecapConfirmation = (
 
 const extractProjectRetrospectiveNoteRecap = (message: ChannelMessage): ProjectRetrospectiveNoteRecap | undefined => {
   const normalizedContent = stripProjectMessageMarkupToText(message.content);
-  const projectTitle = normalizedContent.match(/^项目复盘：(.+)$/m)?.[1]?.trim();
+  const projectTitle = normalizedContent.match(/^项目复盘(?:文档)?：(.+)$/m)?.[1]?.trim();
 
   if (!projectTitle) {
     return undefined;
   }
 
-  const summary = extractProjectMessageSection(normalizedContent, 'AI 复盘草案');
+  const summary =
+    extractProjectMessageSection(normalizedContent, '项目管理 Agent 初步复盘材料') ??
+    extractProjectMessageSection(normalizedContent, 'AI 复盘草案');
 
   if (!summary) {
     return undefined;
@@ -2255,16 +2262,85 @@ const getProjectRetrospectiveRecommendedEntryLabel = (item: ProjectRetrospective
     return '生成知识提案';
   }
 
-  return '生成复盘纪要';
+  return '生成项目频道复盘文档';
 };
+
+const getProjectRetrospectiveResearchSummary = (project: ProjectPriorityItem) =>
+  [
+    project.marketOpportunity,
+    project.marketResearch,
+    project.userResearch,
+    project.userInterviewSummary,
+    project.currentDataAnalysis,
+    project.competitorResearch,
+  ]
+    .filter((value): value is string => Boolean(value?.trim()))
+    .slice(0, 3)
+    .join('\n') || '待从项目频道讨论、调研文档、数据分析和竞对调研中补齐证据。';
+
+const getProjectRetrospectiveChannelId = (item: ProjectRetrospectiveViewItem) =>
+  projectChannelIdByTitle[item.title] ?? item.project.channelId;
+
+const buildProjectRetrospectiveDocumentSources = (item: ProjectRetrospectiveViewItem) => [
+  {
+    label: 'BRD 目标',
+    value: item.project.goal || item.project.expectedOutcome,
+  },
+  {
+    label: '调研证据',
+    value: getProjectRetrospectiveResearchSummary(item.project),
+  },
+  {
+    label: '核心假设',
+    value: item.project.assumptions.length > 0 ? item.project.assumptions.join('；') : item.hypothesisSummary,
+  },
+  {
+    label: '过程讨论',
+    value: `结合 ${getProjectRetrospectiveChannelId(item)} 中的项目讨论、评审追问、风险描述和效果回收确认。`,
+  },
+  {
+    label: '已实现需求',
+    value: `${item.currentProjection}；对照预期指标：${item.expectedMetric}`,
+  },
+  {
+    label: '采取策略',
+    value: item.project.implementationStrategy || item.project.scope || '待项目 Owner 补充实际执行策略和范围取舍。',
+  },
+];
+
+const buildProjectRetrospectiveFrameworkSuggestions = (item: ProjectRetrospectiveViewItem) => [
+  {
+    label: '复盘人',
+    value: `${item.project.owner}、产品负责人、研发负责人、数据分析、PMO、项目管理 Agent`,
+  },
+  {
+    label: '重点复盘内容',
+    value: '目标达成、假设成立度、需求完成质量、策略取舍、风险处理、上线效果和可复用经验。',
+  },
+  {
+    label: '要准备的数据',
+    value: 'BRD、项目频道讨论、需求 List 完成明细、上线效果指标、分析链接、风险和决策记录。',
+  },
+];
 
 const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem): ProjectRetrospectiveNoteDraft => ({
   body: [
-    `项目复盘：${item.title}`,
+    `项目复盘文档：${item.title}`,
     '',
-    'AI 复盘草案',
+    '文档位置',
+    '项目频道文档',
+    '',
+    '项目管理 Agent 初步复盘材料',
     item.retrospectiveDraft,
     '',
+    '材料来源',
+    ...buildProjectRetrospectiveDocumentSources(item).flatMap((source) => [source.label, source.value, '']),
+    '复盘框架建议',
+    ...buildProjectRetrospectiveFrameworkSuggestions(item).flatMap((suggestion) => [
+      suggestion.label,
+      suggestion.value,
+      '',
+    ]),
     ...(item.effectRecapSummary
       ? ['最近效果回收', item.effectRecapSummary, ...(item.effectRecapLink ? [`分析链接：${item.effectRecapLink}`] : []), '']
       : []),
@@ -2287,12 +2363,18 @@ const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem):
     '下一轮模型校准',
     item.modelCalibration,
   ].join('\n'),
-  sourceLabel: `项目复盘 · ${item.title}`,
+  documentPlacement: {
+    channelId: getProjectRetrospectiveChannelId(item),
+    documentTitle: `${item.title} 复盘文档`,
+    locationLabel: '项目频道文档',
+  },
+  sourceLabel: `项目频道复盘文档 · ${item.title}`,
   sourceRefs: Array.from(
     new Set([
       `project-retrospective:${item.id}`,
+      `project-retrospective-document:${getProjectRetrospectiveChannelId(item)}`,
       `project:${item.id}`,
-      `channel:${item.project.channelId}`,
+      `channel:${getProjectRetrospectiveChannelId(item)}`,
       item.effectRecapMessageId ? `message:${item.effectRecapMessageId}` : undefined,
       item.effectRecapConfirmation ? `message:${item.effectRecapConfirmation.messageId}` : undefined,
       item.retrospectiveNoteMessageId ? `message:${item.retrospectiveNoteMessageId}` : undefined,
@@ -2369,7 +2451,7 @@ const buildProjectEffectRecapFollowUpDraft = (
       ...(item.effectRecapLink ? [`分析链接：${item.effectRecapLink}`] : []),
       '',
       'PMO 下一步',
-      '项目频道补齐证据并重新确认后，PMO 再生成复盘纪要、知识提案和模型校准建议。',
+      '项目频道补齐证据并重新确认后，PMO 再生成项目频道复盘文档、知识提案和模型校准建议。',
     ].join('\n'),
     sourceLabel: `效果回收追问 · ${item.title}`,
     sourceRefs: Array.from(
@@ -5936,14 +6018,14 @@ export function ProjectPriorityWorkbench({
         </div>
         <div className="project-tracking-summary-strip">
           <article>
-            <span>复盘候选</span>
+            <span>复盘验收</span>
             <strong>{retrospectiveItems.length}</strong>
-            <small>已立项项目进入学习闭环。</small>
+            <small>只验收项目频道复盘文档、证据和结论。</small>
           </article>
           <article>
-            <span>待知识提案</span>
+            <span>经验教训</span>
             <strong>{readyKnowledgeProposalCount}</strong>
-            <small>证据足够生成知识提案。</small>
+            <small>从已验收复盘中收集可复用经验。</small>
           </article>
           <article>
             <span>学习闭环</span>
@@ -6022,7 +6104,7 @@ export function ProjectPriorityWorkbench({
                         }
                         type="button"
                       >
-                        生成复盘纪要
+                        生成项目频道复盘文档
                       </button>
                       {!isSelectedRetrospectiveEffectBlocked ? (
                         <button
@@ -6090,6 +6172,39 @@ export function ProjectPriorityWorkbench({
                     );
                   })()}
                 </article>
+              </section>
+              <section aria-label="项目频道复盘文档准备" className="project-retrospective-document-prep">
+                <div className="project-retrospective-document-prep-heading">
+                  <div>
+                    <h4>项目频道复盘文档准备</h4>
+                    <p>项目管理 Agent 先整理 BRD、讨论、需求、策略和效果，文档落到项目频道文档下。</p>
+                  </div>
+                  <span>项目频道文档</span>
+                </div>
+                <div className="project-retrospective-document-prep-grid">
+                  <article>
+                    <span>材料来源</span>
+                    <dl>
+                      {buildProjectRetrospectiveDocumentSources(selectedRetrospectiveItem).map((source) => (
+                        <div key={source.label}>
+                          <dt>{source.label}</dt>
+                          <dd>{source.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </article>
+                  <article>
+                    <span>复盘框架建议</span>
+                    <dl>
+                      {buildProjectRetrospectiveFrameworkSuggestions(selectedRetrospectiveItem).map((suggestion) => (
+                        <div key={suggestion.label}>
+                          <dt>{suggestion.label}</dt>
+                          <dd>{suggestion.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </article>
+                </div>
               </section>
               <section aria-label="AI 复盘草案">
                 <h4>AI 复盘草案</h4>
@@ -6161,8 +6276,8 @@ export function ProjectPriorityWorkbench({
                 </section>
               ) : null}
               {selectedRetrospectiveItem.retrospectiveNoteSummary ? (
-                <section aria-label="最近复盘纪要">
-                  <h4>最近复盘纪要</h4>
+                <section aria-label="最近复盘材料">
+                  <h4>最近复盘材料</h4>
                   <p>{selectedRetrospectiveItem.retrospectiveNoteSummary}</p>
                 </section>
               ) : null}

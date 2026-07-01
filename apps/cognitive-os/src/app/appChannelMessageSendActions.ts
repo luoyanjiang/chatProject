@@ -1266,7 +1266,7 @@ function buildProjectEffectRecapFollowUpBroadcastContent(targetChannel: Channel,
     'PMO 下一步',
     ...(nextStepLines.length > 0
       ? nextStepLines
-      : ['补齐证据并重新确认后，PMO 再生成复盘纪要和知识提案。']),
+      : ['补齐证据并重新确认后，PMO 再生成项目频道复盘文档和知识提案。']),
     '',
     '本频道动作',
     '- Owner 补充数据证据、分析链接和样本口径。',

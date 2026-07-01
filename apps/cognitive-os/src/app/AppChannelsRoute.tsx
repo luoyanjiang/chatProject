@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
+import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
@@ -8,6 +9,8 @@ import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernan
 import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelWorkflowDraft,
   ChannelWorkflowRunStatus,
   ChannelWorkflowScheduleConfig,
@@ -42,6 +45,14 @@ interface AppChannelsRouteProps {
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
 }
+
+const normalizeProjectRetrospectiveDocumentIdPart = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72) || 'retrospective';
 
 export function AppChannelsRoute({
   activeChannelToolDraft,
@@ -183,6 +194,72 @@ export function AppChannelsRoute({
   };
   const handleOpenProjectChannel = (channelId: string) => {
     handleChannelSelect(channelId);
+    handleChannelTabSelect('canvas');
+  };
+  const handleCreateProjectRetrospectiveDocument = (draft: ProjectRetrospectiveNoteDraft) => {
+    const placement = draft.documentPlacement;
+
+    if (!placement) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const actorId = channelActor?.id ?? 'member-pmo';
+    const documentSourceRef =
+      draft.sourceRefs.find((sourceRef) => sourceRef.startsWith('project-retrospective-document:')) ??
+      `project-retrospective-document:${placement.channelId}`;
+    const existingCanvas = snapshotState.channelCanvases.find(
+      (canvas) => canvas.channelId === placement.channelId && canvas.sourceRefs.includes(documentSourceRef),
+    );
+    const canvasId =
+      existingCanvas?.id ??
+      `canvas-${placement.channelId}-post-launch-review-${normalizeProjectRetrospectiveDocumentIdPart(
+        placement.documentTitle,
+      )}`;
+    const blockId = `canvas-block-${canvasId}-agent-draft`;
+    const sourceRefs = Array.from(new Set([...draft.sourceRefs, documentSourceRef, `channel:${placement.channelId}`]));
+    const nextCanvas: ChannelCanvas = {
+      ...(existingCanvas ?? {
+        channelId: placement.channelId,
+        createdAt: now,
+        createdBy: actorId,
+        id: canvasId,
+        purpose: 'post_launch_review',
+        status: 'active',
+      }),
+      directoryPath: ['频道文档', '复盘记录'],
+      sourceRefs: Array.from(new Set([...(existingCanvas?.sourceRefs ?? []), ...sourceRefs])),
+      title: placement.documentTitle,
+      updatedAt: now,
+      updatedBy: actorId,
+    };
+    const nextBlock: ChannelCanvasBlock = {
+      body: draft.body,
+      canvasId,
+      channelId: placement.channelId,
+      createdAt: now,
+      createdBy: actorId,
+      id: blockId,
+      kind: 'note',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      order: 1,
+      sourceRefs: Array.from(new Set([...sourceRefs, `canvas:${canvasId}`])),
+      title: '项目管理 Agent 初步复盘材料',
+      updatedAt: now,
+    };
+
+    snapshotState.setChannelCanvases((current) => [
+      nextCanvas,
+      ...current.filter((canvas) => canvas.id !== canvasId),
+    ]);
+    snapshotState.setChannelCanvasBlocks((current) => [
+      nextBlock,
+      ...current.filter((block) => block.id !== blockId),
+    ]);
+    setPendingChannelCanvasFocusCanvasId(canvasId);
+    setPendingChannelCanvasFocusBlockId(blockId);
+    handleChannelSelect(placement.channelId);
     handleChannelTabSelect('canvas');
   };
   const channelNotificationLevel =
@@ -528,6 +605,7 @@ export function AppChannelsRoute({
         handleChannelTabSelect('lists');
       }}
       onOpenProjectChannel={handleOpenProjectChannel}
+      onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPinMessage={handlePinChannelMessage}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}

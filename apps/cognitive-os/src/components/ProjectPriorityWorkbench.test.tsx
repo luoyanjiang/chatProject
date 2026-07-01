@@ -2187,9 +2187,53 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByRole('region', { name: '假设验证' })).toBeTruthy();
     expect(within(detail).getByRole('region', { name: '知识回流建议' })).toBeTruthy();
     expect(within(detail).getByRole('region', { name: '下一轮模型校准' })).toBeTruthy();
-    expect(within(detail).getByRole('button', { name: '生成复盘纪要' })).toBeTruthy();
+    expect(within(detail).getByRole('button', { name: '生成项目频道复盘文档' })).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+  });
+
+  it('prepares retrospective source material as a project-channel document instead of a management discussion post', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectRetrospectiveNote = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const documentPrep = within(detail).getByRole('region', { name: '项目频道复盘文档准备' });
+
+    for (const source of ['BRD 目标', '调研证据', '核心假设', '过程讨论', '已实现需求', '采取策略']) {
+      expect(within(documentPrep).getByText(source)).toBeTruthy();
+    }
+    for (const suggestion of ['复盘人', '重点复盘内容', '要准备的数据']) {
+      expect(within(documentPrep).getByText(suggestion)).toBeTruthy();
+    }
+    expect(within(documentPrep).getByText('项目频道文档')).toBeTruthy();
+    expect(within(retrospective).getByText('复盘验收')).toBeTruthy();
+    expect(within(retrospective).getByText('经验教训')).toBeTruthy();
+
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
+
+    expect(handleDraftProjectRetrospectiveNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('项目复盘文档：自营收车'),
+        documentPlacement: expect.objectContaining({
+          channelId: 'channel-project-owned-cars',
+          locationLabel: '项目频道文档',
+        }),
+        sourceLabel: '项目频道复盘文档 · 自营收车',
+      }),
+    );
   });
 
   it('keeps retrospective connected to effect evidence, hypothesis judgement, and OntoCore learning', async () => {
