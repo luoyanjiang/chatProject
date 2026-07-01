@@ -897,6 +897,14 @@ type ProjectPrioritySyncReceipt = {
   voteCount: number;
 };
 
+type ProjectTrackingNextActionKey = 'effect' | 'risk' | 'sync';
+
+type ProjectTrackingNextAction = {
+  key: ProjectTrackingNextActionKey;
+  label: string;
+  summary: string;
+};
+
 type ProjectEffectRecap = {
   link?: string;
   messageId: string;
@@ -1560,6 +1568,33 @@ const buildProjectTrackingEffectRecapDraft = (
         ].filter((sourceRef): sourceRef is string => Boolean(sourceRef)),
       ),
     ),
+  };
+};
+
+const getProjectTrackingNextAction = (
+  item: ProjectTrackingItem,
+  hasRecordedEffectSummary: boolean,
+): ProjectTrackingNextAction => {
+  if (item.riskStars >= 4) {
+    return {
+      key: 'risk',
+      label: '生成风险处理讨论',
+      summary: `${item.riskStars} 星风险，先把范围、资源和里程碑放回项目频道讨论。`,
+    };
+  }
+
+  if (!hasRecordedEffectSummary) {
+    return {
+      key: 'effect',
+      label: '生成效果回收同步',
+      summary: '项目已进入上线观察，优先把 Owner 的效果内容和分析链接同步回项目频道。',
+    };
+  }
+
+  return {
+    key: 'sync',
+    label: '生成跟进同步',
+    summary: '需求、风险和效果已有基础信息，可生成一次面向项目频道的跟进同步。',
   };
 };
 
@@ -2695,6 +2730,32 @@ const buildProjectPrioritySyncCoordinationDraft = (
   ],
 });
 
+const buildProjectPriorityReceiptFollowUpDraft = (
+  receipt: ProjectPrioritySyncReceipt,
+): ProjectTrackingSyncDraft => ({
+  body: [
+    `项目优先级回执追问：${receipt.projectTitle}`,
+    '',
+    '当前状态',
+    `回执状态：${receipt.statusLabel}${receipt.voteCount > 0 ? `（${receipt.voteCount} 票）` : ''}`,
+    receipt.hasBroadcast ? '来源：项目频道已有同步投票。' : '来源：本轮发布后尚未收到项目频道回执。',
+    '',
+    '需要项目 Owner 确认',
+    '1. 是否接受本轮项目优先级和资源承诺。',
+    '2. 是否存在资源冲突、依赖阻塞或里程碑风险。',
+    '3. 如需 PMO 协调，请在讨论区单选投票中选择对应选项并补充说明。',
+    '',
+    'PMO 建议',
+    '若 1 个工作日内仍无回执，项目管理委员会应在周会中点名确认，避免已发布优先级无法落到项目频道。',
+  ].join('\n'),
+  sourceLabel: `优先级回执追问 · ${receipt.projectTitle}`,
+  sourceRefs: [
+    `project-priority-receipt-follow-up:${receipt.projectChannelId}`,
+    `project-priority-broadcast:${receipt.projectChannelId}`,
+    `channel:${receipt.projectChannelId}`,
+  ],
+});
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -2748,6 +2809,12 @@ export function ProjectPriorityWorkbench({
   const [localReviewVoteBySnapshotId, setLocalReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [syncedReviewVoteBySnapshotId, setSyncedReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
+  const [receiptFollowUpStatusByProjectChannelId, setReceiptFollowUpStatusByProjectChannelId] = useState<
+    Record<string, string>
+  >({});
+  const [trackingNextActionStatusByProjectId, setTrackingNextActionStatusByProjectId] = useState<Record<string, string>>({});
+  const [retrospectiveNextActionStatusByProjectId, setRetrospectiveNextActionStatusByProjectId] =
+    useState<Record<string, string>>({});
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [localSubmittedInitiations, setLocalSubmittedInitiations] = useState<ProjectInitiationSnapshot[]>([]);
   const [submittedInitiationReviewStatusById, setSubmittedInitiationReviewStatusById] = useState<
@@ -3418,6 +3485,48 @@ export function ProjectPriorityWorkbench({
                 0,
                 snapshot.committeeReviewerIds.length - (reviewSignal?.totalVotes ?? 0),
               );
+              const reviewNextAction =
+                reviewStatus === 'submitted'
+                  ? {
+                      label: '进入评审讨论',
+                      summary: '先在讨论区发起评审线程，让评委评论、追问和投票。',
+                    }
+                  : reviewStatus === 'waiting_votes'
+                    ? {
+                        label: '等待投票完成',
+                        summary: `还有 ${reviewMissingReviewerCount} 位评委未投票，先回到讨论区追问。`,
+                      }
+                    : reviewStatus === 'under_review' && canRecordApprovalDecision
+                      ? {
+                          label: '记录通过',
+                          summary: '讨论区投票已收敛为通过，可由 PMO 记录委员会结论并进入项目跟进。',
+                        }
+                      : reviewStatus === 'under_review' && canRecordRevisionDecision
+                        ? {
+                            label: '记录退回',
+                            summary: '讨论区投票倾向退回，记录后回到项目频道补材料。',
+                          }
+                        : reviewStatus === 'revision_requested'
+                          ? {
+                              label: '回到修订',
+                              summary: '项目 Owner 需要回到项目频道更新 BRD 后再次提交。',
+                            }
+                          : undefined;
+              const handleExecuteReviewNextAction = () => {
+                if (!reviewNextAction) {
+                  return;
+                }
+
+                if (reviewNextAction.label === '进入评审讨论') {
+                  handleStartSubmittedInitiationReview(snapshot);
+                } else if (reviewNextAction.label === '记录通过') {
+                  handleReviewSubmittedInitiation(snapshot, 'approved');
+                } else if (reviewNextAction.label === '记录退回') {
+                  handleReviewSubmittedInitiation(snapshot, 'revision_requested');
+                } else {
+                  handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId);
+                }
+              };
 
               return (
                 <article key={snapshot.id}>
@@ -3514,6 +3623,49 @@ export function ProjectPriorityWorkbench({
                       <small>{buildReviewDiscussionFollowUp(reviewSignal)}</small>
                     </div>
                   </section>
+                  {reviewNextAction ? (
+                    <section
+                      aria-label={`评审下一步：${snapshot.projectTitle}`}
+                      className="project-initiation-review-next-action"
+                    >
+                      <article>
+                        <span>推荐动作</span>
+                        <strong>{reviewNextAction.label}</strong>
+                        <small>{reviewNextAction.summary}</small>
+                      </article>
+                      <article>
+                        <span>讨论来源</span>
+                        <strong>{formatReviewVoteSummary(reviewSignal)}</strong>
+                        <small>{buildReviewDiscussionMissingReviewerLabel(snapshot, reviewSignal)}</small>
+                        {reviewNextAction.label === '等待投票完成' ? (
+                          <button
+                            aria-label={`执行评审下一步：${reviewNextAction.label}`}
+                            className="secondary-action compact"
+                            onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                            type="button"
+                          >
+                            回到讨论
+                          </button>
+                        ) : (
+                          <button
+                            aria-label={`执行评审下一步：${reviewNextAction.label}`}
+                            className="secondary-action compact"
+                            disabled={
+                              reviewNextAction.label === '记录通过'
+                                ? !canRecordApprovalDecision
+                                : reviewNextAction.label === '记录退回'
+                                  ? !canRecordRevisionDecision
+                                  : false
+                            }
+                            onClick={handleExecuteReviewNextAction}
+                            type="button"
+                          >
+                            执行
+                          </button>
+                        )}
+                      </article>
+                    </section>
+                  ) : null}
                   <section
                     aria-label={`评审线程工作卡：${snapshot.projectTitle}`}
                     className="project-initiation-review-work-card"
@@ -4874,6 +5026,15 @@ export function ProjectPriorityWorkbench({
       const savedSelectedTrackingRiskNote = selectedTrackingItem
         ? savedTrackingRiskNoteByProjectId[selectedTrackingItem.id] ?? ''
         : '';
+      const hasSelectedTrackingRecordedEffect = selectedTrackingItem
+        ? Boolean((trackingEffectSummaryByProjectId[selectedTrackingItem.id] ?? '').trim())
+        : false;
+      const selectedTrackingNextAction = selectedTrackingItem
+        ? getProjectTrackingNextAction(selectedTrackingItem, hasSelectedTrackingRecordedEffect)
+        : undefined;
+      const selectedTrackingNextActionStatus = selectedTrackingItem
+        ? trackingNextActionStatusByProjectId[selectedTrackingItem.id]
+        : undefined;
       const selectedTrackingHealthCards = selectedTrackingItem
         ? [
             {
@@ -5041,6 +5202,43 @@ export function ProjectPriorityWorkbench({
             selectedTrackingEffectLink,
           ),
         );
+      };
+      const handleExecuteSelectedTrackingNextAction = () => {
+        if (!selectedTrackingItem || !selectedTrackingNextAction) {
+          return;
+        }
+
+        if (selectedTrackingNextAction.key === 'risk') {
+          onDraftProjectTrackingSync?.(
+            buildProjectTrackingRiskDiscussionDraft(
+              selectedTrackingItem,
+              selectedTrackingReviewContext,
+              savedSelectedTrackingRiskNote || selectedTrackingOwnerRiskNote,
+            ),
+          );
+        } else if (selectedTrackingNextAction.key === 'effect') {
+          onDraftProjectTrackingSync?.(
+            buildProjectTrackingEffectRecapDraft(
+              selectedTrackingItem,
+              selectedTrackingEffectSummary,
+              selectedTrackingEffectLink,
+            ),
+          );
+        } else {
+          onDraftProjectTrackingSync?.(
+            buildProjectTrackingSyncDraft(
+              selectedTrackingItem,
+              selectedTrackingEffectSummary,
+              selectedTrackingEffectLink,
+              selectedTrackingReviewContext,
+            ),
+          );
+        }
+
+        setTrackingNextActionStatusByProjectId((current) => ({
+          ...current,
+          [selectedTrackingItem.id]: `已生成项目跟进下一步：${selectedTrackingNextAction.label}`,
+        }));
       };
       const handleSaveSelectedTrackingRiskNote = () => {
         if (!selectedTrackingItem) {
@@ -5238,9 +5436,14 @@ export function ProjectPriorityWorkbench({
                 <div className="project-priority-sync-receipt-list">
                   {prioritySyncAttentionReceipts.length > 0 ? (
                     prioritySyncAttentionReceipts.map((receipt) => (
-                      <article className={`tone-${receipt.tone}`} key={receipt.projectChannelId}>
+                      <article
+                        aria-label={`回执项目：${receipt.projectTitle}`}
+                        className={`tone-${receipt.tone}`}
+                        key={receipt.projectChannelId}
+                      >
                         <strong>{receipt.projectTitle}</strong>
                         <span>{receipt.statusLabel}</span>
+                        <em>{receipt.hasBroadcast ? '频道投票回执' : '本轮发布待回执'}</em>
                         <small>
                           {receipt.actionLabel}
                           {receipt.voteCount > 0 ? ` · ${receipt.voteCount} 票` : ''}
@@ -5257,25 +5460,52 @@ export function ProjectPriorityWorkbench({
                             </>
                           ) : null}
                         </small>
-                        <button
-                          aria-label={`打开项目频道：${receipt.projectTitle}`}
-                          className="secondary-action compact"
-                          onClick={() => handleOpenProjectChannel(receipt.projectTitle, receipt.projectChannelId)}
-                          type="button"
-                        >
-                          打开项目频道
-                        </button>
-                        {onDraftProjectTrackingSync ? (
+                        <div className="project-priority-sync-receipt-actions">
                           <button
-                            aria-label={`生成 PMO 协调：${receipt.projectTitle}`}
+                            aria-label={`打开项目频道：${receipt.projectTitle}`}
                             className="secondary-action compact"
-                            onClick={() =>
-                              onDraftProjectTrackingSync(buildProjectPrioritySyncCoordinationDraft(receipt))
-                            }
+                            onClick={() => handleOpenProjectChannel(receipt.projectTitle, receipt.projectChannelId)}
                             type="button"
                           >
-                            生成协调
+                            打开项目频道
                           </button>
+                          {onDraftProjectTrackingSync && receipt.tone === 'pending' ? (
+                            <button
+                              aria-label={`生成回执追问：${receipt.projectTitle}`}
+                              className="secondary-action compact"
+                              onClick={() => {
+                                onDraftProjectTrackingSync(buildProjectPriorityReceiptFollowUpDraft(receipt));
+                                setReceiptFollowUpStatusByProjectChannelId((current) => ({
+                                  ...current,
+                                  [receipt.projectChannelId]: `回执追问已生成：${receipt.projectTitle}`,
+                                }));
+                              }}
+                              type="button"
+                            >
+                              追问
+                            </button>
+                          ) : null}
+                          {onDraftProjectTrackingSync ? (
+                            <button
+                              aria-label={`生成 PMO 协调：${receipt.projectTitle}`}
+                              className="secondary-action compact"
+                              onClick={() =>
+                                onDraftProjectTrackingSync(buildProjectPrioritySyncCoordinationDraft(receipt))
+                              }
+                              type="button"
+                            >
+                              生成协调
+                            </button>
+                          ) : null}
+                        </div>
+                        {receiptFollowUpStatusByProjectChannelId[receipt.projectChannelId] ? (
+                          <span
+                            aria-label={`回执追问状态：${receipt.projectTitle}`}
+                            className="project-tracking-save-status"
+                            role="status"
+                          >
+                            {receiptFollowUpStatusByProjectChannelId[receipt.projectChannelId]}
+                          </span>
                         ) : null}
                       </article>
                     ))
@@ -5403,6 +5633,41 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </div>
                   </div>
+                  {selectedTrackingNextAction ? (
+                    <section aria-label="项目跟进下一步" className="project-tracking-next-action">
+                      <article>
+                        <span>推荐动作</span>
+                        <strong>{selectedTrackingNextAction.label}</strong>
+                        <small>{selectedTrackingNextAction.summary}</small>
+                      </article>
+                      <article>
+                        <span>执行范围</span>
+                        <strong>{selectedTrackingItem.nextCheckpoint}</strong>
+                        <small>
+                          复用项目频道、BRD Canvas、需求 List 和评审来源，不在项目管理频道重新平铺材料。
+                        </small>
+                        {onDraftProjectTrackingSync ? (
+                          <button
+                            aria-label={`执行项目跟进下一步：${selectedTrackingNextAction.label}`}
+                            className="secondary-action compact"
+                            onClick={handleExecuteSelectedTrackingNextAction}
+                            type="button"
+                          >
+                            执行
+                          </button>
+                        ) : null}
+                        {selectedTrackingNextActionStatus ? (
+                          <span
+                            aria-label="项目跟进下一步执行状态"
+                            className="project-tracking-save-status"
+                            role="status"
+                          >
+                            {selectedTrackingNextActionStatus}
+                          </span>
+                        ) : null}
+                      </article>
+                    </section>
+                  ) : null}
                   {selectedTrackingHealthCards.length > 0 ? (
                     <section aria-label="项目健康摘要" className="project-tracking-health-grid">
                       {selectedTrackingHealthCards.map((card) => (
@@ -5615,6 +5880,11 @@ export function ProjectPriorityWorkbench({
     const handleExecuteRetrospectiveNextAction = (item: ProjectRetrospectiveViewItem) => {
       const recommendedEntryLabel = getProjectRetrospectiveRecommendedEntryLabel(item);
 
+      setRetrospectiveNextActionStatusByProjectId((current) => ({
+        ...current,
+        [item.id]: `已生成复盘下一步：${recommendedEntryLabel}`,
+      }));
+
       if (recommendedEntryLabel === '生成效果回收追问') {
         onDraftProjectEffectRecapFollowUp?.(buildProjectEffectRecapFollowUpDraft(item));
         return;
@@ -5792,6 +6062,8 @@ export function ProjectPriorityWorkbench({
                   {(() => {
                     const recommendedEntryLabel =
                       getProjectRetrospectiveRecommendedEntryLabel(selectedRetrospectiveItem);
+                    const retrospectiveNextActionStatus =
+                      retrospectiveNextActionStatusByProjectId[selectedRetrospectiveItem.id];
 
                     return (
                       <>
@@ -5805,6 +6077,15 @@ export function ProjectPriorityWorkbench({
                         >
                           执行
                         </button>
+                        {retrospectiveNextActionStatus ? (
+                          <span
+                            aria-label="复盘下一步执行状态"
+                            className="project-tracking-save-status"
+                            role="status"
+                          >
+                            {retrospectiveNextActionStatus}
+                          </span>
+                        ) : null}
                       </>
                     );
                   })()}

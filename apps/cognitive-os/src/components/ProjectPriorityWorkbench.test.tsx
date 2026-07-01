@@ -568,6 +568,43 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('executes the recommended next action from the project tracking detail', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const nextAction = within(detail).getByRole('region', { name: '项目跟进下一步' });
+
+    expect(within(nextAction).getByText('推荐动作')).toBeTruthy();
+    expect(within(nextAction).getByText('生成效果回收同步')).toBeTruthy();
+
+    await user.click(within(nextAction).getByRole('button', { name: '执行项目跟进下一步：生成效果回收同步' }));
+
+    expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sourceLabel: '项目效果回收 · 自营收车',
+      }),
+    );
+    expect(within(nextAction).getByRole('status', { name: '项目跟进下一步执行状态' }).textContent).toContain(
+      '已生成项目跟进下一步：生成效果回收同步',
+    );
+  });
+
   it('derives project tracking progress from project-channel requirement Lists when available', async () => {
     const user = userEvent.setup();
     const requirementList = createProjectRequirementList();
@@ -921,6 +958,43 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(receipts).getByText('待确认')).toBeTruthy();
     expect(within(pendingMetric).getByText('等待项目频道 Owner 回执。')).toBeTruthy();
     expect(within(receipts).getByText('自营收车')).toBeTruthy();
+  });
+
+  it('lets PMO generate a compact follow-up for pending priority receipt projects', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={vi.fn()}
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '发布项目优先级公告' }));
+    await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
+
+    const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
+    const ownedCarsReceipt = within(receipts).getByRole('article', { name: '回执项目：自营收车' });
+
+    expect(within(ownedCarsReceipt).getByText('本轮发布待回执')).toBeTruthy();
+
+    await user.click(within(ownedCarsReceipt).getByRole('button', { name: '生成回执追问：自营收车' }));
+
+    expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('项目优先级回执追问：自营收车'),
+        sourceLabel: '优先级回执追问 · 自营收车',
+      }),
+    );
+    expect(within(ownedCarsReceipt).getByRole('status', { name: '回执追问状态：自营收车' }).textContent).toContain(
+      '回执追问已生成：自营收车',
+    );
   });
 
   it('opens the source project channel directly from the priority receipt queue', async () => {
@@ -1291,6 +1365,47 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(reviewCard).getByText('未投票 1')).toBeTruthy();
     expect(within(reviewCard).getByText('AI 评审纪要草稿')).toBeTruthy();
     expect(within(reviewCard).getByText('结论回写项目频道')).toBeTruthy();
+  });
+
+  it('executes the recommended review next action after discussion votes converge', async () => {
+    const user = userEvent.setup();
+    const handleScenarioChange = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onScenarioChange={handleScenarioChange}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 2 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const nextAction = within(workbench).getByRole('region', { name: '评审下一步：AI定价专项' });
+    expect(within(nextAction).getByText('记录通过')).toBeTruthy();
+
+    await user.click(within(nextAction).getByRole('button', { name: '执行评审下一步：记录通过' }));
+
+    expect(handleScenarioChange).toHaveBeenLastCalledWith('handoff');
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+    expect(within(workbench).getAllByText('AI定价专项').length).toBeGreaterThan(0);
   });
 
   it('lets a reviewer cast a local single-choice vote and updates the review thread work card', async () => {
@@ -2138,6 +2253,9 @@ describe('ProjectPriorityWorkbench', () => {
       expect.objectContaining({
         sourceLabel: '项目知识提案 · 自营收车',
       }),
+    );
+    expect(within(nextAction).getByRole('status', { name: '复盘下一步执行状态' }).textContent).toContain(
+      '已生成复盘下一步：生成知识提案',
     );
   });
 
