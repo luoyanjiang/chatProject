@@ -2434,15 +2434,6 @@ export function ProjectPriorityWorkbench({
     Record<string, ProjectInitiationSnapshotReviewStatus>
   >({});
   const [createCounter, setCreateCounter] = useState(1);
-  const rankedItems = useMemo(() => rankProjectPriorityItems(items, selectedModelId), [items, selectedModelId]);
-  const matrixPoints = useMemo(
-    () => deriveProjectPriorityMatrixPoints(items, selectedModelId),
-    [items, selectedModelId],
-  );
-  const scenarioModel = useMemo(
-    () => buildProjectManagementScenarioModel(items, selectedModelId),
-    [items, selectedModelId],
-  );
   const allSubmittedInitiations = useMemo(() => {
     const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
 
@@ -2452,6 +2443,39 @@ export function ProjectPriorityWorkbench({
 
     return Array.from(snapshotsById.values());
   }, [localSubmittedInitiations, submittedInitiations]);
+  const priorityItems = useMemo(() => {
+    const existingProjectKeys = new Set(
+      items.flatMap((item) => [item.channelId, projectChannelIdByTitle[item.title] ?? item.channelId, item.title]),
+    );
+    const approvedSnapshotItems = allSubmittedInitiations
+      .filter(
+        (snapshot) =>
+          getInitiationSnapshotReviewStatus(
+            snapshot,
+            submittedInitiationReviewStatusById,
+            submittedInitiationReviewSignals,
+          ) === 'approved',
+      )
+      .filter((snapshot) => !existingProjectKeys.has(snapshot.projectChannelId) && !existingProjectKeys.has(snapshot.projectTitle))
+      .map((snapshot) => createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId));
+
+    return [...items, ...approvedSnapshotItems];
+  }, [
+    allSubmittedInitiations,
+    items,
+    selectedModelId,
+    submittedInitiationReviewSignals,
+    submittedInitiationReviewStatusById,
+  ]);
+  const rankedItems = useMemo(() => rankProjectPriorityItems(priorityItems, selectedModelId), [priorityItems, selectedModelId]);
+  const matrixPoints = useMemo(
+    () => deriveProjectPriorityMatrixPoints(priorityItems, selectedModelId),
+    [priorityItems, selectedModelId],
+  );
+  const scenarioModel = useMemo(
+    () => buildProjectManagementScenarioModel(priorityItems, selectedModelId),
+    [priorityItems, selectedModelId],
+  );
   const overviewItems = useMemo(
     () => {
       const rankedOverviewItems = rankedItems.map((entry) => ({

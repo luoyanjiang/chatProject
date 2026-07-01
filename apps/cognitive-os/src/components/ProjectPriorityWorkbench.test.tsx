@@ -963,6 +963,42 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('button', { name: '矩阵选择项目：AI定价专项' })).toBeTruthy();
   });
 
+  it('restores approved initiation snapshots into priority ranking after reload', async () => {
+    const user = userEvent.setup();
+    const approvedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'approved_for_priority',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(approvedSnapshot)}
+        submittedInitiations={[approvedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const table = within(workbench).getByRole('table', { name: '项目优先级表' });
+    expect(within(table).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();
+    expect(within(workbench).getByRole('button', { name: '矩阵选择项目：AI定价专项' })).toBeTruthy();
+
+    await user.click(within(table).getByRole('button', { name: '选择项目：AI定价专项' }));
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    const provenance = within(inspector).getByRole('region', { name: '优先级立项来源' });
+    expect(within(provenance).getByText('委员会结论：通过')).toBeTruthy();
+    expect(within(provenance).getByText('BRD：brd-channel-project-ai-pricing v1')).toBeTruthy();
+  });
+
   it('keeps initiation provenance available while calibrating priority parameters', async () => {
     const user = userEvent.setup();
     const handleOpenInitiationReviewDiscussion = vi.fn();
