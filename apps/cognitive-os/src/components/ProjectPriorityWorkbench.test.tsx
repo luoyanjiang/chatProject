@@ -614,6 +614,55 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-ai-pricing');
   });
 
+  it('shows initiation provenance in overview detail and can enter the review discussion', async () => {
+    const user = userEvent.setup();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 1 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const overview = screen.getByRole('region', { name: '项目组合总览' });
+    const table = within(overview).getByRole('table', { name: '项目组合表' });
+    await user.click(within(table).getByRole('button', { name: '查看项目详情：AI定价专项' }));
+
+    const detail = within(overview).getByRole('complementary', { name: '项目总览详情' });
+    const provenance = within(detail).getByRole('region', { name: '总览立项来源' });
+    expect(within(provenance).getByText('状态：委员会评审')).toBeTruthy();
+    expect(within(provenance).getByText('投票摘要：通过 1 票领先')).toBeTruthy();
+    expect(within(provenance).getByText('BRD：brd-channel-project-ai-pricing v1')).toBeTruthy();
+    expect(within(provenance).getByText('审计：audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z')).toBeTruthy();
+
+    await user.click(within(provenance).getByRole('button', { name: '从总览进入评审讨论：AI定价专项' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectChannelId: 'channel-project-ai-pricing',
+        projectTitle: 'AI定价专项',
+      }),
+    );
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 

@@ -25762,6 +25762,26 @@ button:focus-visible {
   line-height: 1.45;
 }
 
+.project-management-overview-source {
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #eff6ff;
+  padding: 8px;
+}
+
+.project-management-overview-source small {
+  overflow: hidden;
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-management-overview-source button {
+  justify-self: start;
+}
+
 .project-management-queue {
   display: grid;
   gap: 8px;

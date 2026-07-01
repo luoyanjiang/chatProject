@@ -3492,6 +3492,20 @@ export function ProjectPriorityWorkbench({
         </span>
       );
     };
+    const selectedOverviewInitiationSnapshot = selectedOverviewProject
+      ? allSubmittedInitiations.find(
+          (snapshot) =>
+            snapshot.projectTitle === selectedOverviewProject.title ||
+            snapshot.projectChannelId === selectedOverviewProject.projectChannelId,
+        )
+      : undefined;
+    const selectedOverviewInitiationStatus = selectedOverviewInitiationSnapshot
+      ? getInitiationSnapshotReviewStatus(
+          selectedOverviewInitiationSnapshot,
+          submittedInitiationReviewStatusById,
+          submittedInitiationReviewSignals,
+        )
+      : undefined;
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -3646,6 +3660,26 @@ export function ProjectPriorityWorkbench({
                   </span>
                   <h3>{selectedOverviewProject.title}</h3>
                 </div>
+                {selectedOverviewInitiationSnapshot && selectedOverviewInitiationStatus ? (
+                  <section aria-label="总览立项来源" className="project-management-overview-source">
+                    <h4>立项来源</h4>
+                    <p>状态：{projectStageLabelByStage[resolveOverviewStageFromInitiationStatus(selectedOverviewInitiationStatus)]}</p>
+                    <p>{formatReviewVoteSummary(submittedInitiationReviewSignals[selectedOverviewInitiationSnapshot.id])}</p>
+                    <small>
+                      BRD：{selectedOverviewInitiationSnapshot.brdDocumentId} v
+                      {selectedOverviewInitiationSnapshot.brdVersion}
+                    </small>
+                    <small>审计：{selectedOverviewInitiationSnapshot.auditId}</small>
+                    <button
+                      aria-label={`从总览进入评审讨论：${selectedOverviewInitiationSnapshot.projectTitle}`}
+                      className="secondary-action compact"
+                      onClick={() => handleStartSubmittedInitiationReview(selectedOverviewInitiationSnapshot)}
+                      type="button"
+                    >
+                      进入评审讨论
+                    </button>
+                  </section>
+                ) : null}
                 <section>
                   <h4>风险内容描述</h4>
                   <div>
