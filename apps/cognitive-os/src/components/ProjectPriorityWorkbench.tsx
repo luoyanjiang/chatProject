@@ -2895,6 +2895,7 @@ export function ProjectPriorityWorkbench({
   const prioritySyncCoordinationCount = visiblePrioritySyncReceipts.filter(
     (receipt) => receipt.tone === 'coordination',
   ).length;
+  const prioritySyncPendingCount = visiblePrioritySyncReceipts.filter((receipt) => receipt.tone === 'pending').length;
   const prioritySyncAttentionReceipts = visiblePrioritySyncReceipts.filter(
     (receipt) => receipt.tone === 'conflict' || receipt.tone === 'coordination' || receipt.tone === 'pending',
   );
@@ -5213,20 +5214,25 @@ export function ProjectPriorityWorkbench({
             <section aria-label="频道公告回执" className="project-priority-sync-receipts-shell">
               <div aria-label="优先级同步回执" className="project-priority-sync-receipts" role="region">
                 <div className="project-priority-sync-receipt-metrics">
-                  <article>
+                  <article aria-label="同步回执指标：已确认">
                     <span>已确认</span>
                     <strong>{prioritySyncConfirmedCount}</strong>
                     <small>项目频道已确认资源。</small>
                   </article>
-                  <article>
+                  <article aria-label="同步回执指标：冲突项目">
                     <span>冲突项目</span>
                     <strong>{prioritySyncConflictCount}</strong>
                     <small>需要 PMO 判断资源取舍。</small>
                   </article>
-                  <article>
+                  <article aria-label="同步回执指标：待协调">
                     <span>待协调</span>
                     <strong>{prioritySyncCoordinationCount}</strong>
                     <small>等待 PMO 介入依赖或范围。</small>
+                  </article>
+                  <article aria-label="同步回执指标：待确认">
+                    <span>待确认项目</span>
+                    <strong>{prioritySyncPendingCount}</strong>
+                    <small>等待项目频道 Owner 回执。</small>
                   </article>
                 </div>
                 <div className="project-priority-sync-receipt-list">
@@ -5606,6 +5612,46 @@ export function ProjectPriorityWorkbench({
     const confirmedLearningArchiveCount = retrospectiveItems.filter(
       (item) => item.learningArchiveConfirmation?.statusLabel === '已归档',
     ).length;
+    const handleExecuteRetrospectiveNextAction = (item: ProjectRetrospectiveViewItem) => {
+      const recommendedEntryLabel = getProjectRetrospectiveRecommendedEntryLabel(item);
+
+      if (recommendedEntryLabel === '生成效果回收追问') {
+        onDraftProjectEffectRecapFollowUp?.(buildProjectEffectRecapFollowUpDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '生成知识提案追问') {
+        onDraftProjectKnowledgeProposalFollowUp?.(buildProjectKnowledgeProposalFollowUpDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '生成回流追问') {
+        onDraftProjectKnowledgeReturnFollowUp?.(buildProjectKnowledgeReturnFollowUpDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '生成学习归档') {
+        onDraftProjectLearningArchive?.(buildProjectLearningArchiveDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '生成 OntoCore 回流请求') {
+        onDraftOntoCoreReturnRequest?.(buildOntoCoreReturnRequestDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '生成知识提案') {
+        onDraftProjectKnowledgeProposal?.(buildProjectKnowledgeProposalDraft(item));
+        return;
+      }
+
+      if (recommendedEntryLabel === '查看学习归档') {
+        handleOpenProjectChannel(item.title, item.project.channelId);
+        return;
+      }
+
+      onDraftProjectRetrospectiveNote?.(buildProjectRetrospectiveNoteDraft(item));
+    };
 
     return (
       <section
@@ -5743,8 +5789,25 @@ export function ProjectPriorityWorkbench({
                 </article>
                 <article>
                   <span>推荐入口</span>
-                  <strong>{getProjectRetrospectiveRecommendedEntryLabel(selectedRetrospectiveItem)}</strong>
-                  <small>先由项目频道确认事实，再生成可回流的复盘资产。</small>
+                  {(() => {
+                    const recommendedEntryLabel =
+                      getProjectRetrospectiveRecommendedEntryLabel(selectedRetrospectiveItem);
+
+                    return (
+                      <>
+                        <strong>{recommendedEntryLabel}</strong>
+                        <small>先由项目频道确认事实，再生成可回流的复盘资产。</small>
+                        <button
+                          aria-label={`执行复盘下一步：${recommendedEntryLabel}`}
+                          className="secondary-action compact"
+                          onClick={() => handleExecuteRetrospectiveNextAction(selectedRetrospectiveItem)}
+                          type="button"
+                        >
+                          执行
+                        </button>
+                      </>
+                    );
+                  })()}
                 </article>
               </section>
               <section aria-label="AI 复盘草案">

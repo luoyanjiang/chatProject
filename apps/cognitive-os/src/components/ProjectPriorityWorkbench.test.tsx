@@ -916,8 +916,10 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
 
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
+    const pendingMetric = within(receipts).getByRole('article', { name: '同步回执指标：待确认' });
+    expect(pendingMetric.textContent).toContain('1');
     expect(within(receipts).getByText('待确认')).toBeTruthy();
-    expect(within(receipts).getByText('等待项目频道 Owner 回执。')).toBeTruthy();
+    expect(within(pendingMetric).getByText('等待项目频道 Owner 回执。')).toBeTruthy();
     expect(within(receipts).getByText('自营收车')).toBeTruthy();
   });
 
@@ -2108,6 +2110,88 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(nextAction).getByText('当前动作')).toBeTruthy();
     expect(within(nextAction).getByText('推荐入口')).toBeTruthy();
     expect(within(nextAction).getAllByText('生成知识提案').length).toBeGreaterThan(0);
+  });
+
+  it('executes the recommended retrospective next action from the compact next-action card', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectKnowledgeProposal = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const nextAction = within(detail).getByRole('region', { name: '复盘下一步' });
+
+    await user.click(within(nextAction).getByRole('button', { name: '执行复盘下一步：生成知识提案' }));
+
+    expect(handleDraftProjectKnowledgeProposal).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sourceLabel: '项目知识提案 · 自营收车',
+      }),
+    );
+  });
+
+  it('routes a blocked retrospective next action to an effect-recap follow-up draft', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectEffectRecapFollowUp = vi.fn();
+    const effectConfirmationMessage: ChannelMessage = {
+      authorId: 'member-owner',
+      authorKind: 'human',
+      authorName: '项目 Owner',
+      authorRole: '项目 Owner',
+      channelId: 'channel-project-owned-cars',
+      content: '项目效果回收：自营收车<br><br>效果内容<br>上线效果样本不足，需要补充分析链接。',
+      createdAt: '2026-06-24T10:00:00.000Z',
+      id: 'message-effect-confirmation-owned-cars',
+      kind: 'message',
+      poll: {
+        id: 'poll-effect-confirmation-owned-cars',
+        options: [
+          { id: 'poll-effect-confirmation-owned-cars-ready', label: '效果已确认', voterIds: [] },
+          { id: 'poll-effect-confirmation-owned-cars-data', label: '数据需补充', voterIds: ['member-owner'] },
+          { id: 'poll-effect-confirmation-owned-cars-discuss', label: '需要复盘讨论', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '效果回收确认',
+      },
+    };
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="learning"
+        allChannelMessages={[effectConfirmationMessage]}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectEffectRecapFollowUp={handleDraftProjectEffectRecapFollowUp}
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const nextAction = within(detail).getByRole('region', { name: '复盘下一步' });
+
+    expect(within(nextAction).getByText('生成效果回收追问')).toBeTruthy();
+    await user.click(within(nextAction).getByRole('button', { name: '执行复盘下一步：生成效果回收追问' }));
+
+    expect(handleDraftProjectEffectRecapFollowUp).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('项目效果回收追问：自营收车'),
+        sourceLabel: '效果回收追问 · 自营收车',
+      }),
+    );
   });
 
   it('uses posted rich-text effect recaps as retrospective evidence', () => {
