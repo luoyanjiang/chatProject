@@ -515,6 +515,30 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
   });
 
+  it('surfaces committee calibration gaps as a meeting discussion queue', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
+    const calibrationQueue = within(meetingWorkspace).getByRole('region', { name: '委员会校准分歧' });
+    const calibrationItems = within(calibrationQueue).getAllByRole('article', { name: /校准分歧：/ });
+
+    expect(calibrationItems.length).toBeGreaterThan(0);
+    expect(calibrationItems[0].textContent).toContain('AI');
+    expect(calibrationItems[0].textContent).toContain('委员会');
+    expect(calibrationItems[0].textContent).toContain('差异');
+
+    const firstProjectName = within(calibrationItems[0]).getByRole('heading', { level: 4 }).textContent ?? '';
+    await user.click(within(calibrationItems[0]).getByRole('button', { name: `讨论校准分歧：${firstProjectName}` }));
+
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    expect(within(inspector).getByDisplayValue(firstProjectName)).toBeTruthy();
+  });
+
   it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
     const user = userEvent.setup();
 

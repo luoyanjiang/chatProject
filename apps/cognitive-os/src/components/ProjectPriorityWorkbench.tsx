@@ -341,15 +341,18 @@ const formatEvaluationBreakdown = (item: ProjectPriorityItem, modelId: ProjectPr
     .breakdown.map((part) => `${part.label} ${formatEvaluationValue(part.value)}`)
     .join(' · ');
 
-const formatCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) => {
+const getCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) => {
   const multiplierByStatus: Record<ProjectPriorityReviewStatus, number> = {
     blocked: 0.92,
     needs_review: 0.96,
     ready: 1.02,
   };
 
-  return formatScore(entry.score.score * multiplierByStatus[entry.review.status]);
+  return entry.score.score * multiplierByStatus[entry.review.status];
 };
+
+const formatCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) =>
+  formatScore(getCommitteeScore(entry));
 
 const clampNumericFieldValue = (value: number, field: ProjectPriorityFieldDefinition) => {
   const minValue = typeof field.min === 'number' ? field.min : Number.NEGATIVE_INFINITY;
@@ -2476,6 +2479,21 @@ export function ProjectPriorityWorkbench({
   const selectedHandoffItem = scenarioModel.handoffReadiness.find((item) => item.id === selectedItem?.id);
   const selectedIntakeItem = scenarioModel.intakeQueue.find((item) => item.id === selectedItem?.id);
   const selectedPrecheck = selectedIntakeItem?.precheck;
+  const priorityCalibrationGaps = useMemo(
+    () =>
+      rankedItems
+        .map((entry) => {
+          const committeeScore = getCommitteeScore(entry);
+          return {
+            committeeScore,
+            difference: Math.abs(committeeScore - entry.score.score),
+            entry,
+          };
+        })
+        .sort((left, right) => right.difference - left.difference)
+        .slice(0, 3),
+    [rankedItems],
+  );
   const latestEffectRecapByTitle = useMemo(
     () => buildLatestProjectEffectRecapByTitle(allChannelMessages),
     [allChannelMessages],
@@ -4976,6 +4994,45 @@ export function ProjectPriorityWorkbench({
                     发布排序
                   </button>
                 </div>
+                <section aria-label="委员会校准分歧" className="project-priority-calibration-queue">
+                  <div className="project-priority-calibration-queue-heading">
+                    <span>校准分歧</span>
+                    <strong>{priorityCalibrationGaps.length}</strong>
+                    <small>优先讨论 AI 建议分和委员会分差异最大的项目。</small>
+                  </div>
+                  <div className="project-priority-calibration-queue-list">
+                    {priorityCalibrationGaps.map(({ committeeScore, difference, entry }) => (
+                      <article aria-label={`校准分歧：${entry.item.title}`} key={entry.item.id}>
+                        <div>
+                          <h4>{entry.item.title}</h4>
+                          <span>{reviewLabelByStatus[entry.review.status]}</span>
+                        </div>
+                        <dl>
+                          <div>
+                            <dt>AI</dt>
+                            <dd>{formatScore(entry.score.score)}</dd>
+                          </div>
+                          <div>
+                            <dt>委员会</dt>
+                            <dd>{formatScore(committeeScore)}</dd>
+                          </div>
+                          <div>
+                            <dt>差异</dt>
+                            <dd>{formatScore(difference)}</dd>
+                          </div>
+                        </dl>
+                        <button
+                          aria-label={`讨论校准分歧：${entry.item.title}`}
+                          className="secondary-action compact"
+                          onClick={() => setSelectedProjectId(entry.item.id)}
+                          type="button"
+                        >
+                          讨论校准
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </section>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
