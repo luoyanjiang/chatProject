@@ -572,6 +572,48 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByText(/项目 Owner 描述/)).toBeTruthy();
   });
 
+  it('surfaces project-channel initiation snapshots in the overview before approval', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 0 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const overview = screen.getByRole('region', { name: '项目组合总览' });
+    const distribution = within(overview).getByRole('region', { name: '项目状态分布图' });
+    expect(within(distribution).getByLabelText('委员会评审 1 个项目')).toBeTruthy();
+
+    const table = within(overview).getByRole('table', { name: '项目组合表' });
+    const row = within(table).getByRole('row', { name: /AI定价专项/ });
+    expect(row.textContent).toContain('委员会评审');
+    expect(row.textContent).toContain('中压力');
+    expect(within(row).getByLabelText('AI定价专项 进度 35%')).toBeTruthy();
+
+    await user.click(within(row).getByRole('button', { name: '从项目组合表打开项目频道：AI定价专项' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-ai-pricing');
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 

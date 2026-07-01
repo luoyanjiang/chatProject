@@ -562,6 +562,81 @@ const resolveOverviewProgress = (item: ProjectPriorityItem, reviewStatus: Projec
   return reviewStatus === 'ready' ? 24 : 16;
 };
 
+const resolveOverviewStageFromInitiationStatus = (
+  reviewStatus: ProjectInitiationSnapshotReviewStatus,
+): ProjectChannelStage => {
+  if (reviewStatus === 'approved') {
+    return 'initiation_approved';
+  }
+
+  if (reviewStatus === 'revision_requested') {
+    return 'revision_requested';
+  }
+
+  if (reviewStatus === 'waiting_votes' || reviewStatus === 'under_review') {
+    return 'under_committee_review';
+  }
+
+  return 'submitted_for_initiation';
+};
+
+const resolveOverviewProgressFromInitiationStatus = (reviewStatus: ProjectInitiationSnapshotReviewStatus) => {
+  if (reviewStatus === 'approved') {
+    return 52;
+  }
+
+  if (reviewStatus === 'waiting_votes' || reviewStatus === 'under_review') {
+    return 35;
+  }
+
+  if (reviewStatus === 'revision_requested') {
+    return 20;
+  }
+
+  return 24;
+};
+
+const resolveOverviewRiskLevelFromInitiationStatus = (
+  reviewStatus: ProjectInitiationSnapshotReviewStatus,
+): ProjectRiskLevel => {
+  if (reviewStatus === 'revision_requested') {
+    return 'critical';
+  }
+
+  if (reviewStatus === 'waiting_votes' || reviewStatus === 'under_review') {
+    return 'warning';
+  }
+
+  return 'normal';
+};
+
+const resolveOverviewResourcePressureFromInitiationSnapshot = (
+  snapshot: ProjectInitiationSnapshot,
+): ProjectResourcePressure => {
+  const normalizedEstimate = snapshot.resourceEstimate.toLowerCase();
+  const numericEstimate = Number.parseFloat(normalizedEstimate.match(/\d+(?:\.\d+)?/)?.[0] ?? '');
+
+  if (Number.isFinite(numericEstimate)) {
+    if (numericEstimate >= 6) {
+      return 'high';
+    }
+
+    if (numericEstimate >= 2) {
+      return 'medium';
+    }
+  }
+
+  if (normalizedEstimate.includes('高') || normalizedEstimate.includes('多团队')) {
+    return 'high';
+  }
+
+  if (normalizedEstimate.includes('低') || normalizedEstimate.includes('轻量')) {
+    return 'low';
+  }
+
+  return 'medium';
+};
+
 const resolveOverviewRiskStars = (project: ProjectOverviewInput) => {
   if (project.riskLevel === 'critical' || (project.progressPercent <= 20 && project.resourcePressure === 'high')) {
     return 5;
@@ -2368,21 +2443,6 @@ export function ProjectPriorityWorkbench({
     () => buildProjectManagementScenarioModel(items, selectedModelId),
     [items, selectedModelId],
   );
-  const overviewItems = useMemo(
-    () =>
-      rankedItems.map((entry) => ({
-        executionMode: 'signalhub_basic' as const,
-        grade: resolveOverviewGrade(entry.rank),
-        progressPercent: resolveOverviewProgress(entry.item, entry.review.status),
-        projectChannelId: projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId,
-        resourcePressure: resolveOverviewResourcePressure(entry.score.effortAxis),
-        riskLevel: resolveOverviewRiskLevel(entry.item, entry.review.status),
-        stage: resolveOverviewStage(entry.item, entry.review.status),
-        title: entry.item.title,
-      })),
-    [rankedItems],
-  );
-  const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
   const allSubmittedInitiations = useMemo(() => {
     const snapshotsById = new Map<string, ProjectInitiationSnapshot>();
 
@@ -2392,6 +2452,45 @@ export function ProjectPriorityWorkbench({
 
     return Array.from(snapshotsById.values());
   }, [localSubmittedInitiations, submittedInitiations]);
+  const overviewItems = useMemo(
+    () => {
+      const rankedOverviewItems = rankedItems.map((entry) => ({
+        executionMode: 'signalhub_basic' as const,
+        grade: resolveOverviewGrade(entry.rank),
+        progressPercent: resolveOverviewProgress(entry.item, entry.review.status),
+        projectChannelId: projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId,
+        resourcePressure: resolveOverviewResourcePressure(entry.score.effortAxis),
+        riskLevel: resolveOverviewRiskLevel(entry.item, entry.review.status),
+        stage: resolveOverviewStage(entry.item, entry.review.status),
+        title: entry.item.title,
+      }));
+      const rankedProjectChannelIds = new Set(rankedOverviewItems.map((project) => project.projectChannelId));
+      const submittedOverviewItems = allSubmittedInitiations
+        .filter((snapshot) => !rankedProjectChannelIds.has(snapshot.projectChannelId))
+        .map((snapshot) => {
+          const reviewStatus = getInitiationSnapshotReviewStatus(
+            snapshot,
+            submittedInitiationReviewStatusById,
+            submittedInitiationReviewSignals,
+          );
+
+          return {
+            executionMode: 'signalhub_basic' as const,
+            grade: 'B' as ProjectPriorityGrade,
+            progressPercent: resolveOverviewProgressFromInitiationStatus(reviewStatus),
+            projectChannelId: snapshot.projectChannelId,
+            resourcePressure: resolveOverviewResourcePressureFromInitiationSnapshot(snapshot),
+            riskLevel: resolveOverviewRiskLevelFromInitiationStatus(reviewStatus),
+            stage: resolveOverviewStageFromInitiationStatus(reviewStatus),
+            title: snapshot.projectTitle,
+          };
+        });
+
+      return [...rankedOverviewItems, ...submittedOverviewItems];
+    },
+    [allSubmittedInitiations, rankedItems, submittedInitiationReviewSignals, submittedInitiationReviewStatusById],
+  );
+  const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
   const projectTrackingItems = useMemo(
     () => {
       const rankedTrackingItems = rankedItems
