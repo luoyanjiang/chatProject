@@ -798,6 +798,7 @@ type ProjectTrackingItem = {
   overdueRequirementCount: number;
   missingOwnerRequirementCount: number;
   missingPrdLinkRequirementCount: number;
+  requirementGaps: ProjectRequirementGap[];
   requirementHealthSummary: string;
   workflowLabel: string;
   launchSummary: string;
@@ -823,10 +824,18 @@ type ProjectRequirementListProgress = {
   missingOwnerRequirementCount: number;
   missingPrdLinkRequirementCount: number;
   overdueRequirementCount: number;
+  requirementGaps: ProjectRequirementGap[];
   requirementHealthSummary: string;
   requirementDone: number;
   requirementProgress: number;
   requirementTotal: number;
+};
+
+type ProjectRequirementGap = {
+  dueDateLabel: string;
+  issues: string[];
+  key: string;
+  title: string;
 };
 
 type ProjectTrackingReviewContext = {
@@ -1132,13 +1141,14 @@ const deriveRequirementListProgress = (
 
   const requirementItems = listItems.filter((item) => item.listId === requirementList.id);
   const openRequirementItems = requirementItems.filter(isOpenRequirementListItem);
-  const overdueRequirementCount = openRequirementItems.filter((item) => {
+  const overdueRequirementItems = openRequirementItems.filter((item) => {
     const dueDate = parseListDateValue(
       getListFieldText(item, ['完成日期', '截止日期', 'dueDate', 'endDate', 'completionDate', 'targetDate']),
     );
 
     return typeof dueDate === 'number' && dueDate < projectTrackingReferenceDateMs;
-  }).length;
+  });
+  const overdueRequirementCount = overdueRequirementItems.length;
   const missingOwnerRequirementCount = openRequirementItems.filter(hasMissingRequirementOwner).length;
   const missingPrdLinkRequirementCount = openRequirementItems.filter(
     (item) =>
@@ -1151,6 +1161,44 @@ const deriveRequirementListProgress = (
         'requirementDocumentLink',
       ]),
   ).length;
+  const requirementGaps = openRequirementItems
+    .map((item): ProjectRequirementGap | undefined => {
+      const dueDateLabel = getListFieldText(item, [
+        '完成日期',
+        '截止日期',
+        'dueDate',
+        'endDate',
+        'completionDate',
+        'targetDate',
+      ]);
+      const dueDate = parseListDateValue(dueDateLabel);
+      const issues = [
+        typeof dueDate === 'number' && dueDate < projectTrackingReferenceDateMs ? '逾期' : undefined,
+        hasMissingRequirementOwner(item) ? '负责人缺失' : undefined,
+        !getListFieldText(item, [
+          '需求文档链接',
+          'PRD链接',
+          'PRD Link',
+          'prdLink',
+          'documentLink',
+          'requirementDocumentLink',
+        ])
+          ? 'PRD 缺失'
+          : undefined,
+      ].filter((issue): issue is string => Boolean(issue));
+
+      if (issues.length === 0) {
+        return undefined;
+      }
+
+      return {
+        dueDateLabel: dueDateLabel || '未设置完成日期',
+        issues,
+        key: getListFieldText(item, ['Key', 'key', '需求 Key', 'requirementKey']) || item.id,
+        title: getListFieldText(item, ['标题', 'title', '需求标题', 'name']) || item.title,
+      };
+    })
+    .filter((gap): gap is ProjectRequirementGap => Boolean(gap));
   const completion = calculateRequirementCompletion(
     requirementItems.map((item) => ({
       key: String(item.fieldValues.key ?? item.id),
@@ -1162,6 +1210,7 @@ const deriveRequirementListProgress = (
     missingOwnerRequirementCount,
     missingPrdLinkRequirementCount,
     overdueRequirementCount,
+    requirementGaps,
     requirementHealthSummary: buildRequirementHealthSummary(
       overdueRequirementCount,
       missingOwnerRequirementCount,
@@ -1193,6 +1242,7 @@ const deriveProjectTrackingMetrics = (
   const overdueRequirementCount = requirementListProgress?.overdueRequirementCount ?? 0;
   const missingOwnerRequirementCount = requirementListProgress?.missingOwnerRequirementCount ?? 0;
   const missingPrdLinkRequirementCount = requirementListProgress?.missingPrdLinkRequirementCount ?? 0;
+  const requirementGaps = requirementListProgress?.requirementGaps ?? [];
   const requirementHealthSummary =
     requirementListProgress?.requirementHealthSummary ??
     buildRequirementHealthSummary(overdueRequirementCount, missingOwnerRequirementCount, missingPrdLinkRequirementCount);
@@ -1230,6 +1280,7 @@ const deriveProjectTrackingMetrics = (
     overdueRequirementCount,
     missingOwnerRequirementCount,
     missingPrdLinkRequirementCount,
+    requirementGaps,
     requirementHealthSummary,
     workflowLabel: executionSource === '外接 Jira' ? '租户统一工作流：Jira 项目交付' : '租户统一工作流：项目需求交付',
     launchSummary:
@@ -3205,7 +3256,8 @@ export function ProjectPriorityWorkbench({
                 submittedInitiationReviewStatusById,
                 submittedInitiationReviewSignals,
               );
-              const reviewVoteDecision = getReviewVoteDecision(submittedInitiationReviewSignals[snapshot.id]);
+              const reviewSignal = submittedInitiationReviewSignals[snapshot.id];
+              const reviewVoteDecision = getReviewVoteDecision(reviewSignal);
               const canRecordReviewDecision = reviewStatus === 'under_review';
               const canRecordApprovalDecision =
                 canRecordReviewDecision &&
@@ -3234,6 +3286,16 @@ export function ProjectPriorityWorkbench({
               const reviewVoteFlowLabel = reviewVoteDecision.summary
                 ? reviewVoteDecision.summary.replace(/^投票：/, '')
                 : '未投票';
+              const reviewVoteOptions = reviewSignal?.voteOptions ?? [
+                { label: '通过', votes: 0 },
+                { label: '有条件通过', votes: 0 },
+                { label: '退回修改', votes: 0 },
+                { label: '不通过', votes: 0 },
+              ];
+              const reviewMissingReviewerCount = Math.max(
+                0,
+                snapshot.committeeReviewerIds.length - (reviewSignal?.totalVotes ?? 0),
+              );
 
               return (
                 <article key={snapshot.id}>
@@ -3328,6 +3390,46 @@ export function ProjectPriorityWorkbench({
                         {buildReviewDiscussionMissingReviewerLabel(snapshot, submittedInitiationReviewSignals[snapshot.id])}
                       </span>
                       <small>{buildReviewDiscussionFollowUp(submittedInitiationReviewSignals[snapshot.id])}</small>
+                    </div>
+                  </section>
+                  <section
+                    aria-label={`评审线程工作卡：${snapshot.projectTitle}`}
+                    className="project-initiation-review-work-card"
+                  >
+                    <div className="project-initiation-review-work-card-heading">
+                      <div>
+                        <span>讨论区单选投票</span>
+                        <strong>{reviewVoteDecision.summary ? `评审结论：${reviewVoteDecision.summary}` : '等待评委表态'}</strong>
+                      </div>
+                      <span>未投票 {reviewMissingReviewerCount}</span>
+                    </div>
+                    <div className="project-initiation-review-vote-options">
+                      {reviewVoteOptions.map((option) => (
+                        <button
+                          aria-label={`投票选项：${option.label} ${option.votes} 票`}
+                          className={option.label === reviewSignal?.leadingVoteOptionLabel ? 'selected' : undefined}
+                          key={option.label}
+                          type="button"
+                        >
+                          <span>{option.label}</span>
+                          <strong>{option.votes}</strong>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="project-initiation-review-minutes">
+                      <article>
+                        <span>AI 评审纪要草稿</span>
+                        <p>
+                          {snapshot.projectTitle} 当前{formatReviewVoteSummary(reviewSignal)}；
+                          {buildReviewDiscussionFollowUp(reviewSignal)}
+                        </p>
+                      </article>
+                      <article>
+                        <span>结论回写项目频道</span>
+                        <p>
+                          讨论区形成结论后，PMO 可记录通过或退回，并同步到 {snapshot.projectChannelId} 的项目频道。
+                        </p>
+                      </article>
                     </div>
                   </section>
                   {(() => {
@@ -4270,6 +4372,36 @@ export function ProjectPriorityWorkbench({
                   <p>{selectedInitiationTask?.question ?? '选择一个候选项目后，AI 会指出下一步要补齐的证据。'}</p>
                 </div>
               )}
+              <section aria-label="BRD Canvas AI 提案质量" className="project-initiation-brd-quality">
+                <div className="project-initiation-brd-quality-heading">
+                  <div>
+                    <span>固定 Canvas 模板块</span>
+                    <strong>{selectedInitiationReview?.readinessScore ?? selectedPrecheck?.benefit.score ?? 0}</strong>
+                  </div>
+                  <small>项目频道文档承载原文，立项池只汇总质量和补写建议。</small>
+                </div>
+                <div className="project-initiation-brd-quality-modules">
+                  {['市场机会', '用户问题', '战略支撑', '假设证据', '过程目标', '里程碑计划', '完成标准'].map(
+                    (moduleName) => (
+                      <span key={moduleName}>{moduleName}</span>
+                    ),
+                  )}
+                </div>
+                <div className="project-initiation-brd-quality-actions">
+                  <article>
+                    <span>AI 补写建议</span>
+                    <p>{selectedInitiationTask?.recommendation ?? '材料已较完整，建议评委围绕参数取舍进行讨论。'}</p>
+                  </article>
+                  <article>
+                    <span>证据引用</span>
+                    <p>
+                      {selectedItem.evidenceRefs.length > 0
+                        ? selectedItem.evidenceRefs.slice(0, 3).join('、')
+                        : '需要从项目频道讨论、Canvas、List 或调研材料补充引用。'}
+                    </p>
+                  </article>
+                </div>
+              </section>
               <div className="project-initiation-actions">
                 <button
                   className="secondary-action"
@@ -4420,6 +4552,17 @@ export function ProjectPriorityWorkbench({
         Math.max(projectTrackingItems.length, 1);
       const highRiskCount = projectTrackingItems.filter((item) => item.riskStars >= 4).length;
       const effectReadyCount = projectTrackingItems.filter((item) => resolveRecordedTrackingEffectSummary(item)).length;
+      const resourcePressureItems = projectTrackingItems
+        .map((item) => ({
+          item,
+          pressureScore:
+            item.riskStars * 18 +
+            Math.max(0, item.requirementTotal - item.requirementDone) * 4 +
+            item.overdueRequirementCount * 12 +
+            item.missingOwnerRequirementCount * 8,
+        }))
+        .sort((left, right) => right.pressureScore - left.pressureScore)
+        .slice(0, 4);
       const trackingFilterOptions: Array<{ key: ProjectTrackingViewFilter; label: string; count: number }> = [
         { key: 'all', label: '全部', count: projectTrackingItems.length },
         { key: 'highRisk', label: '高风险', count: highRiskCount },
@@ -4719,6 +4862,28 @@ export function ProjectPriorityWorkbench({
               <small>Owner 或成员已填写效果内容。</small>
             </article>
           </div>
+          <section aria-label="执行系统配置" className="project-tracking-execution-config">
+            <div>
+              <span>租户执行源</span>
+              <strong>SignalHub 内置 List</strong>
+              <small>适合轻量项目、需求拆解和项目频道内协作。</small>
+            </div>
+            <div>
+              <span>外部连接器</span>
+              <strong>Jira</strong>
+              <small>适合研发交付真相在外部系统维护的项目。</small>
+            </div>
+            <div>
+              <span>可扩展模式</span>
+              <strong>外部项目管理系统</strong>
+              <small>管理员可配置 Feishu、Linear 或 Generic Adapter。</small>
+            </div>
+            <div>
+              <span>字段映射校验</span>
+              <strong>Key、PRD、Owner、状态</strong>
+              <small>缺失字段会在项目跟进详情中标记风险。</small>
+            </div>
+          </section>
           <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
             {trackingFilterOptions.map((filter) => (
               <button
@@ -4733,6 +4898,30 @@ export function ProjectPriorityWorkbench({
               </button>
             ))}
           </div>
+          <section aria-label="资源压力热力图" className="project-tracking-resource-heatmap">
+            <div className="project-tracking-resource-heatmap-heading">
+              <span>研发 / Owner 压力</span>
+              <strong>{highRiskCount}</strong>
+              <small>4 星以上风险</small>
+            </div>
+            <div className="project-tracking-resource-heatmap-grid">
+              {resourcePressureItems.map(({ item, pressureScore }) => (
+                <button
+                  aria-label={`查看资源压力项目：${item.title}`}
+                  className={`level-${item.riskStars}`}
+                  key={item.id}
+                  onClick={() => handleOpenProjectTrackingItem(item)}
+                  type="button"
+                >
+                  <strong>{item.title}</strong>
+                  <span>{item.executionSource}</span>
+                  <small>
+                    压力 {Math.min(99, Math.round(pressureScore))} · 需求 {item.requirementDone}/{item.requirementTotal}
+                  </small>
+                </button>
+              ))}
+            </div>
+          </section>
           {projectTrackingFollowUpActions.length > 0 ? (
             <section aria-label="PMO 跟进待办" className="project-tracking-follow-up-queue">
               <div className="project-tracking-follow-up-heading">
@@ -5028,6 +5217,27 @@ export function ProjectPriorityWorkbench({
                       </span>
                     </div>
                   </section>
+                  {selectedTrackingItem.requirementGaps.length > 0 ? (
+                    <section aria-label="需求风险清单" className="project-tracking-requirement-gaps">
+                      <h4>需求风险清单</h4>
+                      <div>
+                        {selectedTrackingItem.requirementGaps.map((gap) => (
+                          <article key={gap.key}>
+                            <div>
+                              <strong>{gap.key}</strong>
+                              <span>{gap.title}</span>
+                              <small>{gap.dueDateLabel}</small>
+                            </div>
+                            <div>
+                              {gap.issues.map((issue) => (
+                                <span key={issue}>{issue}</span>
+                              ))}
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
                   <section aria-label="上线内容总结">
                     <h4>上线内容总结</h4>
                     <p>{selectedTrackingItem.launchSummary}</p>
@@ -5249,6 +5459,33 @@ export function ProjectPriorityWorkbench({
               <section aria-label="AI 复盘草案">
                 <h4>AI 复盘草案</h4>
                 <p>{selectedRetrospectiveItem.retrospectiveDraft}</p>
+              </section>
+              <section aria-label="复盘学习闭环" className="project-retrospective-learning-loop">
+                <div className="project-retrospective-learning-loop-heading">
+                  <div>
+                    <span>学习流转</span>
+                    <strong>{selectedRetrospectiveItem.learningAction}</strong>
+                  </div>
+                  <small>先由项目频道确认事实，再把候选知识回流到 OntoCore。</small>
+                </div>
+                <ol>
+                  {['效果证据', '假设验证', '知识提案', 'OntoCore 回流', '学习归档'].map((step, index) => (
+                    <li key={step}>
+                      <span>{index + 1}</span>
+                      <strong>{step}</strong>
+                    </li>
+                  ))}
+                </ol>
+                <div className="project-retrospective-learning-loop-summary">
+                  <article>
+                    <span>假设验证结论</span>
+                    <p>{selectedRetrospectiveItem.hypothesisSummary}</p>
+                  </article>
+                  <article>
+                    <span>模型校准建议</span>
+                    <p>{selectedRetrospectiveItem.modelCalibration}</p>
+                  </article>
+                </div>
               </section>
               {selectedRetrospectiveItem.effectRecapSummary ? (
                 <section aria-label="最近效果回收">
@@ -5765,6 +6002,33 @@ export function ProjectPriorityWorkbench({
                       </article>
                     ))}
                   </div>
+                </section>
+                <section aria-label="优先级发布向导" className="project-priority-publish-guide">
+                  <div className="project-priority-publish-guide-heading">
+                    <span>发布闭环</span>
+                    <strong>{rankedItems.length} 个项目</strong>
+                    <small>发布后由项目频道用讨论区回执确认资源承诺。</small>
+                  </div>
+                  <ol>
+                    {['排序校准', '生成公告', '同步项目频道', '回执确认', 'PMO 协调'].map((step, index) => (
+                      <li key={step}>
+                        <span>{index + 1}</span>
+                        <strong>{step}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                  <button
+                    aria-label="发布项目优先级公告"
+                    className="primary-action compact"
+                    onClick={() =>
+                      onDraftProjectPriorityAnnouncement?.(
+                        buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label),
+                      )
+                    }
+                    type="button"
+                  >
+                    发布项目优先级公告
+                  </button>
                 </section>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">

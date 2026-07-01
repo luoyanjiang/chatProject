@@ -376,6 +376,22 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(listTable).queryByRole('row', { name: /DCN/ })).toBeNull();
   });
 
+  it('surfaces tenant execution-system configuration before drilling into project tracking', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const config = within(workbench).getByRole('region', { name: '执行系统配置' });
+    expect(within(config).getByText('SignalHub 内置 List')).toBeTruthy();
+    expect(within(config).getByText('Jira')).toBeTruthy();
+    expect(within(config).getByText('外部项目管理系统')).toBeTruthy();
+    expect(within(config).getByText('字段映射校验')).toBeTruthy();
+    expect(within(config).getByText(/Key、PRD、Owner、状态/)).toBeTruthy();
+  });
+
   it('surfaces PMO follow-up actions that focus projects and reuse discussion drafts', async () => {
     const user = userEvent.setup();
     const handleDraftProjectTrackingSync = vi.fn();
@@ -554,6 +570,63 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('summarizes requirement gaps and resource pressure without opening a crowded tracking page', async () => {
+    const user = userEvent.setup();
+    const requirementList = createProjectRequirementList();
+    const requirementItems = createProjectRequirementItems(requirementList.id).map((item) =>
+      item.id === 'item-owned-req-003'
+        ? {
+            ...item,
+            fieldValues: {
+              ...item.fieldValues,
+              '产品经理': '',
+              '开发负责人': '',
+              '测试负责人': '',
+              '完成日期': '2026-06-20',
+              '需求文档链接': '',
+            },
+          }
+        : {
+            ...item,
+            fieldValues: {
+              ...item.fieldValues,
+              '产品经理': '产品负责人',
+              '开发负责人': '开发负责人',
+              '测试负责人': '测试负责人',
+              '完成日期': '2026-06-25',
+              '需求文档链接': 'https://docs.signalhub.local/prd',
+            },
+          },
+    );
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        projectChannelListItems={requirementItems}
+        projectChannelLists={[requirementList]}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const pressure = within(tracking).getByRole('region', { name: '资源压力热力图' });
+    expect(within(pressure).getByText('研发 / Owner 压力')).toBeTruthy();
+    expect(within(pressure).getByText('4 星以上风险')).toBeTruthy();
+
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const gaps = within(detail).getByRole('region', { name: '需求风险清单' });
+    expect(within(gaps).getByText('OWN-REQ-003')).toBeTruthy();
+    expect(within(gaps).getByText('逾期')).toBeTruthy();
+    expect(within(gaps).getByText('负责人缺失')).toBeTruthy();
+    expect(within(gaps).getByText('PRD 缺失')).toBeTruthy();
+  });
+
   it('uses channel announcement receipts to surface priority publish conflicts and PMO coordination', async () => {
     const user = userEvent.setup();
     const handleDraftProjectTrackingSync = vi.fn();
@@ -674,6 +747,36 @@ describe('ProjectPriorityWorkbench', () => {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
+  });
+
+  it('guides priority publishing as a channel announcement workflow with receipts', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const publish = within(workbench).getByRole('region', { name: '优先级发布向导' });
+    for (const step of ['排序校准', '生成公告', '同步项目频道', '回执确认', 'PMO 协调']) {
+      expect(within(publish).getByText(step)).toBeTruthy();
+    }
+
+    await user.click(within(publish).getByRole('button', { name: '发布项目优先级公告' }));
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining('项目优先级发布'),
+        sourceLabel: expect.stringContaining('项目优先级排序'),
+      }),
+    );
   });
 
   it('surfaces committee calibration gaps as a meeting discussion queue', async () => {
@@ -962,6 +1065,44 @@ describe('ProjectPriorityWorkbench', () => {
         projectTitle: '自营收车',
       }),
     );
+  });
+
+  it('renders review discussion as a reusable thread work card with single-choice voting', async () => {
+    const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 2 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
+    expect(within(reviewCard).getByText('讨论区单选投票')).toBeTruthy();
+    expect(within(reviewCard).getByRole('button', { name: '投票选项：通过 2 票' })).toBeTruthy();
+    expect(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 0 票' })).toBeTruthy();
+    expect(within(reviewCard).getByText('未投票 1')).toBeTruthy();
+    expect(within(reviewCard).getByText('AI 评审纪要草稿')).toBeTruthy();
+    expect(within(reviewCard).getByText('结论回写项目频道')).toBeTruthy();
   });
 
   it('records committee decisions directly from the initiation flow linkage', async () => {
@@ -1610,6 +1751,25 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(currentTask).getByRole('heading', { name: '里程碑计划' })).toBeTruthy();
   });
 
+  it('checks BRD Canvas proposal quality before sending a project into review', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    const quality = within(intakeCopilot).getByRole('region', { name: 'BRD Canvas AI 提案质量' });
+    expect(within(quality).getByText('固定 Canvas 模板块')).toBeTruthy();
+    expect(within(quality).getByText('AI 补写建议')).toBeTruthy();
+    expect(within(quality).getByText('证据引用')).toBeTruthy();
+
+    for (const moduleName of ['市场机会', '用户问题', '战略支撑', '假设证据', '过程目标', '里程碑计划', '完成标准']) {
+      expect(within(quality).getByText(moduleName)).toBeTruthy();
+    }
+  });
+
   it('uses the full workbench width for intake instead of keeping the outside inspector open', async () => {
     const user = userEvent.setup();
 
@@ -1651,6 +1811,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByRole('button', { name: '生成复盘纪要' })).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+  });
+
+  it('keeps retrospective connected to effect evidence, hypothesis judgement, and OntoCore learning', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const loop = within(detail).getByRole('region', { name: '复盘学习闭环' });
+    for (const step of ['效果证据', '假设验证', '知识提案', 'OntoCore 回流', '学习归档']) {
+      expect(within(loop).getByText(step)).toBeTruthy();
+    }
+    expect(within(loop).getByText('假设验证结论')).toBeTruthy();
+    expect(within(loop).getByText('模型校准建议')).toBeTruthy();
   });
 
   it('uses posted rich-text effect recaps as retrospective evidence', () => {
