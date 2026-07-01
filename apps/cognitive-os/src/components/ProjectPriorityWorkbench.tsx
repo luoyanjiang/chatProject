@@ -1024,6 +1024,27 @@ const getProjectInitiationDecisionConfirmationStatus = (
   };
 };
 
+const getProjectInitiationRevisionConfirmationLabel = (
+  snapshot: ProjectInitiationSnapshot,
+  allChannelMessages: ChannelMessage[],
+) => {
+  const latestDecisionConfirmationMessage = allChannelMessages
+    .filter(
+      (message) =>
+        message.channelId === snapshot.projectChannelId &&
+        message.poll?.title === projectInitiationDecisionConfirmationPollTitle &&
+        message.content.startsWith('立项评审结论同步：'),
+    )
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0];
+  const leadingOption = getLeadingPollOption(latestDecisionConfirmationMessage);
+
+  if (!leadingOption) {
+    return '项目频道回写：待项目 Owner 确认';
+  }
+
+  return `项目频道回写：${leadingOption.label} · ${leadingOption.voterIds.length} 票`;
+};
+
 const buildProjectTrackingReviewContext = (
   item: ProjectTrackingItem,
   snapshots: ProjectInitiationSnapshot[],
@@ -2950,6 +2971,48 @@ export function ProjectPriorityWorkbench({
                       ) : null}
                     </article>
                   </section>
+                  {reviewStatus === 'revision_requested' ? (
+                    <section
+                      aria-label={`退回修订闭环：${snapshot.projectTitle}`}
+                      className="project-initiation-revision-loop"
+                    >
+                      <div className="project-initiation-revision-loop-summary">
+                        <span>退回修订闭环</span>
+                        <strong>委员会结论：退回修改</strong>
+                        <small>{reviewVoteDecision.summary ?? '投票：暂无投票'}</small>
+                      </div>
+                      <div className="project-initiation-revision-loop-status">
+                        <span>{getProjectInitiationRevisionConfirmationLabel(snapshot, allChannelMessages)}</span>
+                        <span>
+                          BRD：{snapshot.brdDocumentId} v{snapshot.brdVersion}
+                        </span>
+                        <span>审计：{snapshot.auditId}</span>
+                      </div>
+                      <ul>
+                        <li>补齐市场机会、用户调研或数据分析证据</li>
+                        <li>修正目标收益、完成标准和核心假设</li>
+                        <li>更新里程碑计划、资源估算和风险说明</li>
+                      </ul>
+                      <div className="project-initiation-revision-loop-actions">
+                        <button
+                          aria-label={`回到项目频道修订：${snapshot.projectTitle}`}
+                          className="secondary-action compact"
+                          onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
+                          type="button"
+                        >
+                          回到项目频道修订
+                        </button>
+                        <button
+                          aria-label={`重新进入评审线程：${snapshot.projectTitle}`}
+                          className="primary-action compact"
+                          onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                          type="button"
+                        >
+                          重新进入评审线程
+                        </button>
+                      </div>
+                    </section>
+                  ) : null}
                   <div className="project-initiation-submission-actions">
                     <button
                       aria-label={

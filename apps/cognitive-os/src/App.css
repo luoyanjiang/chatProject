@@ -26646,6 +26646,68 @@ button:focus-visible {
   margin-top: 0;
 }
 
+.project-initiation-revision-loop {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(220px, 0.8fr) minmax(260px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid #fed7aa;
+  border-left: 3px solid #ea580c;
+  border-radius: 7px;
+  background: #fff7ed;
+  padding: 7px 8px;
+}
+
+.project-initiation-revision-loop-summary,
+.project-initiation-revision-loop-status,
+.project-initiation-revision-loop-actions {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.project-initiation-revision-loop-summary span {
+  color: #9a3412;
+  font-size: 0.64rem;
+  font-weight: 900;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.project-initiation-revision-loop-summary strong {
+  color: #7c2d12;
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+
+.project-initiation-revision-loop-status span,
+.project-initiation-revision-loop-summary small {
+  overflow: hidden;
+  color: #9a3412;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-initiation-revision-loop ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.project-initiation-revision-loop li {
+  color: #7c2d12;
+  font-size: 0.7rem;
+  line-height: 1.25;
+}
+
+.project-initiation-revision-loop-actions {
+  grid-template-columns: repeat(2, max-content);
+  justify-content: end;
+}
+
 .project-initiation-workflow {
   display: grid;
   gap: 10px;

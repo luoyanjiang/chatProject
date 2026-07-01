@@ -725,6 +725,64 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(trackingTable).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();
   });
 
+  it('keeps a revision loop visible after committee returns an initiation proposal', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      auditId: 'audit-initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      brdDocumentId: 'brd-channel-project-ai-pricing',
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 0 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 2 },
+          { label: '不通过', votes: 1 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const flow = within(workbench).getByRole('region', { name: '立项流转联动：AI定价专项' });
+    const committeeNode = within(flow).getByRole('article', { name: '流转节点：委员会记录' });
+    await user.click(within(committeeNode).getByRole('button', { name: '从流转记录退回：AI定价专项' }));
+
+    const revisionLoop = within(workbench).getByRole('region', { name: '退回修订闭环：AI定价专项' });
+    expect(within(revisionLoop).getByText('委员会结论：退回修改')).toBeTruthy();
+    expect(within(revisionLoop).getByText('投票：退回修改 2 票领先')).toBeTruthy();
+    expect(within(revisionLoop).getByText('项目频道回写：待项目 Owner 确认')).toBeTruthy();
+    expect(within(revisionLoop).getByText('补齐市场机会、用户调研或数据分析证据')).toBeTruthy();
+    expect(within(revisionLoop).getByText('修正目标收益、完成标准和核心假设')).toBeTruthy();
+    expect(within(revisionLoop).getByText('更新里程碑计划、资源估算和风险说明')).toBeTruthy();
+
+    await user.click(within(revisionLoop).getByRole('button', { name: '回到项目频道修订：AI定价专项' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-ai-pricing');
+
+    await user.click(within(revisionLoop).getByRole('button', { name: '重新进入评审线程：AI定价专项' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectChannelId: 'channel-project-ai-pricing',
+        projectTitle: 'AI定价专项',
+      }),
+    );
+    expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
+  });
+
   it('moves approved initiation proposals out of intake and into project tracking', async () => {
     const user = userEvent.setup();
     const handleScenarioChange = vi.fn();
