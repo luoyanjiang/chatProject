@@ -810,7 +810,7 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(receipts).getByRole('button', { name: '生成 PMO 协调：DCN' }));
     expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        body: expect.stringContaining('PMO 协调：DCN'),
+        body: expect.stringContaining('PMO 协调确认：已调整里程碑'),
         sourceLabel: '优先级同步回执 · DCN',
       }),
     );
@@ -892,6 +892,77 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(history).getByRole('button', { name: '查看频道回执' }));
     expect(handleScenarioChange).toHaveBeenLastCalledWith('handoff');
     expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+  });
+
+  it('creates a pending receipt queue immediately after local priority publishing', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={vi.fn()}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(
+      within(workbench).getByRole('button', {
+        name: '发布项目优先级公告',
+      }),
+    );
+    await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
+
+    const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
+    expect(within(receipts).getByText('待确认')).toBeTruthy();
+    expect(within(receipts).getByText('等待项目频道 Owner 回执。')).toBeTruthy();
+    expect(within(receipts).getByText('自营收车')).toBeTruthy();
+  });
+
+  it('opens the source project channel directly from the priority receipt queue', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const syncMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: '项目管理委员会',
+      authorRole: 'PMO',
+      channelId: 'channel-project-owned-cars',
+      content: '项目优先级接收：自营收车<br><br>本轮项目优先级已发布，请项目频道确认资源承诺。',
+      createdAt: '2026-06-25T09:00:00.000Z',
+      id: 'message-priority-sync-owned-cars',
+      kind: 'message',
+      poll: {
+        id: 'poll-priority-sync-owned-cars',
+        options: [
+          { id: 'poll-priority-sync-owned-cars-confirmed', label: '已确认资源', voterIds: [] },
+          { id: 'poll-priority-sync-owned-cars-conflict', label: '资源有冲突', voterIds: [] },
+          { id: 'poll-priority-sync-owned-cars-pmo', label: '需要 PMO 协调', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '优先级同步确认',
+      },
+    };
+
+    render(
+      <ProjectPriorityWorkbench
+        activeScenario="handoff"
+        allChannelMessages={[syncMessage]}
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        showScenarioTabs={false}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
+    await user.click(within(receipts).getByRole('button', { name: '打开项目频道：自营收车' }));
+
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
   });
 
   it('surfaces committee calibration gaps as a meeting discussion queue', async () => {
@@ -2020,6 +2091,23 @@ describe('ProjectPriorityWorkbench', () => {
     }
     expect(within(loop).getByText('假设验证结论')).toBeTruthy();
     expect(within(loop).getByText('模型校准建议')).toBeTruthy();
+  });
+
+  it('surfaces a compact retrospective next action instead of forcing users to scan every section', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const nextAction = within(detail).getByRole('region', { name: '复盘下一步' });
+
+    expect(within(nextAction).getByText('当前动作')).toBeTruthy();
+    expect(within(nextAction).getByText('推荐入口')).toBeTruthy();
+    expect(within(nextAction).getAllByText('生成知识提案').length).toBeGreaterThan(0);
   });
 
   it('uses posted rich-text effect recaps as retrospective evidence', () => {

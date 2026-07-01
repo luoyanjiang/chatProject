@@ -2191,6 +2191,38 @@ const getProjectKnowledgeReturnLearningAction = (confirmation?: ProjectKnowledge
   return `项目频道${confirmation.statusLabel}`;
 };
 
+const getProjectRetrospectiveRecommendedEntryLabel = (item: ProjectRetrospectiveViewItem) => {
+  if (item.learningArchiveConfirmation?.statusLabel === '已归档') {
+    return '查看学习归档';
+  }
+
+  if (item.effectRecapConfirmation && item.effectRecapConfirmation.statusLabel !== '效果已确认') {
+    return '生成效果回收追问';
+  }
+
+  if (item.knowledgeProposalConfirmation && item.knowledgeProposalConfirmation.statusLabel !== '确认可回流') {
+    return '生成知识提案追问';
+  }
+
+  if (item.ontocoreReturnConfirmation && item.ontocoreReturnConfirmation.statusLabel !== '确认准确') {
+    return '生成回流追问';
+  }
+
+  if (item.ontocoreReturnConfirmation?.statusLabel === '确认准确' && !item.learningArchiveSummary) {
+    return '生成学习归档';
+  }
+
+  if (item.knowledgeProposalSummary && item.knowledgeProposalConfirmation?.statusLabel === '确认可回流') {
+    return '生成 OntoCore 回流请求';
+  }
+
+  if (item.learningAction === '生成知识提案') {
+    return '生成知识提案';
+  }
+
+  return '生成复盘纪要';
+};
+
 const buildProjectRetrospectiveNoteDraft = (item: ProjectRetrospectiveViewItem): ProjectRetrospectiveNoteDraft => ({
   body: [
     `项目复盘：${item.title}`,
@@ -2641,6 +2673,14 @@ const buildProjectPrioritySyncCoordinationDraft = (
     '项目优先级同步回执',
     `回执状态：${receipt.statusLabel}${receipt.voteCount > 0 ? `（${receipt.voteCount} 票）` : ''}`,
     `建议动作：${receipt.actionLabel}`,
+    ...(receipt.coordinationConfirmationLabel
+      ? [
+          '',
+          `PMO 协调确认：${receipt.coordinationConfirmationLabel}${
+            receipt.coordinationConfirmationVoteCount ? `（${receipt.coordinationConfirmationVoteCount} 票）` : ''
+          }`,
+        ]
+      : []),
     '',
     '协调事项',
     '- 确认本周资源承诺是否需要调整。',
@@ -2846,7 +2886,10 @@ export function ProjectPriorityWorkbench({
     () => buildProjectPrioritySyncReceipts(projectTrackingItems, allChannelMessages),
     [allChannelMessages, projectTrackingItems],
   );
-  const visiblePrioritySyncReceipts = prioritySyncReceipts.filter((receipt) => receipt.hasBroadcast);
+  const hasLocalPriorityBroadcast = priorityPublishHistory.length > 0;
+  const visiblePrioritySyncReceipts = prioritySyncReceipts.filter(
+    (receipt) => receipt.hasBroadcast || hasLocalPriorityBroadcast,
+  );
   const prioritySyncConfirmedCount = visiblePrioritySyncReceipts.filter((receipt) => receipt.tone === 'confirmed').length;
   const prioritySyncConflictCount = visiblePrioritySyncReceipts.filter((receipt) => receipt.tone === 'conflict').length;
   const prioritySyncCoordinationCount = visiblePrioritySyncReceipts.filter(
@@ -5208,6 +5251,14 @@ export function ProjectPriorityWorkbench({
                             </>
                           ) : null}
                         </small>
+                        <button
+                          aria-label={`打开项目频道：${receipt.projectTitle}`}
+                          className="secondary-action compact"
+                          onClick={() => handleOpenProjectChannel(receipt.projectTitle, receipt.projectChannelId)}
+                          type="button"
+                        >
+                          打开项目频道
+                        </button>
                         {onDraftProjectTrackingSync ? (
                           <button
                             aria-label={`生成 PMO 协调：${receipt.projectTitle}`}
@@ -5684,6 +5735,18 @@ export function ProjectPriorityWorkbench({
                   )}
                 </div>
               </div>
+              <section aria-label="复盘下一步" className="project-retrospective-next-action">
+                <article>
+                  <span>当前动作</span>
+                  <strong>{selectedRetrospectiveItem.learningAction}</strong>
+                  <small>{selectedRetrospectiveItem.aiJudgement}</small>
+                </article>
+                <article>
+                  <span>推荐入口</span>
+                  <strong>{getProjectRetrospectiveRecommendedEntryLabel(selectedRetrospectiveItem)}</strong>
+                  <small>先由项目频道确认事实，再生成可回流的复盘资产。</small>
+                </article>
+              </section>
               <section aria-label="AI 复盘草案">
                 <h4>AI 复盘草案</h4>
                 <p>{selectedRetrospectiveItem.retrospectiveDraft}</p>
