@@ -26079,7 +26079,8 @@ button:focus-visible {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.project-tracking-execution-config > div {
+.project-tracking-execution-config > div,
+.project-tracking-execution-config > button {
   display: grid;
   gap: 3px;
   min-width: 0;
@@ -26087,6 +26088,14 @@ button:focus-visible {
   border-radius: 7px;
   background: #ffffff;
   padding: 8px 9px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.project-tracking-execution-config > button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  background: #edf6ff;
 }
 
 .project-tracking-execution-config span,
@@ -26115,6 +26124,51 @@ button:focus-visible {
 .project-tracking-resource-heatmap-grid small {
   color: #647086;
   font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.project-tracking-execution-config-mapping {
+  grid-column: 1 / -1;
+}
+
+.project-tracking-execution-config-mapping em,
+.project-tracking-save-status,
+.project-initiation-review-my-vote {
+  justify-self: start;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 0.68rem;
+  font-style: normal;
+  font-weight: 850;
+  line-height: 1;
+  padding: 4px 8px;
+}
+
+.project-tracking-execution-config-mapping ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-tracking-execution-config-mapping li {
+  border: 1px solid #dbe3ef;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.68rem;
+  font-weight: 820;
+  line-height: 1;
+  padding: 4px 7px;
+}
+
+.project-tracking-execution-config-mapping p {
+  margin: 0;
+  color: #92400e;
+  font-size: 0.72rem;
   line-height: 1.35;
 }
 
@@ -26580,6 +26634,27 @@ button:focus-visible {
   font-weight: 850;
   line-height: 1;
   padding: 3px 6px;
+}
+
+.project-tracking-risk-note {
+  display: grid;
+  gap: 4px;
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 820;
+}
+
+.project-tracking-risk-note textarea {
+  min-height: 76px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 8px;
+  resize: vertical;
 }
 
 .project-tracking-effect-form label {
@@ -28177,6 +28252,51 @@ button:focus-visible {
 
 .project-priority-publish-guide > button {
   align-self: center;
+}
+
+.project-priority-publish-history {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.24fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  padding: 8px;
+}
+
+.project-priority-publish-history > div,
+.project-priority-publish-history article {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 9px;
+}
+
+.project-priority-publish-history span {
+  color: #647086;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.project-priority-publish-history strong {
+  color: #0b5cad;
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+
+.project-priority-publish-history small,
+.project-priority-publish-history p {
+  margin: 0;
+  color: #475569;
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 
 .project-priority-table-scroll {

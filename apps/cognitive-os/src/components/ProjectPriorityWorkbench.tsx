@@ -112,6 +112,7 @@ const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#256
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
 type ProjectOverviewSavedViewFilter = 'all' | 'risk' | 'stage' | 'resourcePressure';
+type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
 export interface ProjectInitiationReviewDiscussionSignal {
   leadingVoteOptionLabel?: string;
   messageId: string;
@@ -123,6 +124,14 @@ export interface ProjectInitiationReviewDiscussionSignal {
 }
 
 type ProjectInitiationReviewVoteDecision = 'approval' | 'revision' | 'tie' | 'unknown';
+
+type ProjectPriorityPublishHistoryItem = {
+  body: string;
+  id: string;
+  modelLabel: string;
+  projectCount: number;
+  sourceLabel: string;
+};
 
 type ProjectInitiationSnapshotReviewStatus =
   | 'approved'
@@ -2685,6 +2694,11 @@ export function ProjectPriorityWorkbench({
   >({});
   const [trackingEffectSummaryByProjectId, setTrackingEffectSummaryByProjectId] = useState<Record<string, string>>({});
   const [trackingEffectLinkByProjectId, setTrackingEffectLinkByProjectId] = useState<Record<string, string>>({});
+  const [trackingOwnerRiskNoteByProjectId, setTrackingOwnerRiskNoteByProjectId] = useState<Record<string, string>>({});
+  const [savedTrackingRiskNoteByProjectId, setSavedTrackingRiskNoteByProjectId] = useState<Record<string, string>>({});
+  const [selectedExecutionSystem, setSelectedExecutionSystem] = useState<ProjectExecutionSystemKey>('internalList');
+  const [localReviewVoteBySnapshotId, setLocalReviewVoteBySnapshotId] = useState<Record<string, string>>({});
+  const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [localSubmittedInitiations, setLocalSubmittedInitiations] = useState<ProjectInitiationSnapshot[]>([]);
   const [submittedInitiationReviewStatusById, setSubmittedInitiationReviewStatusById] = useState<
@@ -3221,6 +3235,59 @@ export function ProjectPriorityWorkbench({
     onOpenInitiationReviewDiscussion?.({ ...snapshot, status: 'submitted' });
   };
 
+  const buildReviewSignalWithLocalVote = (snapshotId: string): ProjectInitiationReviewDiscussionSignal | undefined => {
+    const baseSignal = submittedInitiationReviewSignals[snapshotId];
+    const localVoteLabel = localReviewVoteBySnapshotId[snapshotId];
+
+    if (!baseSignal && !localVoteLabel) {
+      return undefined;
+    }
+
+    const optionLabels = ['通过', '有条件通过', '退回修改', '不通过'];
+    const optionByLabel = new Map(
+      (baseSignal?.voteOptions ?? []).map((option) => [option.label, { ...option }]),
+    );
+
+    for (const label of optionLabels) {
+      if (!optionByLabel.has(label)) {
+        optionByLabel.set(label, { label, votes: 0 });
+      }
+    }
+
+    if (localVoteLabel) {
+      const option = optionByLabel.get(localVoteLabel) ?? { label: localVoteLabel, votes: 0 };
+      optionByLabel.set(localVoteLabel, { ...option, votes: option.votes + 1 });
+    }
+
+    const voteOptions = Array.from(optionByLabel.values()).sort(
+      (left, right) => optionLabels.indexOf(left.label) - optionLabels.indexOf(right.label),
+    );
+    const leadingOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+
+    return {
+      leadingVoteOptionLabel: leadingOption?.votes ? leadingOption.label : undefined,
+      messageId: baseSignal?.messageId ?? `local-review-${snapshotId}`,
+      totalVotes: voteOptions.reduce((total, option) => total + option.votes, 0),
+      voteOptions,
+    };
+  };
+
+  const handlePublishProjectPriorityAnnouncement = () => {
+    const draft = buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label);
+
+    setPriorityPublishHistory((current) => [
+      {
+        body: draft.body,
+        id: `priority-publish-${Date.now()}`,
+        modelLabel: selectedModel.label,
+        projectCount: rankedItems.length,
+        sourceLabel: draft.sourceLabel,
+      },
+      ...current,
+    ]);
+    onDraftProjectPriorityAnnouncement?.(draft);
+  };
+
   const renderSubmittedInitiationSnapshots = () => {
     const submittedInitiationsById = new Map<string, ProjectInitiationSnapshot>();
 
@@ -3256,7 +3323,8 @@ export function ProjectPriorityWorkbench({
                 submittedInitiationReviewStatusById,
                 submittedInitiationReviewSignals,
               );
-              const reviewSignal = submittedInitiationReviewSignals[snapshot.id];
+              const reviewSignal = buildReviewSignalWithLocalVote(snapshot.id);
+              const localReviewVoteLabel = localReviewVoteBySnapshotId[snapshot.id];
               const reviewVoteDecision = getReviewVoteDecision(reviewSignal);
               const canRecordReviewDecision = reviewStatus === 'under_review';
               const canRecordApprovalDecision =
@@ -3347,7 +3415,7 @@ export function ProjectPriorityWorkbench({
                     <article aria-label="流转节点：投票结论">
                       <span>投票结论</span>
                       <strong>{reviewVoteFlowLabel}</strong>
-                      <small>{submittedInitiationReviewSignals[snapshot.id]?.totalVotes ?? 0} 票</small>
+                      <small>{reviewSignal?.totalVotes ?? 0} 票</small>
                     </article>
                     <article aria-label="流转节点：委员会记录">
                       <span>委员会记录</span>
@@ -3383,13 +3451,13 @@ export function ProjectPriorityWorkbench({
                   >
                     <div>
                       <span>评委意见摘要</span>
-                      <strong>{formatReviewVoteSummary(submittedInitiationReviewSignals[snapshot.id])}</strong>
+                      <strong>{formatReviewVoteSummary(reviewSignal)}</strong>
                     </div>
                     <div>
                       <span>
-                        {buildReviewDiscussionMissingReviewerLabel(snapshot, submittedInitiationReviewSignals[snapshot.id])}
+                        {buildReviewDiscussionMissingReviewerLabel(snapshot, reviewSignal)}
                       </span>
-                      <small>{buildReviewDiscussionFollowUp(submittedInitiationReviewSignals[snapshot.id])}</small>
+                      <small>{buildReviewDiscussionFollowUp(reviewSignal)}</small>
                     </div>
                   </section>
                   <section
@@ -3409,6 +3477,12 @@ export function ProjectPriorityWorkbench({
                           aria-label={`投票选项：${option.label} ${option.votes} 票`}
                           className={option.label === reviewSignal?.leadingVoteOptionLabel ? 'selected' : undefined}
                           key={option.label}
+                          onClick={() =>
+                            setLocalReviewVoteBySnapshotId((current) => ({
+                              ...current,
+                              [snapshot.id]: option.label,
+                            }))
+                          }
                           type="button"
                         >
                           <span>{option.label}</span>
@@ -3416,6 +3490,9 @@ export function ProjectPriorityWorkbench({
                         </button>
                       ))}
                     </div>
+                    {localReviewVoteLabel ? (
+                      <span className="project-initiation-review-my-vote">我的投票：{localReviewVoteLabel}</span>
+                    ) : null}
                     <div className="project-initiation-review-minutes">
                       <article>
                         <span>AI 评审纪要草稿</span>
@@ -4552,6 +4629,44 @@ export function ProjectPriorityWorkbench({
         Math.max(projectTrackingItems.length, 1);
       const highRiskCount = projectTrackingItems.filter((item) => item.riskStars >= 4).length;
       const effectReadyCount = projectTrackingItems.filter((item) => resolveRecordedTrackingEffectSummary(item)).length;
+      const executionSystemOptions: Array<{
+        description: string;
+        key: ProjectExecutionSystemKey;
+        label: string;
+        title: string;
+      }> = [
+        {
+          description: '适合轻量项目、需求拆解和项目频道内协作。',
+          key: 'internalList',
+          label: 'SignalHub 内置 List',
+          title: '租户执行源',
+        },
+        {
+          description: '适合研发交付真相在外部系统维护的项目。',
+          key: 'jira',
+          label: 'Jira',
+          title: '外部连接器',
+        },
+        {
+          description: '管理员可配置 Feishu、Linear 或 Generic Adapter。',
+          key: 'external',
+          label: '外部项目管理系统',
+          title: '可扩展模式',
+        },
+      ];
+      const selectedExecutionSystemOption =
+        executionSystemOptions.find((option) => option.key === selectedExecutionSystem) ?? executionSystemOptions[0];
+      const executionSystemFieldMappings: Record<ProjectExecutionSystemKey, string[]> = {
+        external: ['External ID -> Key', 'External document -> PRD', 'External owner -> Owner', 'External status -> 状态'],
+        internalList: ['List Key -> Key', '需求文档链接 -> PRD', '负责人字段 -> Owner', 'List status -> 状态'],
+        jira: ['Jira Issue Key -> Key', 'Jira PRD Link -> PRD', 'Jira assignee -> Owner', 'Jira status -> 状态'],
+      };
+      const executionSystemWarning =
+        selectedExecutionSystem === 'jira'
+          ? '需要管理员完成 Jira 项目映射'
+          : selectedExecutionSystem === 'external'
+            ? '需要管理员选择外部项目管理系统连接器'
+            : '内置 List 可直接使用租户统一模板';
       const resourcePressureItems = projectTrackingItems
         .map((item) => ({
           item,
@@ -4667,6 +4782,12 @@ export function ProjectPriorityWorkbench({
         ? trackingEffectLinkByProjectId[selectedTrackingItem.id] ?? selectedTrackingItem.effectLink
         : '';
       const selectedTrackingEffectLinkHref = selectedTrackingEffectLink.trim();
+      const selectedTrackingOwnerRiskNote = selectedTrackingItem
+        ? trackingOwnerRiskNoteByProjectId[selectedTrackingItem.id] ?? ''
+        : '';
+      const savedSelectedTrackingRiskNote = selectedTrackingItem
+        ? savedTrackingRiskNoteByProjectId[selectedTrackingItem.id] ?? ''
+        : '';
       const selectedTrackingHealthCards = selectedTrackingItem
         ? [
             {
@@ -4831,6 +4952,16 @@ export function ProjectPriorityWorkbench({
           ),
         );
       };
+      const handleSaveSelectedTrackingRiskNote = () => {
+        if (!selectedTrackingItem) {
+          return;
+        }
+
+        setSavedTrackingRiskNoteByProjectId((current) => ({
+          ...current,
+          [selectedTrackingItem.id]: selectedTrackingOwnerRiskNote.trim(),
+        }));
+      };
 
       return (
         <section aria-label="项目跟进看板" className="project-management-scenario-panel project-tracking-board">
@@ -4863,25 +4994,32 @@ export function ProjectPriorityWorkbench({
             </article>
           </div>
           <section aria-label="执行系统配置" className="project-tracking-execution-config">
-            <div>
-              <span>租户执行源</span>
-              <strong>SignalHub 内置 List</strong>
-              <small>适合轻量项目、需求拆解和项目频道内协作。</small>
-            </div>
-            <div>
-              <span>外部连接器</span>
-              <strong>Jira</strong>
-              <small>适合研发交付真相在外部系统维护的项目。</small>
-            </div>
-            <div>
-              <span>可扩展模式</span>
-              <strong>外部项目管理系统</strong>
-              <small>管理员可配置 Feishu、Linear 或 Generic Adapter。</small>
-            </div>
-            <div>
+            {executionSystemOptions.map((option) => (
+              <button
+                aria-label={`选择执行系统：${option.label}`}
+                aria-pressed={selectedExecutionSystem === option.key}
+                key={option.key}
+                onClick={() => setSelectedExecutionSystem(option.key)}
+                type="button"
+              >
+                <span>{option.title}</span>
+                <strong>{option.label}</strong>
+                <small>{option.description}</small>
+              </button>
+            ))}
+            <div className="project-tracking-execution-config-mapping">
               <span>字段映射校验</span>
               <strong>Key、PRD、Owner、状态</strong>
               <small>缺失字段会在项目跟进详情中标记风险。</small>
+              <em aria-label="当前执行系统" role="status">
+                当前配置：{selectedExecutionSystemOption.label}
+              </em>
+              <ul>
+                {executionSystemFieldMappings[selectedExecutionSystem].map((mapping) => (
+                  <li key={mapping}>{mapping}</li>
+                ))}
+              </ul>
+              <p>{executionSystemWarning}</p>
             </div>
           </section>
           <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
@@ -5250,6 +5388,32 @@ export function ProjectPriorityWorkbench({
                   <section aria-label="风险评估">
                     <h4>风险评估</h4>
                     <p>{selectedTrackingItem.riskSummary}</p>
+                    {savedSelectedTrackingRiskNote ? (
+                      <p aria-label="已保存 Owner 风险描述">已保存：{savedSelectedTrackingRiskNote}</p>
+                    ) : null}
+                    <label className="project-tracking-risk-note">
+                      Owner 风险描述
+                      <textarea
+                        aria-label="Owner 风险描述"
+                        onChange={(event) => {
+                          const nextRiskNote = event.currentTarget.value;
+
+                          setTrackingOwnerRiskNoteByProjectId((current) => ({
+                            ...current,
+                            [selectedTrackingItem.id]: nextRiskNote,
+                          }));
+                        }}
+                        value={selectedTrackingOwnerRiskNote}
+                      />
+                    </label>
+                    <span aria-label="跟进详情保存状态" className="project-tracking-save-status" role="status">
+                      {savedSelectedTrackingRiskNote ? '跟进详情已保存' : '等待保存风险描述'}
+                    </span>
+                    <div className="project-tracking-inline-actions">
+                      <button className="secondary-action compact" onClick={handleSaveSelectedTrackingRiskNote} type="button">
+                        保存跟进详情
+                      </button>
+                    </div>
                     {onDraftProjectTrackingSync ? (
                       <div className="project-tracking-inline-actions">
                         <button
@@ -5954,11 +6118,7 @@ export function ProjectPriorityWorkbench({
                   </div>
                   <button
                     className="primary-action compact"
-                    onClick={() =>
-                      onDraftProjectPriorityAnnouncement?.(
-                        buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label),
-                      )
-                    }
+                    onClick={handlePublishProjectPriorityAnnouncement}
                     type="button"
                   >
                     发布排序
@@ -6020,16 +6180,26 @@ export function ProjectPriorityWorkbench({
                   <button
                     aria-label="发布项目优先级公告"
                     className="primary-action compact"
-                    onClick={() =>
-                      onDraftProjectPriorityAnnouncement?.(
-                        buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label),
-                      )
-                    }
+                    onClick={handlePublishProjectPriorityAnnouncement}
                     type="button"
                   >
                     发布项目优先级公告
                   </button>
                 </section>
+                {priorityPublishHistory.length > 0 ? (
+                  <section aria-label="优先级发布回看" className="project-priority-publish-history">
+                    <div>
+                      <span>最近发布</span>
+                      <strong>{priorityPublishHistory[0]?.modelLabel}</strong>
+                      <small>{priorityPublishHistory[0]?.projectCount} 个项目</small>
+                      <span>等待频道回执</span>
+                    </div>
+                    <article>
+                      <span>{priorityPublishHistory[0]?.sourceLabel}</span>
+                      <p>{priorityPublishHistory[0]?.body.split('\n').slice(0, 4).join(' ')}</p>
+                    </article>
+                  </section>
+                ) : null}
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>

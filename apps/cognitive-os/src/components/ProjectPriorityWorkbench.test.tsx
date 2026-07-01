@@ -392,6 +392,23 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(config).getByText(/Key、PRD、Owner、状态/)).toBeTruthy();
   });
 
+  it('switches the tenant execution-system configuration and shows the field mapping impact', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const config = within(workbench).getByRole('region', { name: '执行系统配置' });
+    await user.click(within(config).getByRole('button', { name: '选择执行系统：Jira' }));
+
+    expect(within(config).getByRole('status', { name: '当前执行系统' }).textContent).toContain('Jira');
+    expect(within(config).getByText('Jira Issue Key -> Key')).toBeTruthy();
+    expect(within(config).getByText('Jira assignee -> Owner')).toBeTruthy();
+    expect(within(config).getByText('需要管理员完成 Jira 项目映射')).toBeTruthy();
+  });
+
   it('surfaces PMO follow-up actions that focus projects and reuse discussion drafts', async () => {
     const user = userEvent.setup();
     const handleDraftProjectTrackingSync = vi.fn();
@@ -482,6 +499,31 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(health).getByRole('article', { name: '健康摘要：工作流' }).textContent).toContain('项目需求交付');
     expect(within(health).getByRole('article', { name: '健康摘要：BRD Canvas' }).textContent).toContain(
       '自营收车 业务需求文档',
+    );
+  });
+
+  it('saves owner risk notes in the project tracking detail without leaving the workbench', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const risk = within(detail).getByRole('region', { name: '风险评估' });
+    const note = within(risk).getByRole('textbox', { name: 'Owner 风险描述' });
+
+    await user.clear(note);
+    await user.type(note, '门店培训排期延后，可能影响首批上线验收。');
+    await user.click(within(risk).getByRole('button', { name: '保存跟进详情' }));
+
+    expect(within(risk).getByRole('status', { name: '跟进详情保存状态' }).textContent).toContain('跟进详情已保存');
+    expect(within(risk).getByLabelText('已保存 Owner 风险描述').textContent).toContain(
+      '门店培训排期延后，可能影响首批上线验收。',
     );
   });
 
@@ -777,6 +819,32 @@ describe('ProjectPriorityWorkbench', () => {
         sourceLabel: expect.stringContaining('项目优先级排序'),
       }),
     );
+  });
+
+  it('keeps a priority publish history so PMO can review announcement and receipt status', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const publish = within(workbench).getByRole('region', { name: '优先级发布向导' });
+    await user.click(within(publish).getByRole('button', { name: '发布项目优先级公告' }));
+
+    const history = within(workbench).getByRole('region', { name: '优先级发布回看' });
+    expect(within(history).getByText('最近发布')).toBeTruthy();
+    expect(within(history).getByText('RICE')).toBeTruthy();
+    expect(within(history).getByText('等待频道回执')).toBeTruthy();
+    expect(within(history).getByText(/项目优先级发布/)).toBeTruthy();
   });
 
   it('surfaces committee calibration gaps as a meeting discussion queue', async () => {
@@ -1103,6 +1171,44 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(reviewCard).getByText('未投票 1')).toBeTruthy();
     expect(within(reviewCard).getByText('AI 评审纪要草稿')).toBeTruthy();
     expect(within(reviewCard).getByText('结论回写项目频道')).toBeTruthy();
+  });
+
+  it('lets a reviewer cast a local single-choice vote and updates the review thread work card', async () => {
+    const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
+          { label: '通过', votes: 1 },
+          { label: '有条件通过', votes: 0 },
+          { label: '退回修改', votes: 0 },
+          { label: '不通过', votes: 0 },
+        ])}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    let reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
+    await user.click(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 0 票' }));
+
+    reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
+    expect(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 1 票' })).toBeTruthy();
+    expect(within(reviewCard).getByText('我的投票：有条件通过')).toBeTruthy();
+    expect(within(reviewCard).getByText('未投票 1')).toBeTruthy();
   });
 
   it('records committee decisions directly from the initiation flow linkage', async () => {
