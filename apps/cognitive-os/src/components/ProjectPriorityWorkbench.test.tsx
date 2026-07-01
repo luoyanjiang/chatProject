@@ -646,6 +646,47 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).queryByRole('region', { name: '项目跟进看板' })).toBeNull();
   });
 
+  it('shows initiation flow linkage from project channel to committee record', async () => {
+    const user = userEvent.setup();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const handleOpenProjectChannel = vi.fn();
+    const submittedSnapshot = createSubmittedInitiationSnapshot();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot)}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const flow = within(workbench).getByRole('region', { name: '立项流转联动：自营收车' });
+    for (const node of ['项目频道', 'BRD Canvas', '评审讨论', '投票结论', '委员会记录']) {
+      expect(within(flow).getByRole('article', { name: `流转节点：${node}` })).toBeTruthy();
+    }
+    expect(within(flow).getByText('channel-project-owned-cars')).toBeTruthy();
+    expect(within(flow).getByText('brd-channel-project-owned-cars v1')).toBeTruthy();
+    expect(within(flow).getByText('通过 1 票领先')).toBeTruthy();
+
+    await user.click(within(flow).getByRole('button', { name: '从流转打开项目频道：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(flow).getByRole('button', { name: '从流转进入评审讨论：自营收车' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectChannelId: 'channel-project-owned-cars',
+        projectTitle: '自营收车',
+      }),
+    );
+  });
+
   it('moves approved initiation proposals out of intake and into project tracking', async () => {
     const user = userEvent.setup();
     const handleScenarioChange = vi.fn();

@@ -2848,6 +2848,27 @@ export function ProjectPriorityWorkbench({
               const canRecordRevisionDecision =
                 canRecordReviewDecision &&
                 (reviewVoteDecision.kind === 'revision' || reviewVoteDecision.kind === 'unknown');
+              const reviewDiscussionLabel =
+                reviewStatus === 'submitted'
+                  ? '待发起'
+                  : reviewStatus === 'waiting_votes'
+                    ? '等待投票'
+                    : reviewStatus === 'under_review'
+                      ? '讨论中'
+                      : reviewStatus === 'revision_requested'
+                        ? '退回修改'
+                        : '已归档';
+              const committeeRecordLabel =
+                reviewStatus === 'revision_requested'
+                  ? '已记录退回'
+                  : reviewStatus === 'under_review'
+                    ? '待记录结论'
+                    : reviewStatus === 'waiting_votes'
+                      ? '等待投票完成'
+                      : '待讨论';
+              const reviewVoteFlowLabel = reviewVoteDecision.summary
+                ? reviewVoteDecision.summary.replace(/^投票：/, '')
+                : '未投票';
 
               return (
                 <article key={snapshot.id}>
@@ -2859,6 +2880,54 @@ export function ProjectPriorityWorkbench({
                     Owner {snapshot.ownerId} · {snapshot.submittedAt.slice(0, 10)}
                   </small>
                   {reviewVoteDecision.summary ? <small>{reviewVoteDecision.summary}</small> : null}
+                  <section
+                    aria-label={`立项流转联动：${snapshot.projectTitle}`}
+                    className="project-initiation-flow-linkage"
+                  >
+                    <article aria-label="流转节点：项目频道">
+                      <span>项目频道</span>
+                      <strong>{snapshot.projectChannelId}</strong>
+                      <small>讨论、BRD 和补充材料源头</small>
+                      <button
+                        aria-label={`从流转打开项目频道：${snapshot.projectTitle}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(snapshot.projectTitle, snapshot.projectChannelId)}
+                        type="button"
+                      >
+                        打开
+                      </button>
+                    </article>
+                    <article aria-label="流转节点：BRD Canvas">
+                      <span>BRD Canvas</span>
+                      <strong>
+                        {snapshot.brdDocumentId} v{snapshot.brdVersion}
+                      </strong>
+                      <small>{snapshot.evidenceRefs.length} 条证据引用</small>
+                    </article>
+                    <article aria-label="流转节点：评审讨论">
+                      <span>评审讨论</span>
+                      <strong>{reviewDiscussionLabel}</strong>
+                      <small>{snapshot.committeeReviewerIds.length} 位评委</small>
+                      <button
+                        aria-label={`从流转进入评审讨论：${snapshot.projectTitle}`}
+                        className="secondary-action compact"
+                        onClick={() => handleStartSubmittedInitiationReview(snapshot)}
+                        type="button"
+                      >
+                        进入
+                      </button>
+                    </article>
+                    <article aria-label="流转节点：投票结论">
+                      <span>投票结论</span>
+                      <strong>{reviewVoteFlowLabel}</strong>
+                      <small>{submittedInitiationReviewSignals[snapshot.id]?.totalVotes ?? 0} 票</small>
+                    </article>
+                    <article aria-label="流转节点：委员会记录">
+                      <span>委员会记录</span>
+                      <strong>{committeeRecordLabel}</strong>
+                      <small>记录后同步到优先级池或退回项目频道</small>
+                    </article>
+                  </section>
                   <div className="project-initiation-submission-actions">
                     <button
                       aria-label={

@@ -26553,10 +26553,10 @@ button:focus-visible {
   gap: 6px;
 }
 
-.project-initiation-submission-list article {
+.project-initiation-submission-list > article {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(150px, auto) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
   gap: 8px;
   border: 1px solid #dbeafe;
   border-radius: 7px;
@@ -26564,13 +26564,13 @@ button:focus-visible {
   padding: 7px 8px;
 }
 
-.project-initiation-submission-list article div {
+.project-initiation-submission-list > article > div {
   display: grid;
   gap: 2px;
 }
 
-.project-initiation-submission-list article span,
-.project-initiation-submission-list article small {
+.project-initiation-submission-list > article span,
+.project-initiation-submission-list > article small {
   color: #475569;
   font-size: 0.74rem;
 }
@@ -26579,6 +26579,60 @@ button:focus-visible {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.project-initiation-flow-linkage {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #f8fbff;
+  padding: 6px;
+}
+
+.project-initiation-flow-linkage article {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-width: 0;
+  border: 1px solid #e1e7f0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 6px 7px;
+}
+
+.project-initiation-flow-linkage article span {
+  color: #647086;
+  font-size: 0.64rem;
+  font-weight: 900;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.project-initiation-flow-linkage article strong {
+  overflow: hidden;
+  color: #172033;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-initiation-flow-linkage article small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #647086;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.project-initiation-flow-linkage article button {
+  justify-self: start;
+  margin-top: 2px;
 }
 
 .project-initiation-workflow {
