@@ -1,5 +1,10 @@
 export type AgentModelProviderKind = 'hosted' | 'local';
-export type AgentModelProviderProtocol = 'openai-compatible' | 'anthropic-messages' | 'gemini-native';
+export type AgentModelProviderProtocol =
+  | 'openai-compatible'
+  | 'anthropic-messages'
+  | 'gemini-native'
+  | 'azure-openai'
+  | 'bedrock-converse';
 export type AgentModelCapability =
   | 'chat'
   | 'reasoning'
@@ -100,6 +105,17 @@ export const buildAgentModelProviderCatalog = (): AgentModelProviderCatalogItem[
     deploymentNote: '适合通用 Agent、工具调用、代码生成和多步骤推理。',
   },
   {
+    id: 'azure-openai',
+    displayName: 'Azure OpenAI',
+    kind: 'hosted',
+    protocol: 'azure-openai',
+    defaultBaseUrl: 'https://{resource}.openai.azure.com/openai/v1',
+    credentialHint: 'secret://llm/azure-openai-api-key',
+    defaultModels: ['gpt-5.5', 'gpt-5.4-mini', 'o4-mini'],
+    capabilities: ['chat', 'reasoning', 'tool_use', 'coding', 'embedding'],
+    deploymentNote: '适合已经采用 Azure 租户、私网和企业合规策略的组织。',
+  },
+  {
     id: 'anthropic',
     displayName: 'Anthropic Claude',
     kind: 'hosted',
@@ -142,6 +158,94 @@ export const buildAgentModelProviderCatalog = (): AgentModelProviderCatalogItem[
     defaultModels: ['qwen3.7-max', 'qwen3.6-plus', 'qwen-turbo'],
     capabilities: ['chat', 'reasoning', 'long_context', 'coding', 'embedding'],
     deploymentNote: '适合中文企业场景、国内云资源和通义生态集成。',
+  },
+  {
+    id: 'doubao',
+    displayName: '火山方舟 / 豆包',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    credentialHint: 'secret://llm/doubao-ark-api-key',
+    defaultModels: ['doubao-seed-1.6', 'doubao-seed-1.6-thinking', 'doubao-1.5-pro'],
+    capabilities: ['chat', 'reasoning', 'long_context', 'tool_use'],
+    deploymentNote: '适合国内业务场景、内容理解、多模态和火山方舟企业接入。',
+  },
+  {
+    id: 'baidu-wenxin',
+    displayName: '百度千帆 / 文心',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://qianfan.baidubce.com/v2',
+    credentialHint: 'secret://llm/baidu-qianfan-api-key',
+    defaultModels: ['ernie-4.5', 'ernie-4.5-turbo', 'ernie-x1'],
+    capabilities: ['chat', 'reasoning', 'long_context', 'embedding'],
+    deploymentNote: '适合中文知识问答、企业搜索增强和百度云内模型治理。',
+  },
+  {
+    id: 'tencent-hunyuan',
+    displayName: '腾讯混元',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
+    credentialHint: 'secret://llm/tencent-hunyuan-api-key',
+    defaultModels: ['hunyuan-turbos-latest', 'hunyuan-large', 'hunyuan-lite'],
+    capabilities: ['chat', 'reasoning', 'tool_use', 'long_context'],
+    deploymentNote: '适合腾讯云内企业应用、会议协作和中文业务分析。',
+  },
+  {
+    id: 'moonshot-kimi',
+    displayName: 'Moonshot Kimi',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://api.moonshot.cn/v1',
+    credentialHint: 'secret://llm/moonshot-kimi-api-key',
+    defaultModels: ['kimi-k2', 'moonshot-v1-128k', 'moonshot-v1-32k'],
+    capabilities: ['chat', 'reasoning', 'long_context', 'coding'],
+    deploymentNote: '适合长文档阅读、中文业务文档生成和复杂上下文问答。',
+  },
+  {
+    id: 'zhipu',
+    displayName: '智谱 GLM',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    credentialHint: 'secret://llm/zhipu-glm-api-key',
+    defaultModels: ['glm-4.5', 'glm-4.5-air', 'glm-z1-air'],
+    capabilities: ['chat', 'reasoning', 'tool_use', 'coding'],
+    deploymentNote: '适合中文推理、工具调用和国产模型合规接入。',
+  },
+  {
+    id: 'minimax',
+    displayName: 'MiniMax',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://api.minimax.chat/v1',
+    credentialHint: 'secret://llm/minimax-api-key',
+    defaultModels: ['MiniMax-M1', 'abab6.5s-chat', 'MiniMax-Text-01'],
+    capabilities: ['chat', 'reasoning', 'long_context'],
+    deploymentNote: '适合中文内容生成、客服助手和多轮对话场景。',
+  },
+  {
+    id: 'aws-bedrock',
+    displayName: 'AWS Bedrock',
+    kind: 'hosted',
+    protocol: 'bedrock-converse',
+    defaultBaseUrl: 'https://bedrock-runtime.{region}.amazonaws.com',
+    credentialHint: 'secret://llm/aws-bedrock-credentials',
+    defaultModels: ['anthropic.claude-sonnet-4-6', 'amazon.nova-pro', 'meta.llama-3.3-70b-instruct'],
+    capabilities: ['chat', 'reasoning', 'long_context', 'tool_use'],
+    deploymentNote: '适合 AWS 账户内多模型治理、IAM 权限和私有网络接入。',
+  },
+  {
+    id: 'openai-compatible-custom',
+    displayName: 'OpenAI-compatible 自定义网关',
+    kind: 'hosted',
+    protocol: 'openai-compatible',
+    defaultBaseUrl: 'https://llm-gateway.example.com/v1',
+    credentialHint: 'secret://llm/custom-openai-compatible-api-key',
+    defaultModels: ['default-chat-model', 'default-reasoning-model'],
+    capabilities: ['chat', 'reasoning', 'tool_use', 'coding', 'embedding'],
+    deploymentNote: '适合企业内统一模型网关、代理层、灰度路由和私有厂商适配。',
   },
   {
     id: 'ollama',
@@ -271,6 +375,46 @@ export const buildDefaultAgentModelServiceCredentials = (): AgentModelServiceCre
     serviceAccountId: `llm-${provider.id}`,
     status: provider.kind === 'local' ? 'configured' : 'reference_only',
   }));
+
+export const mergeAgentModelProviderCatalog = (
+  storedProviders: AgentModelProviderCatalogItem[],
+  defaultProviders = buildAgentModelProviderCatalog(),
+): AgentModelProviderCatalogItem[] => {
+  const storedById = new Map(storedProviders.map((provider) => [provider.id, provider]));
+  const defaultIds = new Set(defaultProviders.map((provider) => provider.id));
+  const mergedProviders = defaultProviders.map((provider) => storedById.get(provider.id) ?? provider);
+  const customProviders = storedProviders.filter((provider) => !defaultIds.has(provider.id));
+
+  return [...mergedProviders, ...customProviders];
+};
+
+export const mergeAgentModelServiceCredentials = (
+  storedCredentials: AgentModelServiceCredential[],
+  defaultCredentials = buildDefaultAgentModelServiceCredentials(),
+): AgentModelServiceCredential[] => {
+  const firstStoredByProviderId = new Map<string, AgentModelServiceCredential>();
+  for (const credential of storedCredentials) {
+    if (!firstStoredByProviderId.has(credential.providerId)) {
+      firstStoredByProviderId.set(credential.providerId, credential);
+    }
+  }
+
+  const defaultProviderIds = new Set(defaultCredentials.map((credential) => credential.providerId));
+  const usedStoredCredentialIds = new Set<string>();
+  const mergedCredentials = defaultCredentials.map((credential) => {
+    const storedCredential = firstStoredByProviderId.get(credential.providerId);
+    if (!storedCredential) {
+      return credential;
+    }
+    usedStoredCredentialIds.add(storedCredential.id);
+    return storedCredential;
+  });
+  const additionalStoredCredentials = storedCredentials.filter(
+    (credential) => !usedStoredCredentialIds.has(credential.id) || !defaultProviderIds.has(credential.providerId),
+  );
+
+  return [...mergedCredentials, ...additionalStoredCredentials];
+};
 
 export const resolveAgentModelRouteRuntime = ({
   credentials,

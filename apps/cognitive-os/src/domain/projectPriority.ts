@@ -1240,19 +1240,26 @@ export function buildProjectManagementScenarioModel(
   ];
 
   const intakeQueue = rankedItems
-    .filter((entry) => entry.item.status === 'draft' || entry.review.status !== 'ready')
-    .map<ProjectManagementIntakeQueueItem>((entry) => {
+    .map((entry) => ({
+      entry,
+      initiationReview: reviewProjectInitiationBrief(entry.item),
+    }))
+    .filter(
+      ({ entry, initiationReview }) =>
+        entry.item.status !== 'approved' && (entry.item.status === 'draft' || initiationReview.status !== 'ready'),
+    )
+    .map<ProjectManagementIntakeQueueItem>(({ entry, initiationReview }) => {
       const missingFields = describeMissingProjectFields(entry.item);
 
       return {
         id: entry.item.id,
         title: entry.item.title,
         owner: entry.item.owner,
-        reviewStatus: entry.review.status,
+        reviewStatus: initiationReview.status,
         recommendedAction:
           missingFields.length > 0
             ? `补齐 ${missingFields.slice(0, 3).join('、')} 后重新提交`
-            : entry.review.nextAction,
+            : initiationReview.nextAction,
         missingFields,
         precheck: buildProjectInitiationPrecheck(entry.item, entry.score),
       };
@@ -1332,7 +1339,7 @@ export function createDemoProjectPriorityItems(channelId: string): ProjectPriori
       channelId,
       title: '自营收车',
       owner: '自营业务负责人',
-      status: 'submitted',
+      status: 'approved',
       modelId: 'rice',
       projectTypes: ['规模'],
       strategicTarget: '提升自营收车有效线索响应和高价值车源履约效率。',
@@ -1425,18 +1432,75 @@ export function createDemoProjectPriorityItems(channelId: string): ProjectPriori
       channelId,
       title: '门店销售',
       owner: '门店运营负责人',
-      status: 'submitted',
+      status: 'draft',
       modelId: 'rice',
       projectTypes: ['规模'],
       strategicTarget: '提升门店高意向客户跟进完成率和销售转化窗口捕捉能力。',
+      marketOpportunity:
+        '市场机会来自 Q3 门店客流恢复和高意向客户到店转化窗口缩短：区域周报显示同城竞对已开始用库存推荐和顾问提醒抢占线索，若继续依赖人工跟进，预计会损失一批高价值试驾和置换机会。',
+      marketResearch:
+        '市场调研覆盖华东、华南 6 个城市门店，竞品门店普遍强化到店后 24 小时跟进和库存推荐，用户对“快速得到匹配车源和下一步报价”的期望明显提升。',
+      competitorResearch:
+        '竞对调研发现两家头部平台已经把客户意向评分、库存匹配和顾问待办绑定在门店工作台中，销售主管可按高意向客户清单组织每日复盘。',
+      userInterviewSummary:
+        '用户访谈覆盖 12 名门店销售、4 名区域经理和 18 位高意向客户；销售反馈最大痛点是客户意向、库存和跟进动作分散，客户反馈希望顾问能在当天给出更明确的车源与价格建议。',
+      userResearch:
+        '门店访谈和客户回访显示，高意向客户最容易在到店后 48 小时内流失；销售顾问需要一个按意向、预算、库存匹配和上次沟通结果排序的行动清单，区域经理需要看到未跟进原因和风险客户。',
+      currentDataAnalysis:
+        '当前数据基线：近 30 天 760 条高意向销售机会中，跟进完成率为 61%，平均首次响应 18 小时，库存推荐命中率 42%，其中 27% 的流失客户在回访中提到“等待反馈过久”。',
       problem: '门店销售过程中的客户意向、库存推荐和跟进动作割裂，导致高意向客户转化窗口被错过。',
       goal: '在 Q3 将门店高意向客户跟进完成率提升 18%，并覆盖 760 个季度销售机会。',
       targetUsers: '门店销售、区域经理、销售运营',
       expectedOutcome: '门店销售能够按客户意向和库存匹配结果获得下一步行动建议。',
+      scope:
+        '本期范围聚焦 5 家试点门店：聚合客户意向、库存匹配、上次沟通和未跟进原因，生成销售待办清单、区域经理复盘视图和日报提醒；不包含 CRM 重构、绩效政策调整和跨区域全面推广。',
       assumptions: ['销售跟进记录足够反映客户意向。', '区域经理愿意使用统一指标检查门店执行。'],
       implementationStrategy: '先在 5 家门店建立客户意向清单和库存推荐联动，再将高意向客户同步到日报评审。',
       completionCriteria: 'Q3 结束前高意向客户跟进完成率提升 18%，试点门店成交转化率提升 6%。',
-      evidenceRefs: ['store:sales-follow-up', 'inventory:recommendation-match'],
+      processGoals: [
+        {
+          stage: '第1阶段',
+          objective: '完成 5 家试点门店销售访谈、客户流失原因复盘和当前漏斗基线确认。',
+          label: '证据确认',
+        },
+        {
+          stage: '第2阶段',
+          objective: '上线高意向客户清单、库存匹配建议和区域经理日报复盘机制。',
+          label: '试点验证',
+        },
+        {
+          stage: '第3阶段',
+          objective: '对比跟进完成率、首次响应时长和成交转化，决定扩展到更多门店。',
+          label: '扩量决策',
+        },
+      ],
+      milestones: [
+        {
+          timeframe: 'W1',
+          title: 'BRD 和数据口径评审',
+          outcome: '确认高意向定义、跟进完成口径、库存匹配逻辑和试点门店名单。',
+          owner: '门店运营负责人',
+        },
+        {
+          timeframe: 'W2-W3',
+          title: '试点工作台和日报上线',
+          outcome: '完成销售待办、区域经理复盘和风险客户提醒的最小闭环。',
+          owner: '产品经理',
+        },
+        {
+          timeframe: 'W4-W6',
+          title: '效果观察和扩量决策',
+          outcome: '回收跟进完成率、响应时长、成交转化和销售反馈，形成扩量建议。',
+          owner: '项目管理委员会',
+        },
+      ],
+      evidenceRefs: [
+        'store:sales-follow-up',
+        'inventory:recommendation-match',
+        'analytics:store-sales-funnel-baseline',
+        'research:store-sales-interviews',
+        'competitor:store-sales-workbench-benchmark',
+      ],
       inputs: {
         reach: 760,
         impact: 2,

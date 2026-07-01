@@ -20,8 +20,14 @@ import { parseChannelArtifactPageHash } from './components/channelArtifactPageMo
 import type { ChannelComposerDraftRequest } from './components/ChannelsView';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
 import type { ChannelNavigationSelection } from './domain/channelNavigation';
+import { isProjectBrdCanvas } from './domain/channelCanvasTemplates';
 import type { HuddleFollowUpDraft } from './domain/channelHuddleNotes';
-import type { ProjectInitiationSnapshot } from './domain/projectChannelGovernance';
+import {
+  buildProjectBrdDocumentFromCanvas,
+  buildProjectRequirementListFromBrd,
+  getProjectRequirementListSourceRef,
+  type ProjectInitiationSnapshot,
+} from './domain/projectChannelGovernance';
 import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from './domain/projectPriority';
 import {
   createEmptySlackWorkspaceHistory,
@@ -40,7 +46,7 @@ function App() {
     useState<ProjectPriorityModelId>('rice');
   const [selectedProjectManagementScenario, setSelectedProjectManagementScenario] =
     useState<ProjectManagementScenarioKey>('overview');
-  const [projectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
+  const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
@@ -194,6 +200,54 @@ function App() {
       sourceLabel: draft.title,
       sourceRefs: draft.sourceRefs,
     });
+  };
+  const handleUpsertProjectInitiationSnapshot = (snapshot: ProjectInitiationSnapshot) => {
+    setProjectInitiationSnapshots((current) => {
+      const existingSnapshot = current.find((item) => item.id === snapshot.id);
+
+      if (!existingSnapshot) {
+        return [snapshot, ...current];
+      }
+
+      return current.map((item) => (item.id === snapshot.id ? snapshot : item));
+    });
+  };
+  const handleEnsureProjectRequirementList = (snapshot: ProjectInitiationSnapshot) => {
+    const requirementSourceRef = getProjectRequirementListSourceRef(snapshot.projectChannelId);
+    const existingList = snapshotState.channelLists.find(
+      (list) => list.channelId === snapshot.projectChannelId && list.sourceRefs.includes(requirementSourceRef),
+    );
+
+    if (existingList) {
+      setPendingChannelListFocusListId(existingList.id);
+      return existingList.id;
+    }
+
+    const brdCanvas = snapshotState.channelCanvases.find(
+      (canvas) => canvas.channelId === snapshot.projectChannelId && isProjectBrdCanvas(canvas),
+    );
+
+    if (!brdCanvas) {
+      return undefined;
+    }
+
+    const brd = buildProjectBrdDocumentFromCanvas({
+      blocks: snapshotState.channelCanvasBlocks.filter((block) => block.canvasId === brdCanvas.id),
+      canvas: brdCanvas,
+      projectTitle: snapshot.projectTitle,
+    });
+    const { items, list } = buildProjectRequirementListFromBrd({
+      actorId: snapshot.submittedBy,
+      brd,
+      now: new Date().toISOString(),
+      ownerId: snapshot.ownerId,
+    });
+
+    snapshotState.setChannelLists((current) => [...current, list]);
+    snapshotState.setChannelListItems((current) => [...current, ...items]);
+    setPendingChannelListFocusListId(list.id);
+
+    return list.id;
   };
 
   useEffect(() => {
@@ -401,6 +455,7 @@ function App() {
               onInsertHuddleFollowUpDraftToComposer={handleInsertHuddleFollowUpDraftToComposer}
               onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
               onOpenGlobalSearchFromInbox={handleOpenGlobalSearch}
+              operationsAdminActions={operationsAdminActions}
               runtimeActions={runtimeActions}
               signalHubActions={signalHubActions}
               snapshotState={snapshotState}
@@ -418,7 +473,9 @@ function App() {
             onComposerDraftSettled={(draftId) => {
               setPendingChannelComposerDraft((current) => (current?.id === draftId ? undefined : current));
             }}
+            onEnsureProjectRequirementList={handleEnsureProjectRequirementList}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onUpsertProjectInitiationSnapshot={handleUpsertProjectInitiationSnapshot}
             onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             projectManagementScenario={selectedProjectManagementScenario}
             onProjectManagementScenarioChange={setSelectedProjectManagementScenario}

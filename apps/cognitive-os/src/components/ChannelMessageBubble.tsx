@@ -148,6 +148,7 @@ export interface ChannelMessageAgentHubShortcutResult {
 }
 
 export function ChannelMessageBubble({
+  currentActorId,
   isLinkCopied = false,
   isLinkedMessage = false,
   isExperimentItemCreated = false,
@@ -178,6 +179,7 @@ export function ChannelMessageBubble({
   onSuggestAgentImprovement,
   onTriggerAgentHubMessageShortcut,
   onToggleLater,
+  onVotePoll,
   onToggleReaction,
   onToggleSaved,
   onToggleThreadFollow,
@@ -186,6 +188,7 @@ export function ChannelMessageBubble({
   threadPreviewReplies = [],
   threadReplyCount = 0,
 }: {
+  currentActorId?: string;
   isLinkCopied?: boolean;
   isLinkedMessage?: boolean;
   isExperimentItemCreated?: boolean;
@@ -220,6 +223,7 @@ export function ChannelMessageBubble({
     prompt?: string,
   ) => Promise<ChannelMessageAgentHubShortcutResult | void> | ChannelMessageAgentHubShortcutResult | void;
   onToggleLater?: () => void;
+  onVotePoll?: (optionId: string) => void;
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
   onToggleThreadFollow?: () => void;
@@ -259,6 +263,9 @@ export function ChannelMessageBubble({
   const normalizedEditDraft = formatChannelMessageRichTextBody(editDraft);
   const normalizedMessageContent = formatChannelMessageRichTextBody(message.content);
   const editDraftText = stripChannelMessageHtmlToText(normalizedEditDraft);
+  const currentPollVoteOptionId = message.poll?.options.find((option) =>
+    currentActorId ? option.voterIds.includes(currentActorId) : false,
+  )?.id;
   const reactionsByKey = new Map((message.reactionSummary ?? []).map((reaction) => [reaction.key, reaction]));
   const likeReactionCount = reactionsByKey.get('like')?.userIds.length ?? 0;
   const normalizedReactionSearchQuery = reactionSearchQuery.trim().toLowerCase();
@@ -393,6 +400,43 @@ export function ChannelMessageBubble({
     ...agentOutputWorkflowActionSuggestions,
     ...localAgentOutputActionSuggestions,
   ];
+
+  const renderPoll = () => {
+    if (!message.poll) {
+      return null;
+    }
+
+    const totalVotes = message.poll.options.reduce((sum, option) => sum + option.voterIds.length, 0);
+
+    return (
+      <div className="message-poll" role="radiogroup" aria-label={message.poll.title}>
+        <div className="message-poll-heading">
+          <strong>{message.poll.title}</strong>
+          <span>{totalVotes} 票</span>
+        </div>
+        <div className="message-poll-options">
+          {message.poll.options.map((option) => {
+            const voteCount = option.voterIds.length;
+
+            return (
+              <label className="message-poll-option" key={option.id}>
+                <input
+                  aria-label={`${option.label}，${voteCount} 票`}
+                  checked={currentPollVoteOptionId === option.id}
+                  disabled={!onVotePoll}
+                  name={message.poll?.id}
+                  onChange={() => onVotePoll?.(option.id)}
+                  type="radio"
+                />
+                <span>{option.label}</span>
+                <strong>{voteCount} 票</strong>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   const handleSlackToolbarAction = (status: string, action?: () => void) => {
     action?.();
@@ -1109,6 +1153,7 @@ export function ChannelMessageBubble({
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
         )}
+        {renderPoll()}
         {canFollowUpAgentHubReply && (
           <div className="message-agenthub-followup-cta" role="group" aria-label="AgentHub 回复追问">
             <button

@@ -6,11 +6,7 @@ import {
   serializeChannelCanvasVersionRef,
   type ChannelCanvasVersionSnapshot,
 } from './channelCanvasVersionModel';
-import {
-  downloadChannelCanvasDocument,
-  type ChannelCanvasSemanticExportOptions,
-  type ChannelCanvasExportFormat,
-} from './channelCanvasExportModel';
+import type { ChannelCanvasSemanticExportOptions, ChannelCanvasExportFormat } from './channelCanvasExportModel';
 import type { ChannelCanvasBlockPatch, ChannelCanvasPatch } from './channelWorkArtifactTypes';
 
 type UseChannelCanvasDocumentLifecycleOptions = {
@@ -104,8 +100,12 @@ export function useChannelCanvasDocumentLifecycle({
       return;
     }
 
-    void downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format, exportOptions);
     setIsDocumentMenuOpen(false);
+    void import('./channelCanvasExportModel')
+      .then(({ downloadChannelCanvasDocument }) =>
+        downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format, exportOptions),
+      )
+      .catch(() => undefined);
   };
 
   const handleSaveCurrentVersion = () => {

@@ -30,6 +30,8 @@ import {
   buildAgentModelProviderCatalog,
   buildDefaultAgentModelRoutes,
   buildDefaultAgentModelServiceCredentials,
+  mergeAgentModelProviderCatalog,
+  mergeAgentModelServiceCredentials,
   type AgentModelProviderCatalogItem,
   type AgentModelRoute,
   type AgentModelServiceCredential,
@@ -532,6 +534,36 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     listItems: domainValidationArtifacts.flatMap((artifact) => artifact.listItems),
     lists: domainValidationArtifacts.flatMap((artifact) => artifact.lists),
   };
+  const readyProjectBrdContentByChannel: Record<string, Record<string, string>> = {
+    'channel-project-owned-cars': {
+      市场机会:
+        '自营门店收车线索分散在估价记录、门店跟进和销售反馈中，Q3 高价值车源机会约 920 个。竞对已开始用自动估价和优先级队列提升响应效率，窗口期预计 1-2 个季度。',
+      '用户 / 客户问题':
+        '门店销售每天需要人工筛选车源价值、跟进状态和履约风险，高价值车源响应慢，客户反复沟通后流失。运营和估价团队缺少统一视图，无法判断哪些线索应该优先处理。',
+      战略或业绩支撑:
+        '支撑自营业务提升有效线索转化和履约效率，对季度收入、门店人效和客户体验有直接贡献。目标对业绩支撑为高：减少人工筛选成本，提升高价值车源处理覆盖率。',
+      核心假设证据:
+        '数据分析：近 8 周漏斗看板显示高价值车源首次响应超过 2 小时后转化率下降 18%。用户访谈：6 位门店销售反馈缺少统一优先级。市场调研和竞对调研显示头部平台已引入车源评分和自动派单。运营反馈显示重复沟通和估价不一致是主要流失原因。',
+      业务目标与成功指标:
+        'Q3 将自营收车有效线索响应时长降低 30%，高价值车源处理覆盖率达到 85%，履约异常率降低 10%，并建立每周复盘看板。',
+      过程目标:
+        '第 2 周完成数据口径和评分规则评审；第 4 周完成 3 个试点门店灰度；第 6 周完成高价值车源 List 和提醒工作流；第 8 周完成覆盖率和转化复盘。',
+      范围与非范围:
+        '范围包含估价记录聚合、门店跟进状态、车源价值评分、优先级 List、负责人确认和每周复盘。非范围不包含重做估价算法、不替代门店 CRM 主流程、不直接变更成交价格策略。',
+      方案策略:
+        '先聚合估价、门店跟进和成交回溯数据，生成高价值车源队列；通过 SignalHub List 分配 Owner，结合工作流提醒未处理线索；每周用数据看板和频道讨论校准评分规则。',
+      需求轮廓:
+        'OWN-REQ-001 车源数据聚合；OWN-REQ-002 高价值评分规则；OWN-REQ-003 门店负责人确认 List；OWN-REQ-004 未处理提醒工作流；OWN-REQ-005 周度效果复盘看板。',
+      里程碑计划:
+        'M1 第 2 周：完成口径评审和数据接入清单。\nM2 第 4 周：完成 3 个试点门店灰度。\nM3 第 6 周：上线优先级 List 和提醒工作流。\nM4 第 8 周：完成效果复盘并决定是否扩大覆盖。',
+      风险与依赖:
+        '风险：估价记录质量不稳定、门店执行口径不一致、数据回流延迟。依赖：估价系统字段、门店 CRM 跟进状态、运营看板权限。缓解：先灰度门店校准评分，周会修正规则。',
+      完成标准:
+        'Q3 结束前完成灰度上线，响应时长降低 30%，高价值车源处理覆盖率达到 85%，履约异常率降低 10%，并形成复盘报告和下一阶段扩面建议。',
+      资源与成本估算:
+        '产品 1 人、数据 1 人、后端 2 人、前端 1 人、测试 1 人、运营 2 人协作 8 周；需要估价系统和 CRM 数据接口，预计不新增外采成本。',
+    },
+  };
   const projectBrdArtifacts = channels
     .filter((channel) => channel.templateKind === 'project_handoff')
     .map((channel) =>
@@ -545,11 +577,26 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     .filter((artifact): artifact is NonNullable<typeof artifact> => Boolean(artifact))
     .map((artifact) => ({
       ...artifact,
+      blocks: artifact.blocks.map((block) => {
+        const readyContent = readyProjectBrdContentByChannel[block.channelId]?.[block.title];
+
+        if (!readyContent) {
+          return block;
+        }
+
+        return {
+          ...block,
+          body: readyContent,
+          sourceRefs: uniqueStrings([...block.sourceRefs, 'demo:ready-project-brd:owned-cars']),
+          updatedAt: now,
+        };
+      }),
       canvas: {
         ...artifact.canvas,
         sourceRefs: uniqueStrings([
           ...artifact.canvas.sourceRefs,
           getChannelDefaultCanvasSourceRef(artifact.canvas.channelId),
+          ...(readyProjectBrdContentByChannel[artifact.canvas.channelId] ? ['demo:ready-project-brd:owned-cars'] : []),
         ]),
       },
     }));
@@ -723,7 +770,10 @@ export function normalizeCognitiveOsSnapshot(
       input.connectorRemediationRecords,
       base.connectorRemediationRecords,
     ),
-    agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+    agentModelProviders: mergeAgentModelProviderCatalog(
+      arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+      base.agentModelProviders,
+    ),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
     agentSkills: arrayOr<AgentSkillDefinition>(input.agentSkills, base.agentSkills),
     agentMemories: arrayOr<AgentMemoryRecord>(input.agentMemories, base.agentMemories),
@@ -743,7 +793,10 @@ export function normalizeCognitiveOsSnapshot(
       input.personalAgentSubmissionReceipts,
       base.personalAgentSubmissionReceipts,
     ),
-    serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+    serviceCredentials: mergeAgentModelServiceCredentials(
+      arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+      base.serviceCredentials,
+    ),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(

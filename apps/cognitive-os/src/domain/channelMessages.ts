@@ -5,6 +5,7 @@ import type {
   ChannelMessage,
   ChannelMessageAttachmentInput,
   ChannelMessageKind,
+  ChannelMessagePoll,
   ChannelSharedPost,
   ChannelWorkflowStepButton,
 } from './types';
@@ -37,6 +38,18 @@ export type ChannelMessageUserFlag = 'later' | 'saved';
 export type ChannelMessageUserFlagField = 'laterByUserIds' | 'savedByUserIds';
 export type ChannelMessageUserFlagToggleStatus = 'added' | 'removed';
 
+export interface BuildChannelMessageSingleSelectPollInput {
+  id: string;
+  options: string[];
+  title: string;
+}
+
+export interface VoteChannelMessagePollInput {
+  actorId: string;
+  message: ChannelMessage;
+  optionId: string;
+}
+
 export interface ToggleChannelMessageUserFlagInput {
   actorId: string;
   flag: ChannelMessageUserFlag;
@@ -68,6 +81,23 @@ const channelMessageReactionLabelByKey: Record<string, string> = {
   '👏': '鼓掌',
   '🚀': '推进',
   '📌': '标记',
+};
+
+const pollOptionTokenByLabel: Record<string, string> = {
+  '不通过': 'reject',
+  '有条件通过': 'conditional',
+  '退回修改': 'revise',
+  '通过': 'approve',
+};
+
+const normalizePollOptionToken = (label: string, index: number) => {
+  const fallback = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  return (pollOptionTokenByLabel[label] ?? fallback) || `option-${index + 1}`;
 };
 
 export const resolveChannelMessageReactionLabel = (reactionKey: string, label?: string) =>
@@ -168,6 +198,74 @@ export function createBackendChannelMessage({
       createdAt: now,
     },
     message,
+  };
+}
+
+export function buildChannelMessageSingleSelectPoll({
+  id,
+  options,
+  title,
+}: BuildChannelMessageSingleSelectPollInput): ChannelMessagePoll {
+  const normalizedId = id.trim();
+  const normalizedOptions = options.map((option) => option.trim()).filter(Boolean);
+
+  if (!normalizedId) {
+    throw new Error('Poll id is required.');
+  }
+
+  if (!title.trim()) {
+    throw new Error('Poll title is required.');
+  }
+
+  if (normalizedOptions.length < 2) {
+    throw new Error('Poll requires at least two options.');
+  }
+
+  return {
+    id: normalizedId,
+    options: normalizedOptions.map((option, index) => ({
+      id: `${normalizedId}-option-${normalizePollOptionToken(option, index)}`,
+      label: option,
+      voterIds: [],
+    })),
+    selectionMode: 'single',
+    title: title.trim(),
+  };
+}
+
+export function voteChannelMessagePoll({
+  actorId,
+  message,
+  optionId,
+}: VoteChannelMessagePollInput): { message: ChannelMessage } {
+  const normalizedActorId = actorId.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Poll voter is required.');
+  }
+
+  if (!message.poll) {
+    throw new Error('Message does not have a poll.');
+  }
+
+  if (!message.poll.options.some((option) => option.id === optionId)) {
+    throw new Error('Poll option does not exist.');
+  }
+
+  return {
+    message: {
+      ...message,
+      poll: {
+        ...message.poll,
+        options: message.poll.options.map((option) => ({
+          ...option,
+          voterIds:
+            option.id === optionId
+              ? Array.from(new Set([...option.voterIds.filter((voterId) => voterId !== normalizedActorId), normalizedActorId]))
+              : option.voterIds.filter((voterId) => voterId !== normalizedActorId),
+        })),
+      },
+    },
   };
 }
 

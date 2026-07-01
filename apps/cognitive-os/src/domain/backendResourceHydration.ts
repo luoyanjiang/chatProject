@@ -6,10 +6,12 @@ import type {
 } from './backendApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
-import type {
-  AgentModelProviderCatalogItem,
-  AgentModelRoute,
-  AgentModelServiceCredential,
+import {
+  mergeAgentModelProviderCatalog,
+  mergeAgentModelServiceCredentials,
+  type AgentModelProviderCatalogItem,
+  type AgentModelRoute,
+  type AgentModelServiceCredential,
 } from './agentModelSettings';
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
@@ -335,12 +337,18 @@ export function hydrateSnapshotWithBackendResources(
       resources.connectorRemediationRecords ??
       resources.workerOperations?.connectorRemediationRecords ??
       snapshot.connectorRemediationRecords,
-    agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
+    agentModelProviders: mergeAgentModelProviderCatalog(
+      resources.agentModelProviders ?? snapshot.agentModelProviders,
+      snapshot.agentModelProviders,
+    ),
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
     agentSkills: resources.agentSkills ?? snapshot.agentSkills,
     agentMemories: resources.agentMemories ?? snapshot.agentMemories,
     managedAgents: resources.managedAgents ?? snapshot.managedAgents,
-    serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
+    serviceCredentials: mergeAgentModelServiceCredentials(
+      resources.serviceCredentials ?? snapshot.serviceCredentials,
+      snapshot.serviceCredentials,
+    ),
     roleBindings: resources.roleBindings ?? snapshot.roleBindings,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
     externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,

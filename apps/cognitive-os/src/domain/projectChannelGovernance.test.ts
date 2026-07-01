@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDefaultProjectBrdDocument,
+  buildProjectRequirementListFromBrd,
+  buildProjectBrdDocumentFromCanvas,
   buildProjectInitiationReviewDiscussionDraft,
+  buildProjectInitiationReviewReplyDraft,
   buildProjectOverview,
   calculateRequirementCompletion,
   createProjectInitiationSnapshot,
   defaultProjectRequirementFields,
+  findProjectInitiationReviewMessage,
   fixedProjectBrdSections,
   reviewProjectBrdReadiness,
   resolveTenantExecutionModeLabel,
@@ -81,6 +85,50 @@ describe('projectChannelGovernance', () => {
     expect(snapshot.auditId).toBe('audit-initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z');
   });
 
+  it('builds a BRD document from the project channel Canvas fixed blocks', () => {
+    const brd = buildProjectBrdDocumentFromCanvas({
+      canvas: {
+        channelId: 'channel-project-owned-cars',
+        createdAt: '2026-06-24T08:00:00.000Z',
+        id: 'canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z',
+        sourceRefs: ['channel:channel-project-owned-cars', 'template:channel_canvas:project_brd'],
+        updatedAt: '2026-06-24T09:00:00.000Z',
+      },
+      blocks: [
+        {
+          body: '门店销售反馈高价值车源响应慢，已有漏斗数据分析和用户访谈支撑。',
+          sourceRefs: ['message:owned-cars-1'],
+          title: '市场机会',
+        },
+        {
+          body: '数据分析、用户访谈、市场调研和竞对调研均指向高价值车源需优先分配。',
+          sourceRefs: ['research:owned-cars'],
+          title: '核心假设证据',
+        },
+        {
+          body: 'Q3 完成灰度上线，响应时长降低 30%，覆盖率达到 85%。',
+          sourceRefs: ['metric:owned-cars-q3'],
+          title: '完成标准',
+        },
+      ],
+      projectTitle: '自营收车',
+    });
+
+    expect(brd.canvasId).toBe('canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z');
+    expect(brd.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'canvas:canvas-channel-project-owned-cars-custom-2026-06-24T08-00-00-000Z',
+        'message:owned-cars-1',
+        'research:owned-cars',
+      ]),
+    );
+    expect(brd.sections.find((section) => section.key === 'marketOpportunity')?.content).toContain('高价值车源响应慢');
+    expect(brd.sections.find((section) => section.key === 'assumptionEvidence')?.evidenceRefs).toEqual(
+      expect.arrayContaining(['evidence:data-analysis', 'evidence:user-research', 'evidence:market-research', 'evidence:competitor-research']),
+    );
+    expect(brd.updatedAt).toBe('2026-06-24T09:00:00.000Z');
+  });
+
   it('builds a discussion composer draft for committee initiation review', () => {
     const brd = buildDefaultProjectBrdDocument({
       channelId: 'channel-project-owned-cars',
@@ -106,6 +154,7 @@ describe('projectChannelGovernance', () => {
     expect(draft.sourceRefs).toEqual(
       expect.arrayContaining([
         'project-initiation:initiation-channel-project-owned-cars-2026-06-24T09-00-00-000Z',
+        'project-initiation-channel:channel-project-owned-cars',
         'channel:channel-project-owned-cars',
         'canvas:project-brd-channel-project-owned-cars',
       ]),
@@ -115,6 +164,128 @@ describe('projectChannelGovernance', () => {
     expect(draft.body).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过');
     expect(draft.body).toContain('工作流：立项评审');
     expect(draft.body).toContain('里程碑：M1 方案评审、M2 灰度上线');
+  });
+
+  it('finds the latest existing initiation review message by stable project channel source ref', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const reviewMessage = findProjectInitiationReviewMessage(
+      [
+        {
+          content: '普通讨论',
+          createdAt: '2026-06-24T09:30:00.000Z',
+          id: 'message-general',
+          sourceRefs: ['channel:channel-project-owned-cars'],
+        },
+        {
+          content: '第一次立项评审',
+          createdAt: '2026-06-24T09:10:00.000Z',
+          id: 'message-review-1',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+        {
+          content: '最新立项评审',
+          createdAt: '2026-06-24T09:20:00.000Z',
+          id: 'message-review-2',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+      ],
+      snapshot,
+    );
+
+    expect(reviewMessage?.id).toBe('message-review-2');
+  });
+
+  it('prefers the review root message with poll over newer committee decision replies', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const reviewMessage = findProjectInitiationReviewMessage(
+      [
+        {
+          content: '立项评审：自营收车',
+          createdAt: '2026-06-24T09:10:00.000Z',
+          id: 'message-review-root',
+          poll: {
+            id: 'poll-project-initiation-channel-project-owned-cars',
+            options: [
+              { id: 'approve', label: '通过', voterIds: ['member-pmo'] },
+              { id: 'revise', label: '退回修改', voterIds: [] },
+            ],
+            title: '立项评审投票',
+            type: 'single_select',
+          },
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+        {
+          content: '委员会结论：通过',
+          createdAt: '2026-06-24T09:30:00.000Z',
+          id: 'message-decision-reply',
+          sourceRefs: ['project-initiation-channel:channel-project-owned-cars'],
+        },
+      ],
+      snapshot,
+    );
+
+    expect(reviewMessage?.id).toBe('message-review-root');
+  });
+
+  it('builds a structured committee review reply draft for thread-based voting', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-pmo'],
+      involvedDomainIds: ['channel-owned'],
+      milestones: ['M1 方案评审'],
+      now: '2026-06-24T09:00:00.000Z',
+      ownerId: 'member-owner',
+      partnerIds: ['member-product'],
+      projectType: 'scale_growth',
+      resourceEstimate: '产品 1、研发 3、测试 1',
+      submittedBy: 'member-owner',
+    });
+
+    const replyDraft = buildProjectInitiationReviewReplyDraft(snapshot);
+
+    expect(replyDraft).toContain('评审意见：自营收车');
+    expect(replyDraft).toContain('投票：通过 / 有条件通过 / 退回修改 / 不通过');
+    expect(replyDraft).toContain('价值判断：');
+    expect(replyDraft).toContain('需要补充：');
   });
 
   it('calculates requirement completion from completed requirements over total requirements', () => {
@@ -173,5 +344,43 @@ describe('projectChannelGovernance', () => {
       'priority',
       'tags',
     ]);
+  });
+
+  it('creates a SignalHub Basic PM requirement List from BRD requirement outline', () => {
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: 'channel-project-owned-cars',
+      createdAt: '2026-06-24T08:00:00.000Z',
+      projectTitle: '自营收车',
+      sectionContent: {
+        requirementOutline:
+          'OWN-REQ-001 车源数据聚合；OWN-REQ-002 高价值评分规则；OWN-REQ-003 门店负责人确认 List',
+      },
+      sourceRefs: ['canvas:canvas-owned-cars-brd'],
+    });
+
+    const result = buildProjectRequirementListFromBrd({
+      actorId: 'member-owner',
+      brd,
+      now: '2026-06-24T10:00:00.000Z',
+      ownerId: 'member-owner',
+    });
+
+    expect(result.list.title).toBe('自营收车 需求 List');
+    expect(result.list.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'project-requirements:channel-project-owned-cars',
+        'brd:brd-channel-project-owned-cars',
+        'canvas:canvas-owned-cars-brd',
+      ]),
+    );
+    expect(new Set(result.list.fields.map((field) => field.id))).toEqual(
+      new Set(defaultProjectRequirementFields.map((field) => field.id)),
+    );
+    expect(result.list.fields.map((field) => field.id).slice(0, 3)).toEqual(['title', 'key', 'description']);
+    expect(result.items.map((item) => item.fieldValues.key)).toEqual(['OWN-REQ-001', 'OWN-REQ-002', 'OWN-REQ-003']);
+    expect(result.items[0].fieldValues.title).toBe('车源数据聚合');
+    expect(result.items[0].fieldValues.productManager).toBe('member-owner');
+    expect(result.items[0].fieldValues.status).toBe('open');
+    expect(result.items[0].sourceRefs).toContain('project-requirements:channel-project-owned-cars');
   });
 });

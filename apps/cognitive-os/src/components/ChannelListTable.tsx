@@ -27,6 +27,7 @@ export function ChannelListTable({
   newColumnType,
   normalizedListSearchQuery,
   pendingFocusInputRef,
+  primaryFieldLabel,
   renderedTableColumnCount,
   targetFocusItemId,
   visibleListRows,
@@ -57,6 +58,7 @@ export function ChannelListTable({
   newColumnType: ChannelListFieldType;
   normalizedListSearchQuery: string;
   pendingFocusInputRef: RefObject<HTMLInputElement | null>;
+  primaryFieldLabel?: string;
   renderedTableColumnCount: number;
   targetFocusItemId?: string;
   visibleListRows: ChannelListTableRow[];
@@ -186,7 +188,7 @@ export function ChannelListTable({
           <thead>
             <tr>
               <th scope="col">完成</th>
-              <th scope="col">名称</th>
+              <th scope="col">{primaryFieldLabel ?? '名称'}</th>
               {editableFields.map((field) => {
                 const columnHeaderClassName = [
                   'slack-list-column-draggable',
@@ -333,7 +335,7 @@ export function ChannelListTable({
                           <PanelRightOpen aria-hidden="true" size={14} />
                         </button>
                         <input
-                          aria-label={`编辑名称：${itemLabel}`}
+                          aria-label={`编辑${primaryFieldLabel ?? '名称'}：${itemLabel}`}
                           className="slack-list-cell-input slack-list-name-input"
                           onKeyDown={onNameInputKeyDown}
                           onChange={(event) => onTitleChange(item, event.target.value)}

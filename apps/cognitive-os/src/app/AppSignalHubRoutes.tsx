@@ -22,6 +22,7 @@ import type {
 } from '../domain/types';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
+import type { useAppOperationsAdminActions } from './useAppOperationsAdminActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
 import type { useAppSnapshotState } from './useAppSnapshotState';
 import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
@@ -41,6 +42,7 @@ interface AppSignalHubRoutesProps {
   }) => void;
   onOpenChannelThreadFromInbox: (channelId: string, rootMessageId: string) => void;
   onOpenGlobalSearchFromInbox: (query: string) => void;
+  operationsAdminActions: ReturnType<typeof useAppOperationsAdminActions>;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -53,12 +55,16 @@ export function AppSignalHubRoutes({
   onInsertHuddleFollowUpDraftToComposer,
   onOpenChannelThreadFromInbox,
   onOpenGlobalSearchFromInbox,
+  operationsAdminActions,
   runtimeActions,
   signalHubActions,
   snapshotState,
 }: AppSignalHubRoutesProps) {
   const {
     activeView,
+    agentModelDryRunResults,
+    agentModelProviders,
+    agentModelRoutes,
     agentRecommendationProposals,
     agentRuntimeRuns,
     auditEvents,
@@ -73,6 +79,7 @@ export function AppSignalHubRoutes({
     riskFilter,
     savedSearchSubscriptions,
     selectedChannelId,
+    serviceCredentials,
     setActiveChannelTab,
     setSelectedChannelId,
     setAuditEvents,
@@ -109,6 +116,12 @@ export function AppSignalHubRoutes({
     handleToggleFollowChannel,
     handleTogglePinChannel,
   } = runtimeActions;
+  const {
+    handleAgentModelCredentialChange,
+    handleAgentModelProviderChange,
+    handleAgentModelRouteChange,
+    handleAgentModelRouteDryRun,
+  } = operationsAdminActions;
   const {
     handleActionDecision,
     handleArchiveInactiveManagedChannels,
@@ -347,10 +360,18 @@ export function AppSignalHubRoutes({
       )}
       {activeView === 'channelManagement' && (
         <ChannelManagementView
+          agentModelDryRunResults={agentModelDryRunResults}
+          agentModelProviders={agentModelProviders}
+          agentModelRoutes={agentModelRoutes}
           archiveCandidates={channelArchiveCandidates}
           channels={channelRows}
           members={channelMemberRows}
+          serviceCredentials={serviceCredentials}
           userChannelPreferences={userChannelPreferences}
+          onAgentModelCredentialChange={handleAgentModelCredentialChange}
+          onAgentModelProviderChange={handleAgentModelProviderChange}
+          onAgentModelRouteChange={handleAgentModelRouteChange}
+          onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
           onArchiveChannel={handleArchiveManagedChannel}
           onArchiveInactiveChannels={handleArchiveInactiveManagedChannels}
           onCreateChannel={handleCreateManagedChannel}

@@ -1,6 +1,10 @@
 export { ChannelCanvasSurface } from './ChannelCanvasSurface';
 export { ChannelListsSurface } from './ChannelListsSurface';
 export type {
+  ProjectBrdCanvasSubmissionRequest,
+  ProjectBrdCanvasSubmissionResult,
+} from './ChannelCanvasSurface';
+export type {
   ChannelCanvasBlockPatch,
   ChannelCanvasPatch,
   ChannelListCreateOptions,

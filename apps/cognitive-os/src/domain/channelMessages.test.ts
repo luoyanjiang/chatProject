@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBackendChannelMessage } from './channelMessages';
+import { buildChannelMessageSingleSelectPoll, createBackendChannelMessage, voteChannelMessagePoll } from './channelMessages';
 import type { Channel, ChannelMember, ChannelMessage } from './types';
 
 const channel: Channel = {
@@ -75,5 +75,44 @@ describe('channel messages', () => {
       },
     });
     expect(result.auditEvent.summary).toContain('分享帖子「预算委员会 ROI 证明复盘」');
+  });
+
+  it('keeps poll voting single-select while accumulating option counts', () => {
+    const poll = buildChannelMessageSingleSelectPoll({
+      id: 'poll-project-review-owned-cars',
+      options: ['通过', '有条件通过', '退回修改', '不通过'],
+      title: '立项评审投票',
+    });
+    const message: ChannelMessage = {
+      id: 'message-project-review',
+      authorId: actor.id,
+      authorKind: 'human',
+      authorName: actor.name,
+      authorRole: actor.role,
+      channelId: channel.id,
+      content: '立项评审：自营收车',
+      createdAt: '2026-05-24T09:00:00.000Z',
+      kind: 'message',
+      poll,
+    };
+
+    const firstVote = voteChannelMessagePoll({
+      actorId: 'member-pmo',
+      message,
+      optionId: 'poll-project-review-owned-cars-option-approve',
+    });
+    const changedVote = voteChannelMessagePoll({
+      actorId: 'member-pmo',
+      message: firstVote.message,
+      optionId: 'poll-project-review-owned-cars-option-revise',
+    });
+
+    expect(firstVote.message.poll?.options.find((option) => option.id.endsWith('approve'))?.voterIds).toEqual([
+      'member-pmo',
+    ]);
+    expect(changedVote.message.poll?.options.find((option) => option.id.endsWith('approve'))?.voterIds).toEqual([]);
+    expect(changedVote.message.poll?.options.find((option) => option.id.endsWith('revise'))?.voterIds).toEqual([
+      'member-pmo',
+    ]);
   });
 });

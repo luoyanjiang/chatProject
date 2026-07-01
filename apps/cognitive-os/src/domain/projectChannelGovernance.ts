@@ -1,3 +1,6 @@
+import { buildChannelMessageSingleSelectPoll } from './channelMessages';
+import type { ChannelCanvas, ChannelCanvasBlock, ChannelList, ChannelListItem, ChannelMessagePoll } from './types';
+
 export type ProjectChannelStage =
   | 'discussion'
   | 'brd_drafting'
@@ -92,6 +95,12 @@ export interface BuildProjectBrdDocumentInput {
   sourceRefs?: string[];
 }
 
+export interface BuildProjectBrdDocumentFromCanvasInput {
+  blocks: Array<Pick<ChannelCanvasBlock, 'body' | 'sourceRefs' | 'title'>>;
+  canvas: Pick<ChannelCanvas, 'channelId' | 'createdAt' | 'id' | 'sourceRefs' | 'updatedAt'>;
+  projectTitle: string;
+}
+
 export interface ProjectInitiationSnapshot {
   auditId: string;
   brdDocumentId: string;
@@ -107,7 +116,7 @@ export interface ProjectInitiationSnapshot {
   projectTitle: string;
   projectType: ProjectType;
   resourceEstimate: string;
-  status: 'submitted' | 'approved_for_priority' | 'revision_requested' | 'rejected';
+  status: 'submitted' | 'under_review' | 'approved_for_priority' | 'revision_requested' | 'rejected';
   submittedAt: string;
   submittedBy: string;
 }
@@ -116,6 +125,12 @@ export interface ProjectInitiationReviewDiscussionDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+}
+
+export interface ProjectInitiationReviewMessageCandidate {
+  createdAt: string;
+  id: string;
+  sourceRefs?: readonly string[];
 }
 
 export interface CreateProjectInitiationSnapshotInput {
@@ -141,6 +156,18 @@ export interface ProjectRequirementField {
 export interface ProjectRequirementLike {
   key: string;
   status: ProjectRequirementStatus;
+}
+
+export interface BuildProjectRequirementListFromBrdInput {
+  actorId: string;
+  brd: ProjectBusinessRequirementDocument;
+  now: string;
+  ownerId?: string;
+}
+
+export interface BuildProjectRequirementListFromBrdResult {
+  items: ChannelListItem[];
+  list: ChannelList;
 }
 
 export interface ProjectCompletionSummary {
@@ -268,6 +295,25 @@ const allProjectStages: ProjectChannelStage[] = [
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
+export const getProjectRequirementListSourceRef = (projectChannelId: string) => `project-requirements:${projectChannelId}`;
+
+const projectRequirementListFieldOrder = [
+  'title',
+  'key',
+  'description',
+  'brdLink',
+  'productManager',
+  'developmentLead',
+  'testLead',
+  'startDate',
+  'completionDate',
+  'status',
+  'priority',
+  'tags',
+];
+
 const getSectionContent = (
   section: ProjectBrdSectionDefinition,
   sectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {},
@@ -328,6 +374,47 @@ export function buildDefaultProjectBrdDocument({
     status: 'draft',
     updatedAt: createdAt,
     version: 1,
+  };
+}
+
+export function buildProjectBrdDocumentFromCanvas({
+  blocks,
+  canvas,
+  projectTitle,
+}: BuildProjectBrdDocumentFromCanvasInput): ProjectBusinessRequirementDocument {
+  const sourceRefs = uniqueStrings([
+    `canvas:${canvas.id}`,
+    ...canvas.sourceRefs,
+    ...blocks.flatMap((block) => block.sourceRefs),
+  ]);
+  const sectionContent = fixedProjectBrdSections.reduce<Partial<Record<ProjectBrdSectionKey, string>>>(
+    (contentBySection, section) => {
+      const matchingBlockBodies = blocks
+        .filter((block) => block.title.trim() === section.title)
+        .map((block) => block.body.trim())
+        .filter(Boolean);
+
+      if (matchingBlockBodies.length > 0) {
+        contentBySection[section.key] = matchingBlockBodies.join('\n\n');
+      }
+
+      return contentBySection;
+    },
+    {},
+  );
+  const brd = buildDefaultProjectBrdDocument({
+    channelId: canvas.channelId,
+    createdAt: canvas.createdAt,
+    projectTitle,
+    sectionContent,
+    sourceRefs,
+  });
+
+  return {
+    ...brd,
+    canvasId: canvas.id,
+    sourceRefs,
+    updatedAt: canvas.updatedAt,
   };
 }
 
@@ -411,12 +498,144 @@ export function createProjectInitiationSnapshot({
   };
 }
 
+const getBrdSectionContent = (brd: ProjectBusinessRequirementDocument, sectionKey: ProjectBrdSectionKey) =>
+  brd.sections.find((section) => section.key === sectionKey)?.content.trim() ?? '';
+
+const parseRequirementOutlineItems = (content: string) => {
+  const chunks = content
+    .split(/\n|；|;/)
+    .map((item) => item.replace(/^[-\d.\s、]+/, '').trim())
+    .filter(Boolean);
+
+  return chunks.map((chunk, index) => {
+    const normalizedChunk = chunk.replace(/[。.]$/u, '').trim();
+    const match = normalizedChunk.match(/^([A-Za-z][A-Za-z0-9-]*\d+)\s+(.+)$/);
+    const fallbackKey = `REQ-${String(index + 1).padStart(3, '0')}`;
+    const title = match?.[2]?.trim() || normalizedChunk;
+
+    return {
+      description: title,
+      key: match?.[1] ?? fallbackKey,
+      title,
+    };
+  });
+};
+
+export function buildProjectRequirementListFromBrd({
+  actorId,
+  brd,
+  now,
+  ownerId = actorId,
+}: BuildProjectRequirementListFromBrdInput): BuildProjectRequirementListFromBrdResult {
+  const compactNow = compactTimestamp(now);
+  const requirementSourceRef = getProjectRequirementListSourceRef(brd.projectChannelId);
+  const listId = `list-${brd.projectChannelId}-requirements-${compactNow}`;
+  const sourceRefs = uniqueStrings([
+    `channel:${brd.projectChannelId}`,
+    `brd:${brd.id}`,
+    `canvas:${brd.canvasId}`,
+    requirementSourceRef,
+    ...brd.sourceRefs,
+  ]);
+  const fieldsById = new Map(defaultProjectRequirementFields.map((field) => [field.id, field]));
+  const fields: ChannelList['fields'] = projectRequirementListFieldOrder.flatMap((fieldId) => {
+    const field = fieldsById.get(fieldId);
+    if (!field) {
+      return [];
+    }
+
+    return [
+      {
+        id: field.id,
+        label: field.label,
+        options:
+          field.id === 'status'
+            ? ['open', 'in_progress', 'done', 'blocked']
+            : field.id === 'priority'
+              ? ['P0', 'P1', 'P2', 'P3']
+              : undefined,
+        required: field.required,
+        type: field.type,
+      },
+    ];
+  });
+  const list: ChannelList = {
+    id: listId,
+    channelId: brd.projectChannelId,
+    createdAt: now,
+    createdBy: actorId,
+    directoryPath: ['频道文档', '需求管理'],
+    fields,
+    kind: 'custom',
+    sourceRefs,
+    status: 'active',
+    title: `${brd.projectTitle} 需求 List`,
+    updatedBy: actorId,
+    updatedAt: now,
+    views: [
+      { id: `${listId}-view-all`, title: '全部需求', filter: 'all' },
+      { id: `${listId}-view-open`, title: '未完成', filter: 'open' },
+      { id: `${listId}-view-done`, title: '已完成', filter: 'done' },
+    ],
+  };
+  const requirementOutlineItems = parseRequirementOutlineItems(getBrdSectionContent(brd, 'requirementOutline'));
+  const items: ChannelListItem[] = requirementOutlineItems.map((item, index) => ({
+    id: `list-item-${listId}-${index + 1}`,
+    channelId: brd.projectChannelId,
+    createdAt: now,
+    createdBy: actorId,
+    fieldValues: {
+      key: item.key,
+      title: item.title,
+      description: item.description,
+      brdLink: `canvas:${brd.canvasId}`,
+      productManager: ownerId,
+      developmentLead: null,
+      testLead: null,
+      startDate: null,
+      completionDate: null,
+      status: 'open',
+      priority: 'P1',
+      tags: brd.projectTitle,
+    },
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId,
+    order: index + 1,
+    sourceRefs: uniqueStrings([...sourceRefs, `project-requirement:${item.key}`]),
+    status: 'open',
+    title: item.title,
+    updatedAt: now,
+  }));
+
+  return {
+    items,
+    list,
+  };
+}
+
+export function getProjectInitiationReviewSourceRefs(snapshot: ProjectInitiationSnapshot): string[] {
+  return [`project-initiation:${snapshot.id}`, `project-initiation-channel:${snapshot.projectChannelId}`];
+}
+
+export function findProjectInitiationReviewMessage<Message extends ProjectInitiationReviewMessageCandidate>(
+  messages: readonly Message[],
+  snapshot: ProjectInitiationSnapshot,
+): Message | undefined {
+  const reviewSourceRefs = new Set(getProjectInitiationReviewSourceRefs(snapshot));
+  const matchedMessages = messages
+    .filter((message) => message.sourceRefs?.some((sourceRef) => reviewSourceRefs.has(sourceRef)))
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+
+  return matchedMessages.find((message) => Boolean((message as { poll?: unknown }).poll)) ?? matchedMessages[0];
+}
+
 export function buildProjectInitiationReviewDiscussionDraft(
   snapshot: ProjectInitiationSnapshot,
 ): ProjectInitiationReviewDiscussionDraft {
   const sourceRefs = Array.from(
     new Set([
-      `project-initiation:${snapshot.id}`,
+      ...getProjectInitiationReviewSourceRefs(snapshot),
       `channel:${snapshot.projectChannelId}`,
       ...snapshot.evidenceRefs,
     ]),
@@ -446,6 +665,27 @@ export function buildProjectInitiationReviewDiscussionDraft(
     sourceLabel: `立项评审 · ${snapshot.projectTitle}`,
     sourceRefs,
   };
+}
+
+export function buildProjectInitiationReviewReplyDraft(snapshot: ProjectInitiationSnapshot): string {
+  return [
+    `评审意见：${snapshot.projectTitle}`,
+    '',
+    '投票：通过 / 有条件通过 / 退回修改 / 不通过',
+    '价值判断：',
+    '证据与假设：',
+    '范围与资源：',
+    '风险与前置条件：',
+    '需要补充：',
+  ].join('\n');
+}
+
+export function buildProjectInitiationReviewPoll(snapshot: ProjectInitiationSnapshot): ChannelMessagePoll {
+  return buildChannelMessageSingleSelectPoll({
+    id: `poll-project-initiation-${snapshot.projectChannelId}`,
+    options: ['通过', '有条件通过', '退回修改', '不通过'],
+    title: '立项评审投票',
+  });
 }
 
 export function calculateRequirementCompletion(requirements: ProjectRequirementLike[]): ProjectCompletionSummary {

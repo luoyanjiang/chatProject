@@ -97,6 +97,8 @@ export function OperationsAdminViews({
   workflowOutboxSummary,
   workflowOutboxWorkerRuns,
   onAddExternalScannerRoleBinding,
+  onAgentModelCredentialChange,
+  onAgentModelProviderChange,
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
   onAuditExport,
@@ -172,6 +174,8 @@ export function OperationsAdminViews({
   workflowOutboxSummary: WorkflowOutboxSummary;
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   onAddExternalScannerRoleBinding: () => void;
+  onAgentModelCredentialChange: (credential: AgentModelServiceCredential) => void;
+  onAgentModelProviderChange: (provider: AgentModelProviderCatalogItem) => void;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
   onAuditExport: (filters?: AuditExportFilters) => void;
@@ -305,6 +309,8 @@ export function OperationsAdminViews({
         serviceCredentials={serviceCredentials}
         userChannelPreferences={userChannelPreferences}
         onAddExternalScannerRoleBinding={onAddExternalScannerRoleBinding}
+        onAgentModelCredentialChange={onAgentModelCredentialChange}
+        onAgentModelProviderChange={onAgentModelProviderChange}
         onAgentModelRouteChange={onAgentModelRouteChange}
         onAgentModelRouteDryRun={onAgentModelRouteDryRun}
         onAuditExport={onAuditExport}

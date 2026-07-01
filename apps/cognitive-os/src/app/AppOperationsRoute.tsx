@@ -75,6 +75,8 @@ export function AppOperationsRoute({
   const {
     handleAddExternalScannerRoleBinding,
     handleCreateAgentMemory,
+    handleAgentModelCredentialChange,
+    handleAgentModelProviderChange,
     handleAgentModelRouteChange,
     handleAgentModelRouteDryRun,
     handleAuditExport,
@@ -156,6 +158,8 @@ export function AppOperationsRoute({
       workflowOutboxSummary={workflowOutboxSummary}
       workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
       onAddExternalScannerRoleBinding={handleAddExternalScannerRoleBinding}
+      onAgentModelCredentialChange={handleAgentModelCredentialChange}
+      onAgentModelProviderChange={handleAgentModelProviderChange}
       onAgentModelRouteChange={handleAgentModelRouteChange}
       onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
       onAuditExport={handleAuditExport}

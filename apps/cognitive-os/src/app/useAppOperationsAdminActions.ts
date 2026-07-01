@@ -42,7 +42,9 @@ export function useAppOperationsAdminActions({
     roleBindings,
     serviceCredentials,
     setAgentModelDryRunResults,
+    setAgentModelProviders,
     setAgentModelRoutes,
+    setServiceCredentials,
     setAgentMemories,
     setAgentSkills,
     setAuditExportStatus,
@@ -82,7 +84,9 @@ export function useAppOperationsAdminActions({
     resourceApi: cognitiveOsResourceApi,
     serviceCredentials,
     setAgentModelDryRunResults,
+    setAgentModelProviders,
     setAgentModelRoutes,
+    setServiceCredentials,
   });
 
   const managedAgentActions = createManagedAgentActions({

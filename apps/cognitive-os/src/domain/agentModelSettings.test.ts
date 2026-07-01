@@ -14,10 +14,19 @@ describe('agent model settings', () => {
 
     expect(catalog.filter((provider) => provider.kind === 'hosted').map((provider) => provider.id)).toEqual([
       'openai',
+      'azure-openai',
       'anthropic',
       'google-gemini',
       'deepseek',
       'qwen',
+      'doubao',
+      'baidu-wenxin',
+      'tencent-hunyuan',
+      'moonshot-kimi',
+      'zhipu',
+      'minimax',
+      'aws-bedrock',
+      'openai-compatible-custom',
     ]);
     expect(catalog.filter((provider) => provider.kind === 'local').map((provider) => provider.id)).toEqual([
       'ollama',
@@ -57,10 +66,10 @@ describe('agent model settings', () => {
     const summary = summarizeAgentModelProviderCatalog(buildAgentModelProviderCatalog());
 
     expect(summary).toEqual({
-      hostedCount: 5,
+      hostedCount: 14,
       localCount: 3,
-      openAiCompatibleCount: 7,
-      total: 8,
+      openAiCompatibleCount: 14,
+      total: 17,
     });
   });
 

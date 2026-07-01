@@ -217,6 +217,7 @@ export function composeChannelMessage({
   currentMessageCount,
   humanActor,
   now,
+  poll,
   replyToMessage,
   sharedPost,
   sourceRefs,
@@ -266,6 +267,7 @@ export function composeChannelMessage({
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...(mentionedUserIds.length > 0 ? { mentionedUserIds } : {}),
     ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+    ...(poll ? { poll } : {}),
     ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
     ...replyContext,
   };

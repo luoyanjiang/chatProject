@@ -27,9 +27,11 @@ interface AppChannelsRouteProps {
   models: ReturnType<typeof useAppWorkspaceModels>;
   onCloseChannelToolDraft?: () => void;
   onComposerDraftSettled?: (draftId: string) => void;
+  onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
+  onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
   pendingComposerDraft?: ChannelComposerDraftRequest;
   pendingThreadRootMessageId?: string;
@@ -47,9 +49,11 @@ export function AppChannelsRoute({
   models,
   onCloseChannelToolDraft,
   onComposerDraftSettled,
+  onEnsureProjectRequirementList,
   onOpenChannelToolDraft,
   onProjectManagementScenarioChange,
   onProjectPriorityModelChange,
+  onUpsertProjectInitiationSnapshot,
   onThreadFocusSettled,
   pendingComposerDraft,
   pendingThreadRootMessageId,
@@ -145,6 +149,7 @@ export function AppChannelsRoute({
     handleRemoveChannelMember,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
+    handleVoteChannelMessagePoll,
     handleSuggestChannelAgentImprovement,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
@@ -478,6 +483,7 @@ export function AppChannelsRoute({
       channelNotificationKeywords={channelNotificationKeywords}
       channelNotificationLevel={channelNotificationLevel}
       channelMemberDirectory={snapshotState.channelMemberRows}
+      allChannelMessages={snapshotState.channelMessageRows}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
@@ -535,6 +541,8 @@ export function AppChannelsRoute({
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onProjectPriorityModelChange={onProjectPriorityModelChange}
+      onEnsureProjectRequirementList={onEnsureProjectRequirementList}
+      onUpsertProjectInitiationSnapshot={onUpsertProjectInitiationSnapshot}
       onRemoveMember={handleRemoveChannelMember}
       onCloseToolDraft={handleCloseChannelToolDraft}
       onOpenToolDraft={handleOpenChannelToolDraft}
@@ -561,6 +569,7 @@ export function AppChannelsRoute({
       onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
+      onVoteMessagePoll={handleVoteChannelMessagePoll}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
       onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}
@@ -574,6 +583,8 @@ export function AppChannelsRoute({
       pendingListFocusItemId={pendingChannelListFocusItemId}
       pendingComposerDraft={pendingComposerDraft}
       pendingThreadRootMessageId={pendingThreadRootMessageId}
+      projectChannelListItems={snapshotState.channelListItems}
+      projectChannelLists={snapshotState.channelLists}
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
       projectPriorityModelId={projectPriorityModelId}

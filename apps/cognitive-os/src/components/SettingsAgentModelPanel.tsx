@@ -1,20 +1,57 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Bot } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 import {
   summarizeAgentModelProviderCatalog,
   type AgentModelDryRunResult,
+  type AgentModelCredentialStatus,
   type AgentModelProviderCatalogItem,
   type AgentModelRoute,
   type AgentModelServiceCredential,
 } from '../domain/agentModelSettings';
+
+type AgentModelProviderDraft = {
+  baseUrl: string;
+  secretRef: string;
+  status: AgentModelCredentialStatus;
+};
+
+const agentModelCredentialStatusOptions: Array<{ label: string; value: AgentModelCredentialStatus }> = [
+  { label: '已配置', value: 'configured' },
+  { label: 'Secret 引用', value: 'reference_only' },
+  { label: '缺失', value: 'missing' },
+  { label: '停用', value: 'disabled' },
+];
+
+const credentialIdFromSecretRef = (secretRef: string) => secretRef.replace(/^secret:\/\//, '').replace(/[^a-z0-9]+/gi, '-');
+
+const buildProviderDrafts = (
+  providers: AgentModelProviderCatalogItem[],
+  credentials: AgentModelServiceCredential[],
+): Record<string, AgentModelProviderDraft> =>
+  Object.fromEntries(
+    providers.map((provider) => {
+      const credential = credentials.find((item) => item.providerId === provider.id);
+
+      return [
+        provider.id,
+        {
+          baseUrl: provider.defaultBaseUrl,
+          secretRef: credential?.secretRef ?? provider.credentialHint,
+          status: credential?.status ?? (provider.kind === 'local' ? 'configured' : 'reference_only'),
+        },
+      ];
+    }),
+  );
 
 export function SettingsAgentModelPanel({
   agentModelDryRunResults,
   agentModelProviders,
   agentModelRoutes,
   serviceCredentials,
+  onAgentModelCredentialChange,
+  onAgentModelProviderChange,
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
 }: {
@@ -22,6 +59,8 @@ export function SettingsAgentModelPanel({
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   serviceCredentials: AgentModelServiceCredential[];
+  onAgentModelCredentialChange: (credential: AgentModelServiceCredential) => void;
+  onAgentModelProviderChange: (provider: AgentModelProviderCatalogItem) => void;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
 }) {
@@ -37,6 +76,79 @@ export function SettingsAgentModelPanel({
     () => new Map(serviceCredentials.map((credential) => [credential.providerId, credential])),
     [serviceCredentials],
   );
+  const providerDraftDefaults = useMemo(
+    () => buildProviderDrafts(agentModelProviders, serviceCredentials),
+    [agentModelProviders, serviceCredentials],
+  );
+  const [providerDraftOverrides, setProviderDraftOverrides] = useState<Record<string, Partial<AgentModelProviderDraft>>>({});
+  const providerDrafts = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(providerDraftDefaults).map(([providerId, draft]) => [
+          providerId,
+          {
+            ...draft,
+            ...providerDraftOverrides[providerId],
+          },
+        ]),
+      ) as Record<string, AgentModelProviderDraft>,
+    [providerDraftDefaults, providerDraftOverrides],
+  );
+
+  const updateProviderDraft = (providerId: string, patch: Partial<AgentModelProviderDraft>) => {
+    setProviderDraftOverrides((current) => ({
+      ...current,
+      [providerId]: {
+        ...current[providerId],
+        ...patch,
+      },
+    }));
+  };
+
+  const saveProviderSettings = (provider: AgentModelProviderCatalogItem) => {
+    const draft = providerDrafts[provider.id] ?? {
+      baseUrl: provider.defaultBaseUrl,
+      secretRef: provider.credentialHint,
+      status: provider.kind === 'local' ? 'configured' : 'reference_only',
+    };
+    const nextSecretRef = draft.secretRef.trim() || provider.credentialHint;
+    const nextProvider: AgentModelProviderCatalogItem = {
+      ...provider,
+      credentialHint: nextSecretRef,
+      defaultBaseUrl: draft.baseUrl.trim() || provider.defaultBaseUrl,
+    };
+    const currentCredential = agentModelCredentialByProviderId.get(provider.id);
+    const routeScopes = Array.from(
+      new Set(
+        agentModelRoutes
+          .filter((route) => route.providerId === provider.id || route.fallbackProviderId === provider.id)
+          .map((route) => route.agentWorkload),
+      ),
+    );
+    const nextCredential: AgentModelServiceCredential = {
+      id: currentCredential?.id ?? credentialIdFromSecretRef(nextSecretRef),
+      metadata: {
+        allowExternalData: provider.kind === 'hosted',
+        providerKind: provider.kind,
+      },
+      providerId: provider.id,
+      scopes: currentCredential?.scopes.length ? currentCredential.scopes : routeScopes,
+      secretRef: nextSecretRef,
+      serviceAccountId: currentCredential?.serviceAccountId ?? `llm-${provider.id}`,
+      status: draft.status,
+    };
+
+    onAgentModelProviderChange(nextProvider);
+    onAgentModelCredentialChange(nextCredential);
+    agentModelRoutes
+      .filter((route) => route.providerId === provider.id)
+      .forEach((route) =>
+        onAgentModelRouteChange({
+          ...route,
+          credentialRef: nextSecretRef,
+        }),
+      );
+  };
 
   const updateAgentModelRoute = (route: AgentModelRoute, providerId: string) => {
     const provider = agentModelProviderById.get(providerId);
@@ -58,16 +170,88 @@ export function SettingsAgentModelPanel({
   };
 
   return (
-    <div className="panel wide">
+    <section aria-label="大模型配置" className="panel wide">
       <PanelHeader
         icon={Bot}
-        title="AI Agent 模型配置"
+        title="大模型配置"
         detail={`${agentModelProviderSummary.hostedCount} 个远程厂商 · ${agentModelProviderSummary.localCount} 个本地运行时`}
       />
       <div className="agent-model-summary">
         <span>OpenAI-compatible {agentModelProviderSummary.openAiCompatibleCount}</span>
         <span>密钥只保存 secret ref，不在前端明文保存</span>
         <span>敏感材料默认可切到本地模型</span>
+      </div>
+      <div className="agent-model-provider-board" aria-label="大模型厂商与 API Key">
+        {agentModelProviders.map((provider) => {
+          const credential = agentModelCredentialByProviderId.get(provider.id);
+          const draft = providerDrafts[provider.id] ?? {
+            baseUrl: provider.defaultBaseUrl,
+            secretRef: credential?.secretRef ?? provider.credentialHint,
+            status: credential?.status ?? (provider.kind === 'local' ? 'configured' : 'reference_only'),
+          };
+
+          return (
+            <article aria-label={`模型厂商：${provider.displayName}`} className="agent-model-provider-card" key={provider.id}>
+              <div className="agent-model-provider-head">
+                <div>
+                  <strong>{provider.displayName}</strong>
+                  <span>{provider.protocol}</span>
+                </div>
+                <Badge tone={provider.kind === 'local' ? 'accent' : 'positive'}>
+                  {provider.kind === 'local' ? '本地' : '托管'}
+                </Badge>
+              </div>
+              <div className="agent-model-provider-fields">
+                <label>
+                  <span>Base URL</span>
+                  <input
+                    aria-label={`${provider.displayName} Base URL`}
+                    onChange={(event) => updateProviderDraft(provider.id, { baseUrl: event.target.value })}
+                    value={draft.baseUrl}
+                  />
+                </label>
+                <label>
+                  <span>API Key Secret Ref</span>
+                  <input
+                    aria-label={`${provider.displayName} API Key Secret Ref`}
+                    onChange={(event) => updateProviderDraft(provider.id, { secretRef: event.target.value })}
+                    value={draft.secretRef}
+                  />
+                </label>
+                <label>
+                  <span>凭证状态</span>
+                  <select
+                    aria-label={`${provider.displayName} Credential 状态`}
+                    onChange={(event) =>
+                      updateProviderDraft(provider.id, { status: event.target.value as AgentModelCredentialStatus })
+                    }
+                    value={draft.status}
+                  >
+                    {agentModelCredentialStatusOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="agent-model-provider-models" aria-label={`${provider.displayName} 默认模型`}>
+                {provider.defaultModels.slice(0, 3).map((model) => (
+                  <span key={model}>{model}</span>
+                ))}
+              </div>
+              <p className="agent-model-note">{provider.deploymentNote}</p>
+              <div className="package-actions">
+                <button className="secondary-action" onClick={() => saveProviderSettings(provider)} type="button">
+                  保存模型凭证：{provider.displayName}
+                </button>
+                <Badge tone={draft.status === 'configured' ? 'positive' : draft.status === 'disabled' ? 'neutral' : 'warn'}>
+                  {draft.status}
+                </Badge>
+              </div>
+            </article>
+          );
+        })}
       </div>
       <div className="agent-model-route-grid">
         {agentModelRoutes.map((route) => {
@@ -147,7 +331,12 @@ export function SettingsAgentModelPanel({
               <p className="agent-model-note">{provider.deploymentNote}</p>
               {dryRun?.errorMessage && <p className="notice-text">{dryRun.errorMessage}</p>}
               <div className="package-actions">
-                <button className="secondary-action" onClick={() => onAgentModelRouteDryRun(route.id)} type="button">
+                <button
+                  aria-label={`测试路由：${route.label}`}
+                  className="secondary-action"
+                  onClick={() => onAgentModelRouteDryRun(route.id)}
+                  type="button"
+                >
                   测试路由
                 </button>
                 {dryRun && (
@@ -160,6 +349,6 @@ export function SettingsAgentModelPanel({
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

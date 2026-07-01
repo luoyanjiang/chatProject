@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  lazy,
   useLayoutEffect,
   useMemo,
   useRef,
+  Suspense,
   useState,
   type CSSProperties,
   type FormEvent,
@@ -70,12 +72,42 @@ import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './Channe
 import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
-import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
-import { ChannelSmartPanel } from './ChannelInsightPanels';
-import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 import {
+  ChannelCanvasSurface,
+  ChannelListsSurface,
+  type ChannelCanvasBlockPatch,
+  type ChannelCanvasPatch,
+  type ChannelListCreateOptions,
+  type ChannelListItemPatch,
+  type ChannelListPatch,
+  type ProjectBrdCanvasSubmissionRequest,
+  type ProjectBrdCanvasSubmissionResult,
+} from './ChannelWorkArtifacts';
+import { ChannelSmartPanel } from './ChannelInsightPanels';
+import type {
+  ProjectInitiationReviewDiscussionSignal,
+  ProjectEffectRecapFollowUpDraft,
+  ProjectKnowledgeProposalFollowUpDraft,
+  ProjectKnowledgeProposalDraft,
+  ProjectKnowledgeReturnFollowUpDraft,
+  ProjectLearningArchiveDraft,
+  ProjectLearningArchiveFollowUpDraft,
+  ProjectOntoCoreReturnRequestDraft,
+  ProjectPriorityAnnouncementDraft,
+  ProjectTrackingSyncDraft,
+  ProjectRetrospectiveNoteDraft,
+} from './ProjectPriorityWorkbench';
+import {
+  buildProjectBrdDocumentFromCanvas,
   buildProjectInitiationReviewDiscussionDraft,
+  buildProjectInitiationReviewPoll,
+  buildProjectInitiationReviewReplyDraft,
+  createProjectInitiationSnapshot,
+  findProjectInitiationReviewMessage,
+  getProjectInitiationReviewSourceRefs,
+  type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
+  type ProjectType,
 } from '../domain/projectChannelGovernance';
 import { Badge } from './commonUi';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
@@ -92,6 +124,7 @@ import {
   sanitizeChannelMessageRichTextHtml,
   stripChannelMessageHtmlToText,
 } from './channelMessageRichTextModel';
+
 import {
   buildChannelMessageBlockLinkPreviews,
   type ChannelMessageBlockLinkPreview,
@@ -103,6 +136,7 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
@@ -129,9 +163,12 @@ import type {
   ChannelGovernancePolicy,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
+  ChannelList,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
+  ChannelMessagePoll,
   ChannelSmartLinkKey,
   ChannelSummarySnapshot,
   ChannelThread,
@@ -148,6 +185,10 @@ import type {
   ManagedAgentDefinition,
   Signal,
 } from '../domain/types';
+
+const ProjectPriorityWorkbench = lazy(() =>
+  import('./ProjectPriorityWorkbench').then((module) => ({ default: module.ProjectPriorityWorkbench })),
+);
 
 const fileToChannelMessageAttachmentInput = (file: File, index: number): ChannelMessageAttachmentInput => {
   const mimeType = file.type || 'application/octet-stream';
@@ -198,6 +239,52 @@ const createChannelUiId = (prefix: string) => {
   channelUiSequence += 1;
   return `${prefix}-${channelUiSequence.toString(36)}`;
 };
+
+const inferProjectTypeFromChannel = (channel: Channel): ProjectType => {
+  const text = `${channel.name} ${channel.summary}`.toLowerCase();
+
+  if (/合规|法规|审计|风控/.test(text)) {
+    return 'compliance';
+  }
+
+  if (/动效|ue|体验|用户/.test(text)) {
+    return 'user_experience';
+  }
+
+  if (/dcn|基建|架构|平台|稳定性/.test(text)) {
+    return 'infrastructure';
+  }
+
+  if (/数据|指标|分析/.test(text)) {
+    return 'data';
+  }
+
+  if (/ai|自动化|agent/.test(text)) {
+    return 'ai_automation';
+  }
+
+  if (/门店|运营|销售/.test(text)) {
+    return 'operations';
+  }
+
+  if (/加盟|经销|c2c|伙伴|客户/.test(text)) {
+    return 'partner_customer';
+  }
+
+  return 'scale_growth';
+};
+
+const getProjectBrdSectionContent = (
+  brd: ReturnType<typeof buildProjectBrdDocumentFromCanvas>,
+  sectionKey: ProjectBrdSectionKey,
+) => brd.sections.find((section) => section.key === sectionKey)?.content.trim() ?? '';
+
+const extractProjectInitiationMilestones = (content: string) =>
+  content
+    .split(/\n|；|;/)
+    .map((item) => item.replace(/^[-\d.\s、]+/, '').trim())
+    .filter(Boolean)
+    .slice(0, 5);
 
 const formatSlackDirectoryFileSize = (size: number) => {
   if (size < 1024) {
@@ -438,6 +525,7 @@ export function ChannelsView({
   activeTab,
   activeSmartLink,
   activeToolDraft,
+  allChannelMessages = [],
   actions,
   documentAgentApi,
   externalScanDigest,
@@ -506,6 +594,8 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onEnsureProjectRequirementList,
+  onUpsertProjectInitiationSnapshot,
   onRemoveMember,
   onCloseToolDraft,
   onOpenWorkflowDraft,
@@ -525,6 +615,7 @@ export function ChannelsView({
   onUpdateList,
   onUpdateListItem,
   onToggleMessageLater,
+  onVoteMessagePoll,
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
@@ -540,6 +631,8 @@ export function ChannelsView({
   onThreadFocusSettled,
   pendingComposerDraft,
   onComposerDraftSettled,
+  projectChannelListItems = [],
+  projectChannelLists = [],
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
   projectPriorityModelId,
@@ -553,6 +646,7 @@ export function ChannelsView({
   activeTab: ChannelWorkspaceTabKey;
   activeSmartLink: ChannelSmartLinkKey;
   activeToolDraft?: ChannelToolDraftKey;
+  allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   externalScanDigest: ExternalInformationScanDigest;
@@ -643,6 +737,8 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
+  onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
@@ -658,6 +754,7 @@ export function ChannelsView({
     sharedPost?: ChannelMessage['sharedPost'],
     attachments?: ChannelMessageAttachmentInput[],
     sourceRefs?: string[],
+    poll?: ChannelMessagePoll,
   ) => ChannelSmartLinkKey | undefined;
   onSubmitAgentHubHumanInput?: (
     submission: ChannelMessageHumanInputSubmission,
@@ -669,6 +766,7 @@ export function ChannelsView({
   onSuggestAgentImprovement: (message: ChannelMessage, payload: { outputId: string; summary: string }) => void;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
+  onVoteMessagePoll: (message: ChannelMessage, optionId: string) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
     input: {
@@ -691,6 +789,8 @@ export function ChannelsView({
   pendingListFocusItemId?: string;
   pendingThreadRootMessageId?: string;
   pendingComposerDraft?: ChannelComposerDraftRequest;
+  projectChannelListItems?: ChannelListItem[];
+  projectChannelLists?: ChannelList[];
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
@@ -731,6 +831,7 @@ export function ChannelsView({
   const initialDraftSourceLabel =
     pendingComposerDraft?.channelId === workspace.channel.id ? pendingComposerDraft.sourceLabel : undefined;
   const [draftMessage, setDraftMessage] = useState(initialDraftMessage);
+  const [draftPoll, setDraftPoll] = useState<ChannelMessagePoll | undefined>();
   const [draftSourceRefs, setDraftSourceRefs] = useState<string[]>(initialDraftSourceRefs);
   const [draftSourceLabel, setDraftSourceLabel] = useState(initialDraftSourceLabel);
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
@@ -1524,6 +1625,35 @@ export function ChannelsView({
   );
   const handleOpenInitiationReviewDiscussion = useCallback(
     (snapshot: ProjectInitiationSnapshot) => {
+      const existingReviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (existingReviewMessage) {
+        handleSelectChannelWorkspaceTab('discussion');
+        setSelectedComposerShortcutId(undefined);
+        setSelectedWorkflowShortcutTemplateId(undefined);
+        setActiveComposerToolPanel(null);
+        setDraftMessage('');
+        setDraftPoll(undefined);
+        setDraftSourceRefs([]);
+        setDraftSourceLabel(undefined);
+        setReplyToMessageId(undefined);
+
+        if (composerInputRef.current) {
+          composerInputRef.current.innerHTML = '';
+        }
+
+        if (activeThreadRootMessageId !== existingReviewMessage.id) {
+          setThreadSummaryRootMessageId(undefined);
+        }
+
+        setActiveThreadRootMessageId(existingReviewMessage.id);
+        if (!stripChannelMessageHtmlToText(threadReplyDraft).trim()) {
+          setThreadReplyDraft(formatChannelMessageRichTextBody(buildProjectInitiationReviewReplyDraft(snapshot)));
+        }
+        onCreateThread(existingReviewMessage);
+        return;
+      }
+
       const draft = buildProjectInitiationReviewDiscussionDraft(snapshot);
       const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
 
@@ -1532,6 +1662,152 @@ export function ChannelsView({
       setSelectedWorkflowShortcutTemplateId(undefined);
       setActiveComposerToolPanel(null);
       setDraftMessage(nextDraftMessage);
+      setDraftPoll(buildProjectInitiationReviewPoll(snapshot));
+      setDraftSourceRefs(draft.sourceRefs);
+      setDraftSourceLabel(draft.sourceLabel);
+
+      window.requestAnimationFrame(() => {
+        if (composerInputRef.current) {
+          composerInputRef.current.innerHTML = nextDraftMessage;
+          focusComposerInputEnd(composerInputRef.current);
+        }
+      });
+    },
+    [activeThreadRootMessageId, handleSelectChannelWorkspaceTab, onCreateThread, threadReplyDraft, workspace.messages],
+  );
+  const projectInitiationReviewSignals = useMemo<Record<string, ProjectInitiationReviewDiscussionSignal>>(() => {
+    const signals: Record<string, ProjectInitiationReviewDiscussionSignal> = {};
+
+    for (const snapshot of projectInitiationSnapshots) {
+      const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (!reviewMessage) {
+        continue;
+      }
+
+      const voteOptions =
+        reviewMessage.poll?.options.map((option) => ({
+          label: option.label,
+          votes: option.voterIds.length,
+        })) ?? [];
+      const leadingVoteOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+
+      signals[snapshot.id] = {
+        leadingVoteOptionLabel:
+          leadingVoteOption && leadingVoteOption.votes > 0 ? leadingVoteOption.label : undefined,
+        messageId: reviewMessage.id,
+        totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
+        voteOptions,
+      };
+    }
+
+    return signals;
+  }, [projectInitiationSnapshots, workspace.messages]);
+  const handleSubmitProjectInitiationFromCanvas = useCallback(
+    (request: ProjectBrdCanvasSubmissionRequest): ProjectBrdCanvasSubmissionResult => {
+      if (!onUpsertProjectInitiationSnapshot) {
+        return {
+          statusMessage: '已标记申请立项；当前环境未连接项目管理频道立项池。',
+          submitted: false,
+        };
+      }
+
+      const existingOpenSnapshot = projectInitiationSnapshots.find(
+        (snapshot) =>
+          snapshot.projectChannelId === workspace.channel.id &&
+          (snapshot.status === 'submitted' || snapshot.status === 'under_review'),
+      );
+
+      if (existingOpenSnapshot) {
+        return {
+          statusMessage: `已在立项池：${existingOpenSnapshot.projectTitle}，请到项目管理频道继续评审。`,
+          submitted: true,
+        };
+      }
+
+      const brd = buildProjectBrdDocumentFromCanvas({
+        blocks: request.blocks,
+        canvas: request.canvas,
+        projectTitle: workspace.channel.name,
+      });
+      const milestoneContent = getProjectBrdSectionContent(brd, 'milestonePlan');
+      const resourceEstimate = getProjectBrdSectionContent(brd, 'resourceCost') || '待项目 Owner 补充资源估算';
+      const milestones = extractProjectInitiationMilestones(milestoneContent);
+      const snapshot = createProjectInitiationSnapshot({
+        brd,
+        committeeReviewerIds: ['member-pmo', 'member-tech-lead'],
+        involvedDomainIds: workspace.channel.sectionIds ?? [],
+        milestones: milestones.length > 0 ? milestones : ['待项目 Owner 补充里程碑计划'],
+        now: new Date().toISOString(),
+        ownerId: workspace.admins[0]?.id ?? currentActorId,
+        partnerIds: workspace.participants.slice(0, 3).map((member) => member.id),
+        projectType: inferProjectTypeFromChannel(workspace.channel),
+        resourceEstimate,
+        submittedBy: currentActorId,
+      });
+
+      onUpsertProjectInitiationSnapshot(snapshot);
+
+      return {
+        statusMessage: request.readiness.readyToSubmit
+          ? '已提交立项申请，项目管理频道立项池可发起评审讨论。'
+          : `已提交立项申请；AI 预检仍发现 ${request.readiness.findings.length} 项待补，评审前建议继续完善。`,
+        submitted: true,
+      };
+    },
+    [currentActorId, onUpsertProjectInitiationSnapshot, projectInitiationSnapshots, workspace.admins, workspace.channel, workspace.participants],
+  );
+  const handleRecordSubmittedInitiationDecision = useCallback(
+    (snapshot: ProjectInitiationSnapshot, decision: 'approved' | 'revision_requested') => {
+      const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
+
+      if (!reviewMessage) {
+        return;
+      }
+
+      const reviewSignal = projectInitiationReviewSignals[snapshot.id];
+      const leadingVoteSummary = reviewSignal?.leadingVoteOptionLabel
+        ? `投票摘要：${reviewSignal.leadingVoteOptionLabel} ${reviewSignal.voteOptions?.find((option) => option.label === reviewSignal.leadingVoteOptionLabel)?.votes ?? reviewSignal.totalVotes} 票领先`
+        : reviewSignal && reviewSignal.totalVotes > 0
+          ? `投票摘要：共 ${reviewSignal.totalVotes} 票`
+          : '投票摘要：暂无投票';
+      const decisionLabel = decision === 'approved' ? '通过' : '退回修改';
+      const nextStep =
+        decision === 'approved'
+          ? '后续动作：项目进入优先级排序和项目跟进。'
+          : '后续动作：请项目 Owner 回到项目频道补齐 BRD 和证据后再次提交。';
+
+      onSendMessage(
+        formatChannelMessageRichTextBody([
+          `委员会结论：${decisionLabel}`,
+          leadingVoteSummary,
+          nextStep,
+        ].join('\n')),
+        reviewMessage.id,
+        undefined,
+        undefined,
+        [`project-initiation-decision:${snapshot.id}`, ...getProjectInitiationReviewSourceRefs(snapshot)],
+      );
+      setThreadSummaryRootMessageId(undefined);
+      setActiveThreadRootMessageId(reviewMessage.id);
+      if (decision === 'approved') {
+        onEnsureProjectRequirementList?.(snapshot);
+      }
+      onCreateThread(reviewMessage);
+    },
+    [onCreateThread, onEnsureProjectRequirementList, onSendMessage, projectInitiationReviewSignals, workspace.messages],
+  );
+  const draftProjectManagementDiscussionMessage = useCallback(
+    (draft: { body: string; sourceLabel: string; sourceRefs: string[] }) => {
+      const nextDraftMessage = formatChannelMessageRichTextBody(draft.body);
+
+      handleSelectChannelWorkspaceTab('discussion');
+      setSelectedComposerShortcutId(undefined);
+      setSelectedWorkflowShortcutTemplateId(undefined);
+      setActiveComposerToolPanel(null);
+      setReplyToMessageId(undefined);
+      setDraftMessage(nextDraftMessage);
+      setDraftPoll(undefined);
       setDraftSourceRefs(draft.sourceRefs);
       setDraftSourceLabel(draft.sourceLabel);
 
@@ -1543,6 +1819,46 @@ export function ChannelsView({
       });
     },
     [handleSelectChannelWorkspaceTab],
+  );
+  const handleDraftProjectPriorityAnnouncement = useCallback(
+    (draft: ProjectPriorityAnnouncementDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectTrackingSync = useCallback(
+    (draft: ProjectTrackingSyncDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectRetrospectiveNote = useCallback(
+    (draft: ProjectRetrospectiveNoteDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectKnowledgeProposal = useCallback(
+    (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectKnowledgeProposalFollowUp = useCallback(
+    (draft: ProjectKnowledgeProposalFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectEffectRecapFollowUp = useCallback(
+    (draft: ProjectEffectRecapFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectKnowledgeReturnFollowUp = useCallback(
+    (draft: ProjectKnowledgeReturnFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectLearningArchive = useCallback(
+    (draft: ProjectLearningArchiveDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftProjectLearningArchiveFollowUp = useCallback(
+    (draft: ProjectLearningArchiveFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
+  );
+  const handleDraftOntoCoreReturnRequest = useCallback(
+    (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
+    [draftProjectManagementDiscussionMessage],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
@@ -1912,12 +2228,19 @@ export function ChannelsView({
     } else if (inferredComposerShortcut?.id === 'remind') {
       smartLink = onSendMessage(`提醒：${shortcutPayload || '未命名提醒'}`, replyToMessage?.id, sharedPost, pendingAttachments);
     } else if (inferredComposerShortcut?.id === 'poll') {
-      smartLink = onSendMessage(`投票：${shortcutPayload || '未命名投票'}`, replyToMessage?.id, sharedPost, pendingAttachments);
+      const pollTitle = shortcutPayload || '未命名投票';
+      const poll = buildChannelMessageSingleSelectPoll({
+        id: `poll-${workspace.channel.id}-${channelStreamMessages.length + 1}`,
+        options: ['同意', '不同意', '需要讨论'],
+        title: pollTitle,
+      });
+      smartLink = onSendMessage(`投票：${pollTitle}`, replyToMessage?.id, sharedPost, pendingAttachments, undefined, poll);
     } else {
-      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments, draftSourceRefs);
+      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments, draftSourceRefs, draftPoll);
     }
 
     setDraftMessage('');
+    setDraftPoll(undefined);
     setDraftSourceRefs([]);
     setDraftSourceLabel(undefined);
     setActiveComposerToolPanel(null);
@@ -1956,6 +2279,7 @@ export function ChannelsView({
 
     if (!plainValue.trim()) {
       setSelectedComposerShortcutId(undefined);
+      setDraftPoll(undefined);
       setDraftSourceRefs([]);
       return;
     }
@@ -2880,17 +3204,35 @@ export function ChannelsView({
             onOpenWorkflow={handleOpenWorkflowFromWorkbench}
           />
         ) : activeTab === 'priority' ? (
-          <ProjectPriorityWorkbench
-            activeScenario={isProjectGovernanceChannel ? activeProjectManagementScenario : undefined}
-            channelId={workspace.channel.id}
-            channelName={channelDisplayName}
-            showScenarioTabs={!isProjectGovernanceChannel}
-            onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
-            onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
-            onOpenProjectChannel={onOpenProjectChannel}
-            submittedInitiations={projectInitiationSnapshots}
-            selectedModelId={projectPriorityModelId}
-          />
+          <Suspense fallback={<div className="channel-main-loading">正在加载项目优先级...</div>}>
+            <ProjectPriorityWorkbench
+              activeScenario={isProjectGovernanceChannel ? activeProjectManagementScenario : undefined}
+              channelId={workspace.channel.id}
+              channelName={channelDisplayName}
+              showScenarioTabs={!isProjectGovernanceChannel}
+              onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+              onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+              onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+              onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+              onDraftProjectKnowledgeProposal={handleDraftProjectKnowledgeProposal}
+              onDraftProjectKnowledgeProposalFollowUp={handleDraftProjectKnowledgeProposalFollowUp}
+              onDraftProjectEffectRecapFollowUp={handleDraftProjectEffectRecapFollowUp}
+              onDraftProjectKnowledgeReturnFollowUp={handleDraftProjectKnowledgeReturnFollowUp}
+              onDraftProjectLearningArchive={handleDraftProjectLearningArchive}
+              onDraftProjectLearningArchiveFollowUp={handleDraftProjectLearningArchiveFollowUp}
+              onDraftOntoCoreReturnRequest={handleDraftOntoCoreReturnRequest}
+              onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+              onOpenProjectChannel={onOpenProjectChannel}
+              onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
+              submittedInitiationReviewSignals={projectInitiationReviewSignals}
+              onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
+              projectChannelListItems={projectChannelListItems}
+              projectChannelLists={projectChannelLists}
+              submittedInitiations={projectInitiationSnapshots}
+              selectedModelId={projectPriorityModelId}
+              allChannelMessages={allChannelMessages}
+            />
+          </Suspense>
         ) : activeTab === 'governance' ? (
           <div className="channel-governance-main">
             <ChannelGovernancePanel
@@ -2922,6 +3264,7 @@ export function ChannelsView({
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}
+            onSubmitProjectInitiation={handleSubmitProjectInitiationFromCanvas}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
             onUpdateList={onUpdateList}
@@ -2975,6 +3318,7 @@ export function ChannelsView({
                 return (
                   <ChannelMessageBubble
                     blockLinkPreviews={blockLinkPreviews}
+                    currentActorId={currentActorId}
                     experimentListLinkCount={experimentListLinkCount}
                     isExperimentItemCreated={isMessageInAllLists}
                     isLinkCopied={copiedMessageId === message.id}
@@ -3019,6 +3363,7 @@ export function ChannelsView({
                         : undefined
                     }
                     onToggleLater={() => onToggleMessageLater(message)}
+                    onVotePoll={(optionId) => onVoteMessagePoll(message, optionId)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}
                     onToggleThreadFollow={messageThread ? () => onToggleThreadFollow(messageThread.id) : undefined}
@@ -3409,6 +3754,7 @@ export function ChannelsView({
                     aria-label="移除草稿来源"
                     className="icon-button composer-source-dismiss"
                     onClick={() => {
+                      setDraftPoll(undefined);
                       setDraftSourceLabel(undefined);
                       setDraftSourceRefs([]);
                     }}

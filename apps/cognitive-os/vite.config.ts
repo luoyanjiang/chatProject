@@ -41,21 +41,87 @@ export default defineConfig(({ mode }) => {
 
             if (!normalizedId.includes('node_modules')) {
               if (
-                normalizedId.includes('/src/components/SlackWorkflowBuilderWorkspace') ||
-                normalizedId.includes('/src/components/SignalHubWorkflowDashboard') ||
-                normalizedId.includes('/src/domain/channelWorkflow') ||
-                normalizedId.includes('/src/domain/workflow')
+                normalizedId.includes('/src/components/ChannelCanvasTable') ||
+                normalizedId.includes('/src/components/channelCanvasTable') ||
+                normalizedId.includes('/src/components/useChannelCanvasTable')
               ) {
-                return 'workflow'
+                return 'channel-canvas-table'
+              }
+
+              if (normalizedId.includes('/src/components/ChannelCanvasListBlockEditor')) {
+                return 'channel-canvas-list-editor'
+              }
+
+              if (normalizedId.includes('/src/components/ChannelCanvasMediaBlockEditor')) {
+                return 'channel-canvas-media-editor'
+              }
+
+              if (normalizedId.includes('/src/components/ChannelCanvasVersionHistoryDialog')) {
+                return 'channel-canvas-history'
+              }
+
+              if (
+                normalizedId.includes('/src/components/ChannelCanvasDocumentDiscussionPanel') ||
+                normalizedId.includes('/src/components/ChannelCanvasDocumentComments')
+              ) {
+                return 'channel-canvas-collaboration'
+              }
+
+              if (
+                normalizedId.includes('/src/components/ChannelCanvasEvidenceWorkbench') ||
+                normalizedId.includes('/src/components/channelCanvasEvidenceWorkbenchModel')
+              ) {
+                return 'channel-canvas-evidence'
+              }
+
+              if (normalizedId.includes('/src/components/ChannelArtifactPermissionsPanel')) {
+                return 'channel-artifact-permissions'
+              }
+
+              if (normalizedId.includes('/src/components/ChannelCanvasDirectoryManagerDialog')) {
+                return 'channel-canvas-directory-dialog'
+              }
+
+              if (normalizedId.includes('/src/components/channelCanvasExportModel')) {
+                return 'channel-canvas-export'
               }
 
               if (
                 normalizedId.includes('/src/components/ChannelCanvas') ||
                 normalizedId.includes('/src/components/channelCanvas') ||
+                normalizedId.includes('/src/components/useChannelCanvas')
+              ) {
+                return 'channel-canvas'
+              }
+
+              if (
                 normalizedId.includes('/src/components/ChannelList') ||
                 normalizedId.includes('/src/components/channelList')
               ) {
-                return 'channel-artifacts'
+                return 'channel-lists'
+              }
+
+              if (normalizedId.includes('/src/components/SlackWorkflowBuilderWorkspace')) {
+                return 'workflow-builder'
+              }
+
+              if (normalizedId.includes('/src/components/SignalHubWorkflowDashboard')) {
+                return 'workflow-dashboard'
+              }
+
+              if (normalizedId.includes('/src/components/PersonalAgentBuilderView')) {
+                return 'personal-agent-builder'
+              }
+
+              if (normalizedId.includes('/src/domain/channelWorkflowDrafts')) {
+                return 'workflow-drafts'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/channelWorkflow') ||
+                normalizedId.includes('/src/domain/workflow')
+              ) {
+                return 'workflow-domain'
               }
 
               if (
@@ -73,16 +139,194 @@ export default defineConfig(({ mode }) => {
                 return 'channel-discussion'
               }
 
+              if (normalizedId.includes('/src/components/ChannelsView')) {
+                return 'channels-view'
+              }
+
               if (
-                normalizedId.includes('/src/app/AppChannelsRoute') ||
-                normalizedId.includes('/src/components/ChannelsView') ||
+                normalizedId.includes('/src/components/ChannelGovernance') ||
+                normalizedId.includes('/src/components/ChannelSmart') ||
+                normalizedId.includes('/src/components/ChannelWorkbench') ||
+                normalizedId.includes('/src/components/ChannelWorkspace')
+              ) {
+                return 'channel-shell'
+              }
+
+              if (
                 normalizedId.includes('/src/components/Channel')
               ) {
                 return 'channels'
               }
 
+              if (
+                normalizedId.includes('/src/domain/backend') ||
+                normalizedId.includes('/src/domain/enterpriseAccess') ||
+                normalizedId.includes('/src/domain/governance') ||
+                normalizedId.includes('/src/domain/identityAccess')
+              ) {
+                return 'domain-backend'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/worker') ||
+                normalizedId.includes('/src/domain/production') ||
+                normalizedId.includes('/src/domain/projectManagement') ||
+                normalizedId.includes('/src/domain/projectStatus') ||
+                normalizedId.includes('/src/domain/connector') ||
+                normalizedId.includes('/src/domain/postLaunchReview')
+              ) {
+                return 'domain-operations'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/signalHubSearch') ||
+                normalizedId.includes('/src/domain/signalHubDirectory') ||
+                normalizedId.includes('/src/domain/dailyCognitiveDiff') ||
+                normalizedId.includes('/src/domain/externalSource')
+              ) {
+                return 'domain-search'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/opportunity') ||
+                normalizedId.includes('/src/domain/idea') ||
+                normalizedId.includes('/src/domain/research') ||
+                normalizedId.includes('/src/domain/handoff')
+              ) {
+                return 'domain-opportunity'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/mockApi') ||
+                normalizedId.includes('/src/domain/sampleData')
+              ) {
+                return 'domain-demo'
+              }
+
+              if (
+                normalizedId.includes('/src/domain/channel') ||
+                normalizedId.includes('/src/domain/context') ||
+                normalizedId.includes('/src/domain/actionItem') ||
+                normalizedId.includes('/src/domain/agentRole') ||
+                normalizedId.includes('/src/domain/aiEvent') ||
+                normalizedId.includes('/src/domain/riskPriority') ||
+                normalizedId.includes('/src/domain/validationLab')
+              ) {
+                return 'domain-channel'
+              }
+
               if (normalizedId.includes('/src/domain/')) {
                 return 'domain'
+              }
+
+              if (
+                normalizedId.includes('/src/app/AppIdeaRoute') ||
+                normalizedId.includes('/src/app/appIdea') ||
+                normalizedId.includes('/src/app/appOpportunity') ||
+                normalizedId.includes('/src/app/appProjectPackage') ||
+                normalizedId.includes('/src/components/Idea') ||
+                normalizedId.includes('/src/components/Opportunity') ||
+                normalizedId.includes('/src/components/Handoff') ||
+                normalizedId.includes('/src/components/MetricBars') ||
+                normalizedId.includes('/src/components/PackageView') ||
+                normalizedId.includes('/src/components/projectExecution')
+              ) {
+                return 'workspace-ideas'
+              }
+
+              if (
+                normalizedId.includes('/src/app/AppKnowledgeRoute') ||
+                normalizedId.includes('/src/app/appKnowledge') ||
+                normalizedId.includes('/src/components/Knowledge')
+              ) {
+                return 'workspace-knowledge'
+              }
+
+              if (
+                normalizedId.includes('/src/app/appAgentModel') ||
+                normalizedId.includes('/src/app/appManagedAgent') ||
+                normalizedId.includes('/src/components/Agent')
+              ) {
+                return 'workspace-agents'
+              }
+
+              if (
+                normalizedId.includes('/src/app/AppOperationsRoute') ||
+                normalizedId.includes('/src/app/appAudit') ||
+                normalizedId.includes('/src/app/appConnector') ||
+                normalizedId.includes('/src/app/appWorker') ||
+                normalizedId.includes('/src/app/useAppConnector') ||
+                normalizedId.includes('/src/app/useAppOperations') ||
+                normalizedId.includes('/src/components/Backend') ||
+                normalizedId.includes('/src/components/Connector') ||
+                normalizedId.includes('/src/components/ExternalScanner') ||
+                normalizedId.includes('/src/components/FailureRemediation') ||
+                normalizedId.includes('/src/components/Governance') ||
+                normalizedId.includes('/src/components/InnovationOperations') ||
+                normalizedId.includes('/src/components/Operations') ||
+                normalizedId.includes('/src/components/ProjectStatus') ||
+                normalizedId.includes('/src/components/ResourceMutation') ||
+                normalizedId.includes('/src/components/Worker') ||
+                normalizedId.includes('/src/components/WorkflowOutbox')
+              ) {
+                return 'workspace-operations'
+              }
+
+              if (
+                normalizedId.includes('/src/components/Settings') ||
+                normalizedId.includes('/src/components/settingsModel')
+              ) {
+                return 'workspace-settings'
+              }
+
+              if (
+                normalizedId.includes('/src/app/appSignalHub') ||
+                normalizedId.includes('/src/app/useAppSignalHub') ||
+                normalizedId.includes('/src/components/SignalHub') ||
+                normalizedId.includes('/src/app/AppSignalHubRoutes')
+              ) {
+                return 'workspace-signalhub'
+              }
+
+              if (
+                normalizedId.includes('/src/app/appNavigation') ||
+                normalizedId.includes('/src/app/AppHeader') ||
+                normalizedId.includes('/src/components/AppHeader') ||
+                normalizedId.includes('/src/components/AppSidebar')
+              ) {
+                return 'app-shell'
+              }
+
+              if (
+                normalizedId.includes('/src/app/appChannelMessageSendActions') ||
+                normalizedId.includes('/src/app/appChannelMessageQuickActions')
+              ) {
+                return 'app-channel-message-actions'
+              }
+
+              if (normalizedId.includes('/src/app/appChannelWorkflowCommandActions')) {
+                return 'app-channel-workflow-actions'
+              }
+
+              if (
+                normalizedId.includes('/src/components/signalHubInboxModel') ||
+                normalizedId.includes('/src/components/signalHubNotificationDeliveryModel')
+              ) {
+                return 'signalhub-inbox-model'
+              }
+
+              if (
+                normalizedId.includes('/src/app/AppProjectRoutes') ||
+                normalizedId.includes('/src/app/appProjectExecutionActions') ||
+                normalizedId.includes('/src/app/useAppProjectDelivery') ||
+                normalizedId.includes('/src/components/ProjectExecutionViews') ||
+                normalizedId.includes('/src/components/ProjectWorkflowViews')
+              ) {
+                return 'project-delivery'
+              }
+
+              if (normalizedId.includes('/src/components/ProjectPriorityWorkbench')) {
+                return 'project-priority-workbench'
               }
 
               if (normalizedId.includes('/src/components/') || normalizedId.includes('/src/app/')) {
@@ -90,6 +334,10 @@ export default defineConfig(({ mode }) => {
               }
 
               return undefined
+            }
+
+            if (normalizedId.includes('/docx/')) {
+              return 'docx-vendor'
             }
 
             if (normalizedId.includes('/react/') || normalizedId.includes('/react-dom/')) {

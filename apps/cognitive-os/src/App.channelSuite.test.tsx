@@ -2574,6 +2574,40 @@ describe('App channel collaboration suite', () => {
     expect(within(acmeBuyerRow as HTMLElement).getByText('外部 Guest')).toBeTruthy();
   });
 
+  it('restores large-model provider and API key configuration in channel management', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '频道管理' }));
+    const managementWorkspace = await screen.findByRole('region', { name: '频道管理工作台' });
+    const modelConfig = within(managementWorkspace).getByRole('region', { name: '大模型配置' });
+
+    expect(within(modelConfig).getAllByText('OpenAI').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('Anthropic Claude').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('Google Gemini').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('DeepSeek').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('通义千问 Qwen / DashScope').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('Ollama 本地模型').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('LM Studio 本地服务').length).toBeGreaterThan(0);
+    expect(within(modelConfig).getAllByText('vLLM / 内网开源模型').length).toBeGreaterThan(0);
+
+    const openAiSecretRef = within(modelConfig).getByLabelText('OpenAI API Key Secret Ref') as HTMLInputElement;
+    expect(openAiSecretRef.value).toBe('secret://llm/openai-api-key');
+
+    await userEvent.clear(openAiSecretRef);
+    await userEvent.type(openAiSecretRef, 'secret://llm/prod-openai-key');
+    await userEvent.click(within(modelConfig).getByRole('button', { name: '保存模型凭证：OpenAI' }));
+
+    expect(within(modelConfig).getAllByText(/secret:\/\/llm\/prod-openai-key/).length).toBeGreaterThan(0);
+
+    await userEvent.selectOptions(
+      within(modelConfig).getByLabelText('频道讨论与即时插话模型厂商'),
+      'ollama',
+    );
+    await userEvent.click(within(modelConfig).getByRole('button', { name: '测试路由：频道讨论与即时插话' }));
+
+    expect(await within(modelConfig).findByText('ready')).toBeTruthy();
+  });
+
   it('persists document discussion agent participants and messages across reloads', async () => {
     await renderChannelSuiteApp();
 
