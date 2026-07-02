@@ -37,6 +37,10 @@ import {
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
+  buildProjectManagementAutomationPreview,
+  type ProjectManagementAutomationRule,
+} from '../domain/projectManagementAutomation';
+import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
 } from '../domain/projectManagementLifecycleProjection';
@@ -50,6 +54,7 @@ import {
   type ProjectTrackingReviewContext,
 } from './projectTrackingDeliveryExecutionPacketModel';
 import { ProjectExecutionWorkbench } from './project-management/ProjectExecutionWorkbench';
+import { ProjectAutomationCenter } from './project-management/ProjectAutomationCenter';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -3883,6 +3888,40 @@ export function ProjectPriorityWorkbench({
       }),
     [projectManagementAgentQueue.items, projectManagementLifecycleProjection.attentionQueue],
   );
+  const projectManagementAutomationRules = useMemo(
+    (): ProjectManagementAutomationRule[] => [
+      {
+        actionTarget: 'project_management_committee',
+        enabled: true,
+        id: 'rule-high-risk-review',
+        name: '高风险进入委员会协调',
+        triggerKind: 'risk_coordination',
+      },
+      {
+        actionTarget: 'project_channel',
+        enabled: true,
+        id: 'rule-project-channel-follow-up',
+        name: '项目频道补齐跟进',
+        triggerKind: 'project_channel_follow_up',
+      },
+      {
+        actionTarget: 'ontocore_learning',
+        enabled: true,
+        id: 'rule-retrospective-learning',
+        name: '复盘知识回流',
+        triggerKind: 'retrospective_learning_handoff',
+      },
+    ],
+    [],
+  );
+  const projectManagementAutomationPreview = useMemo(
+    () =>
+      buildProjectManagementAutomationPreview({
+        actionPackets: projectManagementActionPackets.packets,
+        rules: projectManagementAutomationRules,
+      }),
+    [projectManagementActionPackets.packets, projectManagementAutomationRules],
+  );
   const projectManagementOperationalExport = useMemo(
     () =>
       buildProjectManagementOperationalExport({
@@ -5653,6 +5692,10 @@ export function ProjectPriorityWorkbench({
             </section>
           </div>
         </section>
+        <ProjectAutomationCenter
+          preview={projectManagementAutomationPreview}
+          rules={projectManagementAutomationRules}
+        />
         <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">
           <div>
             <h3>项目状态分布</h3>
