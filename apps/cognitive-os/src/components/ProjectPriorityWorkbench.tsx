@@ -56,6 +56,11 @@ import {
   type ProjectResourceAllocation,
 } from '../domain/projectResourceCapacity';
 import { ProjectResourcePlanner } from './project-management/ProjectResourcePlanner';
+import {
+  buildProjectManagementSavedViews,
+  type ProjectManagementSavedView,
+} from '../domain/projectManagementSavedViews';
+import { ProjectSavedViewBar } from './project-management/ProjectSavedViewBar';
 
 interface ProjectPriorityWorkbenchProps {
   allChannelMessages?: ChannelMessage[];
@@ -146,7 +151,7 @@ const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#256
 
 type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
-type ProjectOverviewSavedViewFilter = 'all' | 'risk' | 'stage' | 'resourcePressure';
+type ProjectOverviewSavedViewFilter = ProjectManagementSavedView['filterKey'];
 type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
 export interface ProjectInitiationReviewDiscussionSignal {
   leadingVoteOptionLabel?: string;
@@ -5179,11 +5184,14 @@ export function ProjectPriorityWorkbench({
       : undefined;
     const matchesOverviewSavedView = (project: ProjectOverviewInput, filter: ProjectOverviewSavedViewFilter) => {
       switch (filter) {
-        case 'risk':
+        case 'blocked':
           return project.riskLevel !== 'normal' || resolveOverviewRiskStars(project) >= 4;
-        case 'resourcePressure':
+        case 'pending_review':
+          return project.stage === 'submitted' || project.stage === 'brd_drafting';
+        case 'resource_conflicts':
           return project.resourcePressure === 'high';
-        case 'stage':
+        case 'mine':
+          return true;
         case 'all':
         default:
           return true;
@@ -5193,13 +5201,13 @@ export function ProjectPriorityWorkbench({
       projects: ProjectOverviewInput[],
       filter: ProjectOverviewSavedViewFilter,
     ) => {
-      if (filter === 'stage') {
+      if (filter === 'pending_review') {
         return [...projects].sort((left, right) =>
           projectStageLabelByStage[left.stage].localeCompare(projectStageLabelByStage[right.stage], 'zh-CN'),
         );
       }
 
-      if (filter === 'resourcePressure') {
+      if (filter === 'resource_conflicts') {
         const pressureWeight: Record<ProjectResourcePressure, number> = { high: 3, low: 1, medium: 2 };
 
         return [...projects].sort(
@@ -5209,7 +5217,7 @@ export function ProjectPriorityWorkbench({
         );
       }
 
-      if (filter === 'risk') {
+      if (filter === 'blocked') {
         return [...projects].sort((left, right) => resolveOverviewRiskStars(right) - resolveOverviewRiskStars(left));
       }
 
@@ -5219,23 +5227,20 @@ export function ProjectPriorityWorkbench({
       overviewItems.filter((project) => matchesOverviewSavedView(project, projectOverviewSavedViewFilter)),
       projectOverviewSavedViewFilter,
     );
-    const overviewSavedViewOptions: Array<{ count: number; key: ProjectOverviewSavedViewFilter; label: string }> = [
-      { count: overviewItems.length, key: 'all', label: '全部' },
-      { count: overviewItems.length, key: 'stage', label: '按阶段' },
-      {
-        count: overviewItems.filter((project) => matchesOverviewSavedView(project, 'risk')).length,
-        key: 'risk',
-        label: '高风险',
+    const overviewSavedViews = buildProjectManagementSavedViews({
+      counts: {
+        blocked: overviewItems.filter((project) => matchesOverviewSavedView(project, 'blocked')).length,
+        myProjects: projectTrackingItems.length,
+        pendingReview: overviewItems.filter((project) => matchesOverviewSavedView(project, 'pending_review')).length,
+        resourceConflicts: projectResourceCapacityModel.conflicts.length,
+        total: overviewItems.length,
       },
-      {
-        count: overviewItems.filter((project) => matchesOverviewSavedView(project, 'resourcePressure')).length,
-        key: 'resourcePressure',
-        label: '资源压力',
-      },
-    ];
+      role: 'pmo',
+    });
     const activeOverviewSavedViewLabel =
-      overviewSavedViewOptions.find((option) => option.key === projectOverviewSavedViewFilter)?.label ?? '全部';
-    const handleSelectOverviewSavedView = (filter: ProjectOverviewSavedViewFilter) => {
+      overviewSavedViews.find((view) => view.filterKey === projectOverviewSavedViewFilter)?.label ?? '全部项目';
+    const handleSelectOverviewSavedView = (viewId: string) => {
+      const filter = overviewSavedViews.find((view) => view.id === viewId)?.filterKey ?? 'all';
       setProjectOverviewSavedViewFilter(filter);
 
       if (selectedOverviewProject && !matchesOverviewSavedView(selectedOverviewProject, filter)) {
@@ -5712,21 +5717,16 @@ export function ProjectPriorityWorkbench({
             <h3>S级项目进展 / 项目组合表</h3>
             <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。</span>
           </div>
-          <div aria-label="项目总览保存视图" className="project-overview-saved-views" role="toolbar">
-            {overviewSavedViewOptions.map((option) => (
-              <button
-                aria-label={`保存视图：${option.label}，${option.count} 项`}
-                aria-pressed={projectOverviewSavedViewFilter === option.key}
-                key={option.key}
-                onClick={() => handleSelectOverviewSavedView(option.key)}
-                type="button"
-              >
-                <span>{option.label}</span>
-                <strong>{option.count}</strong>
-              </button>
-            ))}
-            <small>当前视图：{activeOverviewSavedViewLabel}</small>
-          </div>
+          <ProjectSavedViewBar
+            activeViewId={
+              overviewSavedViews.find((view) => view.filterKey === projectOverviewSavedViewFilter)?.id ?? 'pmo-all'
+            }
+            ariaLabel="项目总览保存视图"
+            buttonLabelPrefix="保存视图"
+            currentLabel={activeOverviewSavedViewLabel}
+            onSelectView={handleSelectOverviewSavedView}
+            views={overviewSavedViews}
+          />
           <div
             className={`project-management-overview-portfolio${selectedOverviewProject ? ' with-detail' : ''}`}
           >

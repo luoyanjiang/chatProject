@@ -1281,28 +1281,28 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(detail).getByText(/项目 Owner 描述/)).toBeTruthy();
   });
 
-  it('keeps project overview manageable with saved views for stage, risk, and resource pressure', async () => {
+  it('keeps project overview manageable with PMO role-aware saved views', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const overview = screen.getByRole('region', { name: '项目组合总览' });
     const savedViews = within(overview).getByRole('toolbar', { name: '项目总览保存视图' });
-    expect(within(savedViews).getByRole('button', { name: /保存视图：全部/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(savedViews).getByRole('button', { name: /保存视图：按阶段/ })).toBeTruthy();
-    expect(within(savedViews).getByRole('button', { name: /保存视图：高风险/ })).toBeTruthy();
-    expect(within(savedViews).getByRole('button', { name: /保存视图：资源压力/ })).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：全部项目/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(savedViews).getByRole('button', { name: /保存视图：待评审/ })).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：风险阻塞/ })).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：资源冲突/ })).toBeTruthy();
 
-    await user.click(within(savedViews).getByRole('button', { name: /保存视图：高风险/ }));
+    await user.click(within(savedViews).getByRole('button', { name: /保存视图：风险阻塞/ }));
 
-    expect(within(savedViews).getByRole('button', { name: /保存视图：高风险/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(overview).getByText('当前视图：高风险')).toBeTruthy();
+    expect(within(savedViews).getByRole('button', { name: /保存视图：风险阻塞/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(overview).getByText('当前视图：风险阻塞')).toBeTruthy();
     const table = within(overview).getByRole('table', { name: '项目组合表' });
     expect(within(table).getByRole('row', { name: /C2C专项/ })).toBeTruthy();
 
-    await user.click(within(savedViews).getByRole('button', { name: /保存视图：资源压力/ }));
+    await user.click(within(savedViews).getByRole('button', { name: /保存视图：资源冲突/ }));
 
-    expect(within(overview).getByText('当前视图：资源压力')).toBeTruthy();
+    expect(within(overview).getByText('当前视图：资源冲突')).toBeTruthy();
     expect(within(table).getAllByRole('row').length).toBeGreaterThan(1);
   });
 
