@@ -51,6 +51,11 @@ import {
 } from './projectTrackingDeliveryExecutionPacketModel';
 import { ProjectExecutionWorkbench } from './project-management/ProjectExecutionWorkbench';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
+import {
+  buildProjectResourceCapacityModel,
+  type ProjectResourceAllocation,
+} from '../domain/projectResourceCapacity';
+import { ProjectResourcePlanner } from './project-management/ProjectResourcePlanner';
 
 interface ProjectPriorityWorkbenchProps {
   allChannelMessages?: ChannelMessage[];
@@ -3547,6 +3552,46 @@ export function ProjectPriorityWorkbench({
       }),
     [projectExecutionWorkItems],
   );
+  const projectResourceAllocations = useMemo(
+    (): ProjectResourceAllocation[] =>
+      projectTrackingItems.flatMap((project, index) => {
+        const isProtectedProject = index === 0;
+        const memberId = index % 2 === 0 ? 'member-dev-a' : 'member-dev-b';
+        const memberName = index % 2 === 0 ? '研发 A' : '研发 B';
+
+        return [
+          {
+            allocationPercent: isProtectedProject ? 60 : project.riskStars >= 4 ? 55 : 40,
+            memberId,
+            memberName,
+            projectGrade: isProtectedProject ? 'S' : project.riskStars >= 4 ? 'A' : 'B',
+            projectId: project.id,
+            projectTitle: project.title,
+            role: '开发负责人',
+            week: '2026-W28',
+          },
+          {
+            allocationPercent: project.requirementProgress < 60 ? 35 : 20,
+            memberId: project.owner,
+            memberName: project.owner,
+            projectGrade: isProtectedProject ? 'S' : project.riskStars >= 4 ? 'A' : 'B',
+            projectId: project.id,
+            projectTitle: project.title,
+            role: '项目 Owner',
+            week: '2026-W28',
+          },
+        ];
+      }),
+    [projectTrackingItems],
+  );
+  const projectResourceCapacityModel = useMemo(
+    () =>
+      buildProjectResourceCapacityModel({
+        allocations: projectResourceAllocations,
+        capacityPercent: 100,
+      }),
+    [projectResourceAllocations],
+  );
   const prioritySyncReceipts = useMemo(
     () => buildProjectPrioritySyncReceipts(projectTrackingItems, allChannelMessages),
     [allChannelMessages, projectTrackingItems],
@@ -6609,6 +6654,7 @@ export function ProjectPriorityWorkbench({
               }
             }}
           />
+          <ProjectResourcePlanner model={projectResourceCapacityModel} />
           <section aria-label="执行系统配置" className="project-tracking-execution-config">
             {executionSystemOptions.map((option) => (
               <button
