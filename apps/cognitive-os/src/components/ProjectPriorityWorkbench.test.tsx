@@ -1538,6 +1538,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
   });
 
+  it('turns escalation interventions into closure evidence from the overview', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const closureEvidence = within(overview).getByRole('region', { name: '委员会处置闭环证据' });
+
+    expect(within(closureEvidence).getByText('20 项证据')).toBeTruthy();
+    expect(within(closureEvidence).getByRole('region', { name: '证据缺口队列' })).toBeTruthy();
+    expect(within(closureEvidence).getByRole('region', { name: '归档摘要' })).toBeTruthy();
+
+    await user.click(within(closureEvidence).getByRole('button', { name: '打开证据：高风险项目处理' }));
+
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 
