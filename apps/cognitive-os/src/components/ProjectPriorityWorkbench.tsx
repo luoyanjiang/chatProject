@@ -34,6 +34,12 @@ import {
   type ProjectResourcePressure,
   type ProjectRiskLevel,
 } from '../domain/projectChannelGovernance';
+import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
+import {
+  buildProjectManagementLifecycleProjection,
+  type ProjectManagementLifecycleProjectFact,
+} from '../domain/projectManagementLifecycleProjection';
+import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
 import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
 import {
@@ -112,6 +118,20 @@ const projectResourcePressureLabelByLevel: Record<ProjectResourcePressure, strin
   low: '低压力',
   medium: '中压力',
 };
+
+const projectLifecycleStageLabelByStage: Record<ProjectLifecycleStage, string> = {
+  approved: '立项通过',
+  archived: '复盘归档',
+  draft: '草稿',
+  prioritized: '已发布优先级',
+  rejected: '立项退回',
+  retrospective: '复盘中',
+  submitted: '已提交立项',
+  tracking: '项目跟进',
+  under_review: '评审中',
+};
+
+const projectManagementLifecycleProjectionNow = '2026-07-02T12:00:00.000Z';
 
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
@@ -3623,6 +3643,120 @@ export function ProjectPriorityWorkbench({
       selectedModel.shortLabel,
     ],
   );
+  const projectManagementLifecycleFacts = useMemo((): ProjectManagementLifecycleProjectFact[] => {
+    const snapshotByProjectKey = new Map<string, ProjectInitiationSnapshot>();
+    for (const snapshot of allSubmittedInitiations) {
+      snapshotByProjectKey.set(snapshot.projectChannelId, snapshot);
+      snapshotByProjectKey.set(snapshot.projectTitle, snapshot);
+    }
+
+    return priorityItems.map((item) => {
+      const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+      const snapshot = snapshotByProjectKey.get(projectChannelId) ?? snapshotByProjectKey.get(item.title);
+      const reviewStatus = snapshot
+        ? getInitiationSnapshotReviewStatus(
+            snapshot,
+            submittedInitiationReviewStatusById,
+            submittedInitiationReviewSignals,
+          )
+        : undefined;
+      const rankedEntry = rankedItems.find((entry) => entry.item.id === item.id);
+      const trackingItem = projectTrackingItems.find(
+        (candidate) => candidate.id === item.id || candidate.title === item.title || candidate.channelId === projectChannelId,
+      );
+      const retrospectiveItem = retrospectiveItems.find(
+        (candidate) => candidate.id === item.id || candidate.title === item.title,
+      );
+      const trackingEffectSummary = trackingItem
+        ? trackingEffectSummaryByProjectId[trackingItem.id] ?? trackingItem.effectSummary
+        : '';
+      const hasTrackingEffect =
+        trackingEffectSummary.trim().length > 0 && !isPlaceholderProjectEffectSummary(trackingEffectSummary);
+      const sourceRefs = Array.from(
+        new Set([
+          `project:${item.id}`,
+          `channel:${projectChannelId}`,
+          ...(snapshot?.evidenceRefs ?? []),
+          ...item.evidenceRefs,
+          retrospectiveItem?.effectRecapMessageId ? `message:${retrospectiveItem.effectRecapMessageId}` : undefined,
+          retrospectiveItem?.knowledgeProposalMessageId
+            ? `message:${retrospectiveItem.knowledgeProposalMessageId}`
+            : undefined,
+        ].filter((sourceRef): sourceRef is string => Boolean(sourceRef))),
+      );
+      const isRejected =
+        reviewStatus === 'revision_requested' ||
+        (!snapshot && item.status !== 'approved' && rankedEntry?.review.status === 'needs_review');
+
+      return {
+        approvedAt:
+          item.status === 'approved' || reviewStatus === 'approved'
+            ? snapshot?.submittedAt ?? '2026-07-02T09:00:00.000Z'
+            : undefined,
+        archivedAt: retrospectiveItem?.learningArchiveConfirmation?.statusLabel === '已归档'
+          ? '2026-07-02T11:30:00.000Z'
+          : undefined,
+        channelId: projectChannelId,
+        id: item.id,
+        ownerId: item.owner,
+        priorityPublishedAt:
+          item.status === 'approved' || typeof rankedEntry?.rank === 'number'
+            ? '2026-07-02T10:00:00.000Z'
+            : undefined,
+        priorityRank: rankedEntry?.rank,
+        projectTitle: item.title,
+        rejectedAt: isRejected ? snapshot?.submittedAt ?? '2026-07-02T09:30:00.000Z' : undefined,
+        rejectionReason: isRejected ? rankedEntry?.review.findings[0]?.guidance ?? '需要补齐 BRD、证据或范围边界。' : undefined,
+        retrospective: retrospectiveItem
+          ? {
+              hasEffectEvidence: Boolean(retrospectiveItem.effectRecapSummary),
+              hasKnowledgeProposal: Boolean(retrospectiveItem.knowledgeProposalSummary),
+              isArchived: retrospectiveItem.learningArchiveConfirmation?.statusLabel === '已归档',
+            }
+          : undefined,
+        reviewStartedAt:
+          reviewStatus === 'under_review' || reviewStatus === 'waiting_votes'
+            ? snapshot?.submittedAt ?? '2026-07-02T08:30:00.000Z'
+            : undefined,
+        sourceRefs,
+        submittedAt: snapshot?.submittedAt ?? '2026-07-02T08:00:00.000Z',
+        tracking: trackingItem
+          ? {
+              effectRecorded: hasTrackingEffect,
+              progressPercent: trackingItem.requirementProgress,
+              requirementDone: trackingItem.requirementDone,
+              requirementTotal: trackingItem.requirementTotal,
+              riskStars: trackingItem.riskStars,
+            }
+          : undefined,
+      };
+    });
+  }, [
+    allSubmittedInitiations,
+    priorityItems,
+    projectTrackingItems,
+    rankedItems,
+    retrospectiveItems,
+    submittedInitiationReviewSignals,
+    submittedInitiationReviewStatusById,
+    trackingEffectSummaryByProjectId,
+  ]);
+  const projectManagementLifecycleProjection = useMemo(
+    () =>
+      buildProjectManagementLifecycleProjection({
+        now: projectManagementLifecycleProjectionNow,
+        projects: projectManagementLifecycleFacts,
+      }),
+    [projectManagementLifecycleFacts],
+  );
+  const projectManagementAgentQueue = useMemo(
+    () =>
+      buildProjectManagementAgentQueue({
+        now: projectManagementLifecycleProjectionNow,
+        projects: projectManagementLifecycleFacts,
+      }),
+    [projectManagementLifecycleFacts],
+  );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
   const isSelectedRetrospectiveEffectBlocked =
@@ -5174,6 +5308,12 @@ export function ProjectPriorityWorkbench({
         tone: retrospectiveEffectBlockedCount > 0 || retrospectiveKnowledgePendingCount > 0 ? 'warning' : 'info',
       },
     ];
+    const lifecycleStageEntries = (Object.entries(projectManagementLifecycleProjection.stageCounts) as Array<
+      [ProjectLifecycleStage, number]
+    >).filter(([, count]) => count > 0);
+    const p1AttentionItems = projectManagementLifecycleProjection.attentionQueue.slice(0, 3);
+    const p1AgentTasks = projectManagementAgentQueue.items.slice(0, 3);
+    const primaryAgentTask = p1AgentTasks[0];
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5240,6 +5380,66 @@ export function ProjectPriorityWorkbench({
                 </dl>
               </article>
             ))}
+          </div>
+        </section>
+        <section aria-label="项目 P1 闭环" className="project-management-p1-loop">
+          <div className="project-management-p1-loop-heading">
+            <div>
+              <h3>项目 P1 闭环</h3>
+              <span>用生命周期事件和 Agent 队列串起立项、排序、跟进和复盘。</span>
+            </div>
+            <strong>{projectManagementAgentQueue.summary.total} 个 Agent 任务</strong>
+          </div>
+          <div className="project-management-p1-loop-grid">
+            <section aria-label="生命周期计数">
+              <span>生命周期计数</span>
+              <div className="project-management-p1-stage-list">
+                {lifecycleStageEntries.map(([stage, count]) => (
+                  <article key={stage}>
+                    <strong>{projectLifecycleStageLabelByStage[stage]}</strong>
+                    <em>{count}</em>
+                  </article>
+                ))}
+              </div>
+            </section>
+            <section aria-label="P1 注意队列">
+              <span>P1 注意队列</span>
+              <div className="project-management-p1-attention-list">
+                {p1AttentionItems.length > 0 ? (
+                  p1AttentionItems.map((item) => (
+                    <article className={`tone-${item.tone}`} key={`${item.projectId}-${item.reasonCode}`}>
+                      <strong>{item.projectTitle}</strong>
+                      <em>{item.reason}</em>
+                      <small>{item.nextAction}</small>
+                    </article>
+                  ))
+                ) : (
+                  <p>当前无需要 PMO 立即处理的生命周期异常。</p>
+                )}
+              </div>
+            </section>
+            <section aria-label="项目管理 Agent 任务队列">
+              <span>项目管理 Agent 任务队列</span>
+              <div className="project-management-p1-agent-list">
+                {p1AgentTasks.length > 0 ? (
+                  p1AgentTasks.map((task) => (
+                    <article key={task.id}>
+                      <strong>{task.projectTitle}</strong>
+                      <em>{task.task}</em>
+                      <small>{task.expectedHumanConfirmation}</small>
+                    </article>
+                  ))
+                ) : (
+                  <p>当前没有待运行的项目管理 Agent 任务。</p>
+                )}
+              </div>
+              {primaryAgentTask ? (
+                <div className="project-management-p1-agent-preview">
+                  <strong>来源引用</strong>
+                  <span>{primaryAgentTask.agentInput.sourceRefs.slice(0, 3).join('、')}</span>
+                </div>
+              ) : null}
+            </section>
           </div>
         </section>
         <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">

@@ -25547,6 +25547,121 @@ button:focus-visible {
   -webkit-line-clamp: 2;
 }
 
+.project-management-p1-loop {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.project-management-p1-loop-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-management-p1-loop-heading h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.project-management-p1-loop-heading span,
+.project-management-p1-loop-heading strong {
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+.project-management-p1-loop-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.1fr) minmax(300px, 1.3fr);
+  gap: 12px;
+}
+
+.project-management-p1-loop-grid > section {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+}
+
+.project-management-p1-loop-grid > section > span {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.project-management-p1-stage-list,
+.project-management-p1-attention-list,
+.project-management-p1-agent-list {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-p1-stage-list article,
+.project-management-p1-attention-list article,
+.project-management-p1-agent-list article,
+.project-management-p1-agent-preview {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+  padding: 8px;
+}
+
+.project-management-p1-stage-list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.project-management-p1-stage-list strong,
+.project-management-p1-attention-list strong,
+.project-management-p1-agent-list strong,
+.project-management-p1-agent-preview strong {
+  color: #0f172a;
+  font-size: 0.76rem;
+}
+
+.project-management-p1-stage-list em,
+.project-management-p1-attention-list em,
+.project-management-p1-agent-list em {
+  color: #64748b;
+  font-size: 0.72rem;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+.project-management-p1-attention-list small,
+.project-management-p1-agent-list small,
+.project-management-p1-agent-preview span {
+  color: #64748b;
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.project-management-p1-attention-list .tone-critical {
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.project-management-p1-attention-list .tone-warning {
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+@media (max-width: 1180px) {
+  .project-management-p1-loop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .project-management-overview-chart,
 .project-management-overview-section,
 .project-management-overview-table-section {

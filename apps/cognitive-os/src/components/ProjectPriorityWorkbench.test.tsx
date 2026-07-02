@@ -256,6 +256,22 @@ describe('ProjectPriorityWorkbench', () => {
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
   });
 
+  it('renders the P1 lifecycle and agent loop without flattening project details', () => {
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const p1Loop = within(workbench).getByRole('region', { name: '项目 P1 闭环' });
+
+    expect(within(p1Loop).getByRole('heading', { name: '项目 P1 闭环', level: 3 })).toBeTruthy();
+    expect(within(p1Loop).getByRole('region', { name: '生命周期计数' })).toBeTruthy();
+    expect(within(p1Loop).getByRole('region', { name: 'P1 注意队列' })).toBeTruthy();
+    expect(within(p1Loop).getByRole('region', { name: '项目管理 Agent 任务队列' })).toBeTruthy();
+    expect(within(p1Loop).getByText('tracking_risk_review')).toBeTruthy();
+    expect(within(p1Loop).getByText(/PMO 确认风险动作/)).toBeTruthy();
+    expect(within(p1Loop).getByText(/来源引用/)).toBeTruthy();
+    expect(within(p1Loop).queryByRole('table')).toBeNull();
+  });
+
   it('keeps tracking spacious until selection and lets users close the detail drawer', async () => {
     const user = userEvent.setup();
 
