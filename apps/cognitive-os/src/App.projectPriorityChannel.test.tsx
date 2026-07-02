@@ -552,7 +552,7 @@ describe('App project priority channel integration', () => {
     expect(within(reviewContext).getByText(/结论确认：已收到结论/)).toBeTruthy();
   });
 
-  it('drafts a retrospective note in the project management discussion composer', async () => {
+  it('creates the initial retrospective material as a project-channel Canvas document', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:00:00.000Z');
 
@@ -576,18 +576,22 @@ describe('App project priority channel integration', () => {
     const retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
 
-    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
 
-    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
-    expect(composer.textContent).toContain('项目复盘：自营收车');
-    expect(composer.textContent).toContain('AI 复盘草案');
-    expect(composer.textContent).toContain('知识回流建议');
-
-    await user.click(screen.getByRole('button', { name: '发送' }));
-    expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
+    expect(within(canvasSurface).getByRole('tab', { name: '自营收车 复盘文档' })).toBeTruthy();
+    const documentBlock = within(canvasSurface).getByRole('group', {
+      name: '文档块：项目管理 Agent 初步复盘材料',
+    });
+    expect(documentBlock.textContent).toContain('项目复盘文档：自营收车');
+    expect(documentBlock.textContent).toContain('材料来源');
+    expect(documentBlock.textContent).toContain('复盘框架建议');
+    expect(documentBlock.textContent).toContain('复盘人');
+    expect(screen.queryByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeNull();
   });
 
-  it('feeds posted retrospective notes back into retrospective management', async () => {
+  it('updates the same project-channel retrospective document instead of duplicating documents', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:10:00.000Z');
 
@@ -611,18 +615,19 @@ describe('App project priority channel integration', () => {
     let retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     let detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
 
-    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
-    await user.click(await screen.findByRole('button', { name: '发送' }));
-    expect(await screen.findByRole('article', { name: /频道消息：项目复盘：自营收车/ })).toBeTruthy();
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
     retrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
 
-    const noteRegion = within(detail).getByRole('region', { name: '最近复盘纪要' });
-    expect(noteRegion.textContent).toContain('复盘时对比');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('已沉淀复盘');
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
+
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(projectWorkspace).getByRole('region', { name: '频道文档' });
+    expect(within(canvasSurface).getAllByRole('tab', { name: '自营收车 复盘文档' })).toHaveLength(1);
+    expect(within(canvasSurface).getByRole('group', { name: '文档块：项目管理 Agent 初步复盘材料' })).toBeTruthy();
   });
 
   it('drafts a knowledge proposal from retrospective management into discussion', async () => {
@@ -1071,7 +1076,7 @@ describe('App project priority channel integration', () => {
       '项目频道确认归档',
     );
     expect(within(detail).getByText('已完成学习闭环')).toBeTruthy();
-    expect(within(detail).queryByRole('button', { name: '生成复盘纪要' })).toBeNull();
+    expect(within(detail).queryByRole('button', { name: '生成项目频道复盘文档' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: '生成知识提案' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
   }, 10_000);
@@ -1482,7 +1487,7 @@ describe('App project priority channel integration', () => {
     await user.clear(effectInput);
     await user.type(effectInput, '试点上线后高价值线索响应时长下降 18%，门店反馈需要继续观察库存匹配准确率。');
     await user.click(within(trackingDetail).getByRole('button', { name: '生成效果回收同步' }));
-    let composer = await screen.findByRole('textbox', { name: '频道消息输入' });
+    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
     expect(composer.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
     await user.click(await screen.findByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: /频道消息：项目效果回收：自营收车/ })).toBeTruthy();
@@ -1497,16 +1502,20 @@ describe('App project priority channel integration', () => {
     expect(within(recapRegion).getByRole('link', { name: '查看分析链接' }).getAttribute('href')).toBe(
       'https://analytics.example.com/owned-cars-effect',
     );
-    expect(within(detail).getByText(/响应时长下降 18%/)).toBeTruthy();
+    expect(within(recapRegion).getByText(/响应时长下降 18%/)).toBeTruthy();
     expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
 
-    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
 
-    composer = await screen.findByRole('textbox', { name: '频道消息输入' });
-    expect(composer.textContent).toContain('项目复盘：自营收车');
-    expect(composer.textContent).toContain('最近效果回收');
-    expect(composer.textContent).toContain('响应时长下降 18%');
-    expect(composer.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
+    const documentWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(documentWorkspace).getByRole('region', { name: '频道文档' });
+    const documentBlock = within(canvasSurface).getByRole('group', {
+      name: '文档块：项目管理 Agent 初步复盘材料',
+    });
+    expect(documentBlock.textContent).toContain('项目复盘文档：自营收车');
+    expect(documentBlock.textContent).toContain('最近效果回收');
+    expect(documentBlock.textContent).toContain('响应时长下降 18%');
+    expect(documentBlock.textContent).toContain('分析链接：https://analytics.example.com/owned-cars-effect');
   });
 
   it('syncs posted project effect recaps back to the project channel for confirmation', async () => {
@@ -1601,10 +1610,14 @@ describe('App project priority channel integration', () => {
     expect(confirmation.textContent).toContain('PMO 暂缓复盘定稿');
     expect(within(detail).queryByRole('button', { name: '生成知识提案' })).toBeNull();
 
-    await user.click(within(detail).getByRole('button', { name: '生成复盘纪要' }));
-    const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
-    expect(composer.textContent).toContain('项目频道效果回收确认');
-    expect(composer.textContent).toContain('数据需补充 · 1 票');
+    await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
+    const documentWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const canvasSurface = within(documentWorkspace).getByRole('region', { name: '频道文档' });
+    const documentBlock = within(canvasSurface).getByRole('group', {
+      name: '文档块：项目管理 Agent 初步复盘材料',
+    });
+    expect(documentBlock.textContent).toContain('项目频道效果回收确认');
+    expect(documentBlock.textContent).toContain('数据需补充 · 1 票');
 
     await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
     const refreshedRetrospective = await screen.findByRole('region', { name: '项目复盘工作台' });

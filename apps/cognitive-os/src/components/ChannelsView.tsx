@@ -601,6 +601,7 @@ export function ChannelsView({
   onOpenWorkflowDraft,
   onOpenToolDraft,
   onOpenProjectChannel,
+  onCreateProjectRetrospectiveDocument,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -744,6 +745,7 @@ export function ChannelsView({
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onOpenProjectChannel?: (channelId: string) => void;
+  onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -1829,8 +1831,15 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftProjectRetrospectiveNote = useCallback(
-    (draft: ProjectRetrospectiveNoteDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectRetrospectiveNoteDraft) => {
+      if (draft.documentPlacement && onCreateProjectRetrospectiveDocument) {
+        onCreateProjectRetrospectiveDocument(draft);
+        return;
+      }
+
+      draftProjectManagementDiscussionMessage(draft);
+    },
+    [draftProjectManagementDiscussionMessage, onCreateProjectRetrospectiveDocument],
   );
   const handleDraftProjectKnowledgeProposal = useCallback(
     (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
