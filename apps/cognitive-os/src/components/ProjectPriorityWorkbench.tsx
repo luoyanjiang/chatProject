@@ -5228,7 +5228,7 @@ export function ProjectPriorityWorkbench({
         case 'blocked':
           return project.riskLevel !== 'normal' || resolveOverviewRiskStars(project) >= 4;
         case 'pending_review':
-          return project.stage === 'submitted' || project.stage === 'brd_drafting';
+          return project.stage === 'submitted_for_initiation' || project.stage === 'under_committee_review';
         case 'resource_conflicts':
           return project.resourcePressure === 'high';
         case 'mine':

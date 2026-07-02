@@ -12,13 +12,15 @@ export interface ProjectManagementAutomationRule {
   triggerKind: ProjectManagementActionPacketKind;
 }
 
+export type ProjectManagementAutomationPreviewStatus = 'ready' | 'requires_human_confirmation';
+
 export interface ProjectManagementAutomationPreview {
   rows: Array<{
     packetId: string;
     projectTitle: string;
     ruleId: string;
     ruleName: string;
-    status: 'ready' | 'requires_human_confirmation';
+    status: ProjectManagementAutomationPreviewStatus;
     target: ProjectManagementActionTarget;
   }>;
   summary: {
@@ -39,14 +41,20 @@ export const buildProjectManagementAutomationPreview = ({
   const rows = enabledRules.flatMap((rule) =>
     actionPackets
       .filter((packet) => packet.kind === rule.triggerKind && packet.target === rule.actionTarget)
-      .map((packet) => ({
-        packetId: packet.id,
-        projectTitle: packet.projectTitle,
-        ruleId: rule.id,
-        ruleName: rule.name,
-        status: packet.requiresApproval ? 'requires_human_confirmation' : 'ready',
-        target: packet.target,
-      })),
+      .map((packet) => {
+        const status: ProjectManagementAutomationPreviewStatus = packet.requiresApproval
+          ? 'requires_human_confirmation'
+          : 'ready';
+
+        return {
+          packetId: packet.id,
+          projectTitle: packet.projectTitle,
+          ruleId: rule.id,
+          ruleName: rule.name,
+          status,
+          target: packet.target,
+        };
+      }),
   );
 
   return {

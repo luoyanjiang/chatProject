@@ -118,7 +118,7 @@ Each task must be committed independently after targeted tests pass. Run full ve
 - Read: `apps/cognitive-os/src/domain/projectManagementActionPackets.ts`
 - Read: `apps/cognitive-os/src/domain/projectManagementOperationalExport.ts`
 
-- [ ] **Step 1: Confirm branch and clean state**
+- [x] **Step 1: Confirm branch and clean state**
 
 Run:
 
@@ -134,7 +134,7 @@ Expected:
 
 No unstaged files should appear before starting P3 implementation.
 
-- [ ] **Step 2: Run focused baseline tests**
+- [x] **Step 2: Run focused baseline tests**
 
 Run:
 
@@ -149,7 +149,7 @@ Expected:
 Test Files  3 passed
 ```
 
-- [ ] **Step 3: Commit nothing**
+- [x] **Step 3: Commit nothing**
 
 No commit is needed for Task 0.
 
@@ -160,7 +160,7 @@ No commit is needed for Task 0.
 - Create: `apps/cognitive-os/src/domain/projectExecutionModel.ts`
 - Create: `apps/cognitive-os/src/domain/projectExecutionModel.test.ts`
 
-- [ ] **Step 1: Write the failing model test**
+- [x] **Step 1: Write the failing model test**
 
 Create `apps/cognitive-os/src/domain/projectExecutionModel.test.ts`:
 
@@ -239,7 +239,7 @@ describe('projectExecutionModel', () => {
 });
 ```
 
-- [ ] **Step 2: Run the failing test**
+- [x] **Step 2: Run the failing test**
 
 Run:
 
@@ -254,7 +254,7 @@ Expected failure:
 Cannot find module './projectExecutionModel'
 ```
 
-- [ ] **Step 3: Implement the execution model**
+- [x] **Step 3: Implement the execution model**
 
 Create `apps/cognitive-os/src/domain/projectExecutionModel.ts`:
 
@@ -386,7 +386,7 @@ export const buildProjectExecutionModel = ({
 };
 ```
 
-- [ ] **Step 4: Run the model test**
+- [x] **Step 4: Run the model test**
 
 Run:
 
@@ -401,7 +401,7 @@ Expected:
 Test Files  1 passed
 ```
 
-- [ ] **Step 5: Commit Task 1**
+- [x] **Step 5: Commit Task 1**
 
 Run:
 
@@ -419,7 +419,7 @@ git commit -m "feat: add project execution model"
 - Modify: `apps/cognitive-os/src/App.css`
 - Modify: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 
-- [ ] **Step 1: Write the failing component test**
+- [x] **Step 1: Write the failing component test**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectExecutionWorkbench.test.tsx`:
 
@@ -505,7 +505,7 @@ describe('ProjectExecutionWorkbench', () => {
 });
 ```
 
-- [ ] **Step 2: Run the failing component test**
+- [x] **Step 2: Run the failing component test**
 
 Run:
 
@@ -520,7 +520,7 @@ Expected failure:
 Cannot find module './ProjectExecutionWorkbench'
 ```
 
-- [ ] **Step 3: Implement the component**
+- [x] **Step 3: Implement the component**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectExecutionWorkbench.tsx`:
 
@@ -617,7 +617,7 @@ export function ProjectExecutionWorkbench({
 }
 ```
 
-- [ ] **Step 4: Add compact styles**
+- [x] **Step 4: Add compact styles**
 
 Append to `apps/cognitive-os/src/App.css`:
 
@@ -728,7 +728,7 @@ Append to `apps/cognitive-os/src/App.css`:
 }
 ```
 
-- [ ] **Step 5: Wire component into ProjectPriorityWorkbench**
+- [x] **Step 5: Wire component into ProjectPriorityWorkbench**
 
 Modify `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`:
 
@@ -796,7 +796,7 @@ Render inside `renderProjectTrackingPanel` after the tracking summary strip:
 />
 ```
 
-- [ ] **Step 6: Run component and existing workbench tests**
+- [x] **Step 6: Run component and existing workbench tests**
 
 Run:
 
@@ -811,7 +811,7 @@ Expected:
 Test Files  3 passed
 ```
 
-- [ ] **Step 7: Commit Task 2**
+- [x] **Step 7: Commit Task 2**
 
 Run:
 
@@ -831,7 +831,7 @@ git commit -m "feat: add project execution workbench"
 - Modify: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 - Modify: `apps/cognitive-os/src/App.css`
 
-- [ ] **Step 1: Write capacity model test**
+- [x] **Step 1: Write capacity model test**
 
 Create `apps/cognitive-os/src/domain/projectResourceCapacity.test.ts`:
 
@@ -883,7 +883,7 @@ describe('projectResourceCapacity', () => {
 });
 ```
 
-- [ ] **Step 2: Implement capacity model**
+- [x] **Step 2: Implement capacity model**
 
 Create `apps/cognitive-os/src/domain/projectResourceCapacity.ts`:
 
@@ -996,7 +996,7 @@ export const buildProjectResourceCapacityModel = ({
 };
 ```
 
-- [ ] **Step 3: Write and implement resource planner component**
+- [x] **Step 3: Write and implement resource planner component**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectResourcePlanner.test.tsx`:
 
@@ -1120,7 +1120,7 @@ export function ProjectResourcePlanner({ model }: { model: ProjectResourceCapaci
 }
 ```
 
-- [ ] **Step 4: Run targeted tests**
+- [x] **Step 4: Run targeted tests**
 
 Run:
 
@@ -1135,7 +1135,7 @@ Expected:
 Test Files  2 passed
 ```
 
-- [ ] **Step 5: Wire into tracking scenario and commit**
+- [x] **Step 5: Wire into tracking scenario and commit**
 
 Render `ProjectResourcePlanner` after `ProjectExecutionWorkbench` in `renderProjectTrackingPanel`. Use demo allocations derived from `projectTrackingItems` with deterministic week values. Then run:
 
@@ -1155,7 +1155,7 @@ git commit -m "feat: add project resource planner"
 - Create: `apps/cognitive-os/src/components/project-management/ProjectSavedViewBar.tsx`
 - Modify: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 
-- [ ] **Step 1: Write saved-view domain test**
+- [x] **Step 1: Write saved-view domain test**
 
 Create `apps/cognitive-os/src/domain/projectManagementSavedViews.test.ts`:
 
@@ -1191,7 +1191,7 @@ describe('projectManagementSavedViews', () => {
 });
 ```
 
-- [ ] **Step 2: Implement saved-view model**
+- [x] **Step 2: Implement saved-view model**
 
 Create `apps/cognitive-os/src/domain/projectManagementSavedViews.ts`:
 
@@ -1278,7 +1278,7 @@ export const buildProjectManagementSavedViews = ({
 };
 ```
 
-- [ ] **Step 3: Implement shared saved view bar**
+- [x] **Step 3: Implement shared saved view bar**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectSavedViewBar.tsx`:
 
@@ -1313,7 +1313,7 @@ export function ProjectSavedViewBar({
 }
 ```
 
-- [ ] **Step 4: Wire saved views and commit**
+- [x] **Step 4: Wire saved views and commit**
 
 Use `buildProjectManagementSavedViews` in `ProjectPriorityWorkbench.tsx` for the project overview saved-view toolbar. Keep other existing local filter bars unchanged in this task. Run:
 
@@ -1334,7 +1334,7 @@ git commit -m "feat: add project management saved views"
 - Create: `apps/cognitive-os/src/components/project-management/ProjectAutomationCenter.test.tsx`
 - Modify: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 
-- [ ] **Step 1: Write automation domain test**
+- [x] **Step 1: Write automation domain test**
 
 Create `apps/cognitive-os/src/domain/projectManagementAutomation.test.ts`:
 
@@ -1393,7 +1393,7 @@ describe('projectManagementAutomation', () => {
 });
 ```
 
-- [ ] **Step 2: Implement automation model**
+- [x] **Step 2: Implement automation model**
 
 Create `apps/cognitive-os/src/domain/projectManagementAutomation.ts`:
 
@@ -1460,7 +1460,7 @@ export const buildProjectManagementAutomationPreview = ({
 };
 ```
 
-- [ ] **Step 3: Implement automation center component**
+- [x] **Step 3: Implement automation center component**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectAutomationCenter.test.tsx`:
 
@@ -1588,7 +1588,7 @@ Expected:
 Test Files  2 passed
 ```
 
-- [ ] **Step 4: Wire into overview or management scenario and commit**
+- [x] **Step 4: Wire into overview or management scenario and commit**
 
 Render the automation center below the P2 handoff section in project overview, collapsed to a compact dry-run summary by default. Run:
 
@@ -1610,7 +1610,7 @@ git commit -m "feat: add project automation center"
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Modify: `apps/cognitive-os/src/components/ProjectPriorityWorkbench.tsx`
 
-- [ ] **Step 1: Write external mapping test**
+- [x] **Step 1: Write external mapping test**
 
 Create `apps/cognitive-os/src/domain/projectManagementExternalMapping.test.ts`:
 
@@ -1654,7 +1654,7 @@ describe('projectManagementExternalMapping', () => {
 });
 ```
 
-- [ ] **Step 2: Implement external mapping validator**
+- [x] **Step 2: Implement external mapping validator**
 
 Create `apps/cognitive-os/src/domain/projectManagementExternalMapping.ts`:
 
@@ -1702,7 +1702,7 @@ export const validateProjectManagementExternalMapping = ({
 };
 ```
 
-- [ ] **Step 3: Implement mapping panel component**
+- [x] **Step 3: Implement mapping panel component**
 
 Create `apps/cognitive-os/src/components/project-management/ProjectExternalMappingPanel.test.tsx`:
 
@@ -1806,7 +1806,7 @@ export function ProjectExternalMappingPanel({
 }
 ```
 
-- [ ] **Step 4: Run mapping tests and commit**
+- [x] **Step 4: Run mapping tests and commit**
 
 Run:
 
