@@ -1466,6 +1466,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
   });
 
+  it('turns governance cadence into a committee meeting cockpit from the overview', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const meeting = within(overview).getByRole('region', { name: '项目委员会会议模式' });
+
+    expect(within(meeting).getByText('20 项议程')).toBeTruthy();
+    expect(within(meeting).getByRole('region', { name: '会议决策槽' })).toBeTruthy();
+    expect(within(meeting).getByRole('region', { name: '会议纪要草稿' })).toBeTruthy();
+
+    await user.click(within(meeting).getByRole('button', { name: '处理会议阶段：优先级发布' }));
+
+    expect(within(workbench).getByRole('region', { name: '优先级评审会议工作台' })).toBeTruthy();
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 

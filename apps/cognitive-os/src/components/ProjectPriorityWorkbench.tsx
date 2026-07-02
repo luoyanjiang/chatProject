@@ -40,6 +40,7 @@ import {
   buildProjectManagementAutomationPreview,
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
+import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
 import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
 import {
@@ -59,6 +60,7 @@ import { ProjectExecutionWorkbench } from './project-management/ProjectExecution
 import { ProjectAutomationCenter } from './project-management/ProjectAutomationCenter';
 import { ProjectExternalMappingPanel } from './project-management/ProjectExternalMappingPanel';
 import { ProjectGovernanceCadenceBoard } from './project-management/ProjectGovernanceCadenceBoard';
+import { ProjectCommitteeMeetingBoard } from './project-management/ProjectCommitteeMeetingBoard';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -5560,6 +5562,12 @@ export function ProjectPriorityWorkbench({
         ...projectManagementOperationalExport.audit.sourceRefs.slice(0, 6),
       ],
     });
+    const projectCommitteeMeeting = buildProjectManagementCommitteeMeeting({
+      cadence: projectGovernanceCadence,
+      committeeName: '项目管理委员会',
+      facilitatorId: 'member-pmo',
+      now: projectManagementLifecycleProjectionNow,
+    });
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5630,6 +5638,10 @@ export function ProjectPriorityWorkbench({
         </section>
         <ProjectGovernanceCadenceBoard
           cadence={projectGovernanceCadence}
+          onOpenScenario={(scenario) => handleSelectScenario(scenario as ProjectManagementScenarioKey)}
+        />
+        <ProjectCommitteeMeetingBoard
+          meeting={projectCommitteeMeeting}
           onOpenScenario={(scenario) => handleSelectScenario(scenario as ProjectManagementScenarioKey)}
         />
         <section aria-label="项目 P1 闭环" className="project-management-p1-loop">
