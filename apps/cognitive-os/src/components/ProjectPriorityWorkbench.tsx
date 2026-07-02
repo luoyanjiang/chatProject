@@ -157,6 +157,18 @@ type ProjectOverviewActionRadarGroup = {
   tone: 'critical' | 'info' | 'success' | 'warning';
 };
 
+type ProjectPriorityDecisionPacketGroup = {
+  items: Array<{
+    detail: string;
+    label: string;
+    value: string;
+  }>;
+  label: string;
+  onAction: () => void;
+  summary: string;
+  tone: 'critical' | 'info' | 'success' | 'warning';
+};
+
 const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'score', label: '评分' },
@@ -4476,6 +4488,192 @@ export function ProjectPriorityWorkbench({
     }
   };
 
+  const buildPriorityDecisionPacketGroups = (): ProjectPriorityDecisionPacketGroup[] => {
+    const readyEntries = rankedItems.filter((entry) => entry.review.status === 'ready');
+    const revisionEntries = rankedItems.filter((entry) => entry.review.status === 'needs_review' || entry.review.status === 'blocked');
+    const topCalibrationGap = priorityCalibrationGaps[0];
+    const committeeScores = rankedItems.map((entry) => getCommitteeScore(entry));
+    const committeeAverageScore =
+      committeeScores.reduce((total, score) => total + score, 0) / Math.max(committeeScores.length, 1);
+    const highValueLowEffortCount = matrixPoints.filter((point) => point.yPercent >= 60 && point.xPercent <= 55).length;
+    const sGradeCandidateCount = rankedItems.filter((entry) => entry.rank <= 2 && entry.review.status === 'ready').length;
+    const deferredCandidateCount = rankedItems.filter(
+      (entry) => entry.review.status !== 'ready' || entry.score.effortAxis >= 5,
+    ).length;
+    const resourceConflictCount = prioritySyncConflictCount + prioritySyncCoordinationCount;
+    const needsEffectCount = projectTrackingItems.filter((item) => {
+      const summary = trackingEffectSummaryByProjectId[item.id] ?? item.effectSummary;
+
+      return summary.trim().length === 0 || isPlaceholderProjectEffectSummary(summary);
+    }).length;
+    const retrospectiveCandidateCount = retrospectiveItems.filter(
+      (item) => getProjectRetrospectiveRecommendedEntryLabel(item) === '生成项目频道复盘文档',
+    ).length;
+    const modelReturnCount = retrospectiveItems.filter(
+      (item) =>
+        item.ontocoreReturnConfirmation?.statusLabel === '确认准确' ||
+        item.learningArchiveConfirmation?.statusLabel === '已归档',
+    ).length;
+    const focusCalibrationEntry = topCalibrationGap?.entry ?? rankedItems[0];
+    const handleOpenCalibration = () => {
+      if (focusCalibrationEntry) {
+        setSelectedProjectId(focusCalibrationEntry.item.id);
+      }
+
+      setActiveInspectorSection('score');
+    };
+    const handleOpenDecision = () => {
+      if (rankedItems[0]) {
+        setSelectedProjectId(rankedItems[0].item.id);
+      }
+
+      setActiveInspectorSection('decision');
+    };
+
+    return [
+      {
+        items: [
+          {
+            detail: `${selectedModel.label} 由频道治理配置，本页只展示本轮模型结果。`,
+            label: '评估模型',
+            value: selectedModel.shortLabel,
+          },
+          {
+            detail: '材料和 AI 评审均可进入排序讨论的项目数。',
+            label: '可排序项目',
+            value: `${readyEntries.length}`,
+          },
+          {
+            detail: '需要回到项目频道补齐 BRD、证据或边界的项目数。',
+            label: '证据缺口',
+            value: `${revisionEntries.length}`,
+          },
+          {
+            detail: 'AI 评审状态为就绪，可作为委员会讨论基线。',
+            label: 'AI 就绪',
+            value: `${readyEntries.length}/${rankedItems.length}`,
+          },
+        ],
+        label: '模型与证据',
+        onAction: () => setActiveInspectorSection('ai'),
+        summary: '先确认本轮排序使用的模型、证据和 AI 评审边界。',
+        tone: revisionEntries.length > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: 'AI 建议分和委员会分差异最大的项目数，优先逐项校准参数。',
+            label: '校准分歧',
+            value: `${priorityCalibrationGaps.length}`,
+          },
+          {
+            detail: topCalibrationGap ? `${topCalibrationGap.entry.item.title} 差异 ${formatScore(topCalibrationGap.difference)}` : '暂无明显分歧。',
+            label: '最大分歧',
+            value: topCalibrationGap ? formatScore(topCalibrationGap.difference) : '0',
+          },
+          {
+            detail: '委员会所有项目打分均值，用于识别整体偏严或偏松。',
+            label: '委员会均值',
+            value: formatScore(committeeAverageScore),
+          },
+          {
+            detail: '非就绪或分歧明显的项目需要在会中复核参数。',
+            label: '需要复核',
+            value: `${revisionEntries.length + priorityCalibrationGaps.length}`,
+          },
+        ],
+        label: '委员会校准',
+        onAction: handleOpenCalibration,
+        summary: '把讨论集中在分歧最大的项目和参数上。',
+        tone: priorityCalibrationGaps.length > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: '默认取排名前二且评审就绪的项目作为 S 级候选。',
+            label: 'S级候选',
+            value: `${sGradeCandidateCount}`,
+          },
+          {
+            detail: '矩阵里价值高、投入相对低的优先保障项目。',
+            label: '高价值低投入',
+            value: `${highValueLowEffortCount}`,
+          },
+          {
+            detail: '高投入或仍需修订的项目，会中要决定暂缓、缩范围或拆验证。',
+            label: '暂缓候选',
+            value: `${deferredCandidateCount}`,
+          },
+          {
+            detail: '来自项目频道优先级发布回执的资源冲突和协调请求。',
+            label: '资源冲突',
+            value: `${resourceConflictCount}`,
+          },
+        ],
+        label: '组合取舍',
+        onAction: handleOpenDecision,
+        summary: '从单项目打分进入组合层面的资源取舍。',
+        tone: deferredCandidateCount > 0 || resourceConflictCount > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: '本轮公告会包含的排序项目数。',
+            label: '发布项目数',
+            value: `${rankedItems.length}`,
+          },
+          {
+            detail: '发布后等待项目频道确认资源承诺的回执数。',
+            label: '待回执',
+            value: `${prioritySyncPendingCount}`,
+          },
+          {
+            detail: '项目频道已反馈资源冲突的回执数。',
+            label: '冲突回执',
+            value: `${prioritySyncConflictCount}`,
+          },
+          {
+            detail: '需要 PMO 协调资源、范围或时间窗口的频道回执。',
+            label: 'PMO 协调',
+            value: `${prioritySyncCoordinationCount}`,
+          },
+        ],
+        label: '发布准备',
+        onAction: () => setActiveInspectorSection('decision'),
+        summary: '发布前确认公告范围、回执状态和协调责任。',
+        tone: resourceConflictCount > 0 || prioritySyncPendingCount > 0 ? 'warning' : 'info',
+      },
+      {
+        items: [
+          {
+            detail: '已经进入项目跟进的立项项目数。',
+            label: '跟进项目',
+            value: `${projectTrackingItems.length}`,
+          },
+          {
+            detail: '需要 Owner 补充上线效果、分析链接或样本口径。',
+            label: '待效果回收',
+            value: `${needsEffectCount}`,
+          },
+          {
+            detail: '需要生成项目频道复盘文档或准备复盘验收的项目。',
+            label: '复盘候选',
+            value: `${retrospectiveCandidateCount}`,
+          },
+          {
+            detail: '已经确认可回流或归档，可用于下一轮模型校准。',
+            label: '模型回写',
+            value: `${modelReturnCount}`,
+          },
+        ],
+        label: '会后跟进',
+        onAction: () => handleSelectScenario('handoff'),
+        summary: '把排序结论接到跟进、效果和复盘闭环。',
+        tone: needsEffectCount > 0 || retrospectiveCandidateCount > 0 ? 'warning' : 'info',
+      },
+    ];
+  };
+
   const renderProjectLifecycleSpine = () => {
     if (!isProjectManagementChannel) {
       return null;
@@ -7538,6 +7736,45 @@ export function ProjectPriorityWorkbench({
                     发布排序
                   </button>
                 </div>
+                <section aria-label="项目优先级决策包" className="project-priority-decision-packet">
+                  <div className="project-priority-decision-packet-heading">
+                    <div>
+                      <h3>项目优先级决策包</h3>
+                      <span>20 项会前检查，聚焦模型、校准、组合、发布和会后跟进。</span>
+                    </div>
+                  </div>
+                  <div className="project-priority-decision-packet-grid">
+                    {buildPriorityDecisionPacketGroups().map((group) => (
+                      <article aria-label={group.label} className={`tone-${group.tone}`} key={group.label}>
+                        <div className="project-priority-decision-packet-card-heading">
+                          <div>
+                            <span>{group.label}</span>
+                            <small>{group.summary}</small>
+                          </div>
+                          <button
+                            aria-label={`处理：${group.label}`}
+                            className="secondary-action compact"
+                            onClick={group.onAction}
+                            type="button"
+                          >
+                            处理
+                          </button>
+                        </div>
+                        <dl>
+                          {group.items.map((item) => (
+                            <div key={item.label}>
+                              <dt>{item.label}</dt>
+                              <dd>
+                                <strong>{item.value}</strong>
+                                <small>{item.detail}</small>
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+                </section>
                 <section aria-label="委员会校准分歧" className="project-priority-calibration-queue">
                   <div className="project-priority-calibration-queue-heading">
                     <span>校准分歧</span>
