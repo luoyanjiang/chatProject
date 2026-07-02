@@ -555,6 +555,57 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(commandBoard).queryByRole('button', { name: /保存|编辑/ })).toBeNull();
   });
 
+  it('renders a delivery execution packet with twenty requirement and launch checkpoints', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
+
+    const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    const packet = within(detail).getByRole('region', { name: '项目交付执行包' });
+
+    for (const group of ['需求台账', '责任与文档', '流程与协同', '上线与风险', '效果与复盘']) {
+      expect(within(packet).getByRole('article', { name: group })).toBeTruthy();
+    }
+
+    for (const label of [
+      '需求总数',
+      '已完成',
+      '剩余需求',
+      '逾期需求',
+      'Owner 缺口',
+      'PRD 缺口',
+      '需求 List',
+      'BRD Canvas',
+      '执行源',
+      '工作流状态',
+      '评审来源',
+      '同步状态',
+      '上线内容',
+      '风险星级',
+      'Owner 风险',
+      '沟通问题',
+      '效果回收',
+      '分析链接',
+      '复盘准备',
+      '下一步动作',
+    ]) {
+      expect(within(packet).getAllByText(label).length).toBeGreaterThan(0);
+    }
+
+    expect(within(packet).queryByRole('textbox')).toBeNull();
+
+    await user.click(within(packet).getByRole('button', { name: '处理：效果与复盘' }));
+    expect(within(detail).getByRole('region', { name: '项目跟进下一步' }).textContent).toContain(
+      '生成效果回收同步',
+    );
+  });
+
   it('saves owner risk notes in the project tracking detail without leaving the workbench', async () => {
     const user = userEvent.setup();
 
