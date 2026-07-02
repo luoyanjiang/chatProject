@@ -49,6 +49,8 @@ import {
   type ProjectTrackingNextAction,
   type ProjectTrackingReviewContext,
 } from './projectTrackingDeliveryExecutionPacketModel';
+import { ProjectExecutionWorkbench } from './project-management/ProjectExecutionWorkbench';
+import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 
 interface ProjectPriorityWorkbenchProps {
   allChannelMessages?: ChannelMessage[];
@@ -3483,6 +3485,68 @@ export function ProjectPriorityWorkbench({
       submittedInitiationReviewStatusById,
     ],
   );
+  const projectExecutionWorkItems = useMemo(
+    (): ProjectExecutionWorkItem[] =>
+      projectTrackingItems.flatMap((project): ProjectExecutionWorkItem[] => {
+        const trackingEffectSummary = trackingEffectSummaryByProjectId[project.id] ?? project.effectSummary;
+        const hasRecordedEffect =
+          trackingEffectSummary.trim().length > 0 && !isPlaceholderProjectEffectSummary(trackingEffectSummary);
+        const requirementStatus: ProjectExecutionWorkItem['status'] =
+          project.requirementProgress >= 100 ? 'done' : project.riskStars >= 4 ? 'blocked' : 'in_progress';
+
+        return [
+          {
+            assigneeId: project.owner,
+            blockedReason: requirementStatus === 'blocked' ? project.riskSummary : undefined,
+            completedAt: requirementStatus === 'done' ? projectManagementLifecycleProjectionNow : undefined,
+            dependsOn: [],
+            dueDate: project.requirementProgress >= 80 ? '2026-07-22' : '2026-07-15',
+            externalRef: project.executionSource,
+            id: `${project.id}-requirement-1`,
+            kind: 'requirement',
+            ownerId: project.owner,
+            parentId: undefined,
+            priority: project.riskStars >= 4 ? 'P0' : 'P1',
+            projectId: project.id,
+            projectTitle: project.title,
+            sourceRefs: [`project:${project.id}`, `channel:${project.channelId}`],
+            startDate: '2026-07-08',
+            status: requirementStatus,
+            title: `${project.title} 核心需求验收`,
+            workflowStateId: requirementStatus,
+          },
+          {
+            assigneeId: project.owner,
+            blockedReason: undefined,
+            completedAt: hasRecordedEffect ? projectManagementLifecycleProjectionNow : undefined,
+            dependsOn: [`${project.id}-requirement-1`],
+            dueDate: '2026-07-25',
+            externalRef: project.effectLink || undefined,
+            id: `${project.id}-story-1`,
+            kind: 'story',
+            ownerId: project.owner,
+            parentId: `${project.id}-requirement-1`,
+            priority: 'P2',
+            projectId: project.id,
+            projectTitle: project.title,
+            sourceRefs: [`project:${project.id}`, `channel:${project.channelId}`],
+            startDate: '2026-07-18',
+            status: hasRecordedEffect ? 'done' : 'not_started',
+            title: `${project.title} 上线效果回收`,
+            workflowStateId: hasRecordedEffect ? 'done' : 'not_started',
+          },
+        ];
+      }),
+    [projectTrackingItems, trackingEffectSummaryByProjectId],
+  );
+  const projectExecutionModel = useMemo(
+    () =>
+      buildProjectExecutionModel({
+        now: projectManagementLifecycleProjectionNow,
+        workItems: projectExecutionWorkItems,
+      }),
+    [projectExecutionWorkItems],
+  );
   const prioritySyncReceipts = useMemo(
     () => buildProjectPrioritySyncReceipts(projectTrackingItems, allChannelMessages),
     [allChannelMessages, projectTrackingItems],
@@ -6536,6 +6600,15 @@ export function ProjectPriorityWorkbench({
               <small>Owner 或成员已填写效果内容。</small>
             </article>
           </div>
+          <ProjectExecutionWorkbench
+            model={projectExecutionModel}
+            onOpenProjectChannel={(projectId) => {
+              const project = projectTrackingItems.find((item) => item.id === projectId);
+              if (project) {
+                handleOpenProjectChannel(project.title, project.channelId);
+              }
+            }}
+          />
           <section aria-label="执行系统配置" className="project-tracking-execution-config">
             {executionSystemOptions.map((option) => (
               <button

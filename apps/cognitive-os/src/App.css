@@ -25797,9 +25797,121 @@ button:focus-visible {
   border-color: rgba(217, 119, 6, 0.32);
 }
 
+.project-execution-workbench,
+.project-resource-planner,
+.project-automation-center,
+.project-external-mapping-panel {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  padding: 14px;
+}
+
+.project-execution-heading,
+.project-execution-layout,
+.project-execution-summary,
+.project-execution-board,
+.project-execution-timeline {
+  display: grid;
+  gap: 10px;
+}
+
+.project-execution-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.project-execution-heading h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.project-execution-heading p,
+.project-execution-board small,
+.project-execution-timeline small,
+.project-execution-detail dd {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.project-execution-viewbar {
+  display: flex;
+  gap: 8px;
+}
+
+.project-execution-viewbar button,
+.project-execution-item-button {
+  border: 1px solid #dbe3ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+}
+
+.project-execution-viewbar button {
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.project-execution-viewbar button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  background: #eff6ff;
+}
+
+.project-execution-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.project-execution-summary article,
+.project-execution-board article,
+.project-execution-timeline article,
+.project-execution-detail {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.project-execution-layout {
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+}
+
+.project-execution-layout.with-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.72fr) minmax(320px, 0.82fr);
+}
+
+.project-execution-board {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.project-execution-item-button {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 8px;
+  text-align: left;
+}
+
+.project-execution-detail dl {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
 @media (max-width: 1180px) {
   .project-management-p1-loop-grid,
   .project-management-p2-handoff-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .project-execution-layout,
+  .project-execution-layout.with-detail,
+  .project-execution-board,
+  .project-execution-summary {
     grid-template-columns: 1fr;
   }
 }
