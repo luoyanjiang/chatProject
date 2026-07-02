@@ -41,6 +41,7 @@ import {
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
+import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
 import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
@@ -57,6 +58,7 @@ import {
 import { ProjectExecutionWorkbench } from './project-management/ProjectExecutionWorkbench';
 import { ProjectAutomationCenter } from './project-management/ProjectAutomationCenter';
 import { ProjectExternalMappingPanel } from './project-management/ProjectExternalMappingPanel';
+import { ProjectGovernanceCadenceBoard } from './project-management/ProjectGovernanceCadenceBoard';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -160,6 +162,32 @@ type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'dec
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
 type ProjectOverviewSavedViewFilter = ProjectManagementSavedView['filterKey'];
 type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
+
+const projectExecutionSystemMappingValuesByKey: Record<ProjectExecutionSystemKey, Record<string, string | undefined>> = {
+  external: {
+    documentUrl: 'feishu_document_url',
+    owner: 'owner',
+    spaceId: 'signalhub_project_space',
+  },
+  internalList: {
+    documentUrl: 'requirement_doc_url',
+    key: 'list_key',
+    owner: 'owner',
+    status: 'status',
+    title: 'title',
+  },
+  jira: {
+    epicLink: 'customfield_10014',
+    owner: 'assignee',
+    sourceId: 'customfield_12001',
+  },
+};
+
+const resolveProjectExecutionTargetSystem = (
+  executionSystem: ProjectExecutionSystemKey,
+): ProjectManagementTargetSystem =>
+  executionSystem === 'jira' ? 'jira' : executionSystem === 'external' ? 'feishu' : 'generic';
+
 export interface ProjectInitiationReviewDiscussionSignal {
   leadingVoteOptionLabel?: string;
   messageId: string;
@@ -5495,6 +5523,43 @@ export function ProjectPriorityWorkbench({
     const primaryAgentTask = p1AgentTasks[0];
     const p2ActionPackets = projectManagementActionPackets.packets.slice(0, 3);
     const p2PrimaryActionPacket = p2ActionPackets[0];
+    const overviewExecutionTargetSystem = resolveProjectExecutionTargetSystem(selectedExecutionSystem);
+    const overviewExecutionMappingValidation = validateProjectManagementExternalMapping({
+      mapping: projectExecutionSystemMappingValuesByKey[selectedExecutionSystem],
+      targetSystem: overviewExecutionTargetSystem,
+    });
+    const projectGovernanceCadence = buildProjectManagementGovernanceCadence({
+      counts: {
+        actionPacketsRequiringApproval: projectManagementActionPackets.summary.requiresApproval,
+        automationConfirmations: projectManagementAutomationPreview.summary.requiresApproval,
+        averageRequirementProgress,
+        brdGapCount,
+        highRiskProjects: highRiskStarCount,
+        intakeEvidenceGaps: intakeEvidenceGapCount,
+        learningArchived: learningArchivedCount,
+        mappingMissingFields: overviewExecutionMappingValidation.missingFields.length,
+        pendingInitiationReviews: pendingReviewCount,
+        priorityCalibrationGaps: priorityCalibrationGaps.length,
+        publishReceiptsAttention: prioritySyncAttentionReceipts.length,
+        readyForPriority: readyForPriorityCount,
+        resourceConflicts: projectResourceCapacityModel.conflicts.length,
+        retrospectiveEffectBlocked: retrospectiveEffectBlockedCount,
+        retrospectiveKnowledgePending: retrospectiveKnowledgePendingCount,
+        retrospectiveReady: retrospectiveReadyCount,
+        sGradeProjects: sGradeCount,
+        trackingMissingOwners: trackingMissingOwnerCount,
+        trackingMissingPrd: trackingMissingPrdCount,
+        trackingNeedsEffect: trackingNeedsEffectCount,
+        votingPending: votingPendingCount,
+      },
+      mappingStatus: overviewExecutionMappingValidation.status,
+      now: projectManagementLifecycleProjectionNow,
+      sourceRefs: [
+        'project-management:overview',
+        `execution-system:${overviewExecutionTargetSystem}`,
+        ...projectManagementOperationalExport.audit.sourceRefs.slice(0, 6),
+      ],
+    });
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5563,6 +5628,10 @@ export function ProjectPriorityWorkbench({
             ))}
           </div>
         </section>
+        <ProjectGovernanceCadenceBoard
+          cadence={projectGovernanceCadence}
+          onOpenScenario={(scenario) => handleSelectScenario(scenario as ProjectManagementScenarioKey)}
+        />
         <section aria-label="项目 P1 闭环" className="project-management-p1-loop">
           <div className="project-management-p1-loop-heading">
             <div>
@@ -6281,29 +6350,9 @@ export function ProjectPriorityWorkbench({
       ];
       const selectedExecutionSystemOption =
         executionSystemOptions.find((option) => option.key === selectedExecutionSystem) ?? executionSystemOptions[0];
-      const selectedExecutionTargetSystem: ProjectManagementTargetSystem =
-        selectedExecutionSystem === 'jira' ? 'jira' : selectedExecutionSystem === 'external' ? 'feishu' : 'generic';
-      const executionSystemMappingValues: Record<ProjectExecutionSystemKey, Record<string, string | undefined>> = {
-        external: {
-          documentUrl: 'feishu_document_url',
-          owner: 'owner',
-          spaceId: 'signalhub_project_space',
-        },
-        internalList: {
-          documentUrl: 'requirement_doc_url',
-          key: 'list_key',
-          owner: 'owner',
-          status: 'status',
-          title: 'title',
-        },
-        jira: {
-          epicLink: 'customfield_10014',
-          owner: 'assignee',
-          sourceId: 'customfield_12001',
-        },
-      };
+      const selectedExecutionTargetSystem = resolveProjectExecutionTargetSystem(selectedExecutionSystem);
       const executionSystemMappingValidation = validateProjectManagementExternalMapping({
-        mapping: executionSystemMappingValues[selectedExecutionSystem],
+        mapping: projectExecutionSystemMappingValuesByKey[selectedExecutionSystem],
         targetSystem: selectedExecutionTargetSystem,
       });
       const executionSystemDryRunSummary = {

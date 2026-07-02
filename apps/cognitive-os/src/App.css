@@ -25912,6 +25912,160 @@ button:focus-visible {
   padding-left: 8px;
 }
 
+.project-governance-cadence-board {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8fbff;
+  padding: 14px;
+}
+
+.project-governance-cadence-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(84px, 0.2fr)) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.project-governance-cadence-summary div,
+.project-governance-cadence-summary p {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px 10px;
+}
+
+.project-governance-cadence-summary span,
+.project-governance-cadence-agenda > span {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.project-governance-cadence-summary strong {
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.project-governance-cadence-summary p,
+.project-governance-cadence-agenda small,
+.project-governance-cadence-groups small {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.project-governance-cadence-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.86fr) minmax(0, 1.5fr);
+  gap: 12px;
+}
+
+.project-governance-cadence-agenda,
+.project-governance-cadence-groups {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.project-governance-cadence-agenda article,
+.project-governance-cadence-groups article {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px;
+}
+
+.project-governance-cadence-agenda article.status-blocked,
+.project-governance-cadence-groups article.has-blocked {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: #fff7f7;
+}
+
+.project-governance-cadence-agenda article.status-attention,
+.project-governance-cadence-groups article.has-attention {
+  border-color: rgba(217, 119, 6, 0.28);
+}
+
+.project-governance-cadence-agenda article > div,
+.project-governance-cadence-groups article > div:first-child {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-governance-cadence-agenda strong,
+.project-governance-cadence-groups strong {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-governance-cadence-agenda em {
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 0.66rem;
+  font-style: normal;
+  font-weight: 900;
+  padding: 3px 7px;
+}
+
+.project-governance-cadence-agenda .status-blocked em {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.project-governance-cadence-agenda article > span {
+  justify-self: start;
+  color: #0b5cad;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.project-governance-cadence-groups {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.project-governance-cadence-groups dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.project-governance-cadence-groups dl div {
+  display: grid;
+  gap: 2px;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 6px;
+}
+
+.project-governance-cadence-groups dt {
+  color: #64748b;
+  font-size: 0.64rem;
+  font-weight: 900;
+}
+
+.project-governance-cadence-groups dd {
+  margin: 0;
+  color: #0f172a;
+  font-size: 0.84rem;
+  font-weight: 900;
+}
+
 .project-execution-workbench,
 .project-resource-planner,
 .project-automation-center,
@@ -26081,7 +26235,10 @@ button:focus-visible {
   .project-execution-summary,
   .project-automation-rules,
   .project-automation-preview article,
-  .project-external-mapping-layout {
+  .project-external-mapping-layout,
+  .project-governance-cadence-layout,
+  .project-governance-cadence-summary,
+  .project-governance-cadence-groups {
     grid-template-columns: 1fr;
   }
 }
