@@ -145,6 +145,18 @@ type ProjectLifecycleStep = {
   scenario: ProjectManagementScenarioKey;
 };
 
+type ProjectOverviewActionRadarGroup = {
+  items: Array<{
+    detail: string;
+    label: string;
+    value: string;
+  }>;
+  label: string;
+  scenario: ProjectManagementScenarioKey;
+  summary: string;
+  tone: 'critical' | 'info' | 'success' | 'warning';
+};
+
 const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'score', label: '评分' },
@@ -4776,6 +4788,205 @@ export function ProjectPriorityWorkbench({
         setSelectedOverviewProjectChannelId(undefined);
       }
     };
+    const submittedReviewStatuses = allSubmittedInitiations.map((snapshot) =>
+      getInitiationSnapshotReviewStatus(
+        snapshot,
+        submittedInitiationReviewStatusById,
+        submittedInitiationReviewSignals,
+      ),
+    );
+    const highRiskStarCount = overviewItems.filter((project) => resolveOverviewRiskStars(project) >= 4).length;
+    const progressBehindCount = overviewItems.filter((project) => project.progressPercent < 30).length;
+    const intakeEvidenceGapCount = scenarioModel.intakeQueue.filter((item) => item.reviewStatus !== 'ready').length;
+    const brdGapCount = scenarioModel.intakeQueue.reduce((total, item) => total + item.missingFields.length, 0);
+    const pendingReviewCount =
+      scenarioModel.intakeQueue.filter((item) => item.reviewStatus === 'ready').length +
+      submittedReviewStatuses.filter((status) => status === 'submitted' || status === 'waiting_votes').length;
+    const votingPendingCount = submittedReviewStatuses.filter(
+      (status) => status === 'waiting_votes' || status === 'under_review',
+    ).length;
+    const readyForPriorityCount = rankedItems.filter(
+      (entry) => entry.review.status === 'ready' && entry.item.status !== 'approved',
+    ).length;
+    const sGradeCount = overviewItems.filter((project) => project.grade === 'S').length;
+    const averageRequirementProgress = Math.round(
+      projectTrackingItems.reduce((total, item) => total + item.requirementProgress, 0) /
+        Math.max(projectTrackingItems.length, 1),
+    );
+    const hasRecordedTrackingEffect = (item: ProjectTrackingItem) => {
+      const summary = trackingEffectSummaryByProjectId[item.id] ?? item.effectSummary;
+
+      return summary.trim().length > 0 && !isPlaceholderProjectEffectSummary(summary);
+    };
+    const trackingNeedsEffectCount = projectTrackingItems.filter((item) => !hasRecordedTrackingEffect(item)).length;
+    const trackingMissingOwnerCount = projectTrackingItems.reduce(
+      (total, item) => total + item.missingOwnerRequirementCount,
+      0,
+    );
+    const trackingMissingPrdCount = projectTrackingItems.reduce(
+      (total, item) => total + item.missingPrdLinkRequirementCount,
+      0,
+    );
+    const retrospectiveReadyCount = retrospectiveItems.filter(
+      (item) => getProjectRetrospectiveRecommendedEntryLabel(item) === '生成项目频道复盘文档',
+    ).length;
+    const retrospectiveEffectBlockedCount = retrospectiveItems.filter(
+      (item) =>
+        !item.effectRecapSummary ||
+        item.effectRecapConfirmation?.statusLabel === '数据需补充' ||
+        item.effectRecapConfirmation?.statusLabel === '需要复盘讨论',
+    ).length;
+    const retrospectiveKnowledgePendingCount = retrospectiveItems.filter(
+      (item) =>
+        !item.knowledgeProposalSummary ||
+        item.knowledgeProposalConfirmation?.statusLabel === '补充证据' ||
+        item.knowledgeProposalConfirmation?.statusLabel === '有异议',
+    ).length;
+    const learningArchivedCount = retrospectiveItems.filter(
+      (item) => item.learningArchiveConfirmation?.statusLabel === '已归档',
+    ).length;
+    const overviewActionRadarGroups: ProjectOverviewActionRadarGroup[] = [
+      {
+        items: [
+          {
+            detail: '来自项目风险等级、材料质量和生命周期阶段。',
+            label: '关键风险',
+            value: `${projectOverview.riskCount}`,
+          },
+          {
+            detail: '四星以上项目需要 PMO 或 Owner 主动确认风险处理口径。',
+            label: '高风险星级',
+            value: `${highRiskStarCount}`,
+          },
+          {
+            detail: '进度低于 30% 的项目需要确认阻塞项、范围或里程碑。',
+            label: '进度落后',
+            value: `${progressBehindCount}`,
+          },
+          {
+            detail: '高资源压力项目会挤占本期研发、评审或运营窗口。',
+            label: '高资源压力',
+            value: `${projectOverview.resourcePressure.high}`,
+          },
+        ],
+        label: '风险与资源',
+        scenario: 'handoff',
+        summary: '先处理会影响承诺和组织资源的项目。',
+        tone: highRiskStarCount > 0 || projectOverview.resourcePressure.high > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: '包括已补齐材料的立项任务和等待评委表态的提案。',
+            label: '待评审立项',
+            value: `${pendingReviewCount}`,
+          },
+          {
+            detail: 'AI 判断仍需补齐市场机会、用户证据、数据基线或范围边界。',
+            label: '补证项目',
+            value: `${intakeEvidenceGapCount}`,
+          },
+          {
+            detail: '讨论区评审线程已经存在，但投票尚未形成明确结论。',
+            label: '投票待收敛',
+            value: `${votingPendingCount}`,
+          },
+          {
+            detail: '立项材料缺口总数，回到项目频道 Canvas 补齐。',
+            label: 'BRD 缺口',
+            value: `${brdGapCount}`,
+          },
+        ],
+        label: '立项评审',
+        scenario: 'intake',
+        summary: '把立项推进留在讨论区和项目频道里完成。',
+        tone: intakeEvidenceGapCount > 0 || votingPendingCount > 0 ? 'warning' : 'info',
+      },
+      {
+        items: [
+          {
+            detail: '本轮可进入统一模型比较、等待委员会排序的项目。',
+            label: '待排序项目',
+            value: `${readyForPriorityCount}`,
+          },
+          {
+            detail: 'S 级项目需要优先保障资源、节奏和跨频道同步。',
+            label: 'S级保障',
+            value: `${sGradeCount}`,
+          },
+          {
+            detail: 'AI 建议分和委员会分差异最大的校准点。',
+            label: '模型校准',
+            value: `${priorityCalibrationGaps.length}`,
+          },
+          {
+            detail: '优先级发布后仍有资源冲突、待确认或需协调的频道回执。',
+            label: '发布回执',
+            value: `${prioritySyncAttentionReceipts.length}`,
+          },
+        ],
+        label: '优先级决策',
+        scenario: 'priority',
+        summary: '帮助委员会从评分转向资源取舍。',
+        tone: priorityCalibrationGaps.length > 0 || prioritySyncAttentionReceipts.length > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: '已立项项目需求完成度均值，来源于内置 List 或外部执行系统。',
+            label: '需求推进',
+            value: `${averageRequirementProgress}%`,
+          },
+          {
+            detail: '需要 Owner 补充上线效果、分析链接或样本口径。',
+            label: '待效果回收',
+            value: `${trackingNeedsEffectCount}`,
+          },
+          {
+            detail: '未完成需求缺负责人会影响责任闭环。',
+            label: 'Owner 缺口',
+            value: `${trackingMissingOwnerCount}`,
+          },
+          {
+            detail: '未完成需求缺 PRD 链接会影响范围和验收口径。',
+            label: 'PRD 缺口',
+            value: `${trackingMissingPrdCount}`,
+          },
+        ],
+        label: '交付跟进',
+        scenario: 'handoff',
+        summary: '从组合视角看需求、风险和效果是否闭环。',
+        tone: trackingNeedsEffectCount > 0 || trackingMissingOwnerCount > 0 || trackingMissingPrdCount > 0 ? 'warning' : 'success',
+      },
+      {
+        items: [
+          {
+            detail: '需要生成项目频道 Canvas 复盘文档的候选项目。',
+            label: '复盘准备',
+            value: `${retrospectiveReadyCount}`,
+          },
+          {
+            detail: '上线效果证据不足或项目频道要求复盘讨论。',
+            label: '效果待补证',
+            value: `${retrospectiveEffectBlockedCount}`,
+          },
+          {
+            detail: '知识提案尚未形成或仍等待项目频道确认。',
+            label: '知识待回流',
+            value: `${retrospectiveKnowledgePendingCount}`,
+          },
+          {
+            detail: '已经由项目频道确认并沉淀为后续项目上下文。',
+            label: '学习归档',
+            value: `${learningArchivedCount}`,
+          },
+        ],
+        label: '复盘学习',
+        scenario: 'learning',
+        summary: '把上线结果转成经验、知识和模型校准输入。',
+        tone: retrospectiveEffectBlockedCount > 0 || retrospectiveKnowledgePendingCount > 0 ? 'warning' : 'info',
+      },
+    ];
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -4805,6 +5016,45 @@ export function ProjectPriorityWorkbench({
             </small>
           </article>
         </div>
+        <section aria-label="PMO 总览行动雷达" className="project-management-overview-action-radar">
+          <div className="project-management-overview-action-radar-heading">
+            <div>
+              <h3>PMO 总览行动雷达</h3>
+              <span>20 项例会前扫描，按风险、立项、排序、交付和复盘聚合。</span>
+            </div>
+          </div>
+          <div className="project-management-overview-action-radar-grid">
+            {overviewActionRadarGroups.map((group) => (
+              <article aria-label={group.label} className={`tone-${group.tone}`} key={group.label}>
+                <div className="project-management-overview-action-radar-card-heading">
+                  <div>
+                    <span>{group.label}</span>
+                    <small>{group.summary}</small>
+                  </div>
+                  <button
+                    aria-label={`处理：${group.label}`}
+                    className="secondary-action compact"
+                    onClick={() => handleSelectScenario(group.scenario)}
+                    type="button"
+                  >
+                    处理
+                  </button>
+                </div>
+                <dl>
+                  {group.items.map((item) => (
+                    <div key={item.label}>
+                      <dt>{item.label}</dt>
+                      <dd>
+                        <strong>{item.value}</strong>
+                        <small>{item.detail}</small>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </article>
+            ))}
+          </div>
+        </section>
         <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">
           <div>
             <h3>项目状态分布</h3>

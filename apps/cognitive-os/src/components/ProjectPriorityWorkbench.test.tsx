@@ -1262,6 +1262,50 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('surfaces a PMO overview action radar with twenty focused scan points and scenario handoffs', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const radar = within(overview).getByRole('region', { name: 'PMO 总览行动雷达' });
+
+    for (const group of ['风险与资源', '立项评审', '优先级决策', '交付跟进', '复盘学习']) {
+      expect(within(radar).getByRole('article', { name: group })).toBeTruthy();
+    }
+
+    for (const label of [
+      '关键风险',
+      '高风险星级',
+      '进度落后',
+      '高资源压力',
+      '待评审立项',
+      '补证项目',
+      '投票待收敛',
+      'BRD 缺口',
+      '待排序项目',
+      'S级保障',
+      '模型校准',
+      '发布回执',
+      '需求推进',
+      '待效果回收',
+      'Owner 缺口',
+      'PRD 缺口',
+      '复盘准备',
+      '效果待补证',
+      '知识待回流',
+      '学习归档',
+    ]) {
+      expect(within(radar).getByText(label)).toBeTruthy();
+    }
+
+    expect(within(radar).queryByRole('textbox')).toBeNull();
+
+    await user.click(within(radar).getByRole('button', { name: '处理：立项评审' }));
+    expect(within(workbench).getByRole('region', { name: '立项审核池' })).toBeTruthy();
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 

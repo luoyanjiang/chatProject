@@ -25411,6 +25411,142 @@ button:focus-visible {
   line-height: 1.35;
 }
 
+.project-management-overview-action-radar {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.project-management-overview-action-radar-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-management-overview-action-radar-heading h3 {
+  margin: 0;
+  color: #172033;
+  font-size: 0.92rem;
+}
+
+.project-management-overview-action-radar-heading span {
+  color: #647086;
+  font-size: 0.74rem;
+}
+
+.project-management-overview-action-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.project-management-overview-action-radar-grid article {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #0b5cad;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px;
+}
+
+.project-management-overview-action-radar-grid article.tone-critical {
+  border-left-color: #dc2626;
+}
+
+.project-management-overview-action-radar-grid article.tone-warning {
+  border-left-color: #d97706;
+}
+
+.project-management-overview-action-radar-grid article.tone-success {
+  border-left-color: #16a34a;
+}
+
+.project-management-overview-action-radar-card-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+}
+
+.project-management-overview-action-radar-card-heading > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.project-management-overview-action-radar-card-heading span {
+  color: #172033;
+  font-size: 0.74rem;
+  font-weight: 900;
+  line-height: 1.25;
+}
+
+.project-management-overview-action-radar-card-heading small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.67rem;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.project-management-overview-action-radar-card-heading button {
+  min-height: 26px;
+  padding: 0 8px;
+}
+
+.project-management-overview-action-radar-grid dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.project-management-overview-action-radar-grid dl > div {
+  display: grid;
+  grid-template-columns: minmax(62px, 76px) minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.project-management-overview-action-radar-grid dt {
+  color: #334155;
+  font-size: 0.68rem;
+  font-weight: 850;
+  line-height: 1.3;
+}
+
+.project-management-overview-action-radar-grid dd {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+}
+
+.project-management-overview-action-radar-grid dd strong {
+  color: #0b5cad;
+  font-size: 0.76rem;
+  line-height: 1.2;
+}
+
+.project-management-overview-action-radar-grid dd small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .project-management-overview-chart,
 .project-management-overview-section,
 .project-management-overview-table-section {
