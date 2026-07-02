@@ -2540,6 +2540,53 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(acceptanceBoard).queryByRole('button', { name: /新建文档|编辑 BRD/ })).toBeNull();
   });
 
+  it('renders a learning impact packet for retrospective acceptance and organization feedback', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const impactPacket = within(detail).getByRole('region', { name: '组织学习影响包' });
+
+    for (const group of ['指标与假设', '经验与反例', '知识回流', '组织影响', '治理动作']) {
+      expect(within(impactPacket).getByRole('article', { name: group })).toBeTruthy();
+    }
+
+    for (const label of [
+      '指标口径',
+      '达成偏差',
+      '假设结论',
+      '证据强度',
+      '可复用模式',
+      '失败模式',
+      '适用边界',
+      '反方审查',
+      '知识提案',
+      'OntoCore 状态',
+      '学习归档',
+      '相似案例',
+      '反向 Signal',
+      'Opportunity 影响',
+      'Idea 状态',
+      '优先级模型',
+      'Owner 确认',
+      'PMO 验收',
+      '补证路径',
+      '下一步入口',
+    ]) {
+      expect(within(impactPacket).getAllByText(label).length).toBeGreaterThan(0);
+    }
+
+    expect(within(impactPacket).queryByRole('textbox')).toBeNull();
+
+    await user.click(within(impactPacket).getByRole('button', { name: '处理：治理动作' }));
+    expect(within(detail).getByRole('region', { name: '复盘下一步' }).textContent).toContain('生成知识提案');
+  });
+
   it('keeps retrospective connected to effect evidence, hypothesis judgement, and OntoCore learning', async () => {
     const user = userEvent.setup();
 
