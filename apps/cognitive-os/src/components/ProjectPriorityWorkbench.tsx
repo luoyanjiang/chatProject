@@ -41,6 +41,7 @@ import {
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
 import { buildProjectManagementCommitteeActionReceipts } from '../domain/projectManagementCommitteeActionReceipts';
+import { buildProjectManagementCommitteeEscalationPlan } from '../domain/projectManagementCommitteeEscalationPlan';
 import { buildProjectManagementCommitteeFollowThrough } from '../domain/projectManagementCommitteeFollowThrough';
 import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
@@ -65,6 +66,7 @@ import { ProjectGovernanceCadenceBoard } from './project-management/ProjectGover
 import { ProjectCommitteeMeetingBoard } from './project-management/ProjectCommitteeMeetingBoard';
 import { ProjectCommitteeFollowThroughBoard } from './project-management/ProjectCommitteeFollowThroughBoard';
 import { ProjectCommitteeActionReceiptBoard } from './project-management/ProjectCommitteeActionReceiptBoard';
+import { ProjectCommitteeEscalationPlanBoard } from './project-management/ProjectCommitteeEscalationPlanBoard';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -5582,6 +5584,11 @@ export function ProjectPriorityWorkbench({
       followThrough: projectCommitteeFollowThrough,
       now: projectManagementCommitteeReceiptCheckNow,
     });
+    const projectCommitteeEscalationPlan = buildProjectManagementCommitteeEscalationPlan({
+      actionReceipts: projectCommitteeActionReceipts,
+      generatedBy: 'member-pmo',
+      now: projectManagementCommitteeReceiptCheckNow,
+    });
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5664,6 +5671,10 @@ export function ProjectPriorityWorkbench({
         />
         <ProjectCommitteeActionReceiptBoard
           receipts={projectCommitteeActionReceipts}
+          onOpenScenario={(scenario) => handleSelectScenario(scenario)}
+        />
+        <ProjectCommitteeEscalationPlanBoard
+          plan={projectCommitteeEscalationPlan}
           onOpenScenario={(scenario) => handleSelectScenario(scenario)}
         />
         <section aria-label="项目 P1 闭环" className="project-management-p1-loop">

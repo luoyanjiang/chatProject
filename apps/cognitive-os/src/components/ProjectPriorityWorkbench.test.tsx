@@ -1520,6 +1520,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
   });
 
+  it('turns owner receipts into a PMO escalation plan from the overview', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const escalationPlan = within(overview).getByRole('region', { name: '委员会升级处置计划' });
+
+    expect(within(escalationPlan).getByText('20 项处置')).toBeTruthy();
+    expect(within(escalationPlan).getByRole('region', { name: '立即处置' })).toBeTruthy();
+    expect(within(escalationPlan).getByRole('region', { name: '处置摘要' })).toBeTruthy();
+
+    await user.click(within(escalationPlan).getByRole('button', { name: '打开处置：高风险项目处理' }));
+
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 
