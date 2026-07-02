@@ -40,6 +40,7 @@ import {
   buildProjectManagementAutomationPreview,
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
+import { buildProjectManagementCommitteeActionReceipts } from '../domain/projectManagementCommitteeActionReceipts';
 import { buildProjectManagementCommitteeFollowThrough } from '../domain/projectManagementCommitteeFollowThrough';
 import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
@@ -63,6 +64,7 @@ import { ProjectExternalMappingPanel } from './project-management/ProjectExterna
 import { ProjectGovernanceCadenceBoard } from './project-management/ProjectGovernanceCadenceBoard';
 import { ProjectCommitteeMeetingBoard } from './project-management/ProjectCommitteeMeetingBoard';
 import { ProjectCommitteeFollowThroughBoard } from './project-management/ProjectCommitteeFollowThroughBoard';
+import { ProjectCommitteeActionReceiptBoard } from './project-management/ProjectCommitteeActionReceiptBoard';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -159,6 +161,7 @@ const projectLifecycleStageLabelByStage: Record<ProjectLifecycleStage, string> =
 };
 
 const projectManagementLifecycleProjectionNow = '2026-07-02T12:00:00.000Z';
+const projectManagementCommitteeReceiptCheckNow = '2026-07-03T02:30:00.000Z';
 
 const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706', '#2563eb', '#16a34a', '#9333ea'];
 
@@ -5575,6 +5578,10 @@ export function ProjectPriorityWorkbench({
       now: projectManagementLifecycleProjectionNow,
       publishedBy: 'member-pmo',
     });
+    const projectCommitteeActionReceipts = buildProjectManagementCommitteeActionReceipts({
+      followThrough: projectCommitteeFollowThrough,
+      now: projectManagementCommitteeReceiptCheckNow,
+    });
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5653,6 +5660,10 @@ export function ProjectPriorityWorkbench({
         />
         <ProjectCommitteeFollowThroughBoard
           followThrough={projectCommitteeFollowThrough}
+          onOpenScenario={(scenario) => handleSelectScenario(scenario)}
+        />
+        <ProjectCommitteeActionReceiptBoard
+          receipts={projectCommitteeActionReceipts}
           onOpenScenario={(scenario) => handleSelectScenario(scenario)}
         />
         <section aria-label="项目 P1 闭环" className="project-management-p1-loop">

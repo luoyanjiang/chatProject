@@ -26274,6 +26274,114 @@ button:focus-visible {
   background: #fbf7ff;
 }
 
+.project-committee-action-receipt-board {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  padding: 14px;
+}
+
+.project-committee-action-receipt-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.project-committee-action-receipt-summary article,
+.project-committee-action-receipt-escalations article,
+.project-committee-action-receipt-lanes button,
+.project-committee-action-receipt-reminder {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.project-committee-action-receipt-summary span,
+.project-committee-action-receipt-escalations > span,
+.project-committee-action-receipt-reminder > span {
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.project-committee-action-receipt-summary strong {
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.project-committee-action-receipt-layout {
+  display: grid;
+  grid-template-columns: minmax(380px, 1.32fr) minmax(240px, 0.78fr) minmax(260px, 0.82fr);
+  gap: 12px;
+}
+
+.project-committee-action-receipt-escalations,
+.project-committee-action-receipt-lanes {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.project-committee-action-receipt-escalations article.status-escalated,
+.project-committee-action-receipt-lanes button.has-escalation {
+  border-color: rgba(220, 38, 38, 0.36);
+  background: #fff7f7;
+}
+
+.project-committee-action-receipt-escalations article > div,
+.project-committee-action-receipt-escalations footer {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-committee-action-receipt-escalations strong,
+.project-committee-action-receipt-lanes strong,
+.project-committee-action-receipt-reminder span {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-committee-action-receipt-escalations p,
+.project-committee-action-receipt-reminder p {
+  margin: 0;
+  color: #334155;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.project-committee-action-receipt-escalations footer span,
+.project-committee-action-receipt-escalations footer em,
+.project-committee-action-receipt-lanes span,
+.project-committee-action-receipt-lanes small,
+.project-committee-action-receipt-reminder small {
+  color: #64748b;
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.project-committee-action-receipt-lanes button {
+  border-color: #e2e8f0;
+  text-align: left;
+}
+
+.project-committee-action-receipt-lanes button:hover {
+  border-color: rgba(220, 38, 38, 0.32);
+  background: #fff7f7;
+}
+
 .project-execution-workbench,
 .project-resource-planner,
 .project-automation-center,
@@ -26450,7 +26558,9 @@ button:focus-visible {
   .project-committee-meeting-summary,
   .project-committee-meeting-layout,
   .project-committee-follow-through-summary,
-  .project-committee-follow-through-layout {
+  .project-committee-follow-through-layout,
+  .project-committee-action-receipt-summary,
+  .project-committee-action-receipt-layout {
     grid-template-columns: 1fr;
   }
 }
