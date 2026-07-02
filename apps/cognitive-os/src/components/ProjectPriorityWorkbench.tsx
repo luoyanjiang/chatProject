@@ -40,6 +40,7 @@ import {
   buildProjectManagementAutomationPreview,
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
+import { buildProjectManagementCommitteeFollowThrough } from '../domain/projectManagementCommitteeFollowThrough';
 import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
 import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
@@ -61,6 +62,7 @@ import { ProjectAutomationCenter } from './project-management/ProjectAutomationC
 import { ProjectExternalMappingPanel } from './project-management/ProjectExternalMappingPanel';
 import { ProjectGovernanceCadenceBoard } from './project-management/ProjectGovernanceCadenceBoard';
 import { ProjectCommitteeMeetingBoard } from './project-management/ProjectCommitteeMeetingBoard';
+import { ProjectCommitteeFollowThroughBoard } from './project-management/ProjectCommitteeFollowThroughBoard';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -5568,6 +5570,11 @@ export function ProjectPriorityWorkbench({
       facilitatorId: 'member-pmo',
       now: projectManagementLifecycleProjectionNow,
     });
+    const projectCommitteeFollowThrough = buildProjectManagementCommitteeFollowThrough({
+      meeting: projectCommitteeMeeting,
+      now: projectManagementLifecycleProjectionNow,
+      publishedBy: 'member-pmo',
+    });
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5643,6 +5650,10 @@ export function ProjectPriorityWorkbench({
         <ProjectCommitteeMeetingBoard
           meeting={projectCommitteeMeeting}
           onOpenScenario={(scenario) => handleSelectScenario(scenario as ProjectManagementScenarioKey)}
+        />
+        <ProjectCommitteeFollowThroughBoard
+          followThrough={projectCommitteeFollowThrough}
+          onOpenScenario={(scenario) => handleSelectScenario(scenario)}
         />
         <section aria-label="项目 P1 闭环" className="project-management-p1-loop">
           <div className="project-management-p1-loop-heading">

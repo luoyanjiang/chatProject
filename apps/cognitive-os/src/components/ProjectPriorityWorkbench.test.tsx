@@ -1484,6 +1484,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '优先级评审会议工作台' })).toBeTruthy();
   });
 
+  it('turns committee meeting output into a follow-through board from the overview', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const followThrough = within(overview).getByRole('region', { name: '委员会会后动作追踪' });
+
+    expect(within(followThrough).getByText('20 项动作')).toBeTruthy();
+    expect(within(followThrough).getByRole('region', { name: '会后动作队列' })).toBeTruthy();
+    expect(within(followThrough).getByRole('region', { name: '同步草稿' })).toBeTruthy();
+
+    await user.click(within(followThrough).getByRole('button', { name: '打开动作：高风险项目处理' }));
+
+    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
+  });
+
   it('keeps the project overview full-width and opens the detail inspector only for priority sorting', async () => {
     const user = userEvent.setup();
 
