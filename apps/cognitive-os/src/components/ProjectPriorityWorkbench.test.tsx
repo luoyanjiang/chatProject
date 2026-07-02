@@ -272,6 +272,24 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(p1Loop).queryByRole('table')).toBeNull();
   });
 
+  it('renders the P2 governed operations handoff without flattening project details', () => {
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const p2Handoff = within(workbench).getByRole('region', { name: '项目 P2 运营交接' });
+
+    expect(within(p2Handoff).getByRole('heading', { name: '项目 P2 运营交接', level: 3 })).toBeTruthy();
+    expect(within(p2Handoff).getByRole('region', { name: '动作包摘要' })).toBeTruthy();
+    expect(within(p2Handoff).getByRole('region', { name: '受控动作包' })).toBeTruthy();
+    expect(within(p2Handoff).getByRole('region', { name: '运营导出快照' })).toBeTruthy();
+    expect(within(p2Handoff).getAllByText(/需审批/).length).toBeGreaterThan(0);
+    expect(within(p2Handoff).getAllByText(/committee_review/).length).toBeGreaterThan(0);
+    expect(within(p2Handoff).getByText(/审计幂等键/)).toBeTruthy();
+    expect(within(p2Handoff).getByText(/project-management-operational-export-default/)).toBeTruthy();
+    expect(within(p2Handoff).getAllByText(/来源引用/).length).toBeGreaterThan(0);
+    expect(within(p2Handoff).queryByRole('table')).toBeNull();
+  });
+
   it('keeps tracking spacious until selection and lets users close the detail drawer', async () => {
     const user = userEvent.setup();
 

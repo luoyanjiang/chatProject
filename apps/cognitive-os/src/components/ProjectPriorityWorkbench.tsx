@@ -34,11 +34,13 @@ import {
   type ProjectResourcePressure,
   type ProjectRiskLevel,
 } from '../domain/projectChannelGovernance';
+import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
 } from '../domain/projectManagementLifecycleProjection';
+import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
 import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
@@ -3757,6 +3759,28 @@ export function ProjectPriorityWorkbench({
       }),
     [projectManagementLifecycleFacts],
   );
+  const projectManagementActionPackets = useMemo(
+    () =>
+      buildProjectManagementActionPackets({
+        actorId: 'member-pmo',
+        agentQueueItems: projectManagementAgentQueue.items,
+        attentionItems: projectManagementLifecycleProjection.attentionQueue,
+        now: projectManagementLifecycleProjectionNow,
+      }),
+    [projectManagementAgentQueue.items, projectManagementLifecycleProjection.attentionQueue],
+  );
+  const projectManagementOperationalExport = useMemo(
+    () =>
+      buildProjectManagementOperationalExport({
+        actionPackets: projectManagementActionPackets.packets,
+        actorId: 'member-pmo',
+        agentQueue: projectManagementAgentQueue,
+        lifecycleProjection: projectManagementLifecycleProjection,
+        now: projectManagementLifecycleProjectionNow,
+        workspaceId: 'default',
+      }),
+    [projectManagementActionPackets.packets, projectManagementAgentQueue, projectManagementLifecycleProjection],
+  );
   const selectedRetrospectiveItem =
     retrospectiveItems.find((item) => item.id === selectedItem?.id) ?? retrospectiveItems[0];
   const isSelectedRetrospectiveEffectBlocked =
@@ -5314,6 +5338,8 @@ export function ProjectPriorityWorkbench({
     const p1AttentionItems = projectManagementLifecycleProjection.attentionQueue.slice(0, 3);
     const p1AgentTasks = projectManagementAgentQueue.items.slice(0, 3);
     const primaryAgentTask = p1AgentTasks[0];
+    const p2ActionPackets = projectManagementActionPackets.packets.slice(0, 3);
+    const p2PrimaryActionPacket = p2ActionPackets[0];
 
     return (
       <section aria-label="项目组合总览" className="project-management-scenario-panel project-management-overview">
@@ -5439,6 +5465,77 @@ export function ProjectPriorityWorkbench({
                   <span>{primaryAgentTask.agentInput.sourceRefs.slice(0, 3).join('、')}</span>
                 </div>
               ) : null}
+            </section>
+          </div>
+        </section>
+        <section aria-label="项目 P2 运营交接" className="project-management-p2-handoff">
+          <div className="project-management-p2-handoff-heading">
+            <div>
+              <h3>项目 P2 运营交接</h3>
+              <span>把 Agent 建议转成受控动作包、审批入口和运营导出快照。</span>
+            </div>
+            <strong>{projectManagementActionPackets.summary.requiresApproval} 个需审批</strong>
+          </div>
+          <div className="project-management-p2-handoff-grid">
+            <section aria-label="动作包摘要">
+              <span>动作包摘要</span>
+              <dl className="project-management-p2-metrics">
+                <div>
+                  <dt>动作包</dt>
+                  <dd>{projectManagementActionPackets.summary.total}</dd>
+                </div>
+                <div>
+                  <dt>高风险</dt>
+                  <dd>{projectManagementActionPackets.summary.highRisk}</dd>
+                </div>
+                <div>
+                  <dt>需审批</dt>
+                  <dd>{projectManagementActionPackets.summary.requiresApproval}</dd>
+                </div>
+              </dl>
+              <small>
+                委员会 {projectManagementActionPackets.summary.byTarget.project_management_committee} · 项目频道{' '}
+                {projectManagementActionPackets.summary.byTarget.project_channel} · 知识回流{' '}
+                {projectManagementActionPackets.summary.byTarget.ontocore_learning}
+              </small>
+            </section>
+            <section aria-label="受控动作包">
+              <span>受控动作包</span>
+              <div className="project-management-p2-action-list">
+                {p2ActionPackets.length > 0 ? (
+                  p2ActionPackets.map((packet) => (
+                    <article className={`risk-${packet.riskLevel}`} key={packet.id}>
+                      <div>
+                        <strong>{packet.projectTitle}</strong>
+                        <em>{packet.suggestedCommand.type}</em>
+                      </div>
+                      <small>{packet.approvalPolicy}</small>
+                    </article>
+                  ))
+                ) : (
+                  <p>当前没有需要交接的受控动作包。</p>
+                )}
+              </div>
+              {p2PrimaryActionPacket ? (
+                <div className="project-management-p2-source-preview">
+                  <strong>来源引用</strong>
+                  <span>{p2PrimaryActionPacket.sourceRefs.slice(0, 3).join('、')}</span>
+                </div>
+              ) : null}
+            </section>
+            <section aria-label="运营导出快照">
+              <span>运营导出快照</span>
+              <article className="project-management-p2-export-card">
+                <strong>{projectManagementOperationalExport.id}</strong>
+                <small>
+                  审计幂等键 {projectManagementOperationalExport.audit.idempotencyKey.slice(0, 76)}
+                  {projectManagementOperationalExport.audit.idempotencyKey.length > 76 ? '...' : ''}
+                </small>
+                <em>
+                  来源引用 {projectManagementOperationalExport.audit.sourceRefs.length} · 已脱敏{' '}
+                  {projectManagementOperationalExport.audit.redactions.join(' / ')}
+                </em>
+              </article>
             </section>
           </div>
         </section>

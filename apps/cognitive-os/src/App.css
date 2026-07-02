@@ -25656,8 +25656,150 @@ button:focus-visible {
   border-color: rgba(217, 119, 6, 0.38);
 }
 
+.project-management-p2-handoff {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8fbff;
+  padding: 14px;
+}
+
+.project-management-p2-handoff-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-management-p2-handoff-heading h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.project-management-p2-handoff-heading span,
+.project-management-p2-handoff-heading strong {
+  color: #475569;
+  font-size: 0.75rem;
+}
+
+.project-management-p2-handoff-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.78fr) minmax(300px, 1.35fr) minmax(300px, 1.25fr);
+  gap: 12px;
+}
+
+.project-management-p2-handoff-grid > section {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+}
+
+.project-management-p2-handoff-grid > section > span {
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.project-management-p2-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.project-management-p2-metrics div {
+  display: grid;
+  gap: 3px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 8px;
+}
+
+.project-management-p2-metrics dt {
+  color: #64748b;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+.project-management-p2-metrics dd {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.project-management-p2-handoff-grid > section > small,
+.project-management-p2-export-card small,
+.project-management-p2-action-list small,
+.project-management-p2-source-preview span {
+  color: #64748b;
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.project-management-p2-action-list {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-p2-action-list article,
+.project-management-p2-export-card,
+.project-management-p2-source-preview {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 8px;
+}
+
+.project-management-p2-action-list article > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-management-p2-action-list strong,
+.project-management-p2-export-card strong,
+.project-management-p2-source-preview strong {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-management-p2-action-list em,
+.project-management-p2-export-card em {
+  color: #475569;
+  font-size: 0.68rem;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+.project-management-p2-action-list .risk-high {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: #fff7f7;
+}
+
+.project-management-p2-action-list .risk-medium {
+  border-color: rgba(217, 119, 6, 0.32);
+}
+
 @media (max-width: 1180px) {
-  .project-management-p1-loop-grid {
+  .project-management-p1-loop-grid,
+  .project-management-p2-handoff-grid {
     grid-template-columns: 1fr;
   }
 }
