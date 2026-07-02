@@ -33,11 +33,11 @@ import { getRecentChannelCanvases } from '../domain/channelCanvasRecents';
 import { isChannelDefaultCanvas } from '../domain/channelDefaultCanvas';
 import {
   channelCanvasTemplates,
-  isFixedProjectBrdTemplateBlock,
   isProjectBrdCanvas,
   projectBrdSubmittedSourceRef,
   type ChannelCanvasTemplateId,
 } from '../domain/channelCanvasTemplates';
+import { evaluateChannelCanvasBlockDeletion } from '../domain/channelCanvasTemplateGuards';
 import {
   buildProjectBrdDocumentFromCanvas,
   reviewProjectBrdReadiness,
@@ -338,8 +338,13 @@ export function ChannelCanvasSurface({
   }, [activeCanvas, activeCanvasBlocks, isActiveCanvasProjectBrd, workspace.channel.name]);
   const isActiveCanvasProjectBrdSubmitted = Boolean(activeCanvas?.sourceRefs.includes(projectBrdSubmittedSourceRef));
   const isProjectBrdBlockDeletionLocked = useCallback(
-    (block: ChannelCanvasBlock) => isActiveCanvasProjectBrd && isFixedProjectBrdTemplateBlock(block),
-    [isActiveCanvasProjectBrd],
+    (block: ChannelCanvasBlock) =>
+      Boolean(activeCanvas) &&
+      !evaluateChannelCanvasBlockDeletion({
+        block,
+        canvas: activeCanvas,
+      }).allowed,
+    [activeCanvas],
   );
   const handleSubmitProjectInitiation = () => {
     if (!activeCanvas || !isActiveCanvasProjectBrd || !activeProjectBrdReadiness) {

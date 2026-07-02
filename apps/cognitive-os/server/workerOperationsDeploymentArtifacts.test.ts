@@ -71,6 +71,7 @@ describe('worker operations deployment artifacts', () => {
     expect(compose).toContain('outbox-worker:');
     expect(compose).toContain('connector-worker:');
     expect(compose).toContain('postgres:');
+    expect(compose).toContain('"${POSTGRES_PORT:-55433}:5432"');
     expect(compose).toContain('prometheus:');
     expect(compose).toContain('npm run db:release');
     expect(compose).toContain('condition: service_completed_successfully');
@@ -80,6 +81,7 @@ describe('worker operations deployment artifacts', () => {
     expect(prometheus).toContain('/api/workspaces/default/metrics');
     expect(prometheus).toContain('prometheus-alerts.yml');
     expect(envExample).toContain('DATABASE_URL=');
+    expect(envExample).toContain('POSTGRES_PORT=55433');
     expect(envExample).toContain('COGNITIVE_OS_PREVIEW_PORT=');
     expect(envExample).toContain('COGNITIVE_OS_PROXY_TARGET=');
     expect(envExample).toContain('WORKER_LOOP_MAX_FAILURES=');
