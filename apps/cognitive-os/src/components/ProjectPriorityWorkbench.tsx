@@ -40,13 +40,14 @@ import {
   buildProjectManagementAutomationPreview,
   type ProjectManagementAutomationRule,
 } from '../domain/projectManagementAutomation';
+import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
 import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
 } from '../domain/projectManagementLifecycleProjection';
 import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
-import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
+import type { ChannelList, ChannelListItem, ChannelMessage, ProjectManagementTargetSystem } from '../domain/types';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
 import {
   buildProjectTrackingDeliveryExecutionPacket,
@@ -55,6 +56,7 @@ import {
 } from './projectTrackingDeliveryExecutionPacketModel';
 import { ProjectExecutionWorkbench } from './project-management/ProjectExecutionWorkbench';
 import { ProjectAutomationCenter } from './project-management/ProjectAutomationCenter';
+import { ProjectExternalMappingPanel } from './project-management/ProjectExternalMappingPanel';
 import { buildProjectExecutionModel, type ProjectExecutionWorkItem } from '../domain/projectExecutionModel';
 import {
   buildProjectResourceCapacityModel,
@@ -6279,17 +6281,45 @@ export function ProjectPriorityWorkbench({
       ];
       const selectedExecutionSystemOption =
         executionSystemOptions.find((option) => option.key === selectedExecutionSystem) ?? executionSystemOptions[0];
-      const executionSystemFieldMappings: Record<ProjectExecutionSystemKey, string[]> = {
-        external: ['External ID -> Key', 'External document -> PRD', 'External owner -> Owner', 'External status -> 状态'],
-        internalList: ['List Key -> Key', '需求文档链接 -> PRD', '负责人字段 -> Owner', 'List status -> 状态'],
-        jira: ['Jira Issue Key -> Key', 'Jira PRD Link -> PRD', 'Jira assignee -> Owner', 'Jira status -> 状态'],
+      const selectedExecutionTargetSystem: ProjectManagementTargetSystem =
+        selectedExecutionSystem === 'jira' ? 'jira' : selectedExecutionSystem === 'external' ? 'feishu' : 'generic';
+      const executionSystemMappingValues: Record<ProjectExecutionSystemKey, Record<string, string | undefined>> = {
+        external: {
+          documentUrl: 'feishu_document_url',
+          owner: 'owner',
+          spaceId: 'signalhub_project_space',
+        },
+        internalList: {
+          documentUrl: 'requirement_doc_url',
+          key: 'list_key',
+          owner: 'owner',
+          status: 'status',
+          title: 'title',
+        },
+        jira: {
+          epicLink: 'customfield_10014',
+          owner: 'assignee',
+          sourceId: 'customfield_12001',
+        },
       };
-      const executionSystemWarning =
-        selectedExecutionSystem === 'jira'
-          ? '需要管理员完成 Jira 项目映射'
-          : selectedExecutionSystem === 'external'
-            ? '需要管理员选择外部项目管理系统连接器'
-            : '内置 List 可直接使用租户统一模板';
+      const executionSystemMappingValidation = validateProjectManagementExternalMapping({
+        mapping: executionSystemMappingValues[selectedExecutionSystem],
+        targetSystem: selectedExecutionTargetSystem,
+      });
+      const executionSystemDryRunSummary = {
+        documentCount: selectedTrackingItem ? 2 : projectTrackingItems.length,
+        itemCount: selectedTrackingItem
+          ? selectedTrackingItem.requirementTotal
+          : projectTrackingItems.reduce((total, item) => total + item.requirementTotal, 0),
+        projectName: selectedTrackingItem?.title ?? '项目跟进池',
+        sourceRefs: selectedTrackingItem
+          ? [
+              `channel:${selectedTrackingItem.channelId}`,
+              `canvas:${selectedTrackingItem.id}:brd`,
+              `list:${selectedTrackingItem.id}:requirements`,
+            ]
+          : ['project-management:tracking-pool', 'project-management:execution-config'],
+      };
       const resourcePressureItems = projectTrackingItems
         .map((item) => ({
           item,
@@ -6712,21 +6742,12 @@ export function ProjectPriorityWorkbench({
                 <small>{option.description}</small>
               </button>
             ))}
-            <div className="project-tracking-execution-config-mapping">
-              <span>字段映射校验</span>
-              <strong>Key、PRD、Owner、状态</strong>
-              <small>缺失字段会在项目跟进详情中标记风险。</small>
-              <em aria-label="当前执行系统" role="status">
-                当前配置：{selectedExecutionSystemOption.label}
-              </em>
-              <ul>
-                {executionSystemFieldMappings[selectedExecutionSystem].map((mapping) => (
-                  <li key={mapping}>{mapping}</li>
-                ))}
-              </ul>
-              <p>{executionSystemWarning}</p>
-            </div>
           </section>
+          <ProjectExternalMappingPanel
+            dryRunSummary={executionSystemDryRunSummary}
+            targetSystem={selectedExecutionTargetSystem}
+            validation={executionSystemMappingValidation}
+          />
           <section aria-label="执行配置影响" className="project-tracking-execution-impact">
             <article>
               <span>租户默认</span>

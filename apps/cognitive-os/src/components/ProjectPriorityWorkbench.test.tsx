@@ -422,8 +422,10 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(config).getByText('SignalHub 内置 List')).toBeTruthy();
     expect(within(config).getByText('Jira')).toBeTruthy();
     expect(within(config).getByText('外部项目管理系统')).toBeTruthy();
-    expect(within(config).getByText('字段映射校验')).toBeTruthy();
-    expect(within(config).getByText(/Key、PRD、Owner、状态/)).toBeTruthy();
+
+    const mapping = within(workbench).getByRole('region', { name: '执行系统映射' });
+    expect(within(mapping).getByText('配置可用')).toBeTruthy();
+    expect(within(mapping).getByText('映射完整，可先进行试运行再提交到外部系统。')).toBeTruthy();
   });
 
   it('switches the tenant execution-system configuration and shows the field mapping impact', async () => {
@@ -437,10 +439,14 @@ describe('ProjectPriorityWorkbench', () => {
     const config = within(workbench).getByRole('region', { name: '执行系统配置' });
     await user.click(within(config).getByRole('button', { name: '选择执行系统：Jira' }));
 
-    expect(within(config).getByRole('status', { name: '当前执行系统' }).textContent).toContain('Jira');
-    expect(within(config).getByText('Jira Issue Key -> Key')).toBeTruthy();
-    expect(within(config).getByText('Jira assignee -> Owner')).toBeTruthy();
-    expect(within(config).getByText('需要管理员完成 Jira 项目映射')).toBeTruthy();
+    expect(within(config).getByRole('button', { name: '选择执行系统：Jira' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    const mapping = within(workbench).getByRole('region', { name: '执行系统映射' });
+    expect(within(mapping).getByText('Jira')).toBeTruthy();
+    expect(within(mapping).getByText('需要修复')).toBeTruthy();
+    expect(within(mapping).getByText('补充 Jira 项目 Key，避免动作包进入错误项目。')).toBeTruthy();
+    expect(within(mapping).getByText('配置 Jira issueType 映射，区分 Epic、需求和子任务。')).toBeTruthy();
 
     const impact = within(workbench).getByRole('region', { name: '执行配置影响' });
     expect(within(impact).getByText('当前默认执行系统：Jira')).toBeTruthy();

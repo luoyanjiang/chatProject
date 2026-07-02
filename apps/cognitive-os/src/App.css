@@ -25855,6 +25855,63 @@ button:focus-visible {
   gap: 3px;
 }
 
+.project-external-mapping-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.6fr) minmax(280px, 1fr) minmax(240px, 0.8fr);
+  gap: 10px;
+}
+
+.project-external-mapping-health,
+.project-external-mapping-repairs,
+.project-external-mapping-dry-run {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px;
+}
+
+.project-external-mapping-health.status-blocked {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: #fffbeb;
+}
+
+.project-external-mapping-health.status-ready {
+  border-color: rgba(22, 163, 74, 0.28);
+  background: #f0fdf4;
+}
+
+.project-external-mapping-health span,
+.project-external-mapping-dry-run span {
+  color: #0b5cad;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.project-external-mapping-health strong,
+.project-external-mapping-repairs strong,
+.project-external-mapping-dry-run strong {
+  overflow: hidden;
+  color: #0f172a;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.project-external-mapping-health small,
+.project-external-mapping-dry-run small {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.project-external-mapping-repairs article {
+  border-left: 3px solid #f59e0b;
+  padding-left: 8px;
+}
+
 .project-execution-workbench,
 .project-resource-planner,
 .project-automation-center,
@@ -26023,7 +26080,8 @@ button:focus-visible {
   .project-execution-board,
   .project-execution-summary,
   .project-automation-rules,
-  .project-automation-preview article {
+  .project-automation-preview article,
+  .project-external-mapping-layout {
     grid-template-columns: 1fr;
   }
 }
