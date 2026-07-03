@@ -54,6 +54,8 @@ import {
 import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
 import type { ChannelList, ChannelListItem, ChannelMessage, ProjectManagementTargetSystem } from '../domain/types';
+import { ProjectRetrospectiveAcceptanceQueueBoard } from './project-management/ProjectRetrospectiveAcceptanceQueueBoard';
+import { buildProjectRetrospectiveAcceptanceQueue } from './projectRetrospectiveAcceptanceQueueModel';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
 import {
   buildProjectTrackingDeliveryExecutionPacket,
@@ -2512,6 +2514,35 @@ const getProjectRetrospectiveRecommendedEntryLabel = (item: ProjectRetrospective
 
   return '生成项目频道复盘文档';
 };
+
+const buildProjectRetrospectiveAcceptanceQueueInput = (item: ProjectRetrospectiveViewItem) => ({
+  aiJudgement: item.aiJudgement,
+  channelId: getProjectRetrospectiveChannelId(item),
+  currentProjection: item.currentProjection,
+  effectRecapConfirmation: item.effectRecapConfirmation,
+  effectRecapSummary: item.effectRecapSummary,
+  expectedMetric: item.expectedMetric,
+  hypothesisSummary: item.hypothesisSummary,
+  knowledgeProposal: item.knowledgeProposal,
+  knowledgeProposalConfirmation: item.knowledgeProposalConfirmation,
+  knowledgeProposalSummary: item.knowledgeProposalSummary,
+  learningAction: item.learningAction,
+  learningArchiveConfirmation: item.learningArchiveConfirmation,
+  learningArchiveSummary: item.learningArchiveSummary,
+  modelCalibration: item.modelCalibration,
+  ontocoreReturnConfirmation: item.ontocoreReturnConfirmation,
+  ontocoreReturnRequestSummary: item.ontocoreReturnRequestSummary,
+  owner: item.project.owner,
+  project: {
+    evidenceRefs: item.project.evidenceRefs,
+    implementationStrategy: item.project.implementationStrategy,
+    nonGoals: item.project.nonGoals,
+    risks: item.project.risks,
+    scope: item.project.scope,
+  },
+  retrospectiveNoteSummary: item.retrospectiveNoteSummary,
+  title: item.title,
+});
 
 const buildProjectRetrospectiveAcceptanceModel = (item: ProjectRetrospectiveViewItem) => {
   const hasRetrospectiveDocument = Boolean(item.retrospectiveNoteSummary || item.learningArchiveSummary);
@@ -7525,6 +7556,14 @@ export function ProjectPriorityWorkbench({
           selectedRetrospectiveRecommendedEntryLabel,
         )
       : [];
+    const selectedRetrospectiveAcceptanceQueue = selectedRetrospectiveItem
+      ? buildProjectRetrospectiveAcceptanceQueue({
+          generatedBy: 'project-management-agent',
+          item: buildProjectRetrospectiveAcceptanceQueueInput(selectedRetrospectiveItem),
+          now: projectManagementCommitteeReceiptCheckNow,
+          recommendedEntryLabel: selectedRetrospectiveRecommendedEntryLabel,
+        })
+      : undefined;
     const handleExecuteRetrospectiveNextAction = (item: ProjectRetrospectiveViewItem) => {
       const recommendedEntryLabel = getProjectRetrospectiveRecommendedEntryLabel(item);
 
@@ -7737,8 +7776,14 @@ export function ProjectPriorityWorkbench({
                       </>
                     );
                   })()}
-                </article>
-              </section>
+                  </article>
+                </section>
+                {selectedRetrospectiveAcceptanceQueue ? (
+                  <ProjectRetrospectiveAcceptanceQueueBoard
+                    onExecuteItem={() => handleExecuteRetrospectiveNextAction(selectedRetrospectiveItem)}
+                    queue={selectedRetrospectiveAcceptanceQueue}
+                  />
+                ) : null}
               {(() => {
                 const acceptanceModel = buildProjectRetrospectiveAcceptanceModel(selectedRetrospectiveItem);
 

@@ -2771,6 +2771,28 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(nextAction).getAllByText('生成知识提案').length).toBeGreaterThan(0);
   });
 
+  it('adds a 20-item retrospective acceptance dispatch queue to the selected project detail', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+
+    const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
+    const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    const dispatchQueue = within(detail).getByRole('region', { name: '复盘验收调度队列' });
+
+    expect(within(dispatchQueue).getByText('20 项验收')).toBeTruthy();
+    expect(within(dispatchQueue).getByRole('region', { name: '验收焦点队列' })).toBeTruthy();
+    expect(within(dispatchQueue).getByRole('region', { name: '验收分组' })).toBeTruthy();
+    expect(within(dispatchQueue).getByRole('region', { name: '调度摘要' })).toBeTruthy();
+
+    await user.click(within(dispatchQueue).getByRole('button', { name: '处理验收项：效果证据确认' }));
+
+    expect(within(detail).getByRole('status', { name: '复盘下一步执行状态' }).textContent).toContain('已生成复盘下一步');
+  });
+
   it('executes the recommended retrospective next action from the compact next-action card', async () => {
     const user = userEvent.setup();
     const handleDraftProjectKnowledgeProposal = vi.fn();
