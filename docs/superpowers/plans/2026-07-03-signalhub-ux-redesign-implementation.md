@@ -1,0 +1,62 @@
+# SignalHub UX Redesign Implementation Plan
+
+> **For agentic workers:** implement task-by-task with TDD. Steps use checkbox (`- [ ]`) syntax for tracking. Run targeted tests per task; run `npm test && npm run build && npm run lint` from `apps/cognitive-os` before merging to `main`.
+
+**Goal:** Land the accepted UX redesign (validated via interactive prototype v8) into the production codebase: Notion-grade document editing, real AI confirm flow, Slack-style navigation with compact top bar, and the project-management-first governance page.
+
+**Design source of truth:**
+
+- Interactive prototype (accepted): claude.ai artifact `signalhub-nextgen-demo` v8
+- Figma: https://www.figma.com/design/lhfVZIPrH7kNac4Ed1wFLh （左侧导航双配色 + 顶部导航 + 文档场景 + 定稿说明）
+- Gap research: 6-agent audit (2026-07-03) — 差距矩阵 P0：块编辑手感 / 六件套 / AI 融合 / 布局利用率
+
+## Accepted Design Decisions (2026-07-03)
+
+1. **导航 · Slack 风格**：40px 全局顶栏（← → 历史 / ⌘K 搜索 / ⚡AI 事件）+ 68px 深色 rail（主页/私信/活动/文档/更多▾ + 新建 + 头像）+ 264px 深色频道树侧栏（快捷区 → **项目管理** → 项目频道/领域频道/部门频道 → 私信含 Agent ✦ 徽标 → 工具）。**双配色用户可选**：SignalHub 深蓝（默认，rail `#0D2036` side `#14304F`）/ Slack 经典茄紫（rail `#1A0D1E` side `#3F0F3F`）；选中行 `#1164A3`、提及角标 `#CD2553` 两主题共用。侧栏 ⌘\ 可折叠。
+2. **单行频道头 44px**：频道名 + 类型 pill + 话题（截断）+ tabs（讨论/文档/Lists/阶段▾/项目管理/⋯溢出）+ 成员头像组 + 邀请，取代原三行头部（~120px→84px）。
+3. **文档排版定稿**：风格 A（Notion 极简：无边界白纸、editor 居中 max-width 820/超宽 1120、正文 14.5px lh1.78、标题 30/19/15.5、角标悬停现身、锁标悬停提示）+ 风格 B 的章节蓝标（h1 前 4×17px 圆角 accent 竖条）。
+4. **编辑器核心交互（P0）**：回车分裂块、块首退格合并、↑↓ 跨块光标、行首 Markdown 快捷转块（`# ` `- ` `[] ` `> `）、正文内 `/`（兼容中文「、」）锚定光标 slash 菜单带键盘导航、选区浮动工具栏（B/I/S/高亮/转换/评论/AI）、⋮⋮ 拖拽蓝线排序。
+5. **AI 确认流（P0）**：一切 AI 写入先以预览块流式呈现（原文不动），确认条「替换/插入下方/重写/丢弃」；取代现状 `useChannelCanvasAgentChat` 直接追加 + `confirmationState:'confirmed'` 假确认。行动包（create_list_item / handoff_deliveryhub / propose_opportunity / query_ontocore）走行内 HITL 卡：权限披露 + 确认/逐项/拒绝 + 回执。
+6. **右栏互斥单开 ≤330px**：评论 / 证据 / 版本 / Agent 四选一，默认关闭；评论默认未解决队列；证据工作台含缺口→请 Agent 检索；版本逐块 diff + 恢复。
+7. **数据模型迁移（P0 前置）**：评论、版本快照、讨论消息**迁出 `canvas.sourceRefs`** 到独立字段/资源；类型不再靠 body 正则嗅探。
+8. **项目管理页**（原「项目治理」，全局改名）：侧栏入口位于快捷区之下、项目频道之上；首屏 7 列排序表 + 行内展开决策包 + 右侧评审投票抽屉；生命周期 spine 全局唯一（页头，可点过滤）；**四象限判断图保留图形化矩阵形式**（价值×成本散点、象限着色、阈值虚线、默认展开，点色 light `#0B5CAD` / dark `#4C8FD2`）；BRD/评审/频道每行直达（闭环 ≤3 下）。
+9. **文档可靠性**：⋯ 菜单含导出 PDF/Word(.docx)/Markdown/长图（jspdf+docx 已在依赖）、分享与权限、收藏/设默认、块链接、全屏；断网离线编辑：本地快照持续写入 + 待同步计数 + 重连自动合并（现有 localStorage snapshot 机制 + backend 双写）。
+10. **必保功能**（重设计不减）：BRD 固定块守卫（补防转类型/改标题）、回链、来源汇总/未溯源定位、OntoCore 引用悬浮实体卡（接 `server/ontocoreClient.ts`）、多 List 切换 + 保存视图、文件夹、工作流、每日洞察、知识资产、频道治理、Agent 输出卡评价/推荐/权限披露、飞轮总览（一人公司十阶段人机分工）。
+
+## Phases
+
+### Phase 1 · 编辑器内核（week 1-2）
+- [ ] 1.1 Enter 分裂块 / Backspace 块首合并（RichTextBlockEditor + block operations，TDD）
+- [ ] 1.2 ↑↓ 跨块光标移动
+- [ ] 1.3 行首 Markdown 快捷转块
+- [ ] 1.4 正文内 slash 菜单（锚定光标、键盘导航、中文「、」触发），替代底部 QuickInsert 行
+- [ ] 1.5 选区浮动工具栏（选区级格式化，去 execCommand 整块降级路径）
+- [ ] 1.6 评论/版本/讨论迁出 sourceRefs（domain 迁移 + snapshot normalize 升级 v7 + 兼容读取）
+- [ ] 1.7 todo/表格类型显式化（去 body 正则嗅探）
+
+### Phase 2 · AI 确认流（week 2-3）
+- [ ] 2.1 AI 预览块组件（流式、来源 chips、替换/插入/重写/丢弃）
+- [ ] 2.2 AgentChat 写入改走预览流，删除假确认
+- [ ] 2.3 选区→AI 改写、空行空格唤起
+- [ ] 2.4 行动包行内 HITL 卡（四类动作 + 回执 + 审计）
+
+### Phase 3 · 导航与布局（week 3-4）
+- [ ] 3.1 全局顶栏 + 深色 rail + 频道树侧栏（双配色 token + 用户偏好持久化）
+- [ ] 3.2 单行频道头 + tab 收敛（阶段▾ 下拉 + ⋯溢出）
+- [ ] 3.3 右栏互斥单开容器（评论/证据/版本/Agent 迁入）
+- [ ] 3.4 文档排版定稿样式落地（风格 A + 章节蓝标）
+- [ ] 3.5 导出/离线/分享菜单
+
+### Phase 4 · 项目管理页重构（week 4-5）
+- [ ] 4.1 排序表首屏化 + 行内展开决策包（ProjectPriorityWorkbench 拆分：module helpers → model 文件）
+- [ ] 4.2 评审投票右侧抽屉
+- [ ] 4.3 spine 唯一化（去三处重复渲染）
+- [ ] 4.4 四象限图组件化（保留图形矩阵形式）
+- [ ] 4.5 改名项目治理→项目管理 + 侧栏入口上移
+
+## Rules
+
+- 每个 task 独立提交；提交信息 `feat(ux): ...` / `refactor(ux): ...`。
+- 开发分支：`claude/signalhub-onboarding-a6r8p7`（本轮统一在此分支推进）。
+- 保持既有测试绿色；新交互一律先写失败测试。
+- UI 文案中文优先；「文档」不称 Canvas；渐变/卡片套卡片禁止；圆角 ≤8px。
