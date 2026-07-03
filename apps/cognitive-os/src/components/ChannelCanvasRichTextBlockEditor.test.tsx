@@ -257,6 +257,143 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     expect(handleMergeWithPreviousBlock).not.toHaveBeenCalled();
   });
 
+  it('moves the caret to the previous block when ArrowUp is pressed at the start', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowUp' })).toBe(false);
+    expect(handleMoveCaretToAdjacentBlock).toHaveBeenCalledWith('up');
+  });
+
+  it('keeps default ArrowUp behaviour when the caret is not at the start', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowUp' })).toBe(true);
+    expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
+  });
+
+  it('moves the caret to the next block when ArrowDown is pressed at the end', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, '先写市场机会'.length);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowDown' })).toBe(false);
+    expect(handleMoveCaretToAdjacentBlock).toHaveBeenCalledWith('down');
+  });
+
+  it('keeps default ArrowDown behaviour when the caret is not at the end', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowDown' })).toBe(true);
+    expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
+  });
+
+  it('keeps default arrow behaviour when the caret move is declined', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(false);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowUp' })).toBe(true);
+    expect(handleMoveCaretToAdjacentBlock).toHaveBeenCalledWith('up');
+  });
+
+  it('keeps default arrow behaviour while extending a selection with Shift', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, '先写市场机会'.length);
+
+    expect(
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowDown', shiftKey: true }),
+    ).toBe(true);
+    expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
+  });
+
+  it('does not move the caret across blocks while IME composition is active', () => {
+    const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, isComposing: true, key: 'ArrowUp' }),
+    ).toBe(true);
+    expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
+  });
+
   it('hides legacy project BRD guidance that was persisted in old local data', () => {
     render(
       <ChannelCanvasRichTextBlockEditor

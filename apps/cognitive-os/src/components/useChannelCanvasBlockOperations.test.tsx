@@ -3,9 +3,15 @@
  */
 import type { KeyboardEvent } from 'react';
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
+import { focusChannelCanvasBlockBodyAtTextOffset } from './channelCanvasRichTextSplitModel';
 import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
+
+vi.mock('./channelCanvasRichTextSplitModel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./channelCanvasRichTextSplitModel')>();
+  return { ...actual, focusChannelCanvasBlockBodyAtTextOffset: vi.fn() };
+});
 
 const createCanvas = (): ChannelCanvas => ({
   channelId: 'channel-project-owned-cars',
@@ -204,5 +210,99 @@ describe('useChannelCanvasBlockOperations split and merge', () => {
 
     expect(onDeleteBlock).not.toHaveBeenCalled();
     expect(result.current.deleteBlockCandidate).toEqual([evidenceBlock]);
+  });
+});
+
+describe('useChannelCanvasBlockOperations caret movement across blocks', () => {
+  beforeEach(() => {
+    vi.mocked(focusChannelCanvasBlockBodyAtTextOffset).mockClear();
+  });
+
+  it('moves the caret to the end of the previous note block', () => {
+    const firstBlock = createBlock({ body: '第一行<br>第二行', id: 'block-first', order: 1 });
+    const secondBlock = createBlock({ body: '第二块', id: 'block-second', order: 2 });
+    const { result, selectSingleBlock } = renderBlockOperations({ blocks: [firstBlock, secondBlock] });
+
+    let handled = false;
+    act(() => {
+      handled = result.current.handleMoveCaretToAdjacentBlock(secondBlock, 'up');
+    });
+
+    expect(handled).toBe(true);
+    expect(selectSingleBlock).toHaveBeenCalledWith('block-first');
+    expect(focusChannelCanvasBlockBodyAtTextOffset).toHaveBeenCalledWith('block-first', '第一行第二行'.length);
+  });
+
+  it('moves the caret to the start of the next note block', () => {
+    const firstBlock = createBlock({ body: '第一块', id: 'block-first', order: 1 });
+    const secondBlock = createBlock({ body: '第二块', id: 'block-second', order: 2 });
+    const { result, selectSingleBlock } = renderBlockOperations({ blocks: [firstBlock, secondBlock] });
+
+    let handled = false;
+    act(() => {
+      handled = result.current.handleMoveCaretToAdjacentBlock(firstBlock, 'down');
+    });
+
+    expect(handled).toBe(true);
+    expect(selectSingleBlock).toHaveBeenCalledWith('block-second');
+    expect(focusChannelCanvasBlockBodyAtTextOffset).toHaveBeenCalledWith('block-second', 0);
+  });
+
+  it('keeps default behaviour when there is no adjacent block', () => {
+    const onlyBlock = createBlock({ body: '唯一块', id: 'block-only', order: 1 });
+    const { result } = renderBlockOperations({ blocks: [onlyBlock] });
+
+    let handledUp = true;
+    let handledDown = true;
+    act(() => {
+      handledUp = result.current.handleMoveCaretToAdjacentBlock(onlyBlock, 'up');
+      handledDown = result.current.handleMoveCaretToAdjacentBlock(onlyBlock, 'down');
+    });
+
+    expect(handledUp).toBe(false);
+    expect(handledDown).toBe(false);
+    expect(focusChannelCanvasBlockBodyAtTextOffset).not.toHaveBeenCalled();
+  });
+
+  it('keeps default behaviour when the adjacent block is not a note block', () => {
+    const listBlock = createBlock({ body: 'list:list-1', id: 'block-list', kind: 'list_ref', order: 1 });
+    const noteBlock = createBlock({ body: '正文', id: 'block-note', order: 2 });
+    const { result } = renderBlockOperations({ blocks: [listBlock, noteBlock] });
+
+    let handled = true;
+    act(() => {
+      handled = result.current.handleMoveCaretToAdjacentBlock(noteBlock, 'up');
+    });
+
+    expect(handled).toBe(false);
+    expect(focusChannelCanvasBlockBodyAtTextOffset).not.toHaveBeenCalled();
+  });
+
+  it('keeps default behaviour when the adjacent note renders as a todo block', () => {
+    const todoBlock = createBlock({ body: '- [ ] 待办项', id: 'block-todo', order: 1 });
+    const noteBlock = createBlock({ body: '正文', id: 'block-note', order: 2 });
+    const { result } = renderBlockOperations({ blocks: [todoBlock, noteBlock] });
+
+    let handled = true;
+    act(() => {
+      handled = result.current.handleMoveCaretToAdjacentBlock(noteBlock, 'up');
+    });
+
+    expect(handled).toBe(false);
+    expect(focusChannelCanvasBlockBodyAtTextOffset).not.toHaveBeenCalled();
+  });
+
+  it('keeps default behaviour for non-note source blocks', () => {
+    const firstBlock = createBlock({ body: '第一块', id: 'block-first', order: 1 });
+    const evidenceBlock = createBlock({ body: '证据', id: 'block-evidence', kind: 'evidence', order: 2 });
+    const { result } = renderBlockOperations({ blocks: [firstBlock, evidenceBlock] });
+
+    let handled = true;
+    act(() => {
+      handled = result.current.handleMoveCaretToAdjacentBlock(evidenceBlock, 'up');
+    });
+
+    expect(handled).toBe(false);
+    expect(focusChannelCanvasBlockBodyAtTextOffset).not.toHaveBeenCalled();
   });
 });

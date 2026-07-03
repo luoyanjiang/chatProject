@@ -44,6 +44,18 @@ export const isChannelCanvasCaretAtEditorStart = (editor: HTMLElement, caretRang
   return !prefixContents.textContent && prefixContents.querySelectorAll('br, img, li').length === 0;
 };
 
+export const isChannelCanvasCaretAtEditorEnd = (editor: HTMLElement, caretRange: Range) => {
+  if (!caretRange.collapsed) {
+    return false;
+  }
+
+  const suffixRange = document.createRange();
+  suffixRange.selectNodeContents(editor);
+  suffixRange.setStart(caretRange.startContainer, caretRange.startOffset);
+  const suffixContents = suffixRange.cloneContents();
+  return !suffixContents.textContent && suffixContents.querySelectorAll('br, img, li').length === 0;
+};
+
 export const mergeChannelCanvasRichTextBodies = (previousBody: string, currentBody: string) => ({
   caretTextOffset: stripChannelCanvasHtmlToText(previousBody).length,
   mergedBody: `${formatChannelCanvasRichTextBody(previousBody)}${formatChannelCanvasRichTextBody(currentBody)}`,

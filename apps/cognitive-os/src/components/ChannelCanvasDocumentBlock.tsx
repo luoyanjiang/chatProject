@@ -70,6 +70,7 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashPaste,
   onInviteAgent,
   onMergeBlockWithPrevious,
+  onMoveCaretToAdjacentBlock,
   onSelect,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
@@ -121,6 +122,7 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
   onSelect: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
@@ -200,6 +202,7 @@ export function ChannelCanvasDocumentBlock({
           onDeleteBlock={onDeleteBlock}
           onExitToInsertLine={onExitToInsertLine}
           onMergeBlockWithPrevious={onMergeBlockWithPrevious}
+          onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
           onSelect={() => onSelectFromEditorFocus(block.id)}
           onSplitBlock={onSplitBlock}
           onUpdateBlock={onUpdateBlock}

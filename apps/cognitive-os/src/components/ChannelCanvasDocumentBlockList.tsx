@@ -57,6 +57,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashPaste,
   onInviteAgent,
   onMergeBlockWithPrevious,
+  onMoveCaretToAdjacentBlock,
   onRenderOperationToolbar,
   onReorderBlock,
   onSelectBlock,
@@ -101,6 +102,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
   onRenderOperationToolbar: (block: ChannelCanvasBlock, blockTitle: string) => ReactNode;
   onReorderBlock: (sourceBlockId: string, targetBlockId: string) => void;
   onSelectBlock: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
@@ -220,6 +222,7 @@ export function ChannelCanvasDocumentBlockList({
             onInlineSlashPaste={onInlineSlashPaste}
             onInviteAgent={onInviteAgent}
             onMergeBlockWithPrevious={onMergeBlockWithPrevious}
+            onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
             onSelect={onSelectBlock}
             onSelectFromEditorFocus={onSelectFromEditorFocus}
             onSelectInlineSlashOption={onSelectInlineSlashOption}

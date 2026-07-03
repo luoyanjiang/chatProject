@@ -9,6 +9,7 @@ import {
   sanitizeChannelCanvasRichTextHtml,
 } from './channelCanvasRichTextModel';
 import {
+  isChannelCanvasCaretAtEditorEnd,
   isChannelCanvasCaretAtEditorStart,
   splitChannelCanvasRichTextAtCaret,
   type ChannelCanvasRichTextSplit,
@@ -26,6 +27,7 @@ export function ChannelCanvasRichTextBlockEditor({
   onAddComment,
   onExitToInsertLine,
   onMergeWithPreviousBlock,
+  onMoveCaretToAdjacentBlock,
   onSelect,
   onSplitBlock,
   onUpdateBlock,
@@ -36,6 +38,7 @@ export function ChannelCanvasRichTextBlockEditor({
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onExitToInsertLine?: () => void;
   onMergeWithPreviousBlock?: (currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (direction: 'down' | 'up') => boolean;
   onSelect?: () => void;
   onSplitBlock?: (split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
@@ -130,6 +133,28 @@ export function ChannelCanvasRichTextBlockEditor({
       }
 
       if (onMergeWithPreviousBlock(sanitizeChannelCanvasRichTextHtml(editor.innerHTML))) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+
+      const editor = editorRef.current;
+      const caretRange = getSelectionRangeInsideEditor();
+      if (!onMoveCaretToAdjacentBlock || !editor || !caretRange) {
+        return;
+      }
+
+      const direction = event.key === 'ArrowUp' ? 'up' : 'down';
+      const isCaretAtBoundary =
+        direction === 'up'
+          ? isChannelCanvasCaretAtEditorStart(editor, caretRange)
+          : isChannelCanvasCaretAtEditorEnd(editor, caretRange);
+      if (isCaretAtBoundary && onMoveCaretToAdjacentBlock(direction)) {
         event.preventDefault();
       }
     }

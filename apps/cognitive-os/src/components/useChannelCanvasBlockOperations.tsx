@@ -12,6 +12,9 @@ import {
   mergeChannelCanvasRichTextBodies,
   type ChannelCanvasRichTextSplit,
 } from './channelCanvasRichTextSplitModel';
+import { stripChannelCanvasHtmlToText } from './channelCanvasRichTextModel';
+import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
+import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import type { ChannelCanvasBlockPatch } from './channelWorkArtifactTypes';
 
 type ChannelCanvasBlockClipboard = {
@@ -21,6 +24,9 @@ type ChannelCanvasBlockClipboard = {
 
 const sortChannelCanvasBlocksByOrder = (blocks: ChannelCanvasBlock[]) =>
   [...blocks].sort((first, second) => first.order - second.order);
+
+const isChannelCanvasRichTextNoteBlock = (block: ChannelCanvasBlock) =>
+  block.kind === 'note' && !isChannelCanvasTodoBlock(block) && !isChannelCanvasTableBlock(block);
 
 const createRestorableBlockPatch = (block: ChannelCanvasBlock): ChannelCanvasBlockPatch => ({
   body: block.body,
@@ -227,6 +233,24 @@ export function useChannelCanvasBlockOperations({
     return true;
   };
 
+  const handleMoveCaretToAdjacentBlock = (block: ChannelCanvasBlock, direction: 'down' | 'up') => {
+    if (block.kind !== 'note') {
+      return false;
+    }
+
+    const adjacentBlock = getAdjacentBlock(block, direction);
+    if (!adjacentBlock || !isChannelCanvasRichTextNoteBlock(adjacentBlock)) {
+      return false;
+    }
+
+    selectSingleBlock(adjacentBlock.id);
+    focusChannelCanvasBlockBodyAtTextOffset(
+      adjacentBlock.id,
+      direction === 'up' ? stripChannelCanvasHtmlToText(adjacentBlock.body).length : 0,
+    );
+    return true;
+  };
+
   const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
@@ -396,6 +420,7 @@ export function useChannelCanvasBlockOperations({
     handleDeleteBlocks,
     handleDismissDeletedBlocks: () => setRecentlyDeletedBlocks(undefined),
     handleMergeBlockWithPrevious,
+    handleMoveCaretToAdjacentBlock,
     handleReorderBlock,
     handleRestoreDeletedBlocks,
     handleSplitBlock,

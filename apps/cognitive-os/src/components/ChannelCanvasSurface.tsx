@@ -553,6 +553,7 @@ export function ChannelCanvasSurface({
     handleDeleteBlocks,
     handleDismissDeletedBlocks,
     handleMergeBlockWithPrevious,
+    handleMoveCaretToAdjacentBlock,
     handleReorderBlock,
     handleRestoreDeletedBlocks,
     handleSplitBlock,
@@ -1261,6 +1262,7 @@ export function ChannelCanvasSurface({
                 onInlineSlashPaste={handleDocumentPaste}
                 onInviteAgent={handleInviteAgentFromSlashCommand}
                 onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
+                onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
                 onReorderBlock={handleReorderBlock}
                 onSelectBlock={handleSelectBlock}
@@ -1513,6 +1515,7 @@ export function ChannelCanvasSurface({
               onInlineSlashPaste={handleDocumentPaste}
               onInviteAgent={handleInviteAgentFromSlashCommand}
               onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
+              onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
               onRenderOperationToolbar={renderBlockOperationToolbar}
               onReorderBlock={handleReorderBlock}
               onSelectBlock={handleSelectBlock}

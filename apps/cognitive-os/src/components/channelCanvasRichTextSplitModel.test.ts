@@ -3,6 +3,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  isChannelCanvasCaretAtEditorEnd,
   isChannelCanvasCaretAtEditorStart,
   mergeChannelCanvasRichTextBodies,
   splitChannelCanvasRichTextAtCaret,
@@ -88,6 +89,53 @@ describe('channelCanvasRichTextSplitModel', () => {
     }));
 
     expect(isChannelCanvasCaretAtEditorStart(editor, caretRange)).toBe(false);
+  });
+
+  it('detects a caret at the editor end', () => {
+    const { caretRange, editor } = createEditorWithCaret('先写市场机会', (root) => ({
+      node: root.firstChild!,
+      offset: 6,
+    }));
+
+    expect(isChannelCanvasCaretAtEditorEnd(editor, caretRange)).toBe(true);
+  });
+
+  it('detects a caret at the end of trailing inline formatting', () => {
+    const { caretRange, editor } = createEditorWithCaret('前文<strong>加粗</strong>', (root) => ({
+      node: root.lastChild!.firstChild!,
+      offset: 2,
+    }));
+
+    expect(isChannelCanvasCaretAtEditorEnd(editor, caretRange)).toBe(true);
+  });
+
+  it('rejects an end caret in the middle of the body', () => {
+    const { caretRange, editor } = createEditorWithCaret('先写市场机会', (root) => ({
+      node: root.firstChild!,
+      offset: 2,
+    }));
+
+    expect(isChannelCanvasCaretAtEditorEnd(editor, caretRange)).toBe(false);
+  });
+
+  it('rejects an end caret placed before a trailing line break', () => {
+    const { caretRange, editor } = createEditorWithCaret('第一行<br>', (root) => ({
+      node: root.firstChild!,
+      offset: 3,
+    }));
+
+    expect(isChannelCanvasCaretAtEditorEnd(editor, caretRange)).toBe(false);
+  });
+
+  it('rejects an expanded selection as an end caret', () => {
+    const editor = document.createElement('div');
+    editor.innerHTML = '先写市场机会';
+    document.body.appendChild(editor);
+    const caretRange = document.createRange();
+    caretRange.setStart(editor.firstChild!, 2);
+    caretRange.setEnd(editor.firstChild!, 6);
+
+    expect(isChannelCanvasCaretAtEditorEnd(editor, caretRange)).toBe(false);
   });
 
   it('merges two note bodies and reports the caret offset at the join point', () => {

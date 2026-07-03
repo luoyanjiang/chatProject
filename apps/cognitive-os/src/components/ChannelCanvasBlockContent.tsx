@@ -44,6 +44,7 @@ export function ChannelCanvasBlockContent({
   onDeleteBlock,
   onExitToInsertLine,
   onMergeBlockWithPrevious,
+  onMoveCaretToAdjacentBlock,
   onSelect,
   onSplitBlock,
   onUpdateBlock,
@@ -65,6 +66,7 @@ export function ChannelCanvasBlockContent({
   onDeleteBlock: (blockId: string) => void;
   onExitToInsertLine: () => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
   onSelect?: () => void;
   onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
@@ -133,6 +135,11 @@ export function ChannelCanvasBlockContent({
             onMergeWithPreviousBlock={
               onMergeBlockWithPrevious
                 ? (currentBodyHtml) => onMergeBlockWithPrevious(block, currentBodyHtml)
+                : undefined
+            }
+            onMoveCaretToAdjacentBlock={
+              onMoveCaretToAdjacentBlock
+                ? (direction) => onMoveCaretToAdjacentBlock(block, direction)
                 : undefined
             }
             onSelect={onSelect}
