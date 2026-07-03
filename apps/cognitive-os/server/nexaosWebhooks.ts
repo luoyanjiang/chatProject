@@ -74,7 +74,11 @@ export async function handleNexaosWebhookRequest(
   // AgentHub → SignalHub callback (execution.status_changed, evolution.signal)
   // M-4: HMAC verification uses rawBody only (no timestamp component)
   if (pathname === '/api/webhooks/agenthub' && request.method === 'POST') {
-    return handleAgentHubWebhook(request, config);
+    // 外发通道（Slack/Jira）尽力而为处理,然后透传(返回 null)给 backendService 的 AgentHub
+    // webhook 处理器,由后者把 execution.replied / status_changed 渲染成频道内 ai_insight 消息卡片
+    // (含 HITL「等待人工确认」+ marking)。此前直接 return 会截断请求,导致回帖永远不进内部频道。
+    await handleAgentHubWebhook(request.clone(), config).catch(() => {});
+    return null;
   }
   // OntoCore → SignalHub callback (ontologyChangeTaskCreated).
   // This intercepts BEFORE backendService handles the same path for persistence;
