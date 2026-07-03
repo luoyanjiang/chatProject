@@ -552,8 +552,10 @@ export function ChannelCanvasSurface({
     handleCancelDeleteBlocks,
     handleDeleteBlocks,
     handleDismissDeletedBlocks,
+    handleMergeBlockWithPrevious,
     handleReorderBlock,
     handleRestoreDeletedBlocks,
+    handleSplitBlock,
     recentlyDeletedBlocks,
     renderBlockOperationToolbar,
   } = useChannelCanvasBlockOperations({
@@ -1258,6 +1260,7 @@ export function ChannelCanvasSurface({
                 onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
                 onInlineSlashPaste={handleDocumentPaste}
                 onInviteAgent={handleInviteAgentFromSlashCommand}
+                onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
                 onReorderBlock={handleReorderBlock}
                 onSelectBlock={handleSelectBlock}
@@ -1265,6 +1268,7 @@ export function ChannelCanvasSurface({
                 onSelectInlineSlashOption={handleCreateBlockByOption}
                 onSelectSingleBlock={selectSingleBlock}
                 onShortcutKeyDown={handleBlockShortcutKeyDown}
+                onSplitBlock={handleSplitBlock}
                 onUpdateBlock={onUpdateBlock}
                 onUpdateList={onUpdateList}
                 onUpdateListItem={onUpdateListItem}
@@ -1508,6 +1512,7 @@ export function ChannelCanvasSurface({
               onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
               onInlineSlashPaste={handleDocumentPaste}
               onInviteAgent={handleInviteAgentFromSlashCommand}
+              onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
               onRenderOperationToolbar={renderBlockOperationToolbar}
               onReorderBlock={handleReorderBlock}
               onSelectBlock={handleSelectBlock}
@@ -1515,6 +1520,7 @@ export function ChannelCanvasSurface({
               onSelectInlineSlashOption={handleCreateBlockByOption}
               onSelectSingleBlock={selectSingleBlock}
               onShortcutKeyDown={handleBlockShortcutKeyDown}
+              onSplitBlock={handleSplitBlock}
               onUpdateBlock={onUpdateBlock}
               onUpdateList={onUpdateList}
               onUpdateListItem={onUpdateListItem}

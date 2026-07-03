@@ -11,6 +11,7 @@ import {
   shouldShowChannelCanvasBlockTitleField,
 } from './channelCanvasBlockModel';
 import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
+import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
 import type {
   ChannelCanvasBlockPatch,
   ChannelListItemPatch,
@@ -42,7 +43,9 @@ export function ChannelCanvasBlockContent({
   onCreateListItem,
   onDeleteBlock,
   onExitToInsertLine,
+  onMergeBlockWithPrevious,
   onSelect,
+  onSplitBlock,
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
@@ -61,7 +64,9 @@ export function ChannelCanvasBlockContent({
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onExitToInsertLine: () => void;
+  onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onSelect?: () => void;
+  onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
@@ -125,7 +130,13 @@ export function ChannelCanvasBlockContent({
             isNativeSelectionMode={isNativeSelectionMode}
             onAddComment={onAddComment}
             onExitToInsertLine={onExitToInsertLine}
+            onMergeWithPreviousBlock={
+              onMergeBlockWithPrevious
+                ? (currentBodyHtml) => onMergeBlockWithPrevious(block, currentBodyHtml)
+                : undefined
+            }
             onSelect={onSelect}
+            onSplitBlock={onSplitBlock ? (split) => onSplitBlock(block, split) : undefined}
             onUpdateBlock={onUpdateBlock}
           />
         )}

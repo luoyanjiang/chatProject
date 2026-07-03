@@ -12,6 +12,7 @@ import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import type { ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
+import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
 import type {
   ChannelCanvasBlockPatch,
   ChannelListItemPatch,
@@ -68,11 +69,13 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashKeyDown,
   onInlineSlashPaste,
   onInviteAgent,
+  onMergeBlockWithPrevious,
   onSelect,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
   onSelectSingleBlock,
   onShortcutKeyDown,
+  onSplitBlock,
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
@@ -117,11 +120,13 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onSelect: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
   onSelectSingleBlock: (blockId?: string) => void;
   onShortcutKeyDown: (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
+  onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
@@ -194,7 +199,9 @@ export function ChannelCanvasDocumentBlock({
           onCreateListItem={onCreateListItem}
           onDeleteBlock={onDeleteBlock}
           onExitToInsertLine={onExitToInsertLine}
+          onMergeBlockWithPrevious={onMergeBlockWithPrevious}
           onSelect={() => onSelectFromEditorFocus(block.id)}
+          onSplitBlock={onSplitBlock}
           onUpdateBlock={onUpdateBlock}
           onUpdateList={onUpdateList}
           onUpdateListItem={onUpdateListItem}

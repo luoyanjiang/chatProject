@@ -7,6 +7,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelCanvasBlock } from '../domain/types';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 
+const setCaret = (node: Node, offset: number) => {
+  const caretRange = document.createRange();
+  caretRange.setStart(node, offset);
+  caretRange.collapse(true);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(caretRange);
+};
+
 const createBlock = (patch: Partial<ChannelCanvasBlock> = {}): ChannelCanvasBlock => ({
   body: '先写市场机会',
   canvasId: 'canvas-project-brd',
@@ -90,6 +99,162 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     expect(handleUpdateBlock).toHaveBeenLastCalledWith('block-market-opportunity', {
       body: '第一段<br><br><br>第二段',
     });
+  });
+
+  it('splits the note block at the caret when Enter is pressed', () => {
+    const handleSplitBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '第一段<br>第二段' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onSplitBlock={handleSplitBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.childNodes[2], 0);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter' })).toBe(false);
+    expect(handleSplitBlock).toHaveBeenCalledWith({ afterHtml: '第二段', beforeHtml: '第一段<br>' });
+  });
+
+  it('splits with an empty trailing body when Enter is pressed at the end', () => {
+    const handleSplitBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onSplitBlock={handleSplitBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, '先写市场机会'.length);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter' })).toBe(false);
+    expect(handleSplitBlock).toHaveBeenCalledWith({ afterHtml: '', beforeHtml: '先写市场机会' });
+  });
+
+  it('keeps Shift+Enter as an in-block line break instead of splitting', () => {
+    const handleSplitBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onSplitBlock={handleSplitBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter', shiftKey: true })).toBe(true);
+    expect(handleSplitBlock).not.toHaveBeenCalled();
+  });
+
+  it('does not split while IME composition is active', () => {
+    const handleSplitBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onSplitBlock={handleSplitBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, isComposing: true, key: 'Enter' }),
+    ).toBe(true);
+    expect(handleSplitBlock).not.toHaveBeenCalled();
+  });
+
+  it('requests a merge with the previous block when Backspace is pressed at the start', () => {
+    const handleMergeWithPreviousBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMergeWithPreviousBlock={handleMergeWithPreviousBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Backspace' })).toBe(false);
+    expect(handleMergeWithPreviousBlock).toHaveBeenCalledWith('先写市场机会');
+  });
+
+  it('keeps default Backspace behaviour when the caret is not at the start', () => {
+    const handleMergeWithPreviousBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMergeWithPreviousBlock={handleMergeWithPreviousBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Backspace' })).toBe(true);
+    expect(handleMergeWithPreviousBlock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the caret in place when the merge request is declined', () => {
+    const handleMergeWithPreviousBlock = vi.fn().mockReturnValue(false);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMergeWithPreviousBlock={handleMergeWithPreviousBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Backspace' })).toBe(true);
+    expect(handleMergeWithPreviousBlock).toHaveBeenCalledWith('先写市场机会');
+  });
+
+  it('does not merge while IME composition is active', () => {
+    const handleMergeWithPreviousBlock = vi.fn().mockReturnValue(true);
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock()}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onMergeWithPreviousBlock={handleMergeWithPreviousBlock}
+        onUpdateBlock={vi.fn()}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 0);
+
+    expect(
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, isComposing: true, key: 'Backspace' }),
+    ).toBe(true);
+    expect(handleMergeWithPreviousBlock).not.toHaveBeenCalled();
   });
 
   it('hides legacy project BRD guidance that was persisted in old local data', () => {

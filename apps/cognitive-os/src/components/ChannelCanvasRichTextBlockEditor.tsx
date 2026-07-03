@@ -8,6 +8,11 @@ import {
   formatChannelCanvasRichTextBody,
   sanitizeChannelCanvasRichTextHtml,
 } from './channelCanvasRichTextModel';
+import {
+  isChannelCanvasCaretAtEditorStart,
+  splitChannelCanvasRichTextAtCaret,
+  type ChannelCanvasRichTextSplit,
+} from './channelCanvasRichTextSplitModel';
 
 type ChannelCanvasRichTextAction = 'bold' | 'bullet' | 'italic' | 'strike';
 
@@ -20,7 +25,9 @@ export function ChannelCanvasRichTextBlockEditor({
   isNativeSelectionMode = false,
   onAddComment,
   onExitToInsertLine,
+  onMergeWithPreviousBlock,
   onSelect,
+  onSplitBlock,
   onUpdateBlock,
 }: {
   block: ChannelCanvasBlock;
@@ -28,7 +35,9 @@ export function ChannelCanvasRichTextBlockEditor({
   isNativeSelectionMode?: boolean;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
   onExitToInsertLine?: () => void;
+  onMergeWithPreviousBlock?: (currentBodyHtml: string) => boolean;
   onSelect?: () => void;
+  onSplitBlock?: (split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -84,13 +93,46 @@ export function ChannelCanvasRichTextBlockEditor({
   };
 
   const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) {
+    if (event.nativeEvent.isComposing) {
       return;
     }
 
-    event.preventDefault();
-    persistEditorBody();
-    onExitToInsertLine?.();
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      persistEditorBody();
+      onExitToInsertLine?.();
+      return;
+    }
+
+    if (event.key === 'Enter' && !event.shiftKey) {
+      const editor = editorRef.current;
+      const caretRange = getSelectionRangeInsideEditor();
+      if (!onSplitBlock || !editor || !caretRange || !caretRange.collapsed) {
+        return;
+      }
+
+      if (onSplitBlock(splitChannelCanvasRichTextAtCaret(editor, caretRange))) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === 'Backspace') {
+      const editor = editorRef.current;
+      const caretRange = getSelectionRangeInsideEditor();
+      if (
+        !onMergeWithPreviousBlock ||
+        !editor ||
+        !caretRange ||
+        !isChannelCanvasCaretAtEditorStart(editor, caretRange)
+      ) {
+        return;
+      }
+
+      if (onMergeWithPreviousBlock(sanitizeChannelCanvasRichTextHtml(editor.innerHTML))) {
+        event.preventDefault();
+      }
+    }
   };
 
   const getSelectionRangeInsideEditor = () => {

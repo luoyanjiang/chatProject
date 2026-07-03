@@ -12,6 +12,7 @@ import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import type { ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
+import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
 import type {
   ChannelCanvasBlockPatch,
   ChannelListItemPatch,
@@ -55,6 +56,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashKeyDown,
   onInlineSlashPaste,
   onInviteAgent,
+  onMergeBlockWithPrevious,
   onRenderOperationToolbar,
   onReorderBlock,
   onSelectBlock,
@@ -62,6 +64,7 @@ export function ChannelCanvasDocumentBlockList({
   onSelectInlineSlashOption,
   onSelectSingleBlock,
   onShortcutKeyDown,
+  onSplitBlock,
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
@@ -97,6 +100,7 @@ export function ChannelCanvasDocumentBlockList({
   onInlineSlashKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onRenderOperationToolbar: (block: ChannelCanvasBlock, blockTitle: string) => ReactNode;
   onReorderBlock: (sourceBlockId: string, targetBlockId: string) => void;
   onSelectBlock: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
@@ -104,6 +108,7 @@ export function ChannelCanvasDocumentBlockList({
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
   onSelectSingleBlock: (blockId?: string) => void;
   onShortcutKeyDown: (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
+  onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
@@ -214,11 +219,13 @@ export function ChannelCanvasDocumentBlockList({
             onInlineSlashKeyDown={onInlineSlashKeyDown}
             onInlineSlashPaste={onInlineSlashPaste}
             onInviteAgent={onInviteAgent}
+            onMergeBlockWithPrevious={onMergeBlockWithPrevious}
             onSelect={onSelectBlock}
             onSelectFromEditorFocus={onSelectFromEditorFocus}
             onSelectInlineSlashOption={onSelectInlineSlashOption}
             onSelectSingleBlock={onSelectSingleBlock}
             onShortcutKeyDown={onShortcutKeyDown}
+            onSplitBlock={onSplitBlock}
             onUpdateBlock={onUpdateBlock}
             onUpdateList={onUpdateList}
             onUpdateListItem={onUpdateListItem}
