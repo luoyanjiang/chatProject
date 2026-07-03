@@ -28,7 +28,7 @@
 ### Phase 1 · 编辑器内核（week 1-2）
 - [x] 1.1 Enter 分裂块 / Backspace 块首合并（RichTextBlockEditor + block operations，TDD）
 - [x] 1.2 ↑↓ 跨块光标移动
-- [ ] 1.3 行首 Markdown 快捷转块
+- [x] 1.3 行首 Markdown 快捷转块（映射取舍：块类型无 h1/h2，`#`/`##` 转为正文内 `<h3>`/`<h4>`，`>` 转 `<blockquote>`（sanitize 白名单已扩），`-`/`*` 转 `<ul><li>`，`[]` 转 todo 伪类型 body；另支持 `*`）
 - [ ] 1.4 正文内 slash 菜单（锚定光标、键盘导航、中文「、」触发），替代底部 QuickInsert 行
 - [ ] 1.5 选区浮动工具栏（选区级格式化，去 execCommand 整块降级路径）
 - [ ] 1.6 评论/版本/讨论迁出 sourceRefs（domain 迁移 + snapshot normalize 升级 v7 + 兼容读取）

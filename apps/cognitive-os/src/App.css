@@ -12983,6 +12983,27 @@ button.slack-canvas-source-summary-card:focus-visible {
   margin: 0 0 6px;
 }
 
+.slack-canvas-block-body.rich h3 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.slack-canvas-block-body.rich h4 {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.slack-canvas-block-body.rich blockquote {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
 .slack-canvas-annotation-mark {
   border-radius: 3px;
   background: #fff4c2;

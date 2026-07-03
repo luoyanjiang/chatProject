@@ -9,6 +9,11 @@ import {
   sanitizeChannelCanvasRichTextHtml,
 } from './channelCanvasRichTextModel';
 import {
+  convertChannelCanvasMarkdownShortcutBody,
+  focusChannelCanvasEditorContentStart,
+  getChannelCanvasMarkdownShortcutMarker,
+} from './channelCanvasMarkdownShortcutModel';
+import {
   isChannelCanvasCaretAtEditorEnd,
   isChannelCanvasCaretAtEditorStart,
   splitChannelCanvasRichTextAtCaret,
@@ -156,6 +161,35 @@ export function ChannelCanvasRichTextBlockEditor({
           : isChannelCanvasCaretAtEditorEnd(editor, caretRange);
       if (isCaretAtBoundary && onMoveCaretToAdjacentBlock(direction)) {
         event.preventDefault();
+      }
+      return;
+    }
+
+    if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const editor = editorRef.current;
+      const caretRange = getSelectionRangeInsideEditor();
+      if (!editor || !caretRange) {
+        return;
+      }
+
+      const marker = getChannelCanvasMarkdownShortcutMarker(editor, caretRange);
+      if (!marker) {
+        return;
+      }
+
+      const conversion = convertChannelCanvasMarkdownShortcutBody(
+        marker,
+        splitChannelCanvasRichTextAtCaret(editor, caretRange).afterHtml,
+      );
+      if (!conversion) {
+        return;
+      }
+
+      event.preventDefault();
+      onUpdateBlock(block.id, { body: conversion.body });
+      if (!conversion.rendersAsTodo) {
+        editor.innerHTML = conversion.body;
+        focusChannelCanvasEditorContentStart(editor);
       }
     }
   };

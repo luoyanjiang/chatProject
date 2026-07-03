@@ -394,6 +394,160 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
   });
 
+  it('converts a leading "-" into a bullet list when space is typed', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '-买菜' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 1);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', { body: '<ul><li>买菜</li></ul>' });
+    expect(editor.innerHTML).toBe('<ul><li>买菜</li></ul>');
+
+    const selection = window.getSelection();
+    expect(selection?.anchorNode).toBe(editor.querySelector('li')?.firstChild);
+    expect(selection?.anchorOffset).toBe(0);
+  });
+
+  it('converts a leading "[]" into the todo body format when space is typed', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '[]买菜' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', { body: '- [ ] 买菜' });
+  });
+
+  it('converts a leading "#" into an h3 heading when space is typed', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '#本周目标' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 1);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', { body: '<h3>本周目标</h3>' });
+    expect(editor.innerHTML).toBe('<h3>本周目标</h3>');
+  });
+
+  it('converts a leading "##" into an h4 heading when space is typed', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '##小节' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 2);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', { body: '<h4>小节</h4>' });
+  });
+
+  it('converts a leading ">" into a blockquote when space is typed', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '>引用一句话' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 1);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', {
+      body: '<blockquote>引用一句话</blockquote>',
+    });
+  });
+
+  it('keeps default space behaviour when the marker does not start the body', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '说明-' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 3);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(true);
+    expect(handleUpdateBlock).not.toHaveBeenCalled();
+  });
+
+  it('keeps default space behaviour for a marker on a later line', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '第一行<br>-' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.childNodes[2], 1);
+
+    expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(true);
+    expect(handleUpdateBlock).not.toHaveBeenCalled();
+  });
+
+  it('does not convert markdown markers while IME composition is active', () => {
+    const handleUpdateBlock = vi.fn();
+    render(
+      <ChannelCanvasRichTextBlockEditor
+        block={createBlock({ body: '-买菜' })}
+        blockTitle="市场机会"
+        onAddComment={vi.fn()}
+        onUpdateBlock={handleUpdateBlock}
+      />,
+    );
+
+    const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+    setCaret(editor.firstChild as Node, 1);
+
+    expect(
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, isComposing: true, key: ' ' }),
+    ).toBe(true);
+    expect(handleUpdateBlock).not.toHaveBeenCalled();
+  });
+
   it('hides legacy project BRD guidance that was persisted in old local data', () => {
     render(
       <ChannelCanvasRichTextBlockEditor
