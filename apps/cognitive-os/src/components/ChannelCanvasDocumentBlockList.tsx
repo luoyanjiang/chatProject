@@ -44,6 +44,7 @@ export function ChannelCanvasDocumentBlockList({
   variant,
   onAddBlock,
   onAddComment,
+  onApplyCaretSlashCommandOption,
   onBackToBlockTypes,
   onBlockListPointerDown,
   onChangeInlineSlashValue,
@@ -89,6 +90,11 @@ export function ChannelCanvasDocumentBlockList({
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplyCaretSlashCommandOption?: (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
   onBackToBlockTypes: () => void;
   onBlockListPointerDown: (event: PointerEvent<HTMLDivElement>, variant: ChannelCanvasDocumentBlockVariant) => void;
   onChangeInlineSlashValue: (value: string) => void;
@@ -203,6 +209,7 @@ export function ChannelCanvasDocumentBlockList({
             variant={variant}
             onAddBlock={onAddBlock}
             onAddComment={onAddComment}
+            onApplyCaretSlashCommandOption={onApplyCaretSlashCommandOption}
             onBackToBlockTypes={onBackToBlockTypes}
             onBlockDragEnd={clearBlockDragState}
             onBlockDragHandleMouseDown={handleBlockDragHandleMouseDown}

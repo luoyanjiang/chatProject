@@ -831,6 +831,7 @@ export function ChannelCanvasSurface({
   });
   const {
     closeInlineSlashCommand,
+    handleApplyCaretSlashCommandOption,
     handleCreateBlockByOption,
     handleDirectMediaFileChange,
     handleDocumentPaste,
@@ -1249,6 +1250,7 @@ export function ChannelCanvasSurface({
                 variant="document"
                 onAddBlock={onCreateBlock}
                 onAddComment={handleAddCanvasComment}
+                onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
                 onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
                 onBlockListPointerDown={handleBlockListDragSelectPointerDown}
                 onChangeInlineSlashValue={handleInlineSlashCommandChange}
@@ -1502,6 +1504,7 @@ export function ChannelCanvasSurface({
               variant="maximized"
               onAddBlock={onCreateBlock}
               onAddComment={handleAddCanvasComment}
+              onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
               onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
               onBlockListPointerDown={handleBlockListDragSelectPointerDown}
               onChangeInlineSlashValue={handleInlineSlashCommandChange}

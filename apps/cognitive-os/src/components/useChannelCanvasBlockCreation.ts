@@ -23,6 +23,7 @@ import {
   serializeChannelCanvasListRef,
   type ChannelCanvasSlashCommandOption,
 } from './channelCanvasBlockModel';
+import { shouldConvertChannelCanvasBlockInPlaceFromSlashMenu } from './channelCanvasInlineSlashModel';
 import {
   directChannelCanvasAttachmentInputId,
   directChannelCanvasImageInputId,
@@ -259,6 +260,29 @@ export function useChannelCanvasBlockCreation({
     }
   };
 
+  const handleApplyCaretSlashCommandOption = (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => {
+    if (!shouldConvertChannelCanvasBlockInPlaceFromSlashMenu(block, option, context.remainingBodyHtml)) {
+      handleCreateBlockByOption(option, block);
+      return;
+    }
+
+    const patch: ChannelCanvasBlockPatch = {
+      body: option.defaultBody ?? '',
+      kind: option.kind,
+      title: option.defaultTitle ?? '',
+    };
+    if (option.kind === 'list_ref' && option.defaultBody === undefined) {
+      const defaultList = lists.find((list) => list.status === 'active') ?? lists[0];
+      patch.body = defaultList ? serializeChannelCanvasListRef(defaultList.id) : '';
+    }
+    onUpdateBlock(block.id, patch);
+    selectSingleBlock(block.id);
+  };
+
   const handleCreateBlockFromInlineText = (value = slashCommandValue, anchorBlock?: ChannelCanvasBlock) => {
     if (!activeCanvas) {
       return;
@@ -376,6 +400,7 @@ export function useChannelCanvasBlockCreation({
 
   return {
     closeInlineSlashCommand,
+    handleApplyCaretSlashCommandOption,
     handleCreateBlockByOption,
     handleDirectMediaFileChange,
     handleDocumentPaste,

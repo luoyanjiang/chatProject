@@ -51,6 +51,7 @@ export function ChannelCanvasDocumentBlock({
   variant,
   onAddBlock,
   onAddComment,
+  onApplyCaretSlashCommandOption,
   onBackToBlockTypes,
   onBlockDragEnd,
   onBlockDragHandleMouseDown,
@@ -103,6 +104,11 @@ export function ChannelCanvasDocumentBlock({
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplyCaretSlashCommandOption?: (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
   onBackToBlockTypes: () => void;
   onBlockDragEnd: () => void;
   onBlockDragHandleMouseDown: (event: MouseEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => void;
@@ -197,10 +203,12 @@ export function ChannelCanvasDocumentBlock({
           selectOnTitleFocus={isDocumentVariant}
           showRefs={showRefs}
           onAddComment={onAddComment}
+          onApplyCaretSlashCommandOption={onApplyCaretSlashCommandOption}
           onCreateList={onCreateList}
           onCreateListItem={onCreateListItem}
           onDeleteBlock={onDeleteBlock}
           onExitToInsertLine={onExitToInsertLine}
+          onInviteAgentFromSlashMenu={onInviteAgent}
           onMergeBlockWithPrevious={onMergeBlockWithPrevious}
           onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
           onSelect={() => onSelectFromEditorFocus(block.id)}

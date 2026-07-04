@@ -1,13 +1,37 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Bold, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
+import { channelCanvasRoleAgentKeys, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
+import { channelCanvasSlashCommandOptions, type ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
+import { ChannelCanvasSlashCommandMenu } from './ChannelCanvasSlashCommandMenu';
 import {
   channelCanvasTextColorOptions,
   escapeChannelCanvasRichText,
   formatChannelCanvasRichTextBody,
   sanitizeChannelCanvasRichTextHtml,
 } from './channelCanvasRichTextModel';
+import {
+  closedChannelCanvasInlineSlashMenuState,
+  detectChannelCanvasInlineSlashTrigger,
+  filterChannelCanvasInlineSlashOptions,
+  getChannelCanvasInlineSlashCaretRect,
+  getChannelCanvasInlineSlashMenuPlacement,
+  getChannelCanvasInlineSlashPrefixText,
+  reduceChannelCanvasInlineSlashMenu,
+  removeChannelCanvasInlineSlashCommandText,
+  resolveChannelCanvasInlineSlashQuery,
+  type ChannelCanvasInlineSlashMenuAction,
+  type ChannelCanvasInlineSlashMenuPlacement,
+} from './channelCanvasInlineSlashModel';
 import {
   convertChannelCanvasMarkdownShortcutBody,
   focusChannelCanvasEditorContentStart,
@@ -30,23 +54,32 @@ export function ChannelCanvasRichTextBlockEditor({
   blockTitle,
   isNativeSelectionMode = false,
   onAddComment,
+  onApplySlashMenuOption,
   onExitToInsertLine,
+  onInviteAgentFromSlashMenu,
   onMergeWithPreviousBlock,
   onMoveCaretToAdjacentBlock,
   onSelect,
   onSplitBlock,
   onUpdateBlock,
+  slashCommandOptions = channelCanvasSlashCommandOptions,
 }: {
   block: ChannelCanvasBlock;
   blockTitle: string;
   isNativeSelectionMode?: boolean;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplySlashMenuOption?: (
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
   onExitToInsertLine?: () => void;
+  onInviteAgentFromSlashMenu?: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeWithPreviousBlock?: (currentBodyHtml: string) => boolean;
   onMoveCaretToAdjacentBlock?: (direction: 'down' | 'up') => boolean;
   onSelect?: () => void;
   onSplitBlock?: (split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
+  slashCommandOptions?: ChannelCanvasSlashCommandOption[];
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const editorShellRef = useRef<HTMLDivElement | null>(null);
@@ -57,7 +90,13 @@ export function ChannelCanvasRichTextBlockEditor({
   const [annotationAnchorText, setAnnotationAnchorText] = useState('');
   const [annotationDraft, setAnnotationDraft] = useState('');
   const [isAnnotationComposerOpen, setIsAnnotationComposerOpen] = useState(false);
+  const [slashMenu, setSlashMenu] = useState(closedChannelCanvasInlineSlashMenuState);
+  const [slashMenuPlacement, setSlashMenuPlacement] = useState<ChannelCanvasInlineSlashMenuPlacement | undefined>();
   const normalizedBody = formatChannelCanvasRichTextBody(block.body);
+  const isSlashMenuEnabled = Boolean(onApplySlashMenuOption);
+  const filteredSlashMenuOptions = filterChannelCanvasInlineSlashOptions(slashCommandOptions, slashMenu.query);
+  const slashMenuItemCount =
+    slashMenu.mode === 'agents' ? channelCanvasRoleAgentKeys.length + 1 : filteredSlashMenuOptions.length;
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -69,7 +108,7 @@ export function ChannelCanvasRichTextBlockEditor({
   }, [block.id, normalizedBody]);
 
   useEffect(() => {
-    if (!isEditorActive && !isColorPaletteOpen && !isFormatMenuOpen && !isAnnotationComposerOpen) {
+    if (!isEditorActive && !isColorPaletteOpen && !isFormatMenuOpen && !isAnnotationComposerOpen && !slashMenu.isOpen) {
       return undefined;
     }
 
@@ -83,13 +122,14 @@ export function ChannelCanvasRichTextBlockEditor({
       setIsEditorActive(false);
       setIsColorPaletteOpen(false);
       setIsFormatMenuOpen(false);
+      setSlashMenu(closedChannelCanvasInlineSlashMenuState);
     };
 
     window.addEventListener('pointerdown', handlePointerDownOutsideEditor);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDownOutsideEditor);
     };
-  }, [isAnnotationComposerOpen, isColorPaletteOpen, isEditorActive, isFormatMenuOpen]);
+  }, [isAnnotationComposerOpen, isColorPaletteOpen, isEditorActive, isFormatMenuOpen, slashMenu.isOpen]);
 
   const persistEditorBody = () => {
     const editor = editorRef.current;
@@ -100,8 +140,156 @@ export function ChannelCanvasRichTextBlockEditor({
     onUpdateBlock(block.id, { body: sanitizeChannelCanvasRichTextHtml(editor.innerHTML) });
   };
 
+  const dispatchSlashMenu = (action: ChannelCanvasInlineSlashMenuAction) =>
+    setSlashMenu((current) => reduceChannelCanvasInlineSlashMenu(current, action));
+
+  const closeSlashMenu = () => setSlashMenu(closedChannelCanvasInlineSlashMenuState);
+
+  const computeSlashMenuPlacement = (caretRange: Range) => {
+    const editorShell = editorShellRef.current;
+    if (!editorShell || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    return getChannelCanvasInlineSlashMenuPlacement({
+      caretRect: getChannelCanvasInlineSlashCaretRect(caretRange),
+      shellRect: editorShell.getBoundingClientRect(),
+      viewportHeight: window.innerHeight,
+    });
+  };
+
+  const syncSlashMenuWithCaret = () => {
+    if (!isSlashMenuEnabled) {
+      return;
+    }
+
+    const editor = editorRef.current;
+    const caretRange = getSelectionRangeInsideEditor();
+    if (!editor || !caretRange || !caretRange.collapsed) {
+      if (slashMenu.isOpen) {
+        closeSlashMenu();
+      }
+      return;
+    }
+
+    const prefixText = getChannelCanvasInlineSlashPrefixText(editor, caretRange);
+    if (slashMenu.isOpen) {
+      const query = resolveChannelCanvasInlineSlashQuery(prefixText, slashMenu.trigger);
+      if (query === undefined) {
+        closeSlashMenu();
+        return;
+      }
+
+      dispatchSlashMenu({ query, type: 'setQuery' });
+      setSlashMenuPlacement(computeSlashMenuPlacement(caretRange));
+      return;
+    }
+
+    const trigger = detectChannelCanvasInlineSlashTrigger(prefixText);
+    if (!trigger) {
+      return;
+    }
+
+    setSlashMenuPlacement(computeSlashMenuPlacement(caretRange));
+    dispatchSlashMenu({ trigger, type: 'open' });
+  };
+
+  const completeSlashMenuSelection = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return undefined;
+    }
+
+    removeChannelCanvasInlineSlashCommandText(editor, slashMenu.trigger, slashMenu.query.length);
+    const remainingBodyHtml = sanitizeChannelCanvasRichTextHtml(editor.innerHTML);
+    onUpdateBlock(block.id, { body: remainingBodyHtml });
+    closeSlashMenu();
+    return remainingBodyHtml;
+  };
+
+  const applySlashMenuOption = (option: ChannelCanvasSlashCommandOption) => {
+    if (option.opensAgentPicker) {
+      dispatchSlashMenu({ type: 'enterAgentMode' });
+      return;
+    }
+
+    const remainingBodyHtml = completeSlashMenuSelection();
+    if (remainingBodyHtml === undefined) {
+      return;
+    }
+
+    onApplySlashMenuOption?.(option, { remainingBodyHtml });
+  };
+
+  const inviteAgentFromSlashMenu = (roleKey: ChannelCanvasRoleAgentKey) => {
+    if (completeSlashMenuSelection() === undefined) {
+      return;
+    }
+
+    onInviteAgentFromSlashMenu?.(roleKey);
+  };
+
+  const applyHighlightedSlashMenuItem = () => {
+    if (slashMenu.mode === 'agents') {
+      if (slashMenu.highlightedIndex === 0) {
+        dispatchSlashMenu({ type: 'exitAgentMode' });
+        return;
+      }
+
+      const roleKey = channelCanvasRoleAgentKeys[slashMenu.highlightedIndex - 1];
+      if (roleKey) {
+        inviteAgentFromSlashMenu(roleKey);
+      }
+      return;
+    }
+
+    const option = filteredSlashMenuOptions[slashMenu.highlightedIndex];
+    if (!option) {
+      closeSlashMenu();
+      return;
+    }
+
+    applySlashMenuOption(option);
+  };
+
+  const handleSlashMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      dispatchSlashMenu({
+        itemCount: slashMenuItemCount,
+        type: event.key === 'ArrowDown' ? 'highlightNext' : 'highlightPrevious',
+      });
+      return true;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSlashMenu();
+      return true;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      applyHighlightedSlashMenuItem();
+      return true;
+    }
+
+    return false;
+  };
+
+  const handleEditorInput = (event: FormEvent<HTMLDivElement>) => {
+    persistEditorBody();
+    if (!(event.nativeEvent as InputEvent).isComposing) {
+      syncSlashMenuWithCaret();
+    }
+  };
+
   const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) {
+      return;
+    }
+
+    if (slashMenu.isOpen && handleSlashMenuKeyDown(event)) {
       return;
     }
 
@@ -362,6 +550,7 @@ export function ChannelCanvasRichTextBlockEditor({
     setIsEditorActive(false);
     setIsColorPaletteOpen(false);
     setIsFormatMenuOpen(false);
+    setSlashMenu(closedChannelCanvasInlineSlashMenuState);
   };
 
   return (
@@ -376,14 +565,32 @@ export function ChannelCanvasRichTextBlockEditor({
         className={`slack-canvas-block-body rich${isPlainChannelCanvasTextBlock(block) ? ' compact' : ''}`}
         contentEditable={!isNativeSelectionMode}
         data-placeholder="输入内容"
+        onClick={slashMenu.isOpen ? syncSlashMenuWithCaret : undefined}
+        onCompositionEnd={syncSlashMenuWithCaret}
         onFocus={handleEditorFocus}
-        onInput={persistEditorBody}
+        onInput={handleEditorInput}
         onKeyDown={handleEditorKeyDown}
         ref={editorRef}
         role="textbox"
         suppressContentEditableWarning
         tabIndex={0}
       />
+      {slashMenu.isOpen ? (
+        <div
+          className={`slack-canvas-caret-slash-menu${slashMenuPlacement?.openUpward ? ' open-upward' : ''}`}
+          style={{ left: slashMenuPlacement?.left ?? 0, top: slashMenuPlacement?.top ?? 0 }}
+        >
+          <ChannelCanvasSlashCommandMenu
+            ariaLabel={`正文插入菜单：${blockTitle}`}
+            highlightedIndex={slashMenu.highlightedIndex}
+            isAgentRoleMenuOpen={slashMenu.mode === 'agents'}
+            onBackToBlockTypes={() => dispatchSlashMenu({ type: 'exitAgentMode' })}
+            onInviteAgent={inviteAgentFromSlashMenu}
+            onSelectOption={applySlashMenuOption}
+            options={filteredSlashMenuOptions}
+          />
+        </div>
+      ) : null}
       {isEditorActive ? (
         <div className="slack-canvas-format-toolbar" role="toolbar" aria-label={`块格式工具：${blockTitle}`}>
           <button

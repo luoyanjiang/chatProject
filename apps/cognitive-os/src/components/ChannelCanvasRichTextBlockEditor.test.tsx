@@ -548,6 +548,226 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     expect(handleUpdateBlock).not.toHaveBeenCalled();
   });
 
+  describe('inline slash menu', () => {
+    const renderEditorWithSlashMenu = (body = '', overrides: Record<string, unknown> = {}) => {
+      const handleApplySlashMenuOption = vi.fn();
+      const handleInviteAgentFromSlashMenu = vi.fn();
+      const handleMoveCaretToAdjacentBlock = vi.fn().mockReturnValue(true);
+      const handleSplitBlock = vi.fn().mockReturnValue(true);
+      const handleUpdateBlock = vi.fn();
+      render(
+        <>
+          <input aria-label="文档标题" />
+          <ChannelCanvasRichTextBlockEditor
+            block={createBlock({ body })}
+            blockTitle="市场机会"
+            onAddComment={vi.fn()}
+            onApplySlashMenuOption={handleApplySlashMenuOption}
+            onInviteAgentFromSlashMenu={handleInviteAgentFromSlashMenu}
+            onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
+            onSplitBlock={handleSplitBlock}
+            onUpdateBlock={handleUpdateBlock}
+            {...overrides}
+          />
+        </>,
+      );
+
+      return {
+        editor: screen.getByRole('textbox', { name: '编辑块：市场机会' }),
+        handleApplySlashMenuOption,
+        handleInviteAgentFromSlashMenu,
+        handleMoveCaretToAdjacentBlock,
+        handleSplitBlock,
+        handleUpdateBlock,
+      };
+    };
+
+    const typeEditorContent = (editor: HTMLElement, html: string, caretNodeIndex: number, caretOffset: number) => {
+      editor.innerHTML = html;
+      setCaret(editor.childNodes[caretNodeIndex], caretOffset);
+      fireEvent.input(editor);
+    };
+
+    const querySlashMenu = () => screen.queryByRole('menu', { name: '正文插入菜单：市场机会' });
+    const getSlashMenu = () => screen.getByRole('menu', { name: '正文插入菜单：市场机会' });
+
+    it('opens the menu when a slash is typed at the body start', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+
+      const menu = getSlashMenu();
+      expect(within(menu).getByRole('menuitem', { name: '文本' })).toBeTruthy();
+      expect(within(menu).getByRole('menuitem', { name: 'List' })).toBeTruthy();
+    });
+
+    it('opens the menu when the Chinese enumeration comma is typed', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '、', 0, 1);
+
+      expect(querySlashMenu()).toBeTruthy();
+    });
+
+    it('opens the menu at the start of a later line', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '第一行<br>/', 2, 1);
+
+      expect(querySlashMenu()).toBeTruthy();
+    });
+
+    it('does not open inside a word such as a URL', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, 'https:/', 0, 7);
+
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('does not open while IME composition is active', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      editor.innerHTML = '/';
+      setCaret(editor.firstChild as Node, 1);
+      fireEvent.input(editor, { isComposing: true });
+
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('filters the options while the query is typed', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+      typeEditorContent(editor, '/标题', 0, 3);
+
+      const menu = getSlashMenu();
+      expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+      expect(within(menu).getByRole('menuitem', { name: '标题 1' })).toBeTruthy();
+    });
+
+    it('shows an empty hint when nothing matches', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+      typeEditorContent(editor, '/zzz', 0, 4);
+
+      expect(within(getSlashMenu()).getByText('无匹配')).toBeTruthy();
+    });
+
+    it('closes when the trigger character is deleted', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+      expect(querySlashMenu()).toBeTruthy();
+
+      editor.innerHTML = '';
+      fireEvent.input(editor);
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('closes on Escape without touching the body text', () => {
+      const { editor } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Escape' })).toBe(false);
+      expect(querySlashMenu()).toBeNull();
+      expect(editor.textContent).toBe('/');
+    });
+
+    it('closes when focus leaves the editor', async () => {
+      const { editor } = renderEditorWithSlashMenu();
+      await userEvent.click(editor);
+      typeEditorContent(editor, '/', 0, 1);
+      expect(querySlashMenu()).toBeTruthy();
+
+      await userEvent.click(screen.getByRole('textbox', { name: '文档标题' }));
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('moves the highlight with the arrow keys and wraps around', () => {
+      const { editor, handleMoveCaretToAdjacentBlock } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+
+      const menuItems = within(getSlashMenu()).getAllByRole('menuitem');
+      expect(menuItems[0].dataset.highlighted).toBe('true');
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowDown' })).toBe(false);
+      expect(within(getSlashMenu()).getAllByRole('menuitem')[1].dataset.highlighted).toBe('true');
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowUp' })).toBe(false);
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowUp' })).toBe(false);
+      const wrappedItems = within(getSlashMenu()).getAllByRole('menuitem');
+      expect(wrappedItems[wrappedItems.length - 1].dataset.highlighted).toBe('true');
+
+      expect(handleMoveCaretToAdjacentBlock).not.toHaveBeenCalled();
+    });
+
+    it('applies the highlighted option with Enter instead of splitting', () => {
+      const { editor, handleApplySlashMenuOption, handleSplitBlock, handleUpdateBlock } =
+        renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+      fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'ArrowDown' });
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter' })).toBe(false);
+      expect(handleSplitBlock).not.toHaveBeenCalled();
+      expect(handleApplySlashMenuOption).toHaveBeenCalledWith(
+        expect.objectContaining({ label: '标题 1' }),
+        { remainingBodyHtml: '' },
+      );
+      expect(handleUpdateBlock).toHaveBeenLastCalledWith('block-market-opportunity', { body: '' });
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('removes the trigger and query but keeps the remaining body on apply', () => {
+      const { editor, handleApplySlashMenuOption } = renderEditorWithSlashMenu('先写结论 ');
+      typeEditorContent(editor, '先写结论 /', 0, 6);
+      typeEditorContent(editor, '先写结论 /标题', 0, 8);
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter' })).toBe(false);
+      expect(handleApplySlashMenuOption).toHaveBeenCalledWith(
+        expect.objectContaining({ label: '标题 1' }),
+        { remainingBodyHtml: '先写结论 ' },
+      );
+      expect(editor.textContent).toBe('先写结论 ');
+    });
+
+    it('closes without applying when Enter is pressed on an empty result list', () => {
+      const { editor, handleApplySlashMenuOption, handleSplitBlock } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+      typeEditorContent(editor, '/zzz', 0, 4);
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: 'Enter' })).toBe(false);
+      expect(handleApplySlashMenuOption).not.toHaveBeenCalled();
+      expect(handleSplitBlock).not.toHaveBeenCalled();
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('applies an option with a click', async () => {
+      const { editor, handleApplySlashMenuOption } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+
+      await userEvent.click(within(getSlashMenu()).getByRole('menuitem', { name: '待办事项' }));
+      expect(handleApplySlashMenuOption).toHaveBeenCalledWith(
+        expect.objectContaining({ label: '待办事项' }),
+        { remainingBodyHtml: '' },
+      );
+    });
+
+    it('switches into the agent role list and invites an agent', async () => {
+      const { editor, handleApplySlashMenuOption, handleInviteAgentFromSlashMenu } = renderEditorWithSlashMenu();
+      typeEditorContent(editor, '/', 0, 1);
+
+      await userEvent.click(within(getSlashMenu()).getByRole('menuitem', { name: '邀请 Agent' }));
+      expect(handleApplySlashMenuOption).not.toHaveBeenCalled();
+      expect(within(getSlashMenu()).getByRole('menuitem', { name: '返回块类型' })).toBeTruthy();
+
+      await userEvent.click(within(getSlashMenu()).getByRole('menuitem', { name: '产品经理 Agent' }));
+      expect(handleInviteAgentFromSlashMenu).toHaveBeenCalledWith('product_manager');
+      expect(editor.textContent).toBe('');
+      expect(querySlashMenu()).toBeNull();
+    });
+
+    it('does not open when the apply callback is not wired', () => {
+      const { editor } = renderEditorWithSlashMenu('', { onApplySlashMenuOption: undefined });
+      typeEditorContent(editor, '/', 0, 1);
+
+      expect(querySlashMenu()).toBeNull();
+    });
+  });
+
   it('hides legacy project BRD guidance that was persisted in old local data', () => {
     render(
       <ChannelCanvasRichTextBlockEditor

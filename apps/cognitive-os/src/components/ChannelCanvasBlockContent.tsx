@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
@@ -8,6 +9,7 @@ import {
   isChannelCanvasListBlock,
   isChannelCanvasMediaBlock,
   shouldShowChannelCanvasBlockTitleField,
+  type ChannelCanvasSlashCommandOption,
 } from './channelCanvasBlockModel';
 import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
 import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
@@ -38,10 +40,12 @@ export function ChannelCanvasBlockContent({
   selectOnTitleFocus = false,
   showRefs = false,
   onAddComment,
+  onApplyCaretSlashCommandOption,
   onCreateList,
   onCreateListItem,
   onDeleteBlock,
   onExitToInsertLine,
+  onInviteAgentFromSlashMenu,
   onMergeBlockWithPrevious,
   onMoveCaretToAdjacentBlock,
   onSelect,
@@ -60,10 +64,16 @@ export function ChannelCanvasBlockContent({
   selectOnTitleFocus?: boolean;
   showRefs?: boolean;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplyCaretSlashCommandOption?: (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
   onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onExitToInsertLine: () => void;
+  onInviteAgentFromSlashMenu?: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
   onSelect?: () => void;
@@ -130,7 +140,13 @@ export function ChannelCanvasBlockContent({
             blockTitle={blockTitle}
             isNativeSelectionMode={isNativeSelectionMode}
             onAddComment={onAddComment}
+            onApplySlashMenuOption={
+              onApplyCaretSlashCommandOption
+                ? (option, context) => onApplyCaretSlashCommandOption(block, option, context)
+                : undefined
+            }
             onExitToInsertLine={onExitToInsertLine}
+            onInviteAgentFromSlashMenu={onInviteAgentFromSlashMenu}
             onMergeWithPreviousBlock={
               onMergeBlockWithPrevious
                 ? (currentBodyHtml) => onMergeBlockWithPrevious(block, currentBodyHtml)
