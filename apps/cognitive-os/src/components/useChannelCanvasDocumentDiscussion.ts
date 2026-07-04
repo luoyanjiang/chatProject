@@ -13,14 +13,9 @@ import {
   type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
 import {
-  channelCanvasDocumentDiscussionParticipantsRefPrefix,
-  channelCanvasDocumentDiscussionRefPrefix,
   createChannelCanvasDocumentDiscussionActionProposals,
-  createEmptyChannelCanvasDocumentDiscussionParticipants,
   getChannelCanvasDocumentDiscussionMessages,
   getChannelCanvasDocumentDiscussionParticipants,
-  serializeChannelCanvasDocumentDiscussionMessageRef,
-  serializeChannelCanvasDocumentDiscussionParticipantsRef,
   type ChannelCanvasDocumentDiscussionActionProposal,
   type ChannelCanvasDocumentDiscussionMessage,
   type ChannelCanvasDocumentDiscussionParticipants,
@@ -67,17 +62,15 @@ export function useChannelCanvasDocumentDiscussion({
   const [documentDiscussionActionCandidate, setDocumentDiscussionActionCandidate] = useState<
     ChannelCanvasDocumentDiscussionActionCandidate | undefined
   >();
-  const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
+  const activeCanvasDiscussionMessages = activeCanvas?.discussionMessages;
+  const activeCanvasDiscussionParticipants = activeCanvas?.discussionParticipants;
   const persistedDocumentDiscussionMessages = useMemo(
-    () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
-    [activeCanvasSourceRefs],
+    () => getChannelCanvasDocumentDiscussionMessages({ discussionMessages: activeCanvasDiscussionMessages }),
+    [activeCanvasDiscussionMessages],
   );
   const persistedDocumentDiscussionParticipants = useMemo(
-    () =>
-      activeCanvasSourceRefs
-        ? getChannelCanvasDocumentDiscussionParticipants(activeCanvasSourceRefs)
-        : createEmptyChannelCanvasDocumentDiscussionParticipants(),
-    [activeCanvasSourceRefs],
+    () => getChannelCanvasDocumentDiscussionParticipants({ discussionParticipants: activeCanvasDiscussionParticipants }),
+    [activeCanvasDiscussionParticipants],
   );
   const documentDiscussionManagedAgentIds = persistedDocumentDiscussionParticipants.managedAgentIds;
   const documentDiscussionMemberIds = persistedDocumentDiscussionParticipants.memberIds;
@@ -129,15 +122,8 @@ export function useChannelCanvasDocumentDiscussion({
     };
 
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [
-        ...activeCanvas.sourceRefs.filter(
-          (ref) =>
-            !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
-            !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
-        ),
-        serializeChannelCanvasDocumentDiscussionParticipantsRef(participants),
-        ...messages.map(serializeChannelCanvasDocumentDiscussionMessageRef),
-      ],
+      discussionMessages: messages,
+      discussionParticipants: participants,
     });
   };
 

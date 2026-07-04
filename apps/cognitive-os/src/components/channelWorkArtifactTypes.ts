@@ -10,7 +10,18 @@ export type ChannelListCreateOptions = {
   preserveActiveTab?: boolean;
 };
 export type ChannelCanvasPatch = Partial<
-  Pick<ChannelCanvas, 'directoryPath' | 'permissions' | 'sourceRefs' | 'title' | 'updatedBy'>
+  Pick<
+    ChannelCanvas,
+    | 'comments'
+    | 'directoryPath'
+    | 'discussionMessages'
+    | 'discussionParticipants'
+    | 'permissions'
+    | 'sourceRefs'
+    | 'title'
+    | 'updatedBy'
+    | 'versionSnapshots'
+  >
 >;
 export type ChannelCanvasBlockPatch = Partial<
   Pick<ChannelCanvasBlock, 'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'order' | 'sourceRefs' | 'title'>

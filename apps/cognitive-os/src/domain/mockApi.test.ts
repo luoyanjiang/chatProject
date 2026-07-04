@@ -7,6 +7,10 @@ import {
   normalizeCognitiveOsSnapshot,
 } from './mockApi';
 import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
+import {
+  serializeChannelCanvasCommentRef,
+  serializeChannelCanvasVersionRef,
+} from './channelCanvasSourceRefMigration';
 
 describe('cognitive os mock api', () => {
   it('creates a versioned snapshot with all aggregate roots needed by the end-to-end loop', () => {
@@ -502,6 +506,109 @@ describe('cognitive os mock api', () => {
 
     expect(receipt?.externalItemIds).toEqual([]);
     expect(receipt?.externalDocumentIds).toEqual([]);
+  });
+
+  it('promotes canvas-hosted comments, versions and discussion refs out of sourceRefs during normalization', () => {
+    const commentRef = serializeChannelCanvasCommentRef({
+      createdAt: '2026-05-23T09:00:00.000Z',
+      id: 'comment-1',
+      status: 'open',
+      scope: 'document',
+      text: '需要补充证据',
+    });
+    const versionRef = serializeChannelCanvasVersionRef({
+      blocks: [{ body: '<p>旧版</p>', kind: 'note', order: 1, title: '段落' }],
+      createdAt: '2026-05-23T09:10:00.000Z',
+      id: 'version-1',
+      label: '版本 1',
+      title: '旧文档',
+    });
+    const legacySnapshot = {
+      schemaVersion: 'cognitive-os.snapshot.v6',
+      channelCanvases: [
+        {
+          id: 'canvas-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          createdBy: 'member-1',
+          purpose: 'custom',
+          sourceRefs: ['channel:channel-sales', commentRef, versionRef],
+          status: 'active',
+          title: '旧文档',
+          updatedAt: '2026-05-23T09:00:00.000Z',
+        },
+      ],
+      channelCanvasBlocks: [
+        {
+          id: 'canvas-block-legacy',
+          body: '<p>正文</p>',
+          canvasId: 'canvas-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 1,
+          sourceRefs: ['channel:channel-sales', commentRef],
+          title: '目标用户',
+          updatedAt: '2026-05-23T09:00:00.000Z',
+        },
+      ],
+    };
+
+    const normalized = normalizeCognitiveOsSnapshot(legacySnapshot);
+
+    expect(normalized.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(normalized.channelCanvases[0]?.sourceRefs).toEqual(['channel:channel-sales']);
+    expect(normalized.channelCanvases[0]?.comments?.map((comment) => comment.id)).toEqual(['comment-1']);
+    expect(normalized.channelCanvases[0]?.versionSnapshots?.map((version) => version.id)).toEqual(['version-1']);
+    expect(normalized.channelCanvasBlocks[0]?.sourceRefs).toEqual(['channel:channel-sales']);
+
+    const renormalized = normalizeCognitiveOsSnapshot(normalized);
+    expect(renormalized).toEqual(normalized);
+  });
+
+  it('migrates v6 local storage snapshots in place instead of rebuilding demo data', async () => {
+    const storage = createMemorySnapshotStorage(
+      JSON.stringify({
+        schemaVersion: 'cognitive-os.snapshot.v6',
+        channelCanvases: [
+          {
+            id: 'canvas-user-data',
+            channelId: 'channel-sales',
+            createdAt: '2026-05-23T08:00:00.000Z',
+            createdBy: 'member-1',
+            purpose: 'custom',
+            sourceRefs: [
+              'channel:channel-sales',
+              serializeChannelCanvasCommentRef({
+                createdAt: '2026-05-23T09:00:00.000Z',
+                id: 'comment-user',
+                status: 'open',
+                scope: 'document',
+                text: '用户手写的评论',
+              }),
+            ],
+            status: 'active',
+            title: '用户文档',
+            updatedAt: '2026-05-23T09:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    const api = createCognitiveOsMockApi(storage, {
+      now: () => '2026-07-03T02:00:00.000Z',
+    });
+
+    const loaded = await api.loadSnapshot();
+
+    expect(loaded.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    const migratedCanvas = loaded.channelCanvases.find((canvas) => canvas.id === 'canvas-user-data');
+    expect(migratedCanvas?.sourceRefs).toEqual(['channel:channel-sales']);
+    expect(migratedCanvas?.comments?.map((comment) => comment.id)).toEqual(['comment-user']);
+    expect(storage.read()).toContain(`"schemaVersion":"${COGNITIVE_OS_SNAPSHOT_VERSION}"`);
+    expect(storage.read()).not.toContain('canvas-comment:');
   });
 
   it('rebuilds stale local storage snapshots after a demo data version bump', async () => {

@@ -236,12 +236,88 @@ export interface ChannelCanvas {
   purpose: ChannelCanvasPurpose;
   status: 'active' | 'archived';
   sourceRefs: string[];
+  comments?: ChannelCanvasComment[];
+  versionSnapshots?: ChannelCanvasVersionSnapshot[];
+  discussionMessages?: ChannelCanvasDocumentDiscussionMessage[];
+  discussionParticipants?: ChannelCanvasDocumentDiscussionParticipants;
   directoryPath?: string[];
   permissions?: ChannelArtifactPermissions;
   createdBy: string;
   createdAt: string;
   updatedBy?: string;
   updatedAt: string;
+}
+
+export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+
+export interface ChannelCanvasCommentReply {
+  authorLabel?: string;
+  createdAt: string;
+  id: string;
+  text: string;
+}
+
+export interface ChannelCanvasComment {
+  anchorText?: string;
+  blockId?: string;
+  createdAt: string;
+  id: string;
+  replies?: ChannelCanvasCommentReply[];
+  resolvedAt?: string;
+  status: 'open' | 'resolved';
+  scope: 'annotation' | 'document';
+  text: string;
+}
+
+export interface ChannelCanvasVersionBlockSnapshot {
+  body: string;
+  kind: ChannelCanvasBlockKind;
+  order: number;
+  title: string;
+}
+
+export interface ChannelCanvasVersionSnapshot {
+  blocks: ChannelCanvasVersionBlockSnapshot[];
+  createdAt: string;
+  id: string;
+  label: string;
+  title: string;
+}
+
+export type ChannelCanvasDocumentDiscussionActionKind =
+  | 'create_list_item'
+  | 'handoff_deliveryhub'
+  | 'propose_opportunity'
+  | 'query_ontocore';
+
+export type ChannelCanvasDocumentDiscussionActionStatus = 'confirmed' | 'done' | 'pending';
+
+export interface ChannelCanvasDocumentDiscussionActionProposal {
+  confirmationRequired?: boolean;
+  description: string;
+  id: string;
+  kind: ChannelCanvasDocumentDiscussionActionKind;
+  label: string;
+  resultLabel?: string;
+  status?: ChannelCanvasDocumentDiscussionActionStatus;
+  targetSystem: 'DeliveryHub' | 'OntoCore' | 'SignalHub';
+}
+
+export interface ChannelCanvasDocumentDiscussionMessage {
+  actionProposals?: ChannelCanvasDocumentDiscussionActionProposal[];
+  authorLabel: string;
+  authorType: 'agent' | 'user';
+  bodyToAppend?: string;
+  id: string;
+  isAppendedToDocument?: boolean;
+  titleToAppend?: string;
+  text: string;
+}
+
+export interface ChannelCanvasDocumentDiscussionParticipants {
+  managedAgentIds: string[];
+  memberIds: string[];
+  roleKeys: ChannelCanvasRoleAgentKey[];
 }
 
 export type ChannelCanvasBlockKind =

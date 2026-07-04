@@ -19,6 +19,10 @@ import {
   promoteSignalsToOpportunity,
 } from './opportunitySignals';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import {
+  migrateChannelCanvasSourceRefs,
+  stripLegacyChannelCanvasHostedRefsFromBlock,
+} from './channelCanvasSourceRefMigration';
 import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
 import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 import { buildChannelPinnedItem } from './channelPins';
@@ -96,7 +100,16 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v6';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v7';
+
+/**
+ * v6 快照仍可通过 normalizeCognitiveOsSnapshot 就地迁移（评论 / 版本快照 / 讨论消息
+ * 从 canvas.sourceRefs 提升为独立字段），更早版本与演示数据不兼容，重建初始快照。
+ */
+const COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS = new Set<string>([
+  'cognitive-os.snapshot.v6',
+  COGNITIVE_OS_SNAPSHOT_VERSION,
+]);
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -705,8 +718,10 @@ export function normalizeCognitiveOsSnapshot(
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, []),
-    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
-    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
+    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []).map(migrateChannelCanvasSourceRefs),
+    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []).map(
+      stripLegacyChannelCanvasHostedRefsFromBlock,
+    ),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []).map(normalizeChannelHuddleNote),
@@ -899,7 +914,10 @@ export function createCognitiveOsMockApi(
           return initial;
         }
 
-        if (parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
+        if (
+          typeof parsed.schemaVersion !== 'string' ||
+          !COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS.has(parsed.schemaVersion)
+        ) {
           const initial = createInitialCognitiveOsSnapshot(now());
           storage.write(JSON.stringify(initial));
           return initial;

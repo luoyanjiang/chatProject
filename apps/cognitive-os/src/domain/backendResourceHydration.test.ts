@@ -5,6 +5,7 @@ import {
   loadBackendResourceHydrationInput,
 } from './backendResourceHydration';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import { serializeChannelCanvasCommentRef } from './channelCanvasSourceRefMigration';
 import {
   buildProductionPipeline,
   buildProjectHandoffPayload,
@@ -236,6 +237,54 @@ describe('backend resource hydration', () => {
       taskKind: 'daily_summary',
     });
     expect(hydrated.backendResourceMutationReceipts).toEqual([resourceMutationReceipt]);
+  });
+
+  it('migrates legacy canvas-hosted source refs returned by the backend resource API', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const legacyCommentRef = serializeChannelCanvasCommentRef({
+      createdAt: '2026-05-23T09:00:00.000Z',
+      id: 'comment-backend',
+      status: 'open',
+      scope: 'document',
+      text: '后端存量评论',
+    });
+
+    const hydrated = hydrateSnapshotWithBackendResources(snapshot, {
+      channelCanvases: [
+        {
+          id: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          createdBy: 'member-1',
+          purpose: 'custom',
+          sourceRefs: ['channel:channel-sales', legacyCommentRef],
+          status: 'active',
+          title: '后端旧文档',
+          updatedAt: '2026-05-23T09:00:00.000Z',
+        },
+      ],
+      channelCanvasBlocks: [
+        {
+          id: 'canvas-block-backend-legacy',
+          body: '<p>正文</p>',
+          canvasId: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-05-23T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 1,
+          sourceRefs: ['channel:channel-sales', legacyCommentRef],
+          title: '目标用户',
+          updatedAt: '2026-05-23T09:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(hydrated.channelCanvases[0]?.sourceRefs).toEqual(['channel:channel-sales']);
+    expect(hydrated.channelCanvases[0]?.comments?.map((comment) => comment.id)).toEqual(['comment-backend']);
+    expect(hydrated.channelCanvasBlocks[0]?.sourceRefs).toEqual(['channel:channel-sales']);
   });
 
   it('hydrates external scanner resources returned by the backend resource API', () => {

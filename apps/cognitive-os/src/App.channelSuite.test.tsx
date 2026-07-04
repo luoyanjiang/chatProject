@@ -2038,14 +2038,16 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+        channelCanvases?: Array<{
+          sourceRefs?: string[];
+          title?: string;
+          versionSnapshots?: Array<{ label?: string }>;
+        }>;
         channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
       };
-      expect(
-        saved.channelCanvases
-          ?.find((canvas) => canvas.title === 'Idea 验证文档')
-          ?.sourceRefs?.some((ref) => ref.startsWith('canvas-version:')),
-      ).toBe(true);
+      const savedCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
+      expect(savedCanvas?.versionSnapshots?.some((version) => version.label === '版本 1')).toBe(true);
+      expect(savedCanvas?.sourceRefs?.some((ref) => ref.startsWith('canvas-version:'))).toBe(false);
       expect(
         saved.channelCanvasBlocks?.some(
           (block) => block.title === '验证假设' && block.body === '历史版本：先验证预算委员会复述材料。',
@@ -2229,13 +2231,18 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+        channelCanvases?: Array<{
+          discussionMessages?: Array<{ actionProposals?: Array<{ status?: string }> }>;
+          title?: string;
+        }>;
         channelListItems?: Array<{ title?: string }>;
       };
       expect(saved.channelListItems?.some((item) => item.title === '架构师 Agent 后续动作')).toBe(true);
       const activeCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
       expect(
-        activeCanvas?.sourceRefs?.some((ref) => decodeURIComponent(ref).includes('"status":"confirmed"')),
+        activeCanvas?.discussionMessages?.some((message) =>
+          message.actionProposals?.some((action) => action.status === 'confirmed'),
+        ),
       ).toBe(true);
     });
   });
@@ -2627,12 +2634,17 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+        channelCanvases?: Array<{
+          discussionMessages?: Array<{ text?: string }>;
+          discussionParticipants?: { roleKeys?: string[] };
+          sourceRefs?: string[];
+          title?: string;
+        }>;
       };
       const ideaCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
-      expect(
-        ideaCanvas?.sourceRefs?.some((ref) => decodeURIComponent(ref).includes('刷新后保留这次 Agent 讨论')),
-      ).toBe(true);
+      expect(ideaCanvas?.discussionMessages?.some((message) => message.text === '刷新后保留这次 Agent 讨论')).toBe(true);
+      expect(ideaCanvas?.discussionParticipants?.roleKeys).toContain('architect');
+      expect(ideaCanvas?.sourceRefs?.some((ref) => ref.startsWith('canvas-discussion-'))).toBe(false);
     });
 
     cleanup();
@@ -5611,7 +5623,7 @@ describe('App channel collaboration suite', () => {
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
         channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
-        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+        channelCanvases?: Array<{ comments?: Array<{ text?: string }>; sourceRefs?: string[]; title?: string }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
@@ -5622,12 +5634,9 @@ describe('App channel collaboration suite', () => {
         saved.channelCanvases?.some(
           (canvas) =>
             canvas.title === 'Idea 验证文档' &&
-            canvas.sourceRefs?.some(
-              (ref) => ref.startsWith('canvas-comment:') && decodeURIComponent(ref).includes('需要补充预算委员会证据'),
-            ) &&
-            canvas.sourceRefs?.some(
-              (ref) => ref.startsWith('canvas-comment:') && decodeURIComponent(ref).includes('整体文档需要同步给销售负责人'),
-            ),
+            canvas.comments?.some((comment) => comment.text === '需要补充预算委员会证据') &&
+            canvas.comments?.some((comment) => comment.text === '整体文档需要同步给销售负责人') &&
+            !canvas.sourceRefs?.some((ref) => ref.startsWith('canvas-comment:')),
         ),
       ).toBe(true);
     });

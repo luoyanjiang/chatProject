@@ -3,7 +3,6 @@ import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { createUiTemporalIdPart } from './channelWorkArtifactModel';
 import {
   getChannelCanvasVersions,
-  serializeChannelCanvasVersionRef,
   type ChannelCanvasVersionSnapshot,
 } from './channelCanvasVersionModel';
 import type { ChannelCanvasSemanticExportOptions, ChannelCanvasExportFormat } from './channelCanvasExportModel';
@@ -48,7 +47,7 @@ export function useChannelCanvasDocumentLifecycle({
   const [compareVersionId, setCompareVersionId] = useState<string | undefined>();
   const [checkedVersionIds, setCheckedVersionIds] = useState<string[]>([]);
 
-  const activeCanvasVersions = activeCanvas ? getChannelCanvasVersions(activeCanvas.sourceRefs) : [];
+  const activeCanvasVersions = getChannelCanvasVersions(activeCanvas);
   const selectedCanvasVersion =
     activeCanvasVersions.find((version) => version.id === selectedVersionId) ?? activeCanvasVersions.at(-1);
   const compareCanvasVersion =
@@ -129,7 +128,7 @@ export function useChannelCanvasDocumentLifecycle({
     };
 
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasVersionRef(version)],
+      versionSnapshots: [...(activeCanvas.versionSnapshots ?? []), version],
     });
     setSelectedVersionId(version.id);
     setCompareVersionId(undefined);

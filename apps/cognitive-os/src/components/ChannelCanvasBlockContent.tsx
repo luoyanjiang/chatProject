@@ -1,7 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
-import { getVisibleChannelCanvasSourceRefs } from './channelCanvasDiscussionModel';
 import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
@@ -73,7 +72,7 @@ export function ChannelCanvasBlockContent({
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
-  const visibleBlockSourceRefs = showRefs ? getVisibleChannelCanvasSourceRefs(block.sourceRefs) : [];
+  const visibleBlockSourceRefs = showRefs ? block.sourceRefs : [];
   const linkedRefs = showRefs ? [...block.linkedIdeaIds, ...block.linkedSignalIds] : [];
 
   return (

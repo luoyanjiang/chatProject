@@ -31,7 +31,7 @@
 - [x] 1.3 行首 Markdown 快捷转块（映射取舍：块类型无 h1/h2，`#`/`##` 转为正文内 `<h3>`/`<h4>`，`>` 转 `<blockquote>`（sanitize 白名单已扩），`-`/`*` 转 `<ul><li>`，`[]` 转 todo 伪类型 body；另支持 `*`）
 - [ ] 1.4 正文内 slash 菜单（锚定光标、键盘导航、中文「、」触发），替代底部 QuickInsert 行
 - [ ] 1.5 选区浮动工具栏（选区级格式化，去 execCommand 整块降级路径）
-- [ ] 1.6 评论/版本/讨论迁出 sourceRefs（domain 迁移 + snapshot normalize 升级 v7 + 兼容读取）
+- [x] 1.6 评论/版本/讨论迁出 sourceRefs（domain 迁移 + snapshot normalize 升级 v7 + 兼容读取；`ChannelCanvas` 新增 `comments`/`versionSnapshots`/`discussionMessages`/`discussionParticipants` 字段，v6 快照加载时由 `channelCanvasSourceRefMigration` 幂等迁移并从 canvas/block sourceRefs 剥离遗留序列化引用）
 - [ ] 1.7 todo/表格类型显式化（去 body 正则嗅探）
 
 ### Phase 2 · AI 确认流（week 2-3）

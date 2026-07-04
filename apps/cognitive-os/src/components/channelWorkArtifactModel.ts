@@ -1,6 +1,6 @@
-import type { ChannelCanvasBlock } from '../domain/types';
+import type { ChannelCanvasBlock, ChannelCanvasRoleAgentKey } from '../domain/types';
 
-export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+export type { ChannelCanvasRoleAgentKey } from '../domain/types';
 
 export const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], string> = {
   assumption: '无标题假设',

@@ -621,10 +621,14 @@ export function createChannelArtifactActions({
     const actor = resolveHumanActor();
     const currentCanvas = channelWorkspace.canvases.find((canvas) => canvas.id === canvasId);
     const persistedPatch: Partial<ChannelCanvas> = {
+      ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
       ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+      ...('discussionMessages' in patch ? { discussionMessages: patch.discussionMessages ?? [] } : {}),
+      ...('discussionParticipants' in patch ? { discussionParticipants: patch.discussionParticipants } : {}),
       ...('permissions' in patch ? { permissions: patch.permissions } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...('versionSnapshots' in patch ? { versionSnapshots: patch.versionSnapshots ?? [] } : {}),
       updatedBy: patch.updatedBy ?? actor?.id ?? currentCanvas?.updatedBy ?? currentCanvas?.createdBy,
       updatedAt: now,
     };
@@ -637,10 +641,14 @@ export function createChannelArtifactActions({
 
         return {
           ...canvas,
+          ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
           ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+          ...('discussionMessages' in patch ? { discussionMessages: patch.discussionMessages ?? [] } : {}),
+          ...('discussionParticipants' in patch ? { discussionParticipants: patch.discussionParticipants } : {}),
           ...('permissions' in patch ? { permissions: patch.permissions } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          ...('versionSnapshots' in patch ? { versionSnapshots: patch.versionSnapshots ?? [] } : {}),
           updatedBy: patch.updatedBy ?? actor?.id ?? canvas.updatedBy ?? canvas.createdBy,
           updatedAt: now,
         };
