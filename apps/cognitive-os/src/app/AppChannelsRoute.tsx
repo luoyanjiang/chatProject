@@ -153,6 +153,7 @@ export function AppChannelsRoute({
     handleRecommendChannelAgent,
     handleRecordChannelCanvasActionPacketDecision,
     handleRecordChannelCanvasAgentDraftApplied,
+    handleRecordChannelCanvasExported,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,
@@ -614,6 +615,7 @@ export function AppChannelsRoute({
       onPinMessage={handlePinChannelMessage}
       onRecordCanvasActionPacketDecision={handleRecordChannelCanvasActionPacketDecision}
       onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
+      onRecordCanvasExported={handleRecordChannelCanvasExported}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasFavorite={handleToggleChannelCanvasFavorite}

@@ -11887,6 +11887,23 @@
   color: #b91c1c;
 }
 
+/* ⋯ 菜单分组标签（导出 / 文档）：非交互、弱化显示。 */
+.slack-canvas-menu-group-label {
+  padding: 4px 8px 0;
+  border-top: 1px solid var(--border, #e2d5e9);
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, #6b7280);
+}
+
+.slack-canvas-menu-group-label:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
 .slack-canvas-action-status {
   grid-column: 1 / -1;
   width: fit-content;

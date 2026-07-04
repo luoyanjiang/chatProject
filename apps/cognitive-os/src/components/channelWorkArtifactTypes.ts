@@ -48,6 +48,14 @@ export type ChannelCanvasAgentDraftAppliedPayload = {
   summary: string;
 };
 
+/** 文档导出动作（PDF/Word/Markdown/长图）用于记录审计的载荷。 */
+export type ChannelCanvasExportedPayload = {
+  blockCount: number;
+  canvasId: string;
+  format: 'docx' | 'image' | 'markdown' | 'pdf';
+  title: string;
+};
+
 /** 行动包经人工确认执行/拒绝后，用于记录审计的载荷。 */
 export type ChannelCanvasActionPacketDecisionPayload = {
   agentLabel: string;

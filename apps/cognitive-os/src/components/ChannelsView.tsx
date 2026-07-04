@@ -78,6 +78,7 @@ import {
   type ChannelCanvasActionPacketDecisionPayload,
   type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
+  type ChannelCanvasExportedPayload,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
   type ChannelListItemPatch,
@@ -586,6 +587,7 @@ export function ChannelsView({
   onPinMessage,
   onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
+  onRecordCanvasExported,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
@@ -735,6 +737,8 @@ export function ChannelsView({
   onPinMessage: (message: ChannelMessage) => void;
   onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
   onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
+  onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
@@ -3264,6 +3268,7 @@ export function ChannelsView({
             onFocusCanvasSettled={onCanvasFocusSettled}
             onRecordCanvasActionPacketDecision={onRecordCanvasActionPacketDecision}
             onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
+            onRecordCanvasExported={onRecordCanvasExported}
             onRecordCanvasRecent={onRecordCanvasRecent}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}

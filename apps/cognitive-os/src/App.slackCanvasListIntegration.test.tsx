@@ -162,8 +162,26 @@ describe('App Slack canvas and list integration', () => {
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
     const moreMenu = await screen.findByRole('menu', { name: '文档 Slack 更多操作' });
+    // ⋯ 菜单分组：导出（PDF/Word/Markdown/长图）· 文档（收藏/默认/分享与权限/块链接/全屏），全部映射既有能力。
+    expect(within(moreMenu).getByText('导出')).toBeTruthy();
+    expect(within(moreMenu).getByText('文档')).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '导出 PDF' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '导出 Word (.docx)' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '导出 Markdown' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '导出长图' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '收藏文档' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '设为默认打开' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '分享与权限' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '复制块链接' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '全屏' })).toBeTruthy();
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '保存版本' }));
     expect(await within(canvasAction).findByText('已保存当前版本')).toBeTruthy();
+
+    // 菜单内「复制块链接」作用于当前选中块（映射块工具栏既有能力）。
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '更多' }));
+    const reopenedMoreMenu = await screen.findByRole('menu', { name: '文档 Slack 更多操作' });
+    await userEvent.click(within(reopenedMoreMenu).getByRole('menuitem', { name: '复制块链接' }));
+    expect(await within(canvasAction).findByText('已复制块链接')).toBeTruthy();
 
     await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });

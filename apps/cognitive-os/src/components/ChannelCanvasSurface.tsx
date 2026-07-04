@@ -97,6 +97,7 @@ import {
   isChannelCanvasAiPreviewPending,
 } from './channelCanvasAiPreviewModel';
 import { buildChannelCanvasBlockMarginBadges } from './channelCanvasDocumentTypographyModel';
+import type { ChannelCanvasExportFormat } from './channelCanvasExportModel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   buildChannelArtifactPageUrl,
@@ -120,6 +121,7 @@ import type {
   ChannelCanvasActionPacketDecisionPayload,
   ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
+  ChannelCanvasExportedPayload,
   ChannelCanvasPatch,
   ChannelListCreateOptions,
   ChannelListItemPatch,
@@ -197,6 +199,7 @@ export function ChannelCanvasSurface({
   onFocusCanvasSettled,
   onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
+  onRecordCanvasExported,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
@@ -229,6 +232,8 @@ export function ChannelCanvasSurface({
   onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
   /** AI 草案经人工确认写入文档块后记录审计（缺省时仅写入不记审计）。 */
   onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
+  onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
@@ -683,6 +688,7 @@ export function ChannelCanvasSurface({
     onCopyCanvas,
     onDeleteBlock: handleDeleteCanvasBlockRequest,
     onDeleteCanvas,
+    onRecordExported: onRecordCanvasExported,
     onSelectCanvas: (canvasId) => {
       setActiveCanvasId(canvasId);
       if (canvasId) {
@@ -1019,11 +1025,44 @@ export function ChannelCanvasSurface({
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
-  const handleSlackExport = () => {
-    handleExportDocument('pdf');
-    setSlackCanvasStatus('已生成 PDF 导出记录');
+  /** ⋯ 菜单「导出」组：四种格式共用现有导出通道（下载 + 审计），仅状态文案区分格式。 */
+  const handleSlackExport = (format: ChannelCanvasExportFormat = 'pdf') => {
+    const exportLabelByFormat: Record<ChannelCanvasExportFormat, string> = {
+      docx: '已导出 Word 文档',
+      image: '已导出文档长图',
+      markdown: '已导出 Markdown 文档',
+      pdf: '已导出 PDF 文档',
+    };
+    handleExportDocument(format);
+    setSlackCanvasStatus(exportLabelByFormat[format]);
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
+  };
+  /** ⋯ 菜单「文档」组：复制块链接映射块工具栏既有能力，作用于当前选中块（缺省第一个块）。 */
+  const handleSlackCopyActiveBlockLink = () => {
+    const targetBlock =
+      activeCanvasBlocks.find((block) => block.id === selectedBlockId) ?? activeCanvasBlocks[0];
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+    if (!targetBlock) {
+      setSlackCanvasStatus('当前文档没有可复制链接的块');
+      return;
+    }
+    handleCopyBlockLink(targetBlock);
+  };
+  /** ⋯ 菜单「文档」组：分享与权限映射既有权限面板（ChannelArtifactPermissionsPanel）。 */
+  const handleSlackOpenSharingPermissions = () => {
+    setCanvasSidePanelMode('sharing');
+    dispatchCollaborationPanel({ type: 'close' });
+    setSlackCanvasStatus('已打开分享与权限');
+    setIsSlackShareOpen(false);
+    setIsSlackMoreOpen(false);
+  };
+  /** ⋯ 菜单「文档」组：全屏映射既有最大化文档能力。 */
+  const handleSlackMaximizeDocument = () => {
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+    handleMaximizeDocument();
   };
   const handleSlackToggleCanvasPin = () => {
     if (!activeCanvas) {
@@ -1400,29 +1439,33 @@ export function ChannelCanvasSurface({
                         </button>
                         {isSlackMoreOpen && (
                           <div className="slack-canvas-popover menu" role="menu" aria-label="文档 Slack 更多操作">
-                            <button onClick={handleSlackSaveVersion} role="menuitem" type="button">
-                              <Save size={14} aria-hidden="true" />
-                              保存版本
-                            </button>
-                            <button onClick={handleSlackExport} role="menuitem" type="button">
+                            {/* 分组一 · 导出：四种格式全部映射既有导出通道（下载 + format 审计）。 */}
+                            <span className="slack-canvas-menu-group-label" role="presentation">
+                              导出
+                            </span>
+                            <button onClick={() => handleSlackExport('pdf')} role="menuitem" type="button">
                               <Download size={14} aria-hidden="true" />
                               导出 PDF
                             </button>
-                            <button onClick={handleSlackToggleCanvasPin} role="menuitem" type="button">
-                              {isActiveCanvasPinned ? (
-                                <PinOff size={14} aria-hidden="true" />
-                              ) : (
-                                <Pin size={14} aria-hidden="true" />
-                              )}
-                              {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
+                            <button onClick={() => handleSlackExport('docx')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出 Word (.docx)
                             </button>
-                            <button onClick={handleSlackToggleCanvasDefault} role="menuitem" type="button">
-                              {isActiveCanvasDefault ? (
-                                <StarOff size={14} aria-hidden="true" />
-                              ) : (
-                                <Star size={14} aria-hidden="true" />
-                              )}
-                              {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
+                            <button onClick={() => handleSlackExport('markdown')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出 Markdown
+                            </button>
+                            <button onClick={() => handleSlackExport('image')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出长图
+                            </button>
+                            {/* 分组二 · 文档：全部映射既有能力（收藏/默认/固定/权限面板/块链接/最大化）。 */}
+                            <span className="slack-canvas-menu-group-label" role="presentation">
+                              文档
+                            </span>
+                            <button onClick={handleSlackSaveVersion} role="menuitem" type="button">
+                              <Save size={14} aria-hidden="true" />
+                              保存版本
                             </button>
                             <button onClick={handleSlackToggleCanvasFavorite} role="menuitem" type="button">
                               {isActiveCanvasFavorited ? (
@@ -1432,19 +1475,33 @@ export function ChannelCanvasSurface({
                               )}
                               {isActiveCanvasFavorited ? '取消收藏' : '收藏文档'}
                             </button>
-                            <button
-                              onClick={() => {
-                                setCanvasSidePanelMode('sharing');
-                                dispatchCollaborationPanel({ type: 'close' });
-                                setSlackCanvasStatus('频道治理权限已确认');
-                                setIsSlackShareOpen(false);
-                                setIsSlackMoreOpen(false);
-                              }}
-                              role="menuitem"
-                              type="button"
-                            >
+                            <button onClick={handleSlackToggleCanvasDefault} role="menuitem" type="button">
+                              {isActiveCanvasDefault ? (
+                                <StarOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Star size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
+                            </button>
+                            <button onClick={handleSlackToggleCanvasPin} role="menuitem" type="button">
+                              {isActiveCanvasPinned ? (
+                                <PinOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Pin size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
+                            </button>
+                            <button onClick={handleSlackOpenSharingPermissions} role="menuitem" type="button">
                               <ShieldCheck size={14} aria-hidden="true" />
-                              检查共享权限
+                              分享与权限
+                            </button>
+                            <button onClick={handleSlackCopyActiveBlockLink} role="menuitem" type="button">
+                              <Share2 size={14} aria-hidden="true" />
+                              复制块链接
+                            </button>
+                            <button onClick={handleSlackMaximizeDocument} role="menuitem" type="button">
+                              <Maximize2 size={14} aria-hidden="true" />
+                              全屏
                             </button>
                             <button
                               className="danger"

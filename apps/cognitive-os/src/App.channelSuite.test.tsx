@@ -1952,7 +1952,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
     await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '导出为 PDF' }));
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
-    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '导出为图片' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '导出为长图' }));
 
     await waitFor(() => {
       expect(
@@ -1962,10 +1962,23 @@ describe('App channel collaboration suite', () => {
       ).toEqual([
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        // jsdom 无法运行 html2canvas，长图导出回退 SVG 文本快照。
         'image/svg+xml',
         'text/markdown;charset=utf-8',
       ]);
       expect(revokeObjectUrl).toHaveBeenCalledTimes(4);
+    });
+
+    // 每次导出都记 channel_canvas.exported 审计并带 format metadata。
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: Array<{ action?: string; metadata?: { format?: string } }>;
+      };
+      const exportedFormats = (saved.auditEvents ?? [])
+        .filter((event) => event.action === 'channel_canvas.exported')
+        .map((event) => event.metadata?.format)
+        .sort();
+      expect(exportedFormats).toEqual(['docx', 'image', 'markdown', 'pdf']);
     });
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));

@@ -3,6 +3,7 @@ import {
   type ChannelCanvasActionPacketDecisionPayload,
   type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
+  type ChannelCanvasExportedPayload,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
   type ChannelListItemPatch,
@@ -755,6 +756,46 @@ export function createChannelArtifactActions({
   };
 
   /**
+   * 文档导出审计：每次导出（PDF/Word/Markdown/长图）都记录格式与文档信息，
+   * 对齐 agent_draft_applied 的 addAuditEvent + audit_events 双写模式。
+   */
+  const handleRecordChannelCanvasExported = (payload: ChannelCanvasExportedPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const now = new Date().toISOString();
+    const formatLabelByFormat: Record<ChannelCanvasExportedPayload['format'], string> = {
+      docx: 'Word',
+      image: '长图',
+      markdown: 'Markdown',
+      pdf: 'PDF',
+    };
+    const event: AuditEvent = {
+      action: 'channel_canvas.exported',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-exported-${payload.canvasId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        blockCount: payload.blockCount,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        format: payload.format,
+      },
+      summary: `${actorLabel} 导出文档（${formatLabelByFormat[payload.format]}）：${formatChannelDocumentTitle(payload.title)}`,
+      targetId: payload.canvasId,
+      targetType: 'ChannelCanvas',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: 'channel_canvas.exported',
+        resourceId: event.id,
+        resourceTable: 'audit_events',
+      },
+    );
+  };
+
+  /**
    * 行动包 HITL 决策审计：确认执行 / 拒绝都要记录（对齐 agent_draft_applied 的
    * addAuditEvent + audit_events 双写模式），回执 id 一并入档以便追溯执行产物。
    */
@@ -820,6 +861,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelListItem,
     handleRecordChannelCanvasActionPacketDecision,
     handleRecordChannelCanvasAgentDraftApplied,
+    handleRecordChannelCanvasExported,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,
