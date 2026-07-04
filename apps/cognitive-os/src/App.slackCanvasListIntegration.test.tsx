@@ -114,7 +114,7 @@ describe('App Slack canvas and list integration', () => {
     await userEvent.click(within(documentCommentArticle).getByRole('button', { name: '解决' }));
     await userEvent.click(within(commentDock).getByRole('tab', { name: '已解决 1' }));
     expect(await within(commentDock).findByText('Slack 评论抽屉保持在文档旁边')).toBeTruthy();
-    const documentAssistantPanel = screen.getByRole('complementary', { name: '文档辅助栏' });
+    const documentAssistantPanel = screen.getByRole('complementary', { name: '文档协作栏' });
     expect(within(documentAssistantPanel).getByRole('tab', { name: /评论\s*1/ })).toBeTruthy();
 
     await userEvent.click(within(canvasAction).getByRole('button', { name: '打开证据工作台' }));
@@ -135,12 +135,17 @@ describe('App Slack canvas and list integration', () => {
     expect(await within(reopenedEvidenceWorkbench).findByText(/频道里有 4 条消息可引用/)).toBeTruthy();
     await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '请 Agent 审阅' })[0]);
     expect(await within(canvasAction).findByText('已打开数据分析师 Agent 审阅请求')).toBeTruthy();
+    // 请 Agent 审阅后右栏互斥切换到 Agent tab，Agent 对话挂载在文档协作栏内。
     const agentPanel = await screen.findByRole('region', { name: '数据分析师 Agent 对话' });
     const agentPrompt = within(agentPanel).getByLabelText('对数据分析师 Agent 说') as HTMLTextAreaElement;
     expect(agentPrompt.value).toContain('请从数据分析师视角审阅当前文档的证据缺口');
     expect(agentPrompt.value).toContain('不要直接假设缺失证据已经存在');
 
-    await userEvent.click(within(reopenedEvidenceWorkbench).getAllByRole('button', { name: '建 List 项' })[0]);
+    // 互斥单开：回到证据 tab 再从待补视图生成 List 项。
+    await userEvent.click(within(canvasAction).getByRole('button', { name: '打开证据工作台' }));
+    const evidenceAfterAgentReview = await screen.findByRole('region', { name: 'Idea 验证文档 证据工作台' });
+    await userEvent.click(within(evidenceAfterAgentReview).getByRole('tab', { name: '待补' }));
+    await userEvent.click((await within(evidenceAfterAgentReview).findAllByRole('button', { name: '建 List 项' }))[0]);
     expect(await within(canvasAction).findByText('已写入 项目任务表')).toBeTruthy();
 
     const validationBlockBeforeDelete = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });

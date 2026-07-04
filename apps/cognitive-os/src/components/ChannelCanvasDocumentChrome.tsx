@@ -269,12 +269,18 @@ export function ChannelCanvasEmptyState({ onCreateDocument }: { onCreateDocument
 }
 
 export function ChannelCanvasMaximizedDocumentLayer({
+  actions,
   children,
+  sideRail,
   title,
   onClose,
   onPaste,
 }: {
+  /** 顶栏动作区（右栏协作入口等），与文档路径的工具区共用同一组按钮。 */
+  actions?: ReactNode;
   children: ReactNode;
+  /** 右侧协作栏（互斥单开）：打开时文档列自适应收窄，关闭时回收全部宽度。 */
+  sideRail?: ReactNode;
   title: string;
   onClose: () => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
@@ -285,14 +291,18 @@ export function ChannelCanvasMaximizedDocumentLayer({
         <button className="ghost-action compact-action" onClick={onClose} type="button">
           退出最大化
         </button>
+        {actions}
         <div>
           <strong>{title}</strong>
           <span>频道文档 · 自动保存</span>
         </div>
       </div>
-      <article className="slack-canvas-document maximized" aria-label={`${title} 最大化编辑`} onPaste={onPaste}>
-        {children}
-      </article>
+      <div className={`slack-canvas-maximized-body${sideRail ? ' collaboration-open' : ''}`}>
+        <article className="slack-canvas-document maximized" aria-label={`${title} 最大化编辑`} onPaste={onPaste}>
+          {children}
+        </article>
+        {sideRail}
+      </div>
     </div>
   );
 }

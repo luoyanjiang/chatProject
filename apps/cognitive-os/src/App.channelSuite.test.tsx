@@ -1820,9 +1820,28 @@ describe('App channel collaboration suite', () => {
     expect(within(maximizedDocument).getByRole('textbox', { name: '文档标题' })).toBeTruthy();
     expect(maximizedDocument.querySelector('.slack-canvas-maximized-block')).toBeTruthy();
     expect(maximizedDocument.querySelector('.slack-canvas-block-shell.maximized')).toBeNull();
+
+    // 最大化路径同样支持右栏协作入口：互斥单开、点已开入口关闭、Esc 收起。
+    await userEvent.click(within(maximizedDocument).getByRole('button', { name: '打开文档评论' }));
+    const maximizedCollaborationPanel = await within(maximizedDocument).findByRole('complementary', {
+      name: '文档协作栏',
+    });
+    expect(await within(maximizedCollaborationPanel).findByRole('region', { name: 'Idea 验证文档 文档评论' })).toBeTruthy();
+    await userEvent.click(within(maximizedDocument).getByRole('button', { name: '打开版本历史' }));
+    expect(await within(maximizedCollaborationPanel).findByRole('region', { name: 'Idea 验证文档 版本历史' })).toBeTruthy();
+    expect(within(maximizedCollaborationPanel).queryByRole('region', { name: 'Idea 验证文档 文档评论' })).toBeNull();
+    await userEvent.click(within(maximizedDocument).getByRole('button', { name: '收起版本历史' }));
+    expect(within(maximizedDocument).queryByRole('complementary', { name: '文档协作栏' })).toBeNull();
+    await userEvent.click(within(maximizedDocument).getByRole('button', { name: '打开文档评论' }));
+    expect(await within(maximizedDocument).findByRole('complementary', { name: '文档协作栏' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(within(maximizedDocument).queryByRole('complementary', { name: '文档协作栏' })).toBeNull(),
+    );
+
     await userEvent.click(within(maximizedDocument).getByRole('button', { name: '退出最大化' }));
     expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
-  });
+  }, 15000);
 
   it('opens the channel default document before the first document in the directory', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -2040,6 +2059,10 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
     await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '版本历史' }));
 
+    const versionRail = await screen.findByRole('region', { name: 'Idea 验证文档 版本历史' });
+    expect(within(versionRail).getByRole('button', { name: '查看版本：版本 1' })).toBeTruthy();
+    await userEvent.click(within(versionRail).getByRole('button', { name: '在对话框中对比' }));
+
     const versionDialog = await screen.findByRole('dialog', { name: 'Idea 验证文档 版本历史' });
     expect(within(versionDialog).getByRole('button', { name: '查看版本：版本 1' })).toBeTruthy();
     expect(within(versionDialog).getByText('历史版本：先验证预算委员会复述材料。')).toBeTruthy();
@@ -2097,6 +2120,9 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
     await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '版本历史' }));
+
+    const versionRail = await screen.findByRole('region', { name: 'Idea 验证文档 版本历史' });
+    await userEvent.click(within(versionRail).getByRole('button', { name: '在对话框中对比' }));
 
     const versionDialog = await screen.findByRole('dialog', { name: 'Idea 验证文档 版本历史' });
     await userEvent.click(within(versionDialog).getByRole('checkbox', { name: '选择对比版本：版本 1' }));
