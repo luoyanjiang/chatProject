@@ -545,6 +545,7 @@ export function AppChannelsRoute({
       actions={actions}
       activeToolDraft={activeChannelToolDraft}
       documentAgentApi={cognitiveOsCommandApi}
+      documentOfflineSync={runtimeActions.offlineSync}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}
       knowledgePacket={channelKnowledgePacket}

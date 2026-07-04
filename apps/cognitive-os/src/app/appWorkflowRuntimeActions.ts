@@ -2,6 +2,8 @@ import {
   isBackendResourceMutationBatchReceipt,
   type BackendResourceMutationRunOptions,
 } from './appBackendMutationHelpers';
+import type { AppOfflineQueuedMutation } from './useAppOfflineSync';
+import { isLikelyOfflineNetworkError } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi, CognitiveOsBackendWorkflowCommand } from '../domain/backendApi';
 import type {
   BackendResourceMutationApi,
@@ -25,6 +27,11 @@ interface CreateWorkflowRuntimeActionsOptions {
   applySnapshotToState: (snapshot: CognitiveOsSnapshot) => void;
   commandApi?: CognitiveOsBackendCommandApi;
   isBackendMode: boolean;
+  /** 离线编辑保护：离线（含离线快照回退）时 backend mutation 进待同步队列而非丢弃。 */
+  offlineSync?: {
+    enqueueOfflineMutation: (mutation: AppOfflineQueuedMutation) => void;
+    isOffline: () => boolean;
+  };
   openWorkspaceView: (view: WorkspaceViewKey, options?: { focusIdeaId?: string }) => void;
   resourceApi?: BackendResourceMutationApi;
   setAuditEvents: StateSetter<AuditEvent[]>;
@@ -40,6 +47,7 @@ export function createWorkflowRuntimeActions({
   applySnapshotToState,
   commandApi,
   isBackendMode,
+  offlineSync,
   openWorkspaceView,
   resourceApi,
   setAuditEvents,
@@ -73,7 +81,18 @@ export function createWorkflowRuntimeActions({
     mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
     options: BackendResourceMutationRunOptions,
   ) => {
-    if (!resourceApi || !isBackendMode) {
+    if (!resourceApi) {
+      return;
+    }
+
+    // 离线中（断网 / 初始离线快照回退）：本地状态已写入且整快照持续镜像
+    // localStorage（零丢失），backend mutation 进待同步队列，重连按序重放。
+    if (offlineSync?.isOffline()) {
+      offlineSync.enqueueOfflineMutation({ options, run: mutation });
+      return;
+    }
+
+    if (!isBackendMode) {
       return;
     }
 
@@ -88,6 +107,13 @@ export function createWorkflowRuntimeActions({
         );
       })
       .catch((error: unknown) => {
+        // 网络类失败＝离线信号：转入待同步队列并亮起离线提示条（不弹失败审计，
+        // 重放完成后统一记 workspace.offline_mutations_replayed）。
+        if (offlineSync && isLikelyOfflineNetworkError(error)) {
+          offlineSync.enqueueOfflineMutation({ options, run: mutation });
+          return;
+        }
+
         const auditEvent = createBackendResourceMutationFailureAuditEvent({
           actor: 'Cognitive OS Client',
           createdAt: new Date().toISOString(),

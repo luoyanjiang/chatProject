@@ -21,6 +21,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import {
   buildChannelCanvasBacklinks,
@@ -58,6 +59,7 @@ import type {
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
+import { ChannelCanvasOfflineBanner } from './ChannelCanvasOfflineBanner';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentOutlineMenu } from './ChannelCanvasDocumentOutlineMenu';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
@@ -186,6 +188,7 @@ export function ChannelCanvasSurface({
   focusBlockId,
   focusCanvasId,
   managedAgents,
+  offlineSync,
   workspace,
   onCreateCanvas,
   onCreateBlock,
@@ -217,6 +220,11 @@ export function ChannelCanvasSurface({
   focusBlockId?: string;
   focusCanvasId?: string;
   managedAgents: ManagedAgentDefinition[];
+  /** 离线编辑保护提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
+  offlineSync?: {
+    onRetrySync?: () => void;
+    state: AppOfflineSyncState;
+  };
   workspace: ChannelWorkspace;
   onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
@@ -1230,6 +1238,9 @@ export function ChannelCanvasSurface({
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
       <ChannelCanvasDirectMediaFileInputs onChange={handleDirectMediaFileChange} />
+      {offlineSync ? (
+        <ChannelCanvasOfflineBanner onRetrySync={offlineSync.onRetrySync} state={offlineSync.state} />
+      ) : null}
       {workspace.canvases.length === 0 ? (
         <ChannelCanvasEmptyState onCreateDocument={handleCreateDocument} />
       ) : (

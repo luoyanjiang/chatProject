@@ -154,6 +154,7 @@ import {
   type ChannelToolDraftKey,
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
+import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
@@ -531,6 +532,7 @@ export function ChannelsView({
   allChannelMessages = [],
   actions,
   documentAgentApi,
+  documentOfflineSync,
   externalScanDigest,
   externalScannerJobs,
   externalSources,
@@ -657,6 +659,11 @@ export function ChannelsView({
   allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  /** 文档区离线提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
+  documentOfflineSync?: {
+    onRetrySync?: () => void;
+    state: AppOfflineSyncState;
+  };
   externalScanDigest: ExternalInformationScanDigest;
   externalScannerJobs: ExternalScannerJob[];
   externalSources: ExternalInformationSource[];
@@ -3254,6 +3261,7 @@ export function ChannelsView({
             focusBlockId={pendingCanvasFocusBlockId}
             focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
+            offlineSync={documentOfflineSync}
             workspace={workspace}
             onToggleDocumentWidth={onToggleDocumentCanvasWidth}
             onCreateCanvas={onCreateCanvas}
