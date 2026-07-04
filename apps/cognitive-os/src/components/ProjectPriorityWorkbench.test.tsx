@@ -1008,7 +1008,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
   });
 
-  it('renders a priority decision packet with twenty meeting decision points and calibration handoff', async () => {
+  it('promotes the ranking table to the first screen with collapsed meeting groups', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
@@ -1017,45 +1017,126 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
 
     const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
-    const decisionPacket = within(meetingWorkspace).getByRole('region', { name: '项目优先级决策包' });
+    const table = within(meetingWorkspace).getByRole('table', { name: '项目优先级表' });
+    expect(within(table).getByRole('columnheader', { name: '直达' })).toBeTruthy();
 
-    for (const group of ['模型与证据', '委员会校准', '组合取舍', '发布准备', '会后跟进']) {
-      expect(within(decisionPacket).getByRole('article', { name: group })).toBeTruthy();
-    }
+    expect(within(meetingWorkspace).queryByRole('region', { name: '项目优先级决策包' })).toBeNull();
 
-    for (const label of [
-      '评估模型',
-      '可排序项目',
-      '证据缺口',
-      'AI 就绪',
-      '校准分歧',
-      '最大分歧',
-      '委员会均值',
-      '需要复核',
-      'S级候选',
-      '高价值低投入',
-      '暂缓候选',
-      '资源冲突',
-      '发布项目数',
-      '待回执',
-      '冲突回执',
-      'PMO 协调',
-      '跟进项目',
-      '待效果回收',
-      '复盘候选',
-      '模型回写',
-    ]) {
-      expect(within(decisionPacket).getByText(label)).toBeTruthy();
-    }
+    const calibrationToggle = within(meetingWorkspace).getByRole('button', { name: '折叠分组：校准分歧' });
+    const publishToggle = within(meetingWorkspace).getByRole('button', { name: '折叠分组：发布闭环' });
+    expect(calibrationToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(publishToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(within(meetingWorkspace).queryByRole('region', { name: '委员会校准分歧' })).toBeNull();
+    expect(within(meetingWorkspace).queryByRole('region', { name: '优先级发布向导' })).toBeNull();
+    expect(within(meetingWorkspace).queryByRole('button', { name: '折叠分组：发布回看' })).toBeNull();
 
-    expect(within(decisionPacket).queryByRole('textbox')).toBeNull();
+    expect(table.compareDocumentPosition(calibrationToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(table.compareDocumentPosition(publishToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    await user.click(within(decisionPacket).getByRole('button', { name: '处理：委员会校准' }));
-    expect(
-      within(screen.getByRole('complementary', { name: '项目优先级详情' })).getByRole('heading', {
-        name: '模型字段',
-      }),
-    ).toBeTruthy();
+    expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
+
+    await user.click(calibrationToggle);
+    expect(calibrationToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(meetingWorkspace).getByRole('region', { name: '委员会校准分歧' })).toBeTruthy();
+
+    await user.click(publishToggle);
+    expect(within(meetingWorkspace).getByRole('region', { name: '优先级发布向导' })).toBeTruthy();
+
+    await user.click(calibrationToggle);
+    expect(within(meetingWorkspace).queryByRole('region', { name: '委员会校准分歧' })).toBeNull();
+  });
+
+  it('expands a ranking row into an inline decision packet with score, owner, risk and next step', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const snapshot = createSubmittedInitiationSnapshot();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiations={[snapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
+    expect(within(meetingWorkspace).queryByRole('region', { name: '决策包：自营收车' })).toBeNull();
+
+    const packetToggle = within(meetingWorkspace).getByRole('button', { name: '展开决策包：自营收车' });
+    expect(packetToggle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(packetToggle);
+    expect(packetToggle.getAttribute('aria-expanded')).toBe('true');
+
+    const packet = within(meetingWorkspace).getByRole('region', { name: '决策包：自营收车' });
+    expect(within(packet).getByText('RICE 明细')).toBeTruthy();
+    expect(within(packet).getByText('AI 建议分')).toBeTruthy();
+    expect(within(packet).getByText('委员会分')).toBeTruthy();
+    expect(within(packet).getByText('分差')).toBeTruthy();
+    expect(within(packet).getByText(/负责人：/)).toBeTruthy();
+    expect(within(packet).getByText('负责人 / 风险')).toBeTruthy();
+    expect(within(packet).getByText('下一步')).toBeTruthy();
+    expect(within(packet).getByText(/BRD：brd-channel-project-owned-cars v1/)).toBeTruthy();
+
+    await user.click(within(packet).getByRole('button', { name: '从决策包打开项目频道：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(packet).getByRole('button', { name: '从决策包打开 BRD：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(packet).getByRole('button', { name: '从决策包进入评审讨论：自营收车' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({ projectTitle: '自营收车', status: 'submitted' }),
+    );
+
+    await user.click(packetToggle);
+    expect(packetToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(within(meetingWorkspace).queryByRole('region', { name: '决策包：自营收车' })).toBeNull();
+  });
+
+  it('keeps per-row direct links wired to BRD, review discussion and project channel', async () => {
+    const user = userEvent.setup();
+    const handleOpenProjectChannel = vi.fn();
+    const handleOpenInitiationReviewDiscussion = vi.fn();
+    const snapshot = createSubmittedInitiationSnapshot();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
+        onOpenProjectChannel={handleOpenProjectChannel}
+        selectedModelId="rice"
+        submittedInitiations={[snapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const table = within(workbench).getByRole('table', { name: '项目优先级表' });
+
+    await user.click(within(table).getByRole('button', { name: '从排序表打开 BRD：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(table).getByRole('button', { name: '从排序表打开项目频道：自营收车' }));
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+
+    await user.click(within(table).getByRole('button', { name: '从排序表进入评审讨论：自营收车' }));
+    expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({ projectChannelId: 'channel-project-owned-cars', status: 'submitted' }),
+    );
+
+    const reviewLinkWithoutSnapshot = within(table).getByRole('button', {
+      name: '从排序表进入评审讨论：品类动效',
+    }) as HTMLButtonElement;
+    expect(reviewLinkWithoutSnapshot.disabled).toBe(true);
   });
 
   it('guides priority publishing as a channel announcement workflow with receipts', async () => {
@@ -1073,6 +1154,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布闭环' }));
 
     const publish = within(workbench).getByRole('region', { name: '优先级发布向导' });
     for (const step of ['排序校准', '生成公告', '同步项目频道', '回执确认', 'PMO 协调']) {
@@ -1105,10 +1187,12 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布闭环' }));
 
     const publish = within(workbench).getByRole('region', { name: '优先级发布向导' });
     await user.click(within(publish).getByRole('button', { name: '发布项目优先级公告' }));
 
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布回看' }));
     const history = within(workbench).getByRole('region', { name: '优先级发布回看' });
     expect(within(history).getByText('最近发布')).toBeTruthy();
     expect(within(history).getByText('RICE')).toBeTruthy();
@@ -1134,11 +1218,13 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布闭环' }));
     await user.click(
       within(workbench).getByRole('button', {
         name: '发布项目优先级公告',
       }),
     );
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布回看' }));
     await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
 
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
@@ -1165,7 +1251,9 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布闭环' }));
     await user.click(within(workbench).getByRole('button', { name: '发布项目优先级公告' }));
+    await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布回看' }));
     await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
 
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
@@ -1239,6 +1327,7 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
 
     const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
+    await user.click(within(meetingWorkspace).getByRole('button', { name: '折叠分组：校准分歧' }));
     const calibrationQueue = within(meetingWorkspace).getByRole('region', { name: '委员会校准分歧' });
     const calibrationItems = within(calibrationQueue).getAllByRole('article', { name: /校准分歧：/ });
 
