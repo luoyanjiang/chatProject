@@ -7,6 +7,7 @@ import {
   Maximize2,
   MessageSquareText,
   MoreVertical,
+  MoveHorizontal,
   NotebookTabs,
   Pin,
   PinOff,
@@ -39,6 +40,12 @@ import {
   type ChannelCanvasTemplateId,
 } from '../domain/channelCanvasTemplates';
 import { evaluateChannelCanvasBlockDeletion } from '../domain/channelCanvasTemplateGuards';
+import {
+  defaultChannelCanvasDocumentWidthKey,
+  getChannelCanvasDocumentWidth,
+  getChannelCanvasDocumentWidthToggleTitle,
+  type ChannelCanvasDocumentWidthKey,
+} from '../domain/channelCanvasDocumentWidthModel';
 import {
   buildProjectBrdDocumentFromCanvas,
   reviewProjectBrdReadiness,
@@ -89,6 +96,7 @@ import {
   getChannelCanvasAiPreviewAnchorBlockId,
   isChannelCanvasAiPreviewPending,
 } from './channelCanvasAiPreviewModel';
+import { buildChannelCanvasBlockMarginBadges } from './channelCanvasDocumentTypographyModel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   buildChannelArtifactPageUrl,
@@ -172,6 +180,7 @@ const getInitialCanvasFocusStatus = (focusBlockId?: string) => {
 
 export function ChannelCanvasSurface({
   documentAgentApi,
+  documentWidth = defaultChannelCanvasDocumentWidthKey,
   focusBlockId,
   focusCanvasId,
   managedAgents,
@@ -192,6 +201,7 @@ export function ChannelCanvasSurface({
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
+  onToggleDocumentWidth,
   onSubmitProjectInitiation,
   onUpdateBlock,
   onUpdateCanvas,
@@ -199,6 +209,8 @@ export function ChannelCanvasSurface({
   onUpdateListItem,
 }: {
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  /** 文档内容列宽度（标准 820 / 超宽 1120），缺省标准宽。 */
+  documentWidth?: ChannelCanvasDocumentWidthKey;
   focusBlockId?: string;
   focusCanvasId?: string;
   managedAgents: ManagedAgentDefinition[];
@@ -221,6 +233,8 @@ export function ChannelCanvasSurface({
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
+  /** 文档工具区「宽度」切换（标准 / 超宽循环）；缺省时不渲染切换按钮。 */
+  onToggleDocumentWidth?: () => void;
   onSubmitProjectInitiation?: (request: ProjectBrdCanvasSubmissionRequest) => ProjectBrdCanvasSubmissionResult | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -426,6 +440,25 @@ export function ChannelCanvasSurface({
     activeCanvas,
     onUpdateCanvas,
   });
+  /** 角标降噪（3.4）：来源数 / 评论数 / 固定锁标收敛为页边低调角标，hover 才现身；数据源沿用现有评论与 BRD 守卫。 */
+  const canvasCommentCountByBlockId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const comment of activeCanvasComments) {
+      if (comment.blockId) {
+        counts.set(comment.blockId, (counts.get(comment.blockId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [activeCanvasComments]);
+  const getBlockMarginBadges = useCallback(
+    (block: ChannelCanvasBlock) =>
+      buildChannelCanvasBlockMarginBadges({
+        commentCount: canvasCommentCountByBlockId.get(block.id) ?? 0,
+        isLocked: isProjectBrdBlockDeletionLocked(block),
+        sourceRefCount: block.sourceRefs.length,
+      }),
+    [canvasCommentCountByBlockId, isProjectBrdBlockDeletionLocked],
+  );
   const handleCreateEvidenceExcerptAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
     const sourceSummary = excerpt.sourceRefs.slice(0, 2).join('、') || '待补来源';
     const comment = handleAddCanvasComment({
@@ -1335,6 +1368,18 @@ export function ChannelCanvasSurface({
                         讨论
                       </button>
                       {renderCollaborationEntryButtons()}
+                      {onToggleDocumentWidth ? (
+                        <button
+                          aria-label="切换文档宽度"
+                          className={documentWidth === 'wide' ? 'active' : undefined}
+                          onClick={onToggleDocumentWidth}
+                          title={getChannelCanvasDocumentWidthToggleTitle(documentWidth)}
+                          type="button"
+                        >
+                          <MoveHorizontal size={15} aria-hidden="true" />
+                          {getChannelCanvasDocumentWidth(documentWidth).label}
+                        </button>
+                      ) : null}
                       <button onClick={handleMaximizeDocument} type="button">
                         <Maximize2 size={15} aria-hidden="true" />
                         全屏
@@ -1435,6 +1480,7 @@ export function ChannelCanvasSurface({
                     pathSegments={activeCanvasPathSegments}
                     sourceSummary={activeCanvasSourceSummary}
                     title={activeCanvasTitle}
+                    widthKey={documentWidth}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
                     onFocusSourceGroup={handleFocusCanvasSourceGroup}
                     onFocusUnsourcedBlock={handleFocusCanvasUnsourcedBlock}
@@ -1447,6 +1493,7 @@ export function ChannelCanvasSurface({
                 blocks={activeCanvasBlocks}
                 canvasId={activeCanvas.id}
                 dragSelectionScope={blockDragSelection?.scope}
+                getBlockMarginBadges={getBlockMarginBadges}
                 inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
                 inlineSlashCommandInputRef={inlineSlashCommandInputRef}
                 inlineSlashCommandValue={inlineSlashCommandValue}
@@ -1609,6 +1656,7 @@ export function ChannelCanvasSurface({
           actions={<div className="slack-canvas-action-buttons">{renderCollaborationEntryButtons()}</div>}
           sideRail={collaborationPanelNode}
           title={activeCanvasTitle}
+          widthKey={documentWidth}
           onClose={handleCloseMaximizedDocument}
           onPaste={handleDocumentPaste}
         >
@@ -1636,6 +1684,7 @@ export function ChannelCanvasSurface({
               blocks={activeCanvasBlocks}
               canvasId={activeCanvas.id}
               dragSelectionScope={blockDragSelection?.scope}
+              getBlockMarginBadges={getBlockMarginBadges}
               inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
               inlineSlashCommandInputRef={inlineSlashCommandInputRef}
               inlineSlashCommandValue={inlineSlashCommandValue}

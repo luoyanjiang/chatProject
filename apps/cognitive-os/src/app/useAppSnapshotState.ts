@@ -26,6 +26,7 @@ import {
 } from '../domain/enterpriseAccess';
 import type { AdminApprovalToken } from '../domain/identityAccess';
 import type { AppNavigationThemeKey } from '../domain/appNavThemeModel';
+import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
   type AgentModelDryRunResult,
@@ -220,6 +221,9 @@ export function useAppSnapshotState() {
   const [navigationTheme, setNavigationTheme] = useState<AppNavigationThemeKey>(
     initialSnapshot.uiState.navigationTheme,
   );
+  const [documentCanvasWidth, setDocumentCanvasWidth] = useState<ChannelCanvasDocumentWidthKey>(
+    initialSnapshot.uiState.documentCanvasWidth,
+  );
   const [workOrderStatusFilter, setWorkOrderStatusFilter] = useState<ProductionWorkOrderStatus | 'all'>('all');
   const [workOrderOverrides, setWorkOrderOverrides] =
     useState<Record<string, ProductionWorkOrder>>(initialSnapshot.workOrderOverrides);
@@ -337,6 +341,7 @@ export function useAppSnapshotState() {
       activeChannelSmartLink,
       handoffTargetSystem,
       navigationTheme,
+      documentCanvasWidth,
     },
     channels: channelRows,
     channelSections,
@@ -443,6 +448,7 @@ export function useAppSnapshotState() {
     connectorWorkerRuns,
     contextSignals,
     contextSnapshots,
+    documentCanvasWidth,
     externalInformationScanRunRows,
     externalInformationSourceRows,
     externalScannerJobRows,
@@ -560,6 +566,7 @@ export function useAppSnapshotState() {
       setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
       setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
       setNavigationTheme(snapshot.uiState.navigationTheme);
+      setDocumentCanvasWidth(snapshot.uiState.documentCanvasWidth);
       setSelectedChannelId((current) =>
         snapshot.channels.some((channel) => channel.id === snapshot.uiState.selectedChannelId)
           ? snapshot.uiState.selectedChannelId
@@ -678,6 +685,7 @@ export function useAppSnapshotState() {
     connectorWorkerRuns,
     contextSignals,
     contextSnapshots,
+    documentCanvasWidth,
     externalInformationScanRunRows,
     externalInformationSourceRows,
     externalScannerJobRows,
@@ -764,6 +772,7 @@ export function useAppSnapshotState() {
     setConnectorRemediationRecords,
     setConnectorRequests,
     setConnectorWorkerRuns,
+    setDocumentCanvasWidth,
     setExternalInformationScanRunRows,
     setExternalInformationSourceRows,
     setExternalScannerJobRows,

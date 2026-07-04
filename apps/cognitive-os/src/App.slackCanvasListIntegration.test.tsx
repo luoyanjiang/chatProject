@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildChannelArtifactPageHash } from './components/channelArtifactPageModel';
@@ -852,6 +852,171 @@ describe('App Slack canvas and list integration', () => {
     expect(within(sources).queryByText('含 Agent 输出')).toBeNull();
     expect(within(sources).queryByText('external-scan-digest:sales-digest')).toBeNull();
     expect(within(sources).queryByText('knowledge:policy-roi')).toBeNull();
+  }, 10000);
+
+  it('toggles the document column between standard and extra wide and persists the preference', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-04T08:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const documentArticle = await screen.findByRole('article', { name: 'Idea 验证文档 文档' });
+    expect(documentArticle.classList.contains('width-standard')).toBe(true);
+    expect(documentArticle.classList.contains('width-wide')).toBe(false);
+
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    const widthToggle = within(canvasAction).getByRole('button', { name: '切换文档宽度' });
+    expect(widthToggle.getAttribute('title')).toBe('切换为超宽（1120px，适合表格）');
+
+    await userEvent.click(widthToggle);
+
+    expect(documentArticle.classList.contains('width-wide')).toBe(true);
+    expect(documentArticle.classList.contains('width-standard')).toBe(false);
+    expect(within(canvasAction).getByRole('button', { name: '切换文档宽度' }).getAttribute('title')).toBe(
+      '切换为标准宽度（820px）',
+    );
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        uiState?: { documentCanvasWidth?: string };
+      };
+      expect(saved.uiState?.documentCanvasWidth).toBe('wide');
+    });
+  }, 10000);
+
+  it('restores the persisted extra wide document column on reload', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-04T08:10:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          documentCanvasWidth: 'wide',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const documentArticle = await screen.findByRole('article', { name: 'Idea 验证文档 文档' });
+    await waitFor(() => {
+      expect(documentArticle.classList.contains('width-wide')).toBe(true);
+    });
+  }, 10000);
+
+  it('marks titled blocks as chapters and reveals low-key margin badges for refs and comments', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-04T08:20:00.000Z');
+    const targetCanvas = snapshot.channelCanvases.find(
+      (canvas) => canvas.channelId === 'channel-sales' && canvas.title === 'Idea 验证文档',
+    );
+
+    if (!targetCanvas) {
+      throw new Error('Expected Idea 验证文档 in channel-sales workspace');
+    }
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        channelCanvasBlocks: [
+          ...snapshot.channelCanvasBlocks.map((block) =>
+            block.canvasId === targetCanvas.id && block.title === '验证假设'
+              ? { ...block, sourceRefs: ['message:message-sales-1', 'canvas:canvas-sales-competitive'] }
+              : block,
+          ),
+          {
+            id: 'canvas-block-sales-untitled-paragraph',
+            body: '<p>没有标题的正文段落，不承担章节语义。</p>',
+            canvasId: targetCanvas.id,
+            channelId: 'channel-sales',
+            createdAt: '2026-07-04T08:20:00.000Z',
+            createdBy: 'member-sales-owner',
+            kind: 'note',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 98,
+            sourceRefs: [],
+            title: '',
+            updatedAt: '2026-07-04T08:20:00.000Z',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const chapterBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    expect(chapterBlock.classList.contains('chapter-block')).toBe(true);
+
+    const untitledBlock = within(canvasRegion).getByRole('group', { name: '文档块：无标题块' });
+    expect(untitledBlock.classList.contains('chapter-block')).toBe(false);
+    expect(untitledBlock.querySelector('.slack-canvas-block-marginalia')).toBeNull();
+
+    const marginalia = chapterBlock.querySelector('.slack-canvas-block-marginalia') as HTMLElement;
+    expect(marginalia).toBeTruthy();
+    const refsBadge = within(marginalia).getByText('来源 2');
+    expect(refsBadge.classList.contains('slack-canvas-block-margin-badge')).toBe(true);
+    expect(refsBadge.classList.contains('hover-reveal')).toBe(true);
+
+    await userEvent.click(chapterBlock);
+    await userEvent.click(within(chapterBlock).getByRole('button', { name: '打开块更多操作：验证假设' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '评论' }));
+    const canvasAction = await screen.findByRole('region', { name: 'Slack 式文档操作' });
+    expect(await within(canvasAction).findByText('已为文档块添加评论')).toBeTruthy();
+
+    const commentBadge = await within(chapterBlock).findByText('评论 1');
+    expect(commentBadge.classList.contains('hover-reveal')).toBe(true);
+  }, 10000);
+
+  it('shows a muted lock badge with a hover hint on fixed project BRD template blocks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-04T08:30:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas',
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const fixedBlock = await within(canvasRegion).findByRole('group', { name: '文档块：市场机会' });
+    const lockBadge = within(fixedBlock).getByText('固定');
+    expect(lockBadge.classList.contains('slack-canvas-block-margin-badge')).toBe(true);
+    expect(lockBadge.classList.contains('lock-muted')).toBe(true);
+    expect(lockBadge.getAttribute('title')).toContain('项目立项模板固定块');
   }, 10000);
 
   it('shows when one source context is cited across multiple document blocks', async () => {

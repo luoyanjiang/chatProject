@@ -23,12 +23,14 @@ import {
   type ChannelCanvasDocumentBlockVariant,
 } from './ChannelCanvasDocumentBlock';
 import type { ChannelCanvasBlockLineSelectionSegment } from './ChannelCanvasBlockLineSelectionOverlay';
+import type { ChannelCanvasBlockMarginBadge } from './channelCanvasDocumentTypographyModel';
 
 export function ChannelCanvasDocumentBlockList({
   aiPreviewAnchorBlockId,
   blocks,
   canvasId,
   dragSelectionScope,
+  getBlockMarginBadges,
   inlineSlashAnchorBlockId,
   inlineSlashCommandInputRef,
   inlineSlashCommandValue,
@@ -80,6 +82,8 @@ export function ChannelCanvasDocumentBlockList({
   blocks: ChannelCanvasBlock[];
   canvasId: string;
   dragSelectionScope?: ChannelCanvasDocumentBlockVariant;
+  /** 角标降噪：块的来源 / 评论 / 锁标页边角标；未提供时不渲染。 */
+  getBlockMarginBadges?: (block: ChannelCanvasBlock) => ChannelCanvasBlockMarginBadge[];
   inlineSlashAnchorBlockId?: string;
   inlineSlashCommandInputRef?: Ref<HTMLInputElement>;
   inlineSlashCommandValue: string;
@@ -216,6 +220,7 @@ export function ChannelCanvasDocumentBlockList({
             lineSelectionSegment={lineSelectionSegment}
             listItems={listItems}
             lists={lists}
+            marginBadges={getBlockMarginBadges?.(block)}
             operationToolbar={onRenderOperationToolbar(block, blockTitle)}
             selectedBlockId={selectedBlockId}
             selectedBlockIds={selectedBlockIds}

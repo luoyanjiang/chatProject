@@ -2144,7 +2144,7 @@ describe('App channel collaboration suite', () => {
     expect(within(checkedCompareRegion).queryByText('当前版本：准备进入下一轮验证。')).toBeNull();
   });
 
-  it('keeps the open document in a wide working layout for table editing', async () => {
+  it('keeps the document centered at standard width and switches to extra wide for table editing', async () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -2159,7 +2159,10 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('complementary', { name: '频道上下文' })).toBeNull();
     expect(layout?.classList.contains('document-focused')).toBe(true);
     expect(editorPanel?.classList.contains('document-focused')).toBe(true);
-    expect(document.classList.contains('wide')).toBe(true);
+    expect(document.classList.contains('width-standard')).toBe(true);
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '切换文档宽度' }));
+    expect(document.classList.contains('width-wide')).toBe(true);
 
     const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
     await userEvent.type(slashCommandInput, '/');

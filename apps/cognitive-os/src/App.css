@@ -12392,27 +12392,22 @@
   font-weight: 900;
 }
 
+/* 3.4 排版定稿 · 风格 A「Notion 极简」：无边界白纸，内容列居中，左右留白随容器自适应。 */
 .slack-canvas-document {
   display: grid;
   gap: 14px;
-  width: min(100%, 920px);
+  width: min(100%, 820px);
   min-width: 0;
   margin: 0 auto;
-  padding: 22px 30px 24px;
-  border: 1px solid #ddd4df;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 12px 28px rgba(22, 45, 35, 0.08);
-}
-
-.slack-canvas-document.wide {
-  width: min(100%, 1280px);
-  margin: 0;
-}
-
-.slack-canvas-document.maximized {
-  width: min(100%, 1280px);
+  padding: 26px 4px 64px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
   box-shadow: none;
+}
+
+.slack-canvas-document.width-wide {
+  width: min(100%, 1120px);
 }
 
 .slack-canvas-maximized-layer {
@@ -12511,6 +12506,7 @@
   min-width: 0;
 }
 
+/* 文档大标题（demo 文档题 30px）：加大加粗。 */
 .slack-canvas-title-input {
   width: 100%;
   min-width: 0;
@@ -12519,8 +12515,8 @@
   background: transparent;
   color: var(--text-strong);
   font-size: 30px;
-  font-weight: 850;
-  line-height: 1.2;
+  font-weight: 900;
+  line-height: 1.25;
   outline: none;
 }
 
@@ -13019,27 +13015,29 @@ button.slack-canvas-source-summary-card:focus-visible {
   outline: none;
 }
 
+/* 块标题行（demo h1 章节 19px）：与 14.5px 正文拉开层级对比。 */
 .slack-canvas-block-title-field input {
-  min-height: 27px;
+  min-height: 30px;
   padding: 1px 0;
-  font-size: 16px;
-  font-weight: 850;
-  line-height: 1.3;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
+/* 正文节奏（demo 14.5px / 1.78）。 */
 .slack-canvas-block-body {
   min-height: 28px;
   padding: 0;
   color: var(--text);
   font: inherit;
-  font-size: 14px;
-  line-height: 1.42;
+  font-size: 14.5px;
+  line-height: 1.78;
   resize: none;
 }
 
 .slack-canvas-block-body.compact {
   min-height: 20px;
-  line-height: 1.42;
+  line-height: 1.78;
   overflow: hidden;
 }
 
@@ -32790,4 +32788,123 @@ button:focus-visible {
 
 .channel-files-directory-row-main {
   min-height: 34px;
+}
+
+/* ===== 3.4 文档排版定稿：风格 A「Notion 极简」+ 章节蓝标 ===== */
+
+/* 文档强调色：沿用导航选中蓝 token（#1164A3，两导航主题共用），仅作用于文档编辑区。 */
+.slack-canvas-surface {
+  --accent: var(--nav-selected, #1164a3);
+}
+
+/* 章节呼吸感：章节标题块上方留白加大（首块除外）。 */
+.slack-canvas-block-shell.chapter-block,
+.slack-canvas-maximized-block.chapter-block {
+  margin-top: 18px;
+}
+
+.slack-canvas-block-shell.chapter-block:first-child,
+.slack-canvas-maximized-block.chapter-block:first-child {
+  margin-top: 0;
+}
+
+/* 章节蓝标：章节标题文字前 4×17px 圆角 accent 竖条。 */
+.chapter-block .slack-canvas-block-title-field {
+  padding-left: 14px;
+}
+
+.chapter-block .slack-canvas-block-title-field::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 4px;
+  height: 17px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent, #1164a3);
+}
+
+/* body 内 h3 承担章节级标题（1.3 的 `#` 快捷转块）：同样带章节蓝标。 */
+.slack-canvas-block-body.rich h3 {
+  position: relative;
+  padding-left: 14px;
+}
+
+.slack-canvas-block-body.rich h3::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 4px;
+  height: 17px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent, #1164a3);
+}
+
+/* 块层级标题节奏：正文内 h3 / h4 上方留白加大。 */
+.slack-canvas-block-body.rich h3:not(:first-child) {
+  margin-top: 18px;
+}
+
+.slack-canvas-block-body.rich h4:not(:first-child) {
+  margin-top: 14px;
+}
+
+/* 角标降噪：来源 / 评论 / 锁标收敛为页边低调角标。 */
+.slack-canvas-block-marginalia {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.slack-canvas-block-margin-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--selected-bg, #f4edf7);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+/* 来源 / 评论角标默认隐藏，块 hover / 选中 / 聚焦才现身。 */
+.slack-canvas-block-margin-badge.hover-reveal {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.slack-canvas-block-shell:hover .slack-canvas-block-margin-badge.hover-reveal,
+.slack-canvas-block-shell.selected .slack-canvas-block-margin-badge.hover-reveal,
+.slack-canvas-block-shell:focus-within .slack-canvas-block-margin-badge.hover-reveal,
+.slack-canvas-maximized-block:hover .slack-canvas-block-margin-badge.hover-reveal,
+.slack-canvas-maximized-block.selected .slack-canvas-block-margin-badge.hover-reveal,
+.slack-canvas-maximized-block:focus-within .slack-canvas-block-margin-badge.hover-reveal {
+  opacity: 1;
+}
+
+/* 模板固定块锁标默认弱化，hover 恢复并经 title 展开提示。 */
+.slack-canvas-block-margin-badge.lock-muted {
+  opacity: 0.45;
+  transition: opacity 140ms ease;
+}
+
+.slack-canvas-block-shell:hover .slack-canvas-block-margin-badge.lock-muted,
+.slack-canvas-block-shell.selected .slack-canvas-block-margin-badge.lock-muted,
+.slack-canvas-block-shell:focus-within .slack-canvas-block-margin-badge.lock-muted,
+.slack-canvas-maximized-block:hover .slack-canvas-block-margin-badge.lock-muted,
+.slack-canvas-maximized-block.selected .slack-canvas-block-margin-badge.lock-muted,
+.slack-canvas-maximized-block:focus-within .slack-canvas-block-margin-badge.lock-muted {
+  opacity: 1;
 }

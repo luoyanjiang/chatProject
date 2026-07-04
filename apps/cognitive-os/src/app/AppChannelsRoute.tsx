@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
+import { getNextChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
@@ -565,6 +566,10 @@ export function AppChannelsRoute({
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
       contextSnapshots={snapshotState.contextSnapshots}
+      documentCanvasWidth={snapshotState.documentCanvasWidth}
+      onToggleDocumentCanvasWidth={() =>
+        snapshotState.setDocumentCanvasWidth((current) => getNextChannelCanvasDocumentWidthKey(current))
+      }
       setActiveSmartLink={handleChannelSmartLinkChange}
       summary={channelSummary}
       workspace={channelWorkspace}

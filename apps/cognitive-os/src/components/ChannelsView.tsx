@@ -141,6 +141,7 @@ import {
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
+import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
@@ -547,6 +548,8 @@ export function ChannelsView({
   currentActorId,
   contextSignals,
   contextSnapshots,
+  documentCanvasWidth,
+  onToggleDocumentCanvasWidth,
   setActiveSmartLink,
   summary,
   workspace,
@@ -675,6 +678,10 @@ export function ChannelsView({
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
   contextSnapshots: ContextSnapshotProjection[];
+  /** 文档编辑区内容列宽度偏好（标准 820 / 超宽 1120），随快照 uiState 持久化。 */
+  documentCanvasWidth: ChannelCanvasDocumentWidthKey;
+  /** 文档工具区「宽度」切换：标准 / 超宽两档循环。 */
+  onToggleDocumentCanvasWidth: () => void;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
@@ -3239,10 +3246,12 @@ export function ChannelsView({
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}
+            documentWidth={documentCanvasWidth}
             focusBlockId={pendingCanvasFocusBlockId}
             focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
             workspace={workspace}
+            onToggleDocumentWidth={onToggleDocumentCanvasWidth}
             onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
             onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
