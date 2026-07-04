@@ -8,32 +8,46 @@ import {
   channelCanvasSelectionToolbarEstimatedHeight,
   getChannelCanvasSelectionToolbarPlacement,
   getChannelCanvasSelectionToolbarRangeRect,
+  isChannelCanvasSelectionToolbarFormatAction,
   shouldShowChannelCanvasSelectionToolbar,
   type ChannelCanvasSelectionToolbarAction,
 } from './channelCanvasSelectionToolbarModel';
 
 const getAction = (id: ChannelCanvasSelectionToolbarAction['id']) => {
   const action = channelCanvasSelectionToolbarActions.find((candidate) => candidate.id === id);
-  if (!action) {
-    throw new Error(`missing selection toolbar action: ${id}`);
+  if (!action || !isChannelCanvasSelectionToolbarFormatAction(action)) {
+    throw new Error(`missing selection toolbar format action: ${id}`);
   }
   return action;
 };
 
 describe('channelCanvasSelectionToolbarActions', () => {
-  it('exposes the formatting quartet as an extensible action list', () => {
+  it('exposes the formatting quartet plus the trailing AI rewrite action', () => {
     expect(channelCanvasSelectionToolbarActions.map((action) => action.id)).toEqual([
       'bold',
       'italic',
       'strike',
       'highlight',
+      'ai_rewrite',
     ]);
     expect(channelCanvasSelectionToolbarActions.map((action) => action.label)).toEqual([
       '加粗',
       '斜体',
       '删除线',
       '高亮',
+      'AI 改写',
     ]);
+  });
+
+  it('keeps the AI rewrite action out of the formatting actions', () => {
+    const aiAction = channelCanvasSelectionToolbarActions.find((action) => action.id === 'ai_rewrite');
+    expect(aiAction?.kind).toBe('ai');
+    expect(aiAction && isChannelCanvasSelectionToolbarFormatAction(aiAction)).toBe(false);
+    expect(
+      channelCanvasSelectionToolbarActions
+        .filter((action) => action.id !== 'ai_rewrite')
+        .every((action) => isChannelCanvasSelectionToolbarFormatAction(action)),
+    ).toBe(true);
   });
 });
 

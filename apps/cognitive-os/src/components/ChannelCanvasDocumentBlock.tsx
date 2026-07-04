@@ -52,6 +52,7 @@ export function ChannelCanvasDocumentBlock({
   onAddBlock,
   onAddComment,
   onApplyCaretSlashCommandOption,
+  onAskAi,
   onBackToBlockTypes,
   onBlockDragEnd,
   onBlockDragHandleMouseDown,
@@ -72,6 +73,7 @@ export function ChannelCanvasDocumentBlock({
   onInviteAgent,
   onMergeBlockWithPrevious,
   onMoveCaretToAdjacentBlock,
+  onRequestAiRewrite,
   onSelect,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
@@ -109,6 +111,8 @@ export function ChannelCanvasDocumentBlock({
     option: ChannelCanvasSlashCommandOption,
     context: { remainingBodyHtml: string },
   ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流。 */
+  onAskAi?: (block: ChannelCanvasBlock, prompt: string) => void;
   onBackToBlockTypes: () => void;
   onBlockDragEnd: () => void;
   onBlockDragHandleMouseDown: (event: MouseEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => void;
@@ -129,6 +133,8 @@ export function ChannelCanvasDocumentBlock({
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案。 */
+  onRequestAiRewrite?: (block: ChannelCanvasBlock, context: { selectedText: string }) => void;
   onSelect: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
@@ -204,6 +210,7 @@ export function ChannelCanvasDocumentBlock({
           showRefs={showRefs}
           onAddComment={onAddComment}
           onApplyCaretSlashCommandOption={onApplyCaretSlashCommandOption}
+          onAskAi={onAskAi}
           onCreateList={onCreateList}
           onCreateListItem={onCreateListItem}
           onDeleteBlock={onDeleteBlock}
@@ -211,6 +218,7 @@ export function ChannelCanvasDocumentBlock({
           onInviteAgentFromSlashMenu={onInviteAgent}
           onMergeBlockWithPrevious={onMergeBlockWithPrevious}
           onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
+          onRequestAiRewrite={onRequestAiRewrite}
           onSelect={() => onSelectFromEditorFocus(block.id)}
           onSplitBlock={onSplitBlock}
           onUpdateBlock={onUpdateBlock}

@@ -5,6 +5,7 @@ import type {
 } from '../domain/backendApi';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import {
+  channelCanvasDefaultDocumentAgentKey,
   channelCanvasRoleAgentProfiles,
   createUiTemporalIdPart,
   formatChannelDocumentTitle,
@@ -47,6 +48,23 @@ const summarizeAgentDraft = (body: string) =>
     .trim()
     .slice(0, 120);
 
+/** 选区→AI 改写的 prompt 组装：改写指令 + 选中文本 + 所在块上下文（标题 + 全文）。 */
+const buildChannelCanvasSelectionRewritePrompt = ({
+  blockContext,
+  blockTitle,
+  selectedText,
+}: {
+  blockContext: string;
+  blockTitle: string;
+  selectedText: string;
+}) =>
+  [
+    '请改写下面这段选中文本：保持事实与结论不变，让表达更清晰、精炼。',
+    `选中文本：${selectedText}`,
+    `所在块（${blockTitle}）当前内容：${blockContext}`,
+    '请输出改写后的完整块内容；人工确认「替换原文」后将整块替换。',
+  ].join('\n');
+
 export function useChannelCanvasAgentChat({
   activeCanvas,
   activeCanvasBlocks,
@@ -60,18 +78,6 @@ export function useChannelCanvasAgentChat({
   const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
   const [agentDraftPreview, setAgentDraftPreview] = useState<ChannelCanvasAiPreviewState | undefined>();
   const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
-  const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
-    { label: '你', type: 'user' },
-    ...(activeAgentProfile
-      ? [
-          {
-            focus: activeAgentProfile.focus,
-            label: activeAgentProfile.label,
-            type: 'agent' as const,
-          },
-        ]
-      : []),
-  ];
 
   const handleInviteAgentToDocumentDiscussion = (roleKey: ChannelCanvasRoleAgentKey) => {
     setAgentChat((current) => {
@@ -134,7 +140,10 @@ export function useChannelCanvasAgentChat({
     }
 
     const request: CognitiveOsBackendDocumentAgentDraftRequest = {
-      collaborators: agentDiscussionCollaborators,
+      collaborators: [
+        { label: '你', type: 'user' },
+        { focus: profile.focus, label: profile.label, type: 'agent' },
+      ],
       conversationMessages,
       contextBlocks: activeCanvasBlocks.map((block) => ({
         body: stripChannelCanvasHtmlToText(block.body).slice(0, 1200),
@@ -152,18 +161,28 @@ export function useChannelCanvasAgentChat({
     };
   };
 
-  const handleGenerateAgentDocumentContent = async (options?: { targetBlockId?: string }) => {
-    if (!activeCanvas || !agentChat) {
+  /**
+   * 生成→预览的共用主干：AgentChat 面板、选区 AI 改写、空行 Ask AI 三个入口都走这里。
+   * 聊天上下文由调用方显式传入（新入口刚 setAgentChat，state 尚未提交，不能读闭包里的 agentChat）。
+   */
+  const runAgentDraftGeneration = async ({
+    conversationHistory,
+    roleKey,
+    targetBlockId,
+    userPrompt,
+  }: {
+    conversationHistory: ChannelCanvasAgentChatState['messages'];
+    roleKey: ChannelCanvasRoleAgentKey;
+    targetBlockId?: string;
+    userPrompt: string;
+  }) => {
+    if (!activeCanvas) {
       return;
     }
 
-    const profile = channelCanvasRoleAgentProfiles[agentChat.roleKey];
-    const userPrompt = agentChat.prompt.trim();
-    if (!userPrompt) {
-      return;
-    }
+    const profile = channelCanvasRoleAgentProfiles[roleKey];
     const conversationMessages: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['conversationMessages']> = [
-      ...agentChat.messages.map((message) => ({
+      ...conversationHistory.map((message) => ({
         content: message.text,
         role: message.role === 'agent' ? ('assistant' as const) : ('user' as const),
       })),
@@ -175,9 +194,9 @@ export function useChannelCanvasAgentChat({
       draftTitle: profile.title,
       id: `agent-draft-${activeCanvas.id}-${createUiTemporalIdPart()}`,
       prompt: userPrompt,
-      roleKey: agentChat.roleKey,
-      sourceRefs: [`agent:document-agent-${agentChat.roleKey}`, `canvas:${activeCanvas.id}`],
-      targetBlockId: options?.targetBlockId,
+      roleKey,
+      sourceRefs: [`agent:document-agent-${roleKey}`, `canvas:${activeCanvas.id}`],
+      targetBlockId,
     });
 
     let body: string;
@@ -186,7 +205,7 @@ export function useChannelCanvasAgentChat({
       setAgentDraftPreview(preview);
       setAgentChat((current) => (current ? { ...current, message: '正在让 ChatGPT 生成草案...', status: 'generating' } : current));
       try {
-        const generated = await generateAgentDraftBody(agentChat.roleKey, userPrompt, conversationMessages, activeCanvas);
+        const generated = await generateAgentDraftBody(roleKey, userPrompt, conversationMessages, activeCanvas);
         body = generated.body;
         message = '已由 ChatGPT 真实模型生成草案，确认后才会写入文档。';
       } catch (error) {
@@ -207,7 +226,7 @@ export function useChannelCanvasAgentChat({
         return;
       }
     } else {
-      const generated = await generateAgentDraftBody(agentChat.roleKey, userPrompt, conversationMessages, activeCanvas);
+      const generated = await generateAgentDraftBody(roleKey, userPrompt, conversationMessages, activeCanvas);
       body = generated.body;
       message = '原型模式：已用本地规则生成草案，确认后才会写入文档。';
     }
@@ -216,7 +235,7 @@ export function useChannelCanvasAgentChat({
     setAgentDraftPreview(readyPreview);
     const draftSummary = summarizeAgentDraft(body);
     const draftText = `已生成草案：${draftSummary}（待确认，未写入文档）`;
-    const messageIdPrefix = `agent-chat-${readyPreview.id}-${agentChat.messages.length}`;
+    const messageIdPrefix = `agent-chat-${readyPreview.id}-${conversationHistory.length}`;
     setAgentChat((current) =>
       current
         ? {
@@ -235,7 +254,7 @@ export function useChannelCanvasAgentChat({
             },
             message,
             messages: [
-              ...agentChat.messages,
+              ...current.messages,
               {
                 id: `${messageIdPrefix}-user`,
                 role: 'user',
@@ -245,7 +264,7 @@ export function useChannelCanvasAgentChat({
               {
                 id: `${messageIdPrefix}-result`,
                 role: 'agent',
-                roleKey: agentChat.roleKey,
+                roleKey,
                 speakerLabel: profile.label,
                 text: draftText,
               },
@@ -255,6 +274,81 @@ export function useChannelCanvasAgentChat({
           }
         : current,
     );
+  };
+
+  const handleGenerateAgentDocumentContent = async (options?: { targetBlockId?: string }) => {
+    if (!activeCanvas || !agentChat) {
+      return;
+    }
+
+    const userPrompt = agentChat.prompt.trim();
+    if (!userPrompt) {
+      return;
+    }
+
+    await runAgentDraftGeneration({
+      conversationHistory: agentChat.messages,
+      roleKey: agentChat.roleKey,
+      targetBlockId: options?.targetBlockId,
+      userPrompt,
+    });
+  };
+
+  /** 复用默认文档 Agent 的既有会话；换角色时开新会话（与邀请 Agent 的语义一致）。 */
+  const openDefaultDocumentAgentChat = () => {
+    const roleKey = channelCanvasDefaultDocumentAgentKey;
+    const conversationHistory = agentChat?.roleKey === roleKey ? agentChat.messages : [];
+    handleInviteAgentToDocumentDiscussion(roleKey);
+    return { conversationHistory, roleKey };
+  };
+
+  /**
+   * 选区→AI 改写：默认文档 Agent 按「改写指令 + 选中文本 + 块上下文」生成整块改写草案，
+   * 预览锚定目标块、确认「替换原文」时整块替换（选区级替换暂不支持，见计划遗留项）。
+   */
+  const handleRewriteAgentDocumentSelection = async ({
+    blockId,
+    selectedText,
+  }: {
+    blockId: string;
+    selectedText: string;
+  }) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const targetBlock = activeCanvasBlocks.find((block) => block.id === blockId);
+    const normalizedSelection = selectedText.replace(/\s+/g, ' ').trim();
+    if (!targetBlock || !normalizedSelection) {
+      return;
+    }
+
+    const userPrompt = buildChannelCanvasSelectionRewritePrompt({
+      blockContext: stripChannelCanvasHtmlToText(targetBlock.body).replace(/\s+/g, ' ').trim().slice(0, 1200),
+      blockTitle: formatChannelDocumentTitle(targetBlock.title, '无标题块'),
+      selectedText: normalizedSelection,
+    });
+    const { conversationHistory, roleKey } = openDefaultDocumentAgentChat();
+    await runAgentDraftGeneration({ conversationHistory, roleKey, targetBlockId: blockId, userPrompt });
+  };
+
+  /**
+   * 空行空格唤起 Ask AI：空 note 块原地生成（targetBlockId=当前块，确认「替换原文」即原地写入；
+   * 相比插入下方不会留下空块，也保留「插入下方」选项）。
+   */
+  const handleAskAgentInEmptyBlock = async ({ blockId, prompt }: { blockId: string; prompt: string }) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const targetBlock = activeCanvasBlocks.find((block) => block.id === blockId);
+    const userPrompt = prompt.trim();
+    if (!targetBlock || !userPrompt) {
+      return;
+    }
+
+    const { conversationHistory, roleKey } = openDefaultDocumentAgentChat();
+    await runAgentDraftGeneration({ conversationHistory, roleKey, targetBlockId: blockId, userPrompt });
   };
 
   /** 确认写入：只有在这里才真正调用 onCreateBlock/onUpdateBlock 落块，并记录审计。 */
@@ -411,12 +505,14 @@ export function useChannelCanvasAgentChat({
     agentChat,
     agentDraftPreview,
     handleApplyAgentDraftPreview,
+    handleAskAgentInEmptyBlock,
     handleChangeAgentChatPrompt,
     handleCloseAgentChat,
     handleDiscardAgentDraftPreview,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
     handleRegenerateAgentDraftPreview,
+    handleRewriteAgentDocumentSelection,
     handleStartAgentDocumentReview,
   };
 }

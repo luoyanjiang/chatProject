@@ -14087,6 +14087,59 @@ button.slack-canvas-source-summary-card:focus-visible {
   outline: none;
 }
 
+/* 浮栏末尾的 AI 改写：与格式化四件套视觉区分（文字 + ✦、AI 紫、左侧分隔线）。 */
+.slack-canvas-selection-toolbar button.ai-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-left: 1px solid #d9e0dc;
+  border-radius: 0 5px 5px 0;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.slack-canvas-selection-toolbar button.ai-action:hover,
+.slack-canvas-selection-toolbar button.ai-action:focus-visible {
+  background: #efe3f4;
+  color: #611f69;
+}
+
+/* 空行空格唤起的 Ask AI 行内输入：沿用行内 slash 菜单的锚定方式。 */
+.slack-canvas-ask-ai {
+  position: absolute;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: min(330px, 100%);
+  min-height: 30px;
+  padding: 3px 6px 3px 8px;
+  border: 1px solid #d9c3e0;
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(22, 45, 35, 0.12);
+  color: #611f69;
+}
+
+.slack-canvas-ask-ai.open-upward {
+  transform: translateY(-100%);
+}
+
+.slack-canvas-ask-ai input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+
 .slack-canvas-text-color-palette {
   display: inline-flex;
   align-items: center;

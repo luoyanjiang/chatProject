@@ -65,6 +65,9 @@ export const channelCanvasRoleAgentKeys: ChannelCanvasRoleAgentKey[] = [
   'developer',
 ];
 
+/** 文档场景默认 Agent（清单首位）：选区 AI 改写、空行 Ask AI 等未显式选角色的入口使用。 */
+export const channelCanvasDefaultDocumentAgentKey: ChannelCanvasRoleAgentKey = channelCanvasRoleAgentKeys[0];
+
 export const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
 
 export const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {

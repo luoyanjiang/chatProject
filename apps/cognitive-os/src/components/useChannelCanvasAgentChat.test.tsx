@@ -235,6 +235,123 @@ describe('useChannelCanvasAgentChat preview flow', () => {
     expect(harness.onCreateBlock).not.toHaveBeenCalled();
   });
 
+  it('rewrites a block selection into a replace preview with the default document agent', async () => {
+    const targetBlock = createBlock({ body: '<p>市场机会巨大，用户都会买单，收益很高。</p>' });
+    const harness = renderAgentChatHook({ blocks: [targetBlock] });
+
+    await act(async () => {
+      await harness.result.current.handleRewriteAgentDocumentSelection({
+        blockId: targetBlock.id,
+        selectedText: '用户都会买单',
+      });
+    });
+
+    expect(harness.onCreateBlock).not.toHaveBeenCalled();
+    expect(harness.onUpdateBlock).not.toHaveBeenCalled();
+
+    const preview = harness.result.current.agentDraftPreview;
+    expect(preview?.status).toBe('ready');
+    expect(preview?.targetBlockId).toBe(targetBlock.id);
+    expect(preview?.roleKey).toBe('product_manager');
+    expect(preview?.prompt).toContain('改写');
+    expect(preview?.prompt).toContain('用户都会买单');
+    expect(preview?.prompt).toContain('市场机会巨大');
+    expect(preview?.prompt).toContain('验证假设');
+    expect(preview?.sourceRefs).toContain('agent:document-agent-product_manager');
+
+    const agentChat = harness.result.current.agentChat;
+    expect(agentChat?.roleKey).toBe('product_manager');
+    expect(agentChat?.status).toBe('generated');
+    expect(agentChat?.latestOutput?.confirmationState).toBe('pending_human_confirmation');
+
+    act(() => {
+      harness.result.current.handleApplyAgentDraftPreview('replace');
+    });
+
+    expect(harness.onCreateBlock).not.toHaveBeenCalled();
+    const [blockId] = harness.onUpdateBlock.mock.calls[0] as [string];
+    expect(blockId).toBe(targetBlock.id);
+    expect(harness.onRecordAgentDraftApplied).toHaveBeenCalledWith(expect.objectContaining({ mode: 'replace' }));
+  });
+
+  it('ignores rewrite requests for unknown blocks or blank selections', async () => {
+    const harness = renderAgentChatHook();
+
+    await act(async () => {
+      await harness.result.current.handleRewriteAgentDocumentSelection({
+        blockId: 'block-missing',
+        selectedText: '用户都会买单',
+      });
+    });
+    await act(async () => {
+      await harness.result.current.handleRewriteAgentDocumentSelection({
+        blockId: 'block-first',
+        selectedText: '   ',
+      });
+    });
+
+    expect(harness.result.current.agentDraftPreview).toBeUndefined();
+    expect(harness.result.current.agentChat).toBeUndefined();
+  });
+
+  it('generates an in-place preview for an empty block from the Ask AI prompt', async () => {
+    const emptyBlock = createBlock({ body: '', id: 'block-empty', sourceRefs: [], title: '' });
+    const harness = renderAgentChatHook({ blocks: [emptyBlock] });
+
+    await act(async () => {
+      await harness.result.current.handleAskAgentInEmptyBlock({
+        blockId: emptyBlock.id,
+        prompt: '写一段竞品对比小结',
+      });
+    });
+
+    expect(harness.onCreateBlock).not.toHaveBeenCalled();
+    expect(harness.onUpdateBlock).not.toHaveBeenCalled();
+
+    const preview = harness.result.current.agentDraftPreview;
+    expect(preview?.status).toBe('ready');
+    expect(preview?.targetBlockId).toBe(emptyBlock.id);
+    expect(preview?.roleKey).toBe('product_manager');
+    expect(preview?.prompt).toBe('写一段竞品对比小结');
+    expect(harness.result.current.agentChat?.roleKey).toBe('product_manager');
+
+    act(() => {
+      harness.result.current.handleApplyAgentDraftPreview('replace');
+    });
+
+    const [blockId] = harness.onUpdateBlock.mock.calls[0] as [string];
+    expect(blockId).toBe(emptyBlock.id);
+  });
+
+  it('ignores Ask AI requests without a prompt or a known block', async () => {
+    const harness = renderAgentChatHook();
+
+    await act(async () => {
+      await harness.result.current.handleAskAgentInEmptyBlock({ blockId: 'block-first', prompt: '  ' });
+    });
+    await act(async () => {
+      await harness.result.current.handleAskAgentInEmptyBlock({ blockId: 'block-missing', prompt: '写点什么' });
+    });
+
+    expect(harness.result.current.agentDraftPreview).toBeUndefined();
+    expect(harness.result.current.agentChat).toBeUndefined();
+  });
+
+  it('keeps the ongoing conversation when the rewrite uses the same default agent', async () => {
+    const harness = renderAgentChatHook();
+    await generateLocalDraft(harness);
+    const previousMessageCount = harness.result.current.agentChat?.messages.length ?? 0;
+
+    await act(async () => {
+      await harness.result.current.handleRewriteAgentDocumentSelection({
+        blockId: 'block-first',
+        selectedText: '验证假设正文',
+      });
+    });
+
+    expect(harness.result.current.agentChat?.messages.length).toBe(previousMessageCount + 2);
+  });
+
   it('clears the pending preview and reports the error when the backend draft fails', async () => {
     const generateDocumentAgentDraft = vi.fn(() => Promise.reject(new Error('OpenAI Responses API: Internal server error')));
     const harness = renderAgentChatHook({ documentAgentApi: { generateDocumentAgentDraft } });

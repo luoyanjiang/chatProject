@@ -41,6 +41,7 @@ export function ChannelCanvasBlockContent({
   showRefs = false,
   onAddComment,
   onApplyCaretSlashCommandOption,
+  onAskAi,
   onCreateList,
   onCreateListItem,
   onDeleteBlock,
@@ -48,6 +49,7 @@ export function ChannelCanvasBlockContent({
   onInviteAgentFromSlashMenu,
   onMergeBlockWithPrevious,
   onMoveCaretToAdjacentBlock,
+  onRequestAiRewrite,
   onSelect,
   onSplitBlock,
   onUpdateBlock,
@@ -69,6 +71,8 @@ export function ChannelCanvasBlockContent({
     option: ChannelCanvasSlashCommandOption,
     context: { remainingBodyHtml: string },
   ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流。 */
+  onAskAi?: (block: ChannelCanvasBlock, prompt: string) => void;
   onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
@@ -76,6 +80,8 @@ export function ChannelCanvasBlockContent({
   onInviteAgentFromSlashMenu?: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
   onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案。 */
+  onRequestAiRewrite?: (block: ChannelCanvasBlock, context: { selectedText: string }) => void;
   onSelect?: () => void;
   onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
@@ -145,6 +151,7 @@ export function ChannelCanvasBlockContent({
                 ? (option, context) => onApplyCaretSlashCommandOption(block, option, context)
                 : undefined
             }
+            onAskAi={onAskAi ? (prompt) => onAskAi(block, prompt) : undefined}
             onExitToInsertLine={onExitToInsertLine}
             onInviteAgentFromSlashMenu={onInviteAgentFromSlashMenu}
             onMergeWithPreviousBlock={
@@ -157,6 +164,7 @@ export function ChannelCanvasBlockContent({
                 ? (direction) => onMoveCaretToAdjacentBlock(block, direction)
                 : undefined
             }
+            onRequestAiRewrite={onRequestAiRewrite ? (context) => onRequestAiRewrite(block, context) : undefined}
             onSelect={onSelect}
             onSplitBlock={onSplitBlock ? (split) => onSplitBlock(block, split) : undefined}
             onUpdateBlock={onUpdateBlock}

@@ -1,20 +1,37 @@
-export type ChannelCanvasSelectionToolbarActionId = 'bold' | 'highlight' | 'italic' | 'strike';
+export type ChannelCanvasSelectionToolbarActionId = 'ai_rewrite' | 'bold' | 'highlight' | 'italic' | 'strike';
 
-export type ChannelCanvasSelectionToolbarAction = {
+export type ChannelCanvasSelectionToolbarFormatAction = {
   /** document.execCommand 命令名；高亮等无命令的动作走 DOM 包裹。 */
   command?: string;
   /** 无 execCommand 环境（如 jsdom）下包裹选区用的标签。 */
   fallbackTag: string;
-  id: ChannelCanvasSelectionToolbarActionId;
+  id: Exclude<ChannelCanvasSelectionToolbarActionId, 'ai_rewrite'>;
+  kind: 'format';
   label: string;
 };
 
-/** 浮动工具栏动作列表：后续任务（转换块类型/评论/Ask AI）向该数组追加扩展。 */
+/** AI 动作不做格式化：点击后取选区文本交给 AI 改写预览流（确认后整块替换）。 */
+export type ChannelCanvasSelectionToolbarAiAction = {
+  id: 'ai_rewrite';
+  kind: 'ai';
+  label: string;
+};
+
+export type ChannelCanvasSelectionToolbarAction =
+  | ChannelCanvasSelectionToolbarAiAction
+  | ChannelCanvasSelectionToolbarFormatAction;
+
+export const isChannelCanvasSelectionToolbarFormatAction = (
+  action: ChannelCanvasSelectionToolbarAction,
+): action is ChannelCanvasSelectionToolbarFormatAction => action.kind === 'format';
+
+/** 浮动工具栏动作列表：格式化四件套 + 末尾 AI 改写；后续任务（转换块类型/评论）继续向该数组追加。 */
 export const channelCanvasSelectionToolbarActions: readonly ChannelCanvasSelectionToolbarAction[] = [
-  { command: 'bold', fallbackTag: 'strong', id: 'bold', label: '加粗' },
-  { command: 'italic', fallbackTag: 'em', id: 'italic', label: '斜体' },
-  { command: 'strikeThrough', fallbackTag: 's', id: 'strike', label: '删除线' },
-  { fallbackTag: 'mark', id: 'highlight', label: '高亮' },
+  { command: 'bold', fallbackTag: 'strong', id: 'bold', kind: 'format', label: '加粗' },
+  { command: 'italic', fallbackTag: 'em', id: 'italic', kind: 'format', label: '斜体' },
+  { command: 'strikeThrough', fallbackTag: 's', id: 'strike', kind: 'format', label: '删除线' },
+  { fallbackTag: 'mark', id: 'highlight', kind: 'format', label: '高亮' },
+  { id: 'ai_rewrite', kind: 'ai', label: 'AI 改写' },
 ];
 
 export type ChannelCanvasSelectionToolbarRect = {
@@ -167,7 +184,7 @@ const unwrapChannelCanvasSelectionHighlightMark = (mark: HTMLElement) => {
 export const applyChannelCanvasSelectionFormatAction = (
   editor: HTMLElement,
   range: Range,
-  action: ChannelCanvasSelectionToolbarAction,
+  action: ChannelCanvasSelectionToolbarFormatAction,
 ): boolean => {
   if (range.collapsed) {
     return false;

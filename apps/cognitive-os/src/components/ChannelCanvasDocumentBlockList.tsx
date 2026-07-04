@@ -46,6 +46,7 @@ export function ChannelCanvasDocumentBlockList({
   onAddBlock,
   onAddComment,
   onApplyCaretSlashCommandOption,
+  onAskAi,
   onBackToBlockTypes,
   onBlockListPointerDown,
   onChangeInlineSlashValue,
@@ -62,6 +63,7 @@ export function ChannelCanvasDocumentBlockList({
   onMoveCaretToAdjacentBlock,
   onRenderOperationToolbar,
   onReorderBlock,
+  onRequestAiRewrite,
   onSelectBlock,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
@@ -99,6 +101,8 @@ export function ChannelCanvasDocumentBlockList({
     option: ChannelCanvasSlashCommandOption,
     context: { remainingBodyHtml: string },
   ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流。 */
+  onAskAi?: (block: ChannelCanvasBlock, prompt: string) => void;
   onBackToBlockTypes: () => void;
   onBlockListPointerDown: (event: PointerEvent<HTMLDivElement>, variant: ChannelCanvasDocumentBlockVariant) => void;
   onChangeInlineSlashValue: (value: string) => void;
@@ -115,6 +119,8 @@ export function ChannelCanvasDocumentBlockList({
   onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
   onRenderOperationToolbar: (block: ChannelCanvasBlock, blockTitle: string) => ReactNode;
   onReorderBlock: (sourceBlockId: string, targetBlockId: string) => void;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案。 */
+  onRequestAiRewrite?: (block: ChannelCanvasBlock, context: { selectedText: string }) => void;
   onSelectBlock: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
@@ -219,6 +225,7 @@ export function ChannelCanvasDocumentBlockList({
             onAddBlock={onAddBlock}
             onAddComment={onAddComment}
             onApplyCaretSlashCommandOption={onApplyCaretSlashCommandOption}
+            onAskAi={onAskAi}
             onBackToBlockTypes={onBackToBlockTypes}
             onBlockDragEnd={clearBlockDragState}
             onBlockDragHandleMouseDown={handleBlockDragHandleMouseDown}
@@ -239,6 +246,7 @@ export function ChannelCanvasDocumentBlockList({
             onInviteAgent={onInviteAgent}
             onMergeBlockWithPrevious={onMergeBlockWithPrevious}
             onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
+            onRequestAiRewrite={onRequestAiRewrite}
             onSelect={onSelectBlock}
             onSelectFromEditorFocus={onSelectFromEditorFocus}
             onSelectInlineSlashOption={onSelectInlineSlashOption}

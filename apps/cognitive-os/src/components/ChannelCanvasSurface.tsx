@@ -780,12 +780,14 @@ export function ChannelCanvasSurface({
     agentChat,
     agentDraftPreview,
     handleApplyAgentDraftPreview,
+    handleAskAgentInEmptyBlock,
     handleChangeAgentChatPrompt,
     handleCloseAgentChat,
     handleDiscardAgentDraftPreview,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
     handleRegenerateAgentDraftPreview,
+    handleRewriteAgentDocumentSelection,
     handleStartAgentDocumentReview,
   } = useChannelCanvasAgentChat({
     activeCanvas,
@@ -815,6 +817,14 @@ export function ChannelCanvasSurface({
         />
       )
     : undefined;
+  /** 浮栏「AI 改写」：选区文本→默认文档 Agent 改写草案，预览卡锚定所在块。 */
+  const handleRequestBlockAiRewrite = (block: ChannelCanvasBlock, context: { selectedText: string }) => {
+    void handleRewriteAgentDocumentSelection({ blockId: block.id, selectedText: context.selectedText });
+  };
+  /** 空行空格唤起 Ask AI：prompt→默认文档 Agent 草案，确认「替换原文」即空块原地写入。 */
+  const handleAskAiInEmptyBlock = (block: ChannelCanvasBlock, prompt: string) => {
+    void handleAskAgentInEmptyBlock({ blockId: block.id, prompt });
+  };
   const handleRequestEvidenceGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
     const prompt = [
       `请从数据分析师视角审阅当前文档的证据缺口：${gap.label}`,
@@ -1285,6 +1295,7 @@ export function ChannelCanvasSurface({
                 onAddBlock={onCreateBlock}
                 onAddComment={handleAddCanvasComment}
                 onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
+                onAskAi={handleAskAiInEmptyBlock}
                 onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
                 onBlockListPointerDown={handleBlockListDragSelectPointerDown}
                 onChangeInlineSlashValue={handleInlineSlashCommandChange}
@@ -1301,6 +1312,7 @@ export function ChannelCanvasSurface({
                 onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
                 onReorderBlock={handleReorderBlock}
+                onRequestAiRewrite={handleRequestBlockAiRewrite}
                 onSelectBlock={handleSelectBlock}
                 onSelectFromEditorFocus={selectBlockFromEditorFocus}
                 onSelectInlineSlashOption={handleCreateBlockByOption}
@@ -1542,6 +1554,7 @@ export function ChannelCanvasSurface({
               onAddBlock={onCreateBlock}
               onAddComment={handleAddCanvasComment}
               onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
+              onAskAi={handleAskAiInEmptyBlock}
               onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
               onBlockListPointerDown={handleBlockListDragSelectPointerDown}
               onChangeInlineSlashValue={handleInlineSlashCommandChange}
@@ -1558,6 +1571,7 @@ export function ChannelCanvasSurface({
               onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
               onRenderOperationToolbar={renderBlockOperationToolbar}
               onReorderBlock={handleReorderBlock}
+              onRequestAiRewrite={handleRequestBlockAiRewrite}
               onSelectBlock={handleSelectBlock}
               onSelectFromEditorFocus={selectBlockFromEditorFocus}
               onSelectInlineSlashOption={handleCreateBlockByOption}

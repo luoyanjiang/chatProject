@@ -8,7 +8,17 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Bold, Highlighter, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
+import {
+  Bold,
+  Highlighter,
+  Italic,
+  List,
+  MessageSquareText,
+  MoreVertical,
+  PaintBucket,
+  Sparkles,
+  Strikethrough,
+} from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import { channelCanvasRoleAgentKeys, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
@@ -49,17 +59,22 @@ import {
   channelCanvasSelectionToolbarActions,
   getChannelCanvasSelectionToolbarPlacement,
   getChannelCanvasSelectionToolbarRangeRect,
+  isChannelCanvasSelectionToolbarFormatAction,
   shouldShowChannelCanvasSelectionToolbar,
   wrapChannelCanvasSelectionRangeWithColor,
-  type ChannelCanvasSelectionToolbarAction,
   type ChannelCanvasSelectionToolbarActionId,
+  type ChannelCanvasSelectionToolbarFormatAction,
   type ChannelCanvasSelectionToolbarPlacement,
 } from './channelCanvasSelectionToolbarModel';
+import { shouldOpenChannelCanvasAskAiOnSpace } from './channelCanvasAskAiModel';
 
 const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && block.title.trim().length === 0;
 
-const channelCanvasSelectionToolbarIconById: Record<ChannelCanvasSelectionToolbarActionId, typeof Bold> = {
+const channelCanvasSelectionToolbarIconById: Record<
+  Exclude<ChannelCanvasSelectionToolbarActionId, 'ai_rewrite'>,
+  typeof Bold
+> = {
   bold: Bold,
   highlight: Highlighter,
   italic: Italic,
@@ -82,10 +97,12 @@ export function ChannelCanvasRichTextBlockEditor({
   isNativeSelectionMode = false,
   onAddComment,
   onApplySlashMenuOption,
+  onAskAi,
   onExitToInsertLine,
   onInviteAgentFromSlashMenu,
   onMergeWithPreviousBlock,
   onMoveCaretToAdjacentBlock,
+  onRequestAiRewrite,
   onSelect,
   onSplitBlock,
   onUpdateBlock,
@@ -99,10 +116,14 @@ export function ChannelCanvasRichTextBlockEditor({
     option: ChannelCanvasSlashCommandOption,
     context: { remainingBodyHtml: string },
   ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流；未提供时不启用。 */
+  onAskAi?: (prompt: string) => void;
   onExitToInsertLine?: () => void;
   onInviteAgentFromSlashMenu?: (roleKey: ChannelCanvasRoleAgentKey) => void;
   onMergeWithPreviousBlock?: (currentBodyHtml: string) => boolean;
   onMoveCaretToAdjacentBlock?: (direction: 'down' | 'up') => boolean;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案；未提供时不渲染该按钮。 */
+  onRequestAiRewrite?: (context: { selectedText: string }) => void;
   onSelect?: () => void;
   onSplitBlock?: (split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body' | 'noteFormat'>>) => void;
@@ -122,11 +143,18 @@ export function ChannelCanvasRichTextBlockEditor({
   const [selectionToolbarPlacement, setSelectionToolbarPlacement] = useState<
     ChannelCanvasSelectionToolbarPlacement | undefined
   >();
+  const [askAiDraft, setAskAiDraft] = useState<string | undefined>();
+  const [askAiPlacement, setAskAiPlacement] = useState<ChannelCanvasInlineSlashMenuPlacement | undefined>();
+  const askAiInputRef = useRef<HTMLInputElement | null>(null);
   const isComposingRef = useRef(false);
   const selectionToolbarSyncTimerRef = useRef<number | undefined>(undefined);
   const isSelectionToolbarOpen = selectionToolbarPlacement !== undefined;
+  const isAskAiOpen = askAiDraft !== undefined;
   const normalizedBody = formatChannelCanvasRichTextBody(block.body);
   const isSlashMenuEnabled = Boolean(onApplySlashMenuOption);
+  const visibleSelectionToolbarActions = channelCanvasSelectionToolbarActions.filter(
+    (action) => action.kind !== 'ai' || Boolean(onRequestAiRewrite),
+  );
   const filteredSlashMenuOptions = filterChannelCanvasInlineSlashOptions(slashCommandOptions, slashMenu.query);
   const slashMenuItemCount =
     slashMenu.mode === 'agents' ? channelCanvasRoleAgentKeys.length + 1 : filteredSlashMenuOptions.length;
@@ -192,7 +220,8 @@ export function ChannelCanvasRichTextBlockEditor({
       !isFormatMenuOpen &&
       !isAnnotationComposerOpen &&
       !slashMenu.isOpen &&
-      !isSelectionToolbarOpen
+      !isSelectionToolbarOpen &&
+      !isAskAiOpen
     ) {
       return undefined;
     }
@@ -208,6 +237,7 @@ export function ChannelCanvasRichTextBlockEditor({
       setIsColorPaletteOpen(false);
       setIsFormatMenuOpen(false);
       setSlashMenu(closedChannelCanvasInlineSlashMenuState);
+      setAskAiDraft(undefined);
       hideSelectionToolbar();
     };
 
@@ -218,12 +248,19 @@ export function ChannelCanvasRichTextBlockEditor({
   }, [
     hideSelectionToolbar,
     isAnnotationComposerOpen,
+    isAskAiOpen,
     isColorPaletteOpen,
     isEditorActive,
     isFormatMenuOpen,
     isSelectionToolbarOpen,
     slashMenu.isOpen,
   ]);
+
+  useEffect(() => {
+    if (isAskAiOpen) {
+      askAiInputRef.current?.focus();
+    }
+  }, [isAskAiOpen]);
 
   useEffect(() => {
     if (!isEditorActive) {
@@ -495,6 +532,22 @@ export function ChannelCanvasRichTextBlockEditor({
         return;
       }
 
+      if (
+        onAskAi &&
+        shouldOpenChannelCanvasAskAiOnSpace({
+          block,
+          editor,
+          isComposing: isComposingRef.current,
+          isSlashMenuOpen: slashMenu.isOpen,
+        })
+      ) {
+        // 吞掉触发空格，正文保持空行；Esc 关闭后无需还原。
+        event.preventDefault();
+        setAskAiPlacement(computeSlashMenuPlacement(caretRange));
+        setAskAiDraft('');
+        return;
+      }
+
       const marker = getChannelCanvasMarkdownShortcutMarker(editor, caretRange);
       if (!marker) {
         return;
@@ -525,7 +578,7 @@ export function ChannelCanvasRichTextBlockEditor({
     return editor ? getChannelCanvasSelectionRangeInsideEditor(editor) : undefined;
   };
 
-  const applySelectionToolbarAction = (action: ChannelCanvasSelectionToolbarAction) => {
+  const applySelectionToolbarAction = (action: ChannelCanvasSelectionToolbarFormatAction) => {
     const editor = editorRef.current;
     const selectionRange = getSelectionRangeInsideEditor();
     if (!editor || !selectionRange) {
@@ -538,6 +591,46 @@ export function ChannelCanvasRichTextBlockEditor({
 
     persistEditorBody();
     syncSelectionToolbar();
+  };
+
+  /** 浮栏 AI 改写：取选区纯文本交给预览流，浮栏随之隐藏（预览卡出现在目标块下方）。 */
+  const requestAiRewriteForSelection = () => {
+    const selectionRange = getSelectionRangeInsideEditor();
+    const selectedText = selectionRange && !selectionRange.collapsed ? selectionRange.toString().trim() : '';
+    if (!onRequestAiRewrite || !selectedText) {
+      return;
+    }
+
+    hideSelectionToolbar();
+    onRequestAiRewrite({ selectedText });
+  };
+
+  const closeAskAi = () => {
+    setAskAiDraft(undefined);
+    editorRef.current?.focus();
+  };
+
+  const handleAskAiInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeAskAi();
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const prompt = (askAiDraft ?? '').trim();
+      if (!prompt) {
+        return;
+      }
+
+      setAskAiDraft(undefined);
+      onAskAi?.(prompt);
+    }
   };
 
   const applyBulletList = () => {
@@ -649,6 +742,7 @@ export function ChannelCanvasRichTextBlockEditor({
     setIsColorPaletteOpen(false);
     setIsFormatMenuOpen(false);
     setSlashMenu(closedChannelCanvasInlineSlashMenuState);
+    setAskAiDraft(undefined);
     hideSelectionToolbar();
   };
 
@@ -685,7 +779,24 @@ export function ChannelCanvasRichTextBlockEditor({
           role="toolbar"
           style={{ left: selectionToolbarPlacement.left, top: selectionToolbarPlacement.top }}
         >
-          {channelCanvasSelectionToolbarActions.map((action) => {
+          {visibleSelectionToolbarActions.map((action) => {
+            if (!isChannelCanvasSelectionToolbarFormatAction(action)) {
+              return (
+                <button
+                  aria-label={`${action.label}：${blockTitle}`}
+                  className="ai-action"
+                  key={action.id}
+                  onClick={requestAiRewriteForSelection}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title={action.label}
+                  type="button"
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  {action.label}
+                </button>
+              );
+            }
+
             const ActionIcon = channelCanvasSelectionToolbarIconById[action.id];
             return (
               <button
@@ -700,6 +811,25 @@ export function ChannelCanvasRichTextBlockEditor({
               </button>
             );
           })}
+        </div>
+      ) : null}
+      {isAskAiOpen ? (
+        <div
+          aria-label={`Ask AI：${blockTitle}`}
+          className={`slack-canvas-ask-ai${askAiPlacement?.openUpward ? ' open-upward' : ''}`}
+          role="region"
+          style={{ left: askAiPlacement?.left ?? 0, top: askAiPlacement?.top ?? 0 }}
+        >
+          <Sparkles size={14} aria-hidden="true" />
+          <input
+            aria-label={`Ask AI 输入：${blockTitle}`}
+            onChange={(event) => setAskAiDraft(event.target.value)}
+            onKeyDown={handleAskAiInputKeyDown}
+            placeholder="告诉 AI 要写什么，Enter 生成草案，Esc 取消"
+            ref={askAiInputRef}
+            type="text"
+            value={askAiDraft}
+          />
         </div>
       ) : null}
       {slashMenu.isOpen ? (

@@ -996,6 +996,225 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     });
   });
 
+  describe('selection toolbar AI rewrite action', () => {
+    const renderEditorWithAiRewrite = (overrides: Record<string, unknown> = {}) => {
+      const handleRequestAiRewrite = vi.fn();
+      const handleUpdateBlock = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '前缀重点后缀' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onRequestAiRewrite={handleRequestAiRewrite}
+          onUpdateBlock={handleUpdateBlock}
+          {...overrides}
+        />,
+      );
+
+      return {
+        editor: screen.getByRole('textbox', { name: '编辑块：市场机会' }),
+        handleRequestAiRewrite,
+        handleUpdateBlock,
+      };
+    };
+
+    const openToolbarOverSelection = (editor: HTMLElement) => {
+      setSelection(editor.firstChild as Node, 2, editor.firstChild as Node, 4);
+      fireEvent.mouseUp(editor);
+      return screen.getByRole('toolbar', { name: '选区格式工具：市场机会' });
+    };
+
+    it('appends the AI rewrite button after the formatting quartet', () => {
+      const { editor } = renderEditorWithAiRewrite();
+      const toolbar = openToolbarOverSelection(editor);
+
+      const buttons = within(toolbar).getAllByRole('button');
+      expect(buttons[buttons.length - 1]).toBe(within(toolbar).getByRole('button', { name: 'AI 改写：市场机会' }));
+      expect(within(toolbar).getByRole('button', { name: 'AI 改写：市场机会' }).textContent).toContain('AI 改写');
+    });
+
+    it('hides the AI rewrite button when the callback is not wired', () => {
+      const { editor } = renderEditorWithAiRewrite({ onRequestAiRewrite: undefined });
+      const toolbar = openToolbarOverSelection(editor);
+
+      expect(within(toolbar).queryByRole('button', { name: 'AI 改写：市场机会' })).toBeNull();
+      expect(within(toolbar).getByRole('button', { name: '加粗：市场机会' })).toBeTruthy();
+    });
+
+    it('sends the selected text and hides the toolbar without touching the body', () => {
+      const { editor, handleRequestAiRewrite, handleUpdateBlock } = renderEditorWithAiRewrite();
+      const toolbar = openToolbarOverSelection(editor);
+
+      fireEvent.click(within(toolbar).getByRole('button', { name: 'AI 改写：市场机会' }));
+
+      expect(handleRequestAiRewrite).toHaveBeenCalledWith({ selectedText: '重点' });
+      expect(handleUpdateBlock).not.toHaveBeenCalled();
+      expect(editor.innerHTML).toBe('前缀重点后缀');
+      expect(screen.queryByRole('toolbar', { name: '选区格式工具：市场机会' })).toBeNull();
+    });
+  });
+
+  describe('empty line space Ask AI', () => {
+    const renderEditorWithAskAi = (body = '', overrides: Record<string, unknown> = {}) => {
+      const handleAskAi = vi.fn();
+      const handleApplySlashMenuOption = vi.fn();
+      const handleSplitBlock = vi.fn().mockReturnValue(true);
+      const handleUpdateBlock = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onApplySlashMenuOption={handleApplySlashMenuOption}
+          onAskAi={handleAskAi}
+          onSplitBlock={handleSplitBlock}
+          onUpdateBlock={handleUpdateBlock}
+          {...overrides}
+        />,
+      );
+
+      return {
+        editor: screen.getByRole('textbox', { name: '编辑块：市场机会' }),
+        handleApplySlashMenuOption,
+        handleAskAi,
+        handleSplitBlock,
+        handleUpdateBlock,
+      };
+    };
+
+    const queryAskAiInput = () => screen.queryByRole('textbox', { name: 'Ask AI 输入：市场机会' });
+    const getAskAiInput = () => screen.getByRole('textbox', { name: 'Ask AI 输入：市场机会' });
+
+    const pressSpaceOnEmptyEditor = (editor: HTMLElement) => {
+      setCaret(editor, 0);
+      return fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' });
+    };
+
+    it('opens the Ask AI input and swallows the space on an empty note body', () => {
+      const { editor, handleUpdateBlock } = renderEditorWithAskAi();
+
+      expect(pressSpaceOnEmptyEditor(editor)).toBe(false);
+
+      const input = getAskAiInput();
+      expect(document.activeElement).toBe(input);
+      expect(editor.textContent).toBe('');
+      expect(handleUpdateBlock).not.toHaveBeenCalled();
+    });
+
+    it('submits the prompt with Enter and closes the input', () => {
+      const { editor, handleAskAi, handleSplitBlock } = renderEditorWithAskAi();
+      pressSpaceOnEmptyEditor(editor);
+
+      const input = getAskAiInput();
+      fireEvent.change(input, { target: { value: '写一段竞品对比小结' } });
+      fireEvent.keyDown(input, { bubbles: true, cancelable: true, key: 'Enter' });
+
+      expect(handleAskAi).toHaveBeenCalledWith('写一段竞品对比小结');
+      expect(handleSplitBlock).not.toHaveBeenCalled();
+      expect(queryAskAiInput()).toBeNull();
+    });
+
+    it('keeps the input open when Enter is pressed without a prompt', () => {
+      const { editor, handleAskAi } = renderEditorWithAskAi();
+      pressSpaceOnEmptyEditor(editor);
+
+      fireEvent.keyDown(getAskAiInput(), { bubbles: true, cancelable: true, key: 'Enter' });
+
+      expect(handleAskAi).not.toHaveBeenCalled();
+      expect(queryAskAiInput()).toBeTruthy();
+    });
+
+    it('does not submit while IME composition is active inside the input', () => {
+      const { editor, handleAskAi } = renderEditorWithAskAi();
+      pressSpaceOnEmptyEditor(editor);
+
+      const input = getAskAiInput();
+      fireEvent.change(input, { target: { value: '写点什么' } });
+      fireEvent.keyDown(input, { bubbles: true, cancelable: true, isComposing: true, key: 'Enter' });
+
+      expect(handleAskAi).not.toHaveBeenCalled();
+      expect(queryAskAiInput()).toBeTruthy();
+    });
+
+    it('closes on Escape, restores focus and leaves the body untouched', () => {
+      const { editor, handleAskAi, handleUpdateBlock } = renderEditorWithAskAi();
+      pressSpaceOnEmptyEditor(editor);
+
+      fireEvent.keyDown(getAskAiInput(), { bubbles: true, cancelable: true, key: 'Escape' });
+
+      expect(queryAskAiInput()).toBeNull();
+      expect(handleAskAi).not.toHaveBeenCalled();
+      expect(handleUpdateBlock).not.toHaveBeenCalled();
+      expect(editor.textContent).toBe('');
+      expect(document.activeElement).toBe(editor);
+    });
+
+    it('keeps default space behaviour once the body has content', () => {
+      const { editor } = renderEditorWithAskAi('已有内容');
+      setCaret(editor.firstChild as Node, 4);
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(true);
+      expect(queryAskAiInput()).toBeNull();
+    });
+
+    it('does not open for non-note blocks', () => {
+      const handleAskAi = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '', kind: 'evidence' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onAskAi={handleAskAi}
+          onUpdateBlock={vi.fn()}
+        />,
+      );
+
+      const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+      expect(pressSpaceOnEmptyEditor(editor)).toBe(true);
+      expect(queryAskAiInput()).toBeNull();
+    });
+
+    it('does not open while IME composition is active', () => {
+      const { editor } = renderEditorWithAskAi();
+      setCaret(editor, 0);
+
+      expect(
+        fireEvent.keyDown(editor, { bubbles: true, cancelable: true, isComposing: true, key: ' ' }),
+      ).toBe(true);
+      expect(queryAskAiInput()).toBeNull();
+    });
+
+    it('does not open when the Ask AI callback is not wired', () => {
+      const { editor } = renderEditorWithAskAi('', { onAskAi: undefined });
+
+      expect(pressSpaceOnEmptyEditor(editor)).toBe(true);
+      expect(queryAskAiInput()).toBeNull();
+    });
+
+    it('leaves the slash menu in charge while it is open', () => {
+      const { editor } = renderEditorWithAskAi();
+      editor.innerHTML = '/';
+      setCaret(editor.firstChild as Node, 1);
+      fireEvent.input(editor);
+      expect(screen.queryByRole('menu', { name: '正文插入菜单：市场机会' })).toBeTruthy();
+
+      expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(true);
+      expect(queryAskAiInput()).toBeNull();
+      expect(screen.queryByRole('menu', { name: '正文插入菜单：市场机会' })).toBeTruthy();
+    });
+
+    it('does not open the slash menu from text typed into the Ask AI input', () => {
+      const { editor } = renderEditorWithAskAi();
+      pressSpaceOnEmptyEditor(editor);
+
+      const input = getAskAiInput();
+      fireEvent.change(input, { target: { value: '/' } });
+
+      expect(screen.queryByRole('menu', { name: '正文插入菜单：市场机会' })).toBeNull();
+      expect(queryAskAiInput()).toBeTruthy();
+    });
+  });
+
   describe('text action menu without duplicated formatting', () => {
     it('keeps only bullet, color and annotation entries in the ⋮ menu', async () => {
       render(
