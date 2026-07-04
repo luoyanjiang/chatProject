@@ -1993,6 +1993,7 @@ export interface AuditEvent {
     | 'search.subscription_seen'
     | 'channel.notification_preference_updated'
     | 'channel_canvas.block_created'
+    | 'channel_canvas.agent_draft_applied'
     | 'channel_list.item_created'
     | 'channel_list.item_updated'
     | 'channel_artifact.governance_discovery_recorded'

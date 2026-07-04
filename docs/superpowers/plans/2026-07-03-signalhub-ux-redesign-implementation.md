@@ -35,8 +35,8 @@
 - [x] 1.7 todo/表格类型显式化（去 body 正则嗅探；`ChannelCanvasBlock`/版本快照块新增 `noteFormat?: 'rich_text' | 'todo' | 'table'`（缺省 rich_text，kind 契约不变），渲染分派 / 模型入口 / 导出全部改判显式字段；slash 菜单、行内转换、Markdown `[]` 快捷、复制粘贴/删除恢复、版本保存/恢复显式落字段；快照 v7→v8（闸门加 v7），normalize / backendResourceHydration 用迁移专用嗅探（`channelCanvasNoteFormatMigration`，@deprecated）幂等 stamping，与 1.6 sourceRefs 迁移可叠加；表格样式 meta 仍存 body HTML 注释但不再影响类型判定）
 
 ### Phase 2 · AI 确认流（week 2-3）
-- [ ] 2.1 AI 预览块组件（流式、来源 chips、替换/插入/重写/丢弃）
-- [ ] 2.2 AgentChat 写入改走预览流，删除假确认
+- [x] 2.1 AI 预览块组件（流式、来源 chips、替换/插入/重写/丢弃；`channelCanvasAiPreviewModel` 纯 reducer 状态机 `generating → ready → applied | discarded`（`regenerate` 回 generating，`appendDraftText` 支持流式追加）+ `ChannelCanvasAiPreviewCard` 预览卡（进行中态/草案正文/来源 chips/操作条「替换原文（仅当有目标块）/插入下方/重写/丢弃」+「确认前不会写入文档 · 写入将记录来源与审计」提示）；预览是临时 UI 态存 hook state 不落快照，经 `ChannelCanvasDocumentBlockList.renderAiPreviewCard` 定位渲染在目标/锚点块下方、无锚点挂文档末尾。生成方式以现实为准：本地规则同步生成直接进 ready，后端 ChatGPT 单次响应期间停留 generating（无真流式 API，未做分帧假流式））
+- [x] 2.2 AgentChat 写入改走预览流，删除假确认（`useChannelCanvasAgentChat` 生成只产出预览态，点「插入下方/替换」才走 `onCreateBlock`/`onUpdateBlock` 写入，块 sourceRefs 带 `agent:document-agent-<role>` + `agent-draft:<id>` 标记（source summary 归入 Agent 组）；写入经 `appChannelArtifactActions.handleRecordChannelCanvasAgentDraftApplied` 记 `channel_canvas.agent_draft_applied` 审计并双写 audit_events（原 canvas 块变更无审计路径，本次补齐）；AgentChatPanel 的 AgentOutputCard `confirmationState` 反映真实状态（预览=pending_human_confirmation/确认=confirmed/丢弃=rejected），`onConfirmAction` 接真实「插入下方」确认，聊天里「已写入文档」只在真正写入后出现；讨论面板 `ChannelCanvasDocumentActionConfirmation` 路径未动，2.4 再深化）
 - [ ] 2.3 选区→AI 改写、空行空格唤起
 - [ ] 2.4 行动包行内 HITL 卡（四类动作 + 回执 + 审计）
 

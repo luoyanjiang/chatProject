@@ -75,6 +75,7 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
+  type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
@@ -581,6 +582,7 @@ export function ChannelsView({
   onOpenCanvasArtifact,
   onOpenListItemArtifact,
   onPinMessage,
+  onRecordCanvasAgentDraftApplied,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
@@ -725,6 +727,7 @@ export function ChannelsView({
   onOpenCanvasArtifact: (canvasId: string) => void;
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
+  onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
@@ -3269,6 +3272,7 @@ export function ChannelsView({
             onDeleteBlock={onDeleteCanvasBlock}
             onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
+            onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
             onRecordCanvasRecent={onRecordCanvasRecent}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}

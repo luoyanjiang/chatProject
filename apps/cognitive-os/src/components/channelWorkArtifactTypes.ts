@@ -29,3 +29,13 @@ export type ChannelCanvasBlockPatch = Partial<
     'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'noteFormat' | 'order' | 'sourceRefs' | 'title'
   >
 >;
+/** AI 草案经人工确认写入文档块后，用于记录审计的载荷。 */
+export type ChannelCanvasAgentDraftAppliedPayload = {
+  agentLabel: string;
+  blockId: string;
+  canvasId: string;
+  draftId: string;
+  mode: 'insert_below' | 'replace';
+  sourceRefs: string[];
+  summary: string;
+};

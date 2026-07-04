@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import {
+  type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
@@ -43,6 +44,7 @@ import {
   resolveChannelListFieldChangeSet,
 } from '../domain/channelWorkArtifacts';
 import type {
+  AuditEvent,
   Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
@@ -56,6 +58,7 @@ import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
 
 interface CreateChannelArtifactActionsOptions {
+  addAuditEvent?: (event: AuditEvent, options?: { openPanel?: boolean }) => void;
   channelActor?: ChannelMember;
   channelCanvasBlocks: ChannelCanvasBlock[];
   channelListItems: ChannelListItem[];
@@ -76,6 +79,7 @@ interface CreateChannelArtifactActionsOptions {
 }
 
 export function createChannelArtifactActions({
+  addAuditEvent,
   channelActor,
   channelCanvasBlocks,
   channelListItems,
@@ -708,6 +712,45 @@ export function createChannelArtifactActions({
     );
   };
 
+  /**
+   * AI 草案经人工确认写入文档块后的审计：预览态不落审计，
+   * 只有确认「替换/插入下方」真正写入时才记录并双写 audit_events。
+   */
+  const handleRecordChannelCanvasAgentDraftApplied = (payload: ChannelCanvasAgentDraftAppliedPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === payload.canvasId);
+    const now = new Date().toISOString();
+    const modeLabel = payload.mode === 'replace' ? '替换原文' : '插入下方';
+    const event: AuditEvent = {
+      action: 'channel_canvas.agent_draft_applied',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-agent-draft-${payload.blockId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        agentLabel: payload.agentLabel,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        draftId: payload.draftId,
+        mode: payload.mode,
+        sourceRefs: payload.sourceRefs,
+        summary: payload.summary,
+      },
+      summary: `${actorLabel} 确认 ${payload.agentLabel} 草案（${modeLabel}）写入文档：${formatChannelDocumentTitle(canvas?.title)}`,
+      targetId: payload.blockId,
+      targetType: 'ChannelCanvasBlock',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: 'channel_canvas.agent_draft_applied',
+        resourceId: event.id,
+        resourceTable: 'audit_events',
+      },
+    );
+  };
+
   const handleDeleteChannelCanvasBlock = (blockId: string) => {
     setChannelCanvasBlocks((current) => current.filter((block) => block.id !== blockId));
     persistBackendResourceMutation(
@@ -730,6 +773,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleRecordChannelCanvasAgentDraftApplied,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,

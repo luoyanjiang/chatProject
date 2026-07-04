@@ -14606,6 +14606,110 @@ button.slack-canvas-source-summary-card:focus-visible {
   color: #1d4ed8 !important;
 }
 
+.slack-canvas-block-with-ai-preview {
+  display: grid;
+  gap: 1px;
+}
+
+.slack-canvas-ai-preview-card {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 8px 40px;
+  padding: 10px 12px;
+  border: 1px dashed #b89cc8;
+  border-radius: 8px;
+  background: #fbf9fc;
+}
+
+.slack-canvas-ai-preview-card.generating {
+  border-style: solid;
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.slack-canvas-ai-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.slack-canvas-ai-preview-header strong {
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.slack-canvas-ai-preview-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #efe3f4;
+  color: #611f69;
+}
+
+.slack-canvas-ai-preview-title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13.5px;
+  font-weight: 850;
+}
+
+.slack-canvas-ai-preview-generating {
+  display: grid;
+  gap: 6px;
+}
+
+.slack-canvas-ai-preview-generating-label {
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.slack-canvas-ai-preview-body {
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.slack-canvas-ai-preview-body p {
+  margin: 0 0 6px;
+}
+
+.slack-canvas-ai-preview-body ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.slack-canvas-ai-preview-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.slack-canvas-ai-preview-sources span {
+  padding: 2px 7px;
+  border: 1px solid #e3d7e8;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.slack-canvas-ai-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-canvas-ai-preview-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
 .slack-canvas-agent-chat-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

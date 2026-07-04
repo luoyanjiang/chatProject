@@ -70,6 +70,11 @@ import type {
   ChannelCanvasEvidenceGap,
 } from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
+import { ChannelCanvasAiPreviewCard } from './ChannelCanvasAiPreviewCard';
+import {
+  getChannelCanvasAiPreviewAnchorBlockId,
+  isChannelCanvasAiPreviewPending,
+} from './channelCanvasAiPreviewModel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   buildChannelArtifactPageUrl,
@@ -90,6 +95,7 @@ import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDi
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
 
 import type {
+  ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasPatch,
   ChannelListCreateOptions,
@@ -165,6 +171,7 @@ export function ChannelCanvasSurface({
   onDeleteBlock,
   onFocusBlockSettled,
   onFocusCanvasSettled,
+  onRecordCanvasAgentDraftApplied,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
@@ -190,6 +197,8 @@ export function ChannelCanvasSurface({
   onDeleteBlock: (blockId: string) => void;
   onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  /** AI 草案经人工确认写入文档块后记录审计（缺省时仅写入不记审计）。 */
+  onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
@@ -769,10 +778,14 @@ export function ChannelCanvasSurface({
   const {
     activeAgentProfile,
     agentChat,
+    agentDraftPreview,
+    handleApplyAgentDraftPreview,
     handleChangeAgentChatPrompt,
     handleCloseAgentChat,
+    handleDiscardAgentDraftPreview,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
+    handleRegenerateAgentDraftPreview,
     handleStartAgentDocumentReview,
   } = useChannelCanvasAgentChat({
     activeCanvas,
@@ -780,9 +793,28 @@ export function ChannelCanvasSurface({
     activeCanvasTitle,
     documentAgentApi,
     onCreateBlock,
+    onRecordAgentDraftApplied: onRecordCanvasAgentDraftApplied,
     onUpdateBlock,
     selectSingleBlock,
   });
+  // 预览卡是临时 UI 态（不落快照）：仅在当前文档且草案未确认/未丢弃时渲染。
+  const visibleAgentDraftPreview =
+    isChannelCanvasAiPreviewPending(agentDraftPreview) && agentDraftPreview.canvasId === activeCanvas?.id
+      ? agentDraftPreview
+      : undefined;
+  const agentDraftPreviewAnchorBlockId = visibleAgentDraftPreview
+    ? getChannelCanvasAiPreviewAnchorBlockId(visibleAgentDraftPreview)
+    : undefined;
+  const renderAgentDraftPreviewCard = visibleAgentDraftPreview
+    ? () => (
+        <ChannelCanvasAiPreviewCard
+          preview={visibleAgentDraftPreview}
+          onApply={handleApplyAgentDraftPreview}
+          onDiscard={handleDiscardAgentDraftPreview}
+          onRegenerate={() => void handleRegenerateAgentDraftPreview()}
+        />
+      )
+    : undefined;
   const handleRequestEvidenceGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
     const prompt = [
       `请从数据分析师视角审阅当前文档的证据缺口：${gap.label}`,
@@ -1231,6 +1263,7 @@ export function ChannelCanvasSurface({
                   >
 
               <ChannelCanvasDocumentBlockList
+                aiPreviewAnchorBlockId={agentDraftPreviewAnchorBlockId}
                 blocks={activeCanvasBlocks}
                 canvasId={activeCanvas.id}
                 dragSelectionScope={blockDragSelection?.scope}
@@ -1243,6 +1276,7 @@ export function ChannelCanvasSurface({
                 lineSelectionSegments={blockLineSelectionSegments}
                 listItems={workspace.listItems}
                 lists={workspace.lists}
+                renderAiPreviewCard={renderAgentDraftPreviewCard}
                 selectedBlockId={selectedBlockId}
                 selectedBlockIds={visibleSelectedBlockIds}
                 showRefs={false}
@@ -1301,6 +1335,7 @@ export function ChannelCanvasSurface({
                   agentPrompt={activeAgentProfile.prompt}
                   onChangePrompt={handleChangeAgentChatPrompt}
                   onClose={handleCloseAgentChat}
+                  onConfirmAgentOutput={() => handleApplyAgentDraftPreview('insert_below')}
                   onGenerate={() => void handleGenerateAgentDocumentContent()}
                 />
               ) : null}
@@ -1485,6 +1520,7 @@ export function ChannelCanvasSurface({
               />
             ) : null}
             <ChannelCanvasDocumentBlockList
+              aiPreviewAnchorBlockId={agentDraftPreviewAnchorBlockId}
               blocks={activeCanvasBlocks}
               canvasId={activeCanvas.id}
               dragSelectionScope={blockDragSelection?.scope}
@@ -1497,6 +1533,7 @@ export function ChannelCanvasSurface({
               lineSelectionSegments={blockLineSelectionSegments}
               listItems={workspace.listItems}
               lists={workspace.lists}
+              renderAiPreviewCard={renderAgentDraftPreviewCard}
               selectedBlockId={selectedBlockId}
               selectedBlockIds={visibleSelectedBlockIds}
               showRefs={false}

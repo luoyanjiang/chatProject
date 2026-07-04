@@ -5,6 +5,7 @@ export type {
   ProjectBrdCanvasSubmissionResult,
 } from './ChannelCanvasSurface';
 export type {
+  ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasPatch,
   ChannelListCreateOptions,

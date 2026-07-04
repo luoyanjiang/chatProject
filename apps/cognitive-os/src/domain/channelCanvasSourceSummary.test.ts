@@ -209,6 +209,24 @@ describe('buildChannelCanvasSourceSummary', () => {
     expect(summary.unsourcedBlockCount).toBe(0);
   });
 
+  it('classifies confirmed agent draft refs into the agent source group', () => {
+    const summary = buildChannelCanvasSourceSummary({
+      blocks: [
+        createBlock({
+          id: 'block-agent-draft',
+          sourceRefs: ['agent:document-agent-product_manager', 'agent-draft:agent-draft-canvas-1-1719990000000'],
+          title: '产品经理 Agent 产出',
+        }),
+      ],
+    });
+
+    const agentGroup = summary.groups.find((group) => group.kind === 'agent');
+
+    expect(summary.hasAgentSourceContext).toBe(true);
+    expect(agentGroup?.count).toBe(2);
+    expect(summary.groups.find((group) => group.kind === 'other')).toBeUndefined();
+  });
+
   it('flags external and knowledge source contexts for governance cues', () => {
     const summary = buildChannelCanvasSourceSummary({
       blocks: [

@@ -25,6 +25,7 @@ import {
 import type { ChannelCanvasBlockLineSelectionSegment } from './ChannelCanvasBlockLineSelectionOverlay';
 
 export function ChannelCanvasDocumentBlockList({
+  aiPreviewAnchorBlockId,
   blocks,
   canvasId,
   dragSelectionScope,
@@ -70,7 +71,10 @@ export function ChannelCanvasDocumentBlockList({
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
+  renderAiPreviewCard,
 }: {
+  /** AI 草案预览卡的锚点块：挂在该块下方；缺省或找不到时挂在文档末尾。 */
+  aiPreviewAnchorBlockId?: string;
   blocks: ChannelCanvasBlock[];
   canvasId: string;
   dragSelectionScope?: ChannelCanvasDocumentBlockVariant;
@@ -120,6 +124,8 @@ export function ChannelCanvasDocumentBlockList({
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
+  /** 渲染 AI 草案预览卡（临时 UI 态，不落快照）；未提供时不渲染。 */
+  renderAiPreviewCard?: () => ReactNode;
 }) {
   const draggedBlockIdRef = useRef<string | undefined>(undefined);
   const [draggedBlockId, setDraggedBlockId] = useState<string | undefined>();
@@ -175,6 +181,10 @@ export function ChannelCanvasDocumentBlockList({
     clearBlockDragState();
   };
 
+  const hasAiPreviewAnchor = Boolean(
+    aiPreviewAnchorBlockId && blocks.some((block) => block.id === aiPreviewAnchorBlockId),
+  );
+
   return (
     <div
       className={`slack-canvas-block-list${dragSelectionScope === variant ? ' drag-selecting' : ''}`}
@@ -183,8 +193,7 @@ export function ChannelCanvasDocumentBlockList({
       {blocks.map((block) => {
         const blockTitle = block.title.trim() || '无标题块';
         const lineSelectionSegment = lineSelectionSegments.find((segment) => segment.blockId === block.id);
-
-        return (
+        const blockNode = (
           <ChannelCanvasDocumentBlock
             block={block}
             blockTitle={blockTitle}
@@ -241,7 +250,19 @@ export function ChannelCanvasDocumentBlockList({
             onUpdateListItem={onUpdateListItem}
           />
         );
+
+        if (renderAiPreviewCard && hasAiPreviewAnchor && block.id === aiPreviewAnchorBlockId) {
+          return (
+            <div className="slack-canvas-block-with-ai-preview" key={block.id}>
+              {blockNode}
+              {renderAiPreviewCard()}
+            </div>
+          );
+        }
+
+        return blockNode;
       })}
+      {renderAiPreviewCard && !hasAiPreviewAnchor ? renderAiPreviewCard() : null}
     </div>
   );
 }
