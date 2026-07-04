@@ -63,7 +63,6 @@ export const createChannelCanvasDocumentDiscussionActionProposals = (
     targetSystem: 'SignalHub',
   },
   {
-    confirmationRequired: true,
     description: `请求 OntoCore 基于当前文档上下文补充本体、决策和治理线索。`,
     id: 'action-query-ontocore',
     kind: 'query_ontocore',
@@ -72,7 +71,6 @@ export const createChannelCanvasDocumentDiscussionActionProposals = (
     targetSystem: 'OntoCore',
   },
   {
-    confirmationRequired: true,
     description: `生成 DeliveryHub 交接意图，等待执行系统确认接收。`,
     id: 'action-handoff-deliveryhub',
     kind: 'handoff_deliveryhub',

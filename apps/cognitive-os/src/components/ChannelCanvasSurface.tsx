@@ -63,7 +63,6 @@ import {
 import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDeletedBlockRestoreBar } from './ChannelCanvasDeletedBlockRestoreBar';
-import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import type {
   ChannelCanvasEvidenceExcerpt,
@@ -95,6 +94,7 @@ import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDi
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
 
 import type {
+  ChannelCanvasActionPacketDecisionPayload,
   ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasPatch,
@@ -171,6 +171,7 @@ export function ChannelCanvasSurface({
   onDeleteBlock,
   onFocusBlockSettled,
   onFocusCanvasSettled,
+  onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
@@ -197,6 +198,8 @@ export function ChannelCanvasSurface({
   onDeleteBlock: (blockId: string) => void;
   onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  /** 行动包经人工确认执行/拒绝后记录审计（缺省时仅执行与持久化，不记审计）。 */
+  onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
   /** AI 草案经人工确认写入文档块后记录审计（缺省时仅写入不记审计）。 */
   onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
@@ -837,7 +840,6 @@ export function ChannelCanvasSurface({
     return true;
   };
   const {
-    activeDocumentDiscussionActionCandidate,
     documentDiscussionAvailableAgentKeys,
     documentDiscussionAvailableManagedAgents,
     documentDiscussionAvailableMembers,
@@ -850,9 +852,8 @@ export function ChannelCanvasSurface({
     handleAddDocumentDiscussionManagedAgent,
     handleAddDocumentDiscussionMember,
     handleAppendDocumentDiscussionAgentMessage,
-    handleCancelDocumentDiscussionAction,
-    handleConfirmDocumentDiscussionAction,
-    handleDocumentDiscussionAction,
+    handleConfirmDocumentDiscussionActionPacket,
+    handleRejectDocumentDiscussionActionPacket,
     handleSubmitDocumentDiscussionMessage,
     handleToggleDocumentDiscussionAgentPicker,
     handleToggleDocumentDiscussionMemberPicker,
@@ -865,6 +866,7 @@ export function ChannelCanvasSurface({
     managedAgents,
     onCreateBlock,
     onCreateListItem,
+    onRecordActionPacketDecision: onRecordCanvasActionPacketDecision,
     onUpdateBlock,
     onUpdateCanvas,
     onUpdateListItem,
@@ -1435,7 +1437,8 @@ export function ChannelCanvasSurface({
                           onAddMember={handleAddDocumentDiscussionMember}
                           onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
                           onChangeDraft={setDocumentDiscussionDraft}
-                          onRequestAction={handleDocumentDiscussionAction}
+                          onConfirmActionPacket={handleConfirmDocumentDiscussionActionPacket}
+                          onRejectActionPacket={handleRejectDocumentDiscussionActionPacket}
                           onSubmitMessage={handleSubmitDocumentDiscussionMessage}
                           onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
                           onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
@@ -1498,11 +1501,6 @@ export function ChannelCanvasSurface({
                 </>
               )}
             </div>
-            <ChannelCanvasDocumentActionConfirmation
-              actionCandidate={activeDocumentDiscussionActionCandidate}
-              onCancel={handleCancelDocumentDiscussionAction}
-              onConfirm={handleConfirmDocumentDiscussionAction}
-            />
           </div>
         </div>
       )}

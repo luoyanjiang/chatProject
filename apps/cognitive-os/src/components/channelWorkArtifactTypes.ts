@@ -1,6 +1,14 @@
-import type { ChannelCanvas, ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
+import type {
+  ChannelCanvas,
+  ChannelCanvasActionPacketReceipt,
+  ChannelCanvasActionPacketStatus,
+  ChannelCanvasBlock,
+  ChannelCanvasDocumentDiscussionActionKind,
+  ChannelList,
+  ChannelListItem,
+} from '../domain/types';
 
-export type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'comments' | 'status' | 'title'>> & {
+export type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'comments' | 'sourceRefs' | 'status' | 'title'>> & {
   fieldValues?: ChannelListItem['fieldValues'];
 };
 export type ChannelListPatch = Partial<
@@ -38,4 +46,15 @@ export type ChannelCanvasAgentDraftAppliedPayload = {
   mode: 'insert_below' | 'replace';
   sourceRefs: string[];
   summary: string;
+};
+
+/** 行动包经人工确认执行/拒绝后，用于记录审计的载荷。 */
+export type ChannelCanvasActionPacketDecisionPayload = {
+  agentLabel: string;
+  canvasId: string;
+  decision: 'confirmed' | 'rejected';
+  executedActionKinds: ChannelCanvasDocumentDiscussionActionKind[];
+  messageId: string;
+  packetStatus: ChannelCanvasActionPacketStatus;
+  receipts: ChannelCanvasActionPacketReceipt[];
 };

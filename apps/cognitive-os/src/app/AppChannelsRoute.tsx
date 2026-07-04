@@ -151,6 +151,7 @@ export function AppChannelsRoute({
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
     handleRecommendChannelAgent,
+    handleRecordChannelCanvasActionPacketDecision,
     handleRecordChannelCanvasAgentDraftApplied,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
@@ -608,6 +609,7 @@ export function AppChannelsRoute({
       onOpenProjectChannel={handleOpenProjectChannel}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPinMessage={handlePinChannelMessage}
+      onRecordCanvasActionPacketDecision={handleRecordChannelCanvasActionPacketDecision}
       onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}

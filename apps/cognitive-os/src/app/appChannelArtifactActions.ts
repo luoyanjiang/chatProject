@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import {
+  type ChannelCanvasActionPacketDecisionPayload,
   type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
   type ChannelCanvasPatch,
@@ -162,6 +163,7 @@ export function createChannelArtifactActions({
     const currentItem = channelListItems.find((item) => item.id === itemId);
     const persistedPatch: Partial<ChannelListItem> = {
       ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('status' in patch && patch.status ? { status: patch.status } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
@@ -177,6 +179,7 @@ export function createChannelArtifactActions({
         return {
           ...item,
           ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
@@ -751,6 +754,48 @@ export function createChannelArtifactActions({
     );
   };
 
+  /**
+   * 行动包 HITL 决策审计：确认执行 / 拒绝都要记录（对齐 agent_draft_applied 的
+   * addAuditEvent + audit_events 双写模式），回执 id 一并入档以便追溯执行产物。
+   */
+  const handleRecordChannelCanvasActionPacketDecision = (payload: ChannelCanvasActionPacketDecisionPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === payload.canvasId);
+    const now = new Date().toISOString();
+    const documentTitle = formatChannelDocumentTitle(canvas?.title);
+    const isConfirmed = payload.decision === 'confirmed';
+    const event: AuditEvent = {
+      action: isConfirmed ? 'channel_canvas.action_packet_confirmed' : 'channel_canvas.action_packet_rejected',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-action-packet-${payload.messageId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        agentLabel: payload.agentLabel,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        executedActionKinds: payload.executedActionKinds,
+        messageId: payload.messageId,
+        packetStatus: payload.packetStatus,
+        receipts: payload.receipts.map((receipt) => ({ actionId: receipt.actionId, receiptId: receipt.receiptId })),
+      },
+      summary: isConfirmed
+        ? `${actorLabel} 确认执行 ${payload.agentLabel} 行动包（${payload.receipts.length} 项）：${documentTitle}`
+        : `${actorLabel} 拒绝 ${payload.agentLabel} 行动包：${documentTitle}`,
+      targetId: payload.messageId,
+      targetType: 'ChannelCanvasDocumentDiscussionMessage',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: event.action,
+        resourceId: event.id,
+        resourceTable: 'audit_events',
+      },
+    );
+  };
+
   const handleDeleteChannelCanvasBlock = (blockId: string) => {
     setChannelCanvasBlocks((current) => current.filter((block) => block.id !== blockId));
     persistBackendResourceMutation(
@@ -773,6 +818,7 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleRecordChannelCanvasActionPacketDecision,
     handleRecordChannelCanvasAgentDraftApplied,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,

@@ -2199,7 +2199,7 @@ describe('App channel collaboration suite', () => {
     expect(within(documentDiscussion).getByText('已写入文档')).toBeTruthy();
   });
 
-  it('turns document discussion agent replies into confirmable action proposals', async () => {
+  it('confirms document discussion agent action packets from the inline hitl card with receipts and audit', async () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
@@ -2215,33 +2215,107 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(discussionInput, '请把当前风险拆成后续动作并准备跨系统协作');
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '发送讨论消息' }));
 
-    expect(within(documentDiscussion).getByRole('button', { name: '确认动作：创建 List item' })).toBeTruthy();
-    expect(within(documentDiscussion).getByRole('button', { name: '确认动作：提出机会' })).toBeTruthy();
-    expect(within(documentDiscussion).getByRole('button', { name: '确认动作：请求 OntoCore 查询' })).toBeTruthy();
-    expect(within(documentDiscussion).getByRole('button', { name: '确认动作：交接 DeliveryHub' })).toBeTruthy();
+    const packetCard = within(documentDiscussion).getByRole('region', { name: '行动包草案：架构师 Agent' });
+    expect(within(packetCard).getByText('行动包草案')).toBeTruthy();
+    expect(within(packetCard).getByText('需人工确认')).toBeTruthy();
+    expect(within(packetCard).getByText('权限披露：Agent 仅有草案权 · 写入需你确认 · 全程审计')).toBeTruthy();
+    expect(within(packetCard).getByText('新建 List 条目')).toBeTruthy();
+    expect(within(packetCard).getByText('提议机会')).toBeTruthy();
+    expect(within(packetCard).getByText('查询 OntoCore')).toBeTruthy();
+    expect(within(packetCard).getByText('交接 DeliveryHub')).toBeTruthy();
+    expect(within(packetCard).getByText('只读 · 无需确认')).toBeTruthy();
 
-    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '确认动作：创建 List item' }));
-    expect(within(documentDiscussion).getByText('已创建 List item')).toBeTruthy();
+    // 默认全选：需确认 3 项（查询 OntoCore 为只读，不算入需确认项）
+    expect(within(packetCard).getByRole('button', { name: '确认执行 3 项' })).toBeTruthy();
 
-    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '确认动作：请求 OntoCore 查询' }));
-    const confirmation = await screen.findByRole('dialog', { name: '确认跨系统动作：请求 OntoCore 查询' });
-    expect(within(confirmation).getByText(/该动作只在 SignalHub 中记录请求意图/)).toBeTruthy();
-    await userEvent.click(within(confirmation).getByRole('button', { name: '确认执行' }));
-    expect(within(documentDiscussion).getByText('已确认：请求 OntoCore 查询')).toBeTruthy();
+    // 逐项勾选：取消「交接 DeliveryHub」后确认，其余三项执行 → 部分执行
+    await userEvent.click(within(packetCard).getByRole('checkbox', { name: '选择动作：交接 DeliveryHub' }));
+    await userEvent.click(within(packetCard).getByRole('button', { name: '确认执行 2 项' }));
+
+    expect(within(packetCard).getByText('部分执行')).toBeTruthy();
+    expect(within(packetCard).queryByRole('button', { name: /确认执行/ })).toBeNull();
+    expect(within(packetCard).queryByRole('checkbox')).toBeNull();
+    const receipts = within(packetCard).getByRole('group', { name: '执行回执：架构师 Agent' });
+    expect(within(receipts).getByText('已创建 List 条目：架构师 Agent 后续动作')).toBeTruthy();
+    expect(within(receipts).getByText('已记录机会提案，等待人工进入机会流程')).toBeTruthy();
+    expect(within(receipts).getByText('已发起 OntoCore 只读查询请求')).toBeTruthy();
+    expect(within(receipts).getAllByText(/回执 /).length).toBe(3);
+    expect(screen.queryByRole('dialog', { name: /确认跨系统动作/ })).toBeNull();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: Array<{ action?: string; summary?: string }>;
         channelCanvases?: Array<{
-          discussionMessages?: Array<{ actionProposals?: Array<{ status?: string }> }>;
+          discussionMessages?: Array<{
+            actionPacket?: { receipts?: Array<{ receiptId?: string }>; status?: string };
+          }>;
+          title?: string;
+        }>;
+        channelListItems?: Array<{ sourceRefs?: string[]; title?: string }>;
+      };
+      expect(
+        saved.channelListItems?.some(
+          (item) =>
+            item.title === '架构师 Agent 后续动作' && item.sourceRefs?.includes('agent:document-agent-architect'),
+        ),
+      ).toBe(true);
+      const activeCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
+      expect(
+        activeCanvas?.discussionMessages?.some(
+          (message) =>
+            message.actionPacket?.status === 'partially_executed' && message.actionPacket?.receipts?.length === 3,
+        ),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'channel_canvas.action_packet_confirmed' && event.summary?.includes('架构师 Agent'),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('rejects a document discussion action packet without executing any action', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
+    const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '架构师 Agent' }));
+
+    const discussionInput = within(documentDiscussion).getByRole('textbox', { name: '在文档讨论区发言' });
+    await userEvent.type(discussionInput, '先不要执行任何跨系统动作');
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '发送讨论消息' }));
+
+    const packetCard = within(documentDiscussion).getByRole('region', { name: '行动包草案：架构师 Agent' });
+    await userEvent.click(within(packetCard).getByRole('button', { name: '拒绝' }));
+
+    expect(within(packetCard).getByText('已拒绝')).toBeTruthy();
+    expect(within(packetCard).queryByRole('button', { name: /确认执行/ })).toBeNull();
+    expect(within(packetCard).queryByRole('group', { name: '执行回执：架构师 Agent' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: Array<{ action?: string; summary?: string }>;
+        channelCanvases?: Array<{
+          discussionMessages?: Array<{ actionPacket?: { status?: string } }>;
           title?: string;
         }>;
         channelListItems?: Array<{ title?: string }>;
       };
-      expect(saved.channelListItems?.some((item) => item.title === '架构师 Agent 后续动作')).toBe(true);
+      expect(saved.channelListItems?.some((item) => item.title === '架构师 Agent 后续动作')).toBe(false);
       const activeCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
       expect(
-        activeCanvas?.discussionMessages?.some((message) =>
-          message.actionProposals?.some((action) => action.status === 'confirmed'),
+        activeCanvas?.discussionMessages?.some((message) => message.actionPacket?.status === 'rejected'),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'channel_canvas.action_packet_rejected' && event.summary?.includes('架构师 Agent'),
         ),
       ).toBe(true);
     });
