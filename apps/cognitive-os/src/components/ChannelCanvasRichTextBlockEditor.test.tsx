@@ -7,6 +7,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChannelCanvasBlock } from '../domain/types';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 
+const selectionToolbarRectMock = vi.hoisted(() => ({
+  current: undefined as { bottom: number; left: number; right: number; top: number } | undefined,
+}));
+
+vi.mock('./channelCanvasSelectionToolbarModel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./channelCanvasSelectionToolbarModel')>();
+  return {
+    ...actual,
+    getChannelCanvasSelectionToolbarRangeRect: (range: Range) =>
+      selectionToolbarRectMock.current ?? actual.getChannelCanvasSelectionToolbarRangeRect(range),
+  };
+});
+
 const setCaret = (node: Node, offset: number) => {
   const caretRange = document.createRange();
   caretRange.setStart(node, offset);
@@ -14,6 +27,15 @@ const setCaret = (node: Node, offset: number) => {
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(caretRange);
+};
+
+const setSelection = (startNode: Node, startOffset: number, endNode: Node, endOffset: number) => {
+  const range = document.createRange();
+  range.setStart(startNode, startOffset);
+  range.setEnd(endNode, endOffset);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 };
 
 const createBlock = (patch: Partial<ChannelCanvasBlock> = {}): ChannelCanvasBlock => ({
@@ -36,6 +58,8 @@ const createBlock = (patch: Partial<ChannelCanvasBlock> = {}): ChannelCanvasBloc
 describe('ChannelCanvasRichTextBlockEditor', () => {
   afterEach(() => {
     cleanup();
+    selectionToolbarRectMock.current = undefined;
+    window.getSelection()?.removeAllRanges();
   });
 
   it('only shows formatting controls while the block body is actively edited', async () => {
@@ -765,6 +789,280 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
       typeEditorContent(editor, '/', 0, 1);
 
       expect(querySlashMenu()).toBeNull();
+    });
+  });
+
+  describe('selection floating toolbar', () => {
+    const renderEditor = (body = '前缀重点后缀') => {
+      const handleUpdateBlock = vi.fn();
+      render(
+        <>
+          <p>编辑器外的文本</p>
+          <input aria-label="文档标题" />
+          <ChannelCanvasRichTextBlockEditor
+            block={createBlock({ body })}
+            blockTitle="市场机会"
+            onAddComment={vi.fn()}
+            onUpdateBlock={handleUpdateBlock}
+          />
+        </>,
+      );
+
+      return {
+        editor: screen.getByRole('textbox', { name: '编辑块：市场机会' }),
+        handleUpdateBlock,
+      };
+    };
+
+    const queryToolbar = () => screen.queryByRole('toolbar', { name: '选区格式工具：市场机会' });
+    const getToolbar = () => screen.getByRole('toolbar', { name: '选区格式工具：市场机会' });
+
+    const selectEditorSlice = (editor: HTMLElement, start: number, end: number) => {
+      setSelection(editor.firstChild as Node, start, editor.firstChild as Node, end);
+    };
+
+    it('shows the toolbar with the formatting quartet on mouseup over an expanded selection', () => {
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+
+      fireEvent.mouseUp(editor);
+
+      const toolbar = getToolbar();
+      expect(within(toolbar).getByRole('button', { name: '加粗：市场机会' })).toBeTruthy();
+      expect(within(toolbar).getByRole('button', { name: '斜体：市场机会' })).toBeTruthy();
+      expect(within(toolbar).getByRole('button', { name: '删除线：市场机会' })).toBeTruthy();
+      expect(within(toolbar).getByRole('button', { name: '高亮：市场机会' })).toBeTruthy();
+    });
+
+    it('stays hidden while the selection is collapsed', () => {
+      const { editor } = renderEditor();
+      setCaret(editor.firstChild as Node, 2);
+
+      fireEvent.mouseUp(editor);
+
+      expect(queryToolbar()).toBeNull();
+    });
+
+    it('shows the toolbar after extending the selection with Shift+arrow keyup', () => {
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+
+      fireEvent.keyUp(editor, { key: 'ArrowRight', shiftKey: true });
+
+      expect(queryToolbar()).toBeTruthy();
+    });
+
+    it('hides the toolbar when the selection collapses again', () => {
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+      expect(queryToolbar()).toBeTruthy();
+
+      setCaret(editor.firstChild as Node, 4);
+      fireEvent.keyUp(editor, { key: 'ArrowRight' });
+
+      expect(queryToolbar()).toBeNull();
+    });
+
+    it('ignores selections that live outside the editor', () => {
+      const { editor } = renderEditor();
+      const outsideText = screen.getByText('编辑器外的文本').firstChild as Node;
+      setSelection(outsideText, 0, outsideText, 3);
+
+      fireEvent.mouseUp(editor);
+
+      expect(queryToolbar()).toBeNull();
+    });
+
+    it('does not appear during IME composition and reappears after it ends', () => {
+      const { editor } = renderEditor();
+      fireEvent.compositionStart(editor);
+      selectEditorSlice(editor, 2, 4);
+
+      fireEvent.mouseUp(editor);
+      expect(queryToolbar()).toBeNull();
+
+      fireEvent.compositionEnd(editor);
+      expect(queryToolbar()).toBeTruthy();
+    });
+
+    it('hides the toolbar when focus moves outside the editor shell', async () => {
+      const { editor } = renderEditor();
+      await userEvent.click(editor);
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+      expect(queryToolbar()).toBeTruthy();
+
+      await userEvent.click(screen.getByRole('textbox', { name: '文档标题' }));
+
+      expect(queryToolbar()).toBeNull();
+    });
+
+    it('keeps focus and selection because toolbar mousedown is prevented', () => {
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+
+      expect(
+        fireEvent.mouseDown(within(getToolbar()).getByRole('button', { name: '加粗：市场机会' }), {
+          bubbles: true,
+          cancelable: true,
+        }),
+      ).toBe(false);
+    });
+
+    it('bolds only the selected slice, persists the body and keeps the toolbar open', () => {
+      const { editor, handleUpdateBlock } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+
+      fireEvent.click(within(getToolbar()).getByRole('button', { name: '加粗：市场机会' }));
+
+      expect(editor.innerHTML).toBe('前缀<strong>重点</strong>后缀');
+      expect(handleUpdateBlock).toHaveBeenLastCalledWith('block-market-opportunity', {
+        body: '前缀<strong>重点</strong>后缀',
+      });
+      expect(window.getSelection()?.toString()).toBe('重点');
+      expect(queryToolbar()).toBeTruthy();
+    });
+
+    it('stacks italic and strikethrough on the kept selection', () => {
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+
+      fireEvent.click(within(getToolbar()).getByRole('button', { name: '斜体：市场机会' }));
+      fireEvent.click(within(getToolbar()).getByRole('button', { name: '删除线：市场机会' }));
+
+      expect(editor.innerHTML).toBe('前缀<em><s>重点</s></em>后缀');
+      expect(window.getSelection()?.toString()).toBe('重点');
+    });
+
+    it('toggles the highlight mark from the toolbar', () => {
+      const { editor, handleUpdateBlock } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+
+      fireEvent.click(within(getToolbar()).getByRole('button', { name: '高亮：市场机会' }));
+      expect(editor.innerHTML).toBe('前缀<mark>重点</mark>后缀');
+      expect(handleUpdateBlock).toHaveBeenLastCalledWith('block-market-opportunity', {
+        body: '前缀<mark>重点</mark>后缀',
+      });
+
+      fireEvent.click(within(getToolbar()).getByRole('button', { name: '高亮：市场机会' }));
+      expect(editor.innerHTML).toBe('前缀重点后缀');
+      expect(window.getSelection()?.toString()).toBe('重点');
+    });
+
+    it('positions the toolbar centered above the selection', () => {
+      selectionToolbarRectMock.current = { bottom: 320, left: 100, right: 300, top: 300 };
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+
+      fireEvent.mouseUp(editor);
+
+      const toolbar = getToolbar();
+      expect(toolbar.classList.contains('open-below')).toBe(false);
+      expect(toolbar.style.left).toBe('200px');
+      expect(toolbar.style.top).toBe('292px');
+    });
+
+    it('flips below the selection near the viewport top edge', () => {
+      selectionToolbarRectMock.current = { bottom: 30, left: 100, right: 300, top: 10 };
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+
+      fireEvent.mouseUp(editor);
+
+      const toolbar = getToolbar();
+      expect(toolbar.classList.contains('open-below')).toBe(true);
+      expect(toolbar.style.top).toBe('38px');
+    });
+
+    it('hides the toolbar once the selection scrolls out of the viewport', () => {
+      selectionToolbarRectMock.current = { bottom: 320, left: 100, right: 300, top: 300 };
+      const { editor } = renderEditor();
+      selectEditorSlice(editor, 2, 4);
+      fireEvent.mouseUp(editor);
+      expect(queryToolbar()).toBeTruthy();
+
+      selectionToolbarRectMock.current = { bottom: -20, left: 100, right: 300, top: -40 };
+      fireEvent.scroll(window);
+
+      expect(queryToolbar()).toBeNull();
+    });
+  });
+
+  describe('text action menu without duplicated formatting', () => {
+    it('keeps only bullet, color and annotation entries in the ⋮ menu', async () => {
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock()}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onUpdateBlock={vi.fn()}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('textbox', { name: '编辑块：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '文本操作：市场机会' }));
+
+      const menu = screen.getByRole('menu', { name: '文本操作菜单：市场机会' });
+      expect(within(menu).getByRole('button', { name: '项目符号：市场机会' })).toBeTruthy();
+      expect(within(menu).getByRole('button', { name: '文字颜色：市场机会' })).toBeTruthy();
+      expect(within(menu).getByRole('button', { name: '批注：市场机会' })).toBeTruthy();
+      expect(within(menu).queryByRole('button', { name: '加粗：市场机会' })).toBeNull();
+      expect(within(menu).queryByRole('button', { name: '斜体：市场机会' })).toBeNull();
+      expect(within(menu).queryByRole('button', { name: '删除线：市场机会' })).toBeNull();
+    });
+
+    it('applies the text color to the current selection only', async () => {
+      const handleUpdateBlock = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '前缀重点后缀' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onUpdateBlock={handleUpdateBlock}
+        />,
+      );
+
+      const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+      await userEvent.click(editor);
+      setSelection(editor.firstChild as Node, 2, editor.firstChild as Node, 4);
+
+      await userEvent.click(screen.getByRole('button', { name: '文本操作：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '文字颜色：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '设置文字颜色为蓝色：市场机会' }));
+
+      const coloredSpan = editor.querySelector('span');
+      expect(coloredSpan?.textContent).toBe('重点');
+      expect(coloredSpan?.getAttribute('style')).toMatch(/color:/);
+      expect(editor.textContent).toBe('前缀重点后缀');
+      expect(handleUpdateBlock).toHaveBeenCalled();
+    });
+
+    it('does not fall back to formatting the whole block without a selection', async () => {
+      const handleUpdateBlock = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '前缀重点后缀' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onUpdateBlock={handleUpdateBlock}
+        />,
+      );
+
+      const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+      await userEvent.click(editor);
+      setCaret(editor.firstChild as Node, 2);
+
+      await userEvent.click(screen.getByRole('button', { name: '文本操作：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '文字颜色：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '设置文字颜色为蓝色：市场机会' }));
+
+      expect(editor.innerHTML).toBe('前缀重点后缀');
+      expect(handleUpdateBlock).not.toHaveBeenCalled();
     });
   });
 

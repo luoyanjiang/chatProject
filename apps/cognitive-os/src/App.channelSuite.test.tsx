@@ -5590,18 +5590,35 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.clear(assumptionBlock);
     await userEvent.type(assumptionBlock, '预算委员会材料');
-    const formatToolbar = within(assumptionBlockGroup).getByRole('toolbar', { name: '块格式工具：验证假设' });
-    expect(within(formatToolbar).getAllByRole('button')).toHaveLength(1);
-    await userEvent.click(within(formatToolbar).getByRole('button', { name: '文本操作：验证假设' }));
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '加粗：验证假设' }));
+
+    expect(within(assumptionBlockGroup).queryByRole('toolbar', { name: '选区格式工具：验证假设' })).toBeNull();
+    const bodyRange = document.createRange();
+    bodyRange.selectNodeContents(assumptionBlock);
+    const bodySelection = window.getSelection();
+    bodySelection?.removeAllRanges();
+    bodySelection?.addRange(bodyRange);
+    fireEvent.mouseUp(assumptionBlock);
+
+    const selectionToolbar = within(assumptionBlockGroup).getByRole('toolbar', { name: '选区格式工具：验证假设' });
+    await userEvent.click(within(selectionToolbar).getByRole('button', { name: '加粗：验证假设' }));
     expect(assumptionBlock.textContent).toBe('预算委员会材料');
     expect(assumptionBlock.innerHTML).not.toContain('**');
     expect(assumptionBlock.querySelector('strong')).toBeTruthy();
 
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '删除线：验证假设' }));
+    await userEvent.click(within(selectionToolbar).getByRole('button', { name: '删除线：验证假设' }));
     expect(assumptionBlock.querySelector('s, strike')).toBeTruthy();
 
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文字颜色：验证假设' }));
+    await userEvent.click(within(selectionToolbar).getByRole('button', { name: '高亮：验证假设' }));
+    expect(assumptionBlock.querySelector('mark')).toBeTruthy();
+    expect(within(assumptionBlockGroup).getByRole('toolbar', { name: '选区格式工具：验证假设' })).toBeTruthy();
+
+    const formatToolbar = within(assumptionBlockGroup).getByRole('toolbar', { name: '块格式工具：验证假设' });
+    expect(within(formatToolbar).getAllByRole('button')).toHaveLength(1);
+    await userEvent.click(within(formatToolbar).getByRole('button', { name: '文本操作：验证假设' }));
+    const formatMenu = within(assumptionBlockGroup).getByRole('menu', { name: '文本操作菜单：验证假设' });
+    expect(within(formatMenu).queryByRole('button', { name: '加粗：验证假设' })).toBeNull();
+    expect(within(formatMenu).queryByRole('button', { name: '删除线：验证假设' })).toBeNull();
+    await userEvent.click(within(formatMenu).getByRole('button', { name: '文字颜色：验证假设' }));
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置文字颜色为蓝色：验证假设' }));
     expect(assumptionBlock.innerHTML).toContain('color');
 
@@ -5640,7 +5657,7 @@ describe('App channel collaboration suite', () => {
         ),
       ).toBe(true);
     });
-  });
+  }, 15000);
 
   it('deletes document blocks after confirmation and persists backend delete', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');

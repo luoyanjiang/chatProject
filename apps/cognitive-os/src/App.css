@@ -14041,8 +14041,30 @@ button.slack-canvas-source-summary-card:focus-visible {
   box-shadow: 0 10px 24px rgba(22, 45, 35, 0.12);
 }
 
+.slack-canvas-selection-toolbar {
+  position: absolute;
+  z-index: 92;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px;
+  border: 1px solid #d9e0dc;
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(22, 45, 35, 0.12);
+  transform: translate(-50%, -100%);
+}
+
+.slack-canvas-selection-toolbar.open-below {
+  transform: translateX(-50%);
+}
+
 .slack-canvas-format-toolbar button,
-.slack-canvas-format-menu button {
+.slack-canvas-format-menu button,
+.slack-canvas-selection-toolbar button {
   width: 26px;
   height: 24px;
   display: grid;
@@ -14057,7 +14079,9 @@ button.slack-canvas-source-summary-card:focus-visible {
 .slack-canvas-format-toolbar button:hover,
 .slack-canvas-format-toolbar button:focus-visible,
 .slack-canvas-format-menu button:hover,
-.slack-canvas-format-menu button:focus-visible {
+.slack-canvas-format-menu button:focus-visible,
+.slack-canvas-selection-toolbar button:hover,
+.slack-canvas-selection-toolbar button:focus-visible {
   background: #eee3f2;
   color: #0e6256;
   outline: none;

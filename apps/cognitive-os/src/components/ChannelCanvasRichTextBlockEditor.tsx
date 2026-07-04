@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -7,7 +8,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Bold, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
+import { Bold, Highlighter, Italic, List, MessageSquareText, MoreVertical, PaintBucket, Strikethrough } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import { channelCanvasRoleAgentKeys, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
@@ -43,11 +44,37 @@ import {
   splitChannelCanvasRichTextAtCaret,
   type ChannelCanvasRichTextSplit,
 } from './channelCanvasRichTextSplitModel';
-
-type ChannelCanvasRichTextAction = 'bold' | 'bullet' | 'italic' | 'strike';
+import {
+  applyChannelCanvasSelectionFormatAction,
+  channelCanvasSelectionToolbarActions,
+  getChannelCanvasSelectionToolbarPlacement,
+  getChannelCanvasSelectionToolbarRangeRect,
+  shouldShowChannelCanvasSelectionToolbar,
+  wrapChannelCanvasSelectionRangeWithColor,
+  type ChannelCanvasSelectionToolbarAction,
+  type ChannelCanvasSelectionToolbarActionId,
+  type ChannelCanvasSelectionToolbarPlacement,
+} from './channelCanvasSelectionToolbarModel';
 
 const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && block.title.trim().length === 0;
+
+const channelCanvasSelectionToolbarIconById: Record<ChannelCanvasSelectionToolbarActionId, typeof Bold> = {
+  bold: Bold,
+  highlight: Highlighter,
+  italic: Italic,
+  strike: Strikethrough,
+};
+
+const getChannelCanvasSelectionRangeInsideEditor = (editor: HTMLElement): Range | undefined => {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) {
+    return undefined;
+  }
+
+  const range = selection.getRangeAt(0);
+  return editor.contains(range.commonAncestorContainer) ? range : undefined;
+};
 
 export function ChannelCanvasRichTextBlockEditor({
   block,
@@ -92,6 +119,12 @@ export function ChannelCanvasRichTextBlockEditor({
   const [isAnnotationComposerOpen, setIsAnnotationComposerOpen] = useState(false);
   const [slashMenu, setSlashMenu] = useState(closedChannelCanvasInlineSlashMenuState);
   const [slashMenuPlacement, setSlashMenuPlacement] = useState<ChannelCanvasInlineSlashMenuPlacement | undefined>();
+  const [selectionToolbarPlacement, setSelectionToolbarPlacement] = useState<
+    ChannelCanvasSelectionToolbarPlacement | undefined
+  >();
+  const isComposingRef = useRef(false);
+  const selectionToolbarSyncTimerRef = useRef<number | undefined>(undefined);
+  const isSelectionToolbarOpen = selectionToolbarPlacement !== undefined;
   const normalizedBody = formatChannelCanvasRichTextBody(block.body);
   const isSlashMenuEnabled = Boolean(onApplySlashMenuOption);
   const filteredSlashMenuOptions = filterChannelCanvasInlineSlashOptions(slashCommandOptions, slashMenu.query);
@@ -107,8 +140,60 @@ export function ChannelCanvasRichTextBlockEditor({
     editor.innerHTML = normalizedBody;
   }, [block.id, normalizedBody]);
 
+  const hideSelectionToolbar = useCallback(() => {
+    setSelectionToolbarPlacement((current) => (current === undefined ? current : undefined));
+  }, []);
+
+  const syncSelectionToolbar = useCallback(() => {
+    const editor = editorRef.current;
+    const editorShell = editorShellRef.current;
+    if (!editor || !editorShell || typeof window === 'undefined') {
+      hideSelectionToolbar();
+      return;
+    }
+
+    const selectionRange = getChannelCanvasSelectionRangeInsideEditor(editor);
+    if (!selectionRange) {
+      hideSelectionToolbar();
+      return;
+    }
+
+    const selectionRect = getChannelCanvasSelectionToolbarRangeRect(selectionRange);
+    if (
+      !shouldShowChannelCanvasSelectionToolbar({
+        isCollapsed: selectionRange.collapsed,
+        isComposing: isComposingRef.current,
+        selectionRect,
+        viewportHeight: window.innerHeight,
+      })
+    ) {
+      hideSelectionToolbar();
+      return;
+    }
+
+    const nextPlacement = getChannelCanvasSelectionToolbarPlacement({
+      selectionRect,
+      shellRect: editorShell.getBoundingClientRect(),
+    });
+    setSelectionToolbarPlacement((current) =>
+      current &&
+      current.left === nextPlacement.left &&
+      current.openBelow === nextPlacement.openBelow &&
+      current.top === nextPlacement.top
+        ? current
+        : nextPlacement,
+    );
+  }, [hideSelectionToolbar]);
+
   useEffect(() => {
-    if (!isEditorActive && !isColorPaletteOpen && !isFormatMenuOpen && !isAnnotationComposerOpen && !slashMenu.isOpen) {
+    if (
+      !isEditorActive &&
+      !isColorPaletteOpen &&
+      !isFormatMenuOpen &&
+      !isAnnotationComposerOpen &&
+      !slashMenu.isOpen &&
+      !isSelectionToolbarOpen
+    ) {
       return undefined;
     }
 
@@ -123,13 +208,51 @@ export function ChannelCanvasRichTextBlockEditor({
       setIsColorPaletteOpen(false);
       setIsFormatMenuOpen(false);
       setSlashMenu(closedChannelCanvasInlineSlashMenuState);
+      hideSelectionToolbar();
     };
 
     window.addEventListener('pointerdown', handlePointerDownOutsideEditor);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDownOutsideEditor);
     };
-  }, [isAnnotationComposerOpen, isColorPaletteOpen, isEditorActive, isFormatMenuOpen, slashMenu.isOpen]);
+  }, [
+    hideSelectionToolbar,
+    isAnnotationComposerOpen,
+    isColorPaletteOpen,
+    isEditorActive,
+    isFormatMenuOpen,
+    isSelectionToolbarOpen,
+    slashMenu.isOpen,
+  ]);
+
+  useEffect(() => {
+    if (!isEditorActive) {
+      return undefined;
+    }
+
+    const scheduleSelectionToolbarSync = () => {
+      window.clearTimeout(selectionToolbarSyncTimerRef.current);
+      selectionToolbarSyncTimerRef.current = window.setTimeout(syncSelectionToolbar, 120);
+    };
+
+    document.addEventListener('selectionchange', scheduleSelectionToolbarSync);
+    return () => {
+      window.clearTimeout(selectionToolbarSyncTimerRef.current);
+      document.removeEventListener('selectionchange', scheduleSelectionToolbarSync);
+    };
+  }, [isEditorActive, syncSelectionToolbar]);
+
+  useEffect(() => {
+    if (!isSelectionToolbarOpen) {
+      return undefined;
+    }
+
+    const handleViewportScroll = () => syncSelectionToolbar();
+    window.addEventListener('scroll', handleViewportScroll, true);
+    return () => {
+      window.removeEventListener('scroll', handleViewportScroll, true);
+    };
+  }, [isSelectionToolbarOpen, syncSelectionToolbar]);
 
   const persistEditorBody = () => {
     const editor = editorRef.current;
@@ -281,7 +404,19 @@ export function ChannelCanvasRichTextBlockEditor({
     persistEditorBody();
     if (!(event.nativeEvent as InputEvent).isComposing) {
       syncSlashMenuWithCaret();
+      syncSelectionToolbar();
     }
+  };
+
+  const handleEditorCompositionStart = () => {
+    isComposingRef.current = true;
+    hideSelectionToolbar();
+  };
+
+  const handleEditorCompositionEnd = () => {
+    isComposingRef.current = false;
+    syncSlashMenuWithCaret();
+    syncSelectionToolbar();
   };
 
   const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -384,51 +519,34 @@ export function ChannelCanvasRichTextBlockEditor({
 
   const getSelectionRangeInsideEditor = () => {
     const editor = editorRef.current;
-    const selection = window.getSelection();
-    if (!editor || !selection || selection.rangeCount === 0) {
-      return undefined;
-    }
-
-    const range = selection.getRangeAt(0);
-    if (!editor.contains(range.commonAncestorContainer)) {
-      return undefined;
-    }
-
-    return range;
+    return editor ? getChannelCanvasSelectionRangeInsideEditor(editor) : undefined;
   };
 
-  const selectWholeEditorIfNeeded = () => {
+  const applySelectionToolbarAction = (action: ChannelCanvasSelectionToolbarAction) => {
+    const editor = editorRef.current;
+    const selectionRange = getSelectionRangeInsideEditor();
+    if (!editor || !selectionRange) {
+      return;
+    }
+
+    if (!applyChannelCanvasSelectionFormatAction(editor, selectionRange, action)) {
+      return;
+    }
+
+    persistEditorBody();
+    syncSelectionToolbar();
+  };
+
+  const applyBulletList = () => {
     const editor = editorRef.current;
     if (!editor) {
       return;
     }
 
-    const currentRange = getSelectionRangeInsideEditor();
-    if (currentRange && !currentRange.collapsed) {
-      return;
-    }
-
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  };
-
-  const applyFallbackRichTextAction = (action: ChannelCanvasRichTextAction, color?: string) => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-
-    const currentHtml = editor.innerHTML || escapeChannelCanvasRichText(editor.textContent ?? '');
-    if (action === 'bold') {
-      editor.innerHTML = `<strong>${currentHtml}</strong>`;
-    } else if (action === 'italic') {
-      editor.innerHTML = `<em>${currentHtml}</em>`;
-    } else if (action === 'strike') {
-      editor.innerHTML = `<s>${currentHtml}</s>`;
-    } else if (action === 'bullet') {
+    editor.focus();
+    if (typeof document.execCommand === 'function') {
+      document.execCommand('insertUnorderedList', false, undefined);
+    } else {
       const lines = (editor.textContent ?? '')
         .split('\n')
         .map((line) => line.trim())
@@ -438,54 +556,25 @@ export function ChannelCanvasRichTextBlockEditor({
         .join('')}</ul>`;
     }
 
-    if (color) {
-      editor.innerHTML = `<span style="color: ${color};">${editor.innerHTML}</span>`;
-    }
-  };
-
-  const applyRichTextAction = (action: ChannelCanvasRichTextAction, color?: string) => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-
-    editor.focus();
-    selectWholeEditorIfNeeded();
-    const commandByAction: Record<ChannelCanvasRichTextAction, string> = {
-      bold: 'bold',
-      bullet: 'insertUnorderedList',
-      italic: 'italic',
-      strike: 'strikeThrough',
-    };
-
-    if (typeof document.execCommand === 'function') {
-      document.execCommand(commandByAction[action], false, color);
-      if (color) {
-        document.execCommand('foreColor', false, color);
-      }
-    } else {
-      applyFallbackRichTextAction(action, color);
-    }
-
     persistEditorBody();
     setIsColorPaletteOpen(false);
   };
 
   const applyTextColor = (color: string) => {
-    const editor = editorRef.current;
-    if (!editor) {
+    const selectionRange = getSelectionRangeInsideEditor();
+    setIsColorPaletteOpen(false);
+    if (!selectionRange || selectionRange.collapsed) {
       return;
     }
 
-    editor.focus();
-    selectWholeEditorIfNeeded();
     if (typeof document.execCommand === 'function') {
       document.execCommand('foreColor', false, color);
     } else {
-      applyFallbackRichTextAction('bold', color);
+      wrapChannelCanvasSelectionRangeWithColor(selectionRange, color);
     }
+
     persistEditorBody();
-    setIsColorPaletteOpen(false);
+    syncSelectionToolbar();
   };
 
   const openAnnotationComposer = () => {
@@ -495,10 +584,16 @@ export function ChannelCanvasRichTextBlockEditor({
     }
 
     editor.focus();
-    selectWholeEditorIfNeeded();
-    const range = getSelectionRangeInsideEditor();
-    savedAnnotationRangeRef.current = range?.cloneRange();
-    setAnnotationAnchorText((range?.toString() || editor.textContent || blockTitle).trim());
+    const selectionRange = getSelectionRangeInsideEditor();
+    let annotationRange = selectionRange && !selectionRange.collapsed ? selectionRange.cloneRange() : undefined;
+    if (!annotationRange) {
+      // 无选区时批注锚定整块正文（批注不是格式化，保留整块回退）。
+      annotationRange = document.createRange();
+      annotationRange.selectNodeContents(editor);
+    }
+
+    savedAnnotationRangeRef.current = annotationRange;
+    setAnnotationAnchorText((annotationRange.toString() || editor.textContent || blockTitle).trim());
     setAnnotationDraft('');
     setIsAnnotationComposerOpen(true);
   };
@@ -551,6 +646,7 @@ export function ChannelCanvasRichTextBlockEditor({
     setIsColorPaletteOpen(false);
     setIsFormatMenuOpen(false);
     setSlashMenu(closedChannelCanvasInlineSlashMenuState);
+    hideSelectionToolbar();
   };
 
   return (
@@ -566,15 +662,43 @@ export function ChannelCanvasRichTextBlockEditor({
         contentEditable={!isNativeSelectionMode}
         data-placeholder="输入内容"
         onClick={slashMenu.isOpen ? syncSlashMenuWithCaret : undefined}
-        onCompositionEnd={syncSlashMenuWithCaret}
+        onCompositionEnd={handleEditorCompositionEnd}
+        onCompositionStart={handleEditorCompositionStart}
         onFocus={handleEditorFocus}
         onInput={handleEditorInput}
         onKeyDown={handleEditorKeyDown}
+        onKeyUp={syncSelectionToolbar}
+        onMouseUp={syncSelectionToolbar}
         ref={editorRef}
         role="textbox"
         suppressContentEditableWarning
         tabIndex={0}
       />
+      {selectionToolbarPlacement ? (
+        <div
+          aria-label={`选区格式工具：${blockTitle}`}
+          className={`slack-canvas-selection-toolbar${selectionToolbarPlacement.openBelow ? ' open-below' : ''}`}
+          onMouseDown={(event) => event.preventDefault()}
+          role="toolbar"
+          style={{ left: selectionToolbarPlacement.left, top: selectionToolbarPlacement.top }}
+        >
+          {channelCanvasSelectionToolbarActions.map((action) => {
+            const ActionIcon = channelCanvasSelectionToolbarIconById[action.id];
+            return (
+              <button
+                aria-label={`${action.label}：${blockTitle}`}
+                key={action.id}
+                onClick={() => applySelectionToolbarAction(action)}
+                onMouseDown={(event) => event.preventDefault()}
+                title={action.label}
+                type="button"
+              >
+                <ActionIcon size={14} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {slashMenu.isOpen ? (
         <div
           className={`slack-canvas-caret-slash-menu${slashMenuPlacement?.openUpward ? ' open-upward' : ''}`}
@@ -611,35 +735,8 @@ export function ChannelCanvasRichTextBlockEditor({
       {isFormatMenuOpen ? (
         <div className="slack-canvas-format-menu" role="menu" aria-label={`文本操作菜单：${blockTitle}`}>
           <button
-            aria-label={`加粗：${blockTitle}`}
-            onClick={() => applyRichTextAction('bold')}
-            onMouseDown={(event) => event.preventDefault()}
-            title="加粗"
-            type="button"
-          >
-            <Bold size={14} aria-hidden="true" />
-          </button>
-          <button
-            aria-label={`斜体：${blockTitle}`}
-            onClick={() => applyRichTextAction('italic')}
-            onMouseDown={(event) => event.preventDefault()}
-            title="斜体"
-            type="button"
-          >
-            <Italic size={14} aria-hidden="true" />
-          </button>
-          <button
-            aria-label={`删除线：${blockTitle}`}
-            onClick={() => applyRichTextAction('strike')}
-            onMouseDown={(event) => event.preventDefault()}
-            title="删除线"
-            type="button"
-          >
-            <Strikethrough size={14} aria-hidden="true" />
-          </button>
-          <button
             aria-label={`项目符号：${blockTitle}`}
-            onClick={() => applyRichTextAction('bullet')}
+            onClick={applyBulletList}
             onMouseDown={(event) => event.preventDefault()}
             title="项目符号"
             type="button"
