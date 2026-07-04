@@ -43,6 +43,12 @@ describe('channel canvas block model', () => {
     expect(channelCanvasSlashCommandOptions.find((option) => option.label === '表格')?.defaultBody).toContain('| --- |');
   });
 
+  it('stamps explicit note formats on the todo and table slash command options', () => {
+    expect(channelCanvasSlashCommandOptions.find((option) => option.label === '待办事项')?.noteFormat).toBe('todo');
+    expect(channelCanvasSlashCommandOptions.find((option) => option.label === '表格')?.noteFormat).toBe('table');
+    expect(channelCanvasSlashCommandOptions.find((option) => option.label === '文本')?.noteFormat).toBeUndefined();
+  });
+
   it('provides compact block transform labels for the operation menu', () => {
     expect(channelCanvasBlockTransformOptions.map((option) => option.label)).toEqual(['文本', '证据', '假设', '决策', '实验']);
     expect(getChannelCanvasBlockKindLabel('decision')).toBe('决策');

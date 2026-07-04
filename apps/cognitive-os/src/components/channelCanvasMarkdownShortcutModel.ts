@@ -1,9 +1,11 @@
+import type { ChannelCanvasNoteFormat } from '../domain/types';
 import { sanitizeChannelCanvasRichTextHtml } from './channelCanvasRichTextModel';
 import { formatChannelCanvasTodoItems } from './channelCanvasTodoModel';
 
 export type ChannelCanvasMarkdownShortcutConversion = {
   body: string;
-  rendersAsTodo: boolean;
+  /** 转换后需要显式落到块上的 note 格式；缺省表示仍为富文本。 */
+  noteFormat?: Extract<ChannelCanvasNoteFormat, 'todo'>;
 };
 
 const channelCanvasTodoShortcutMarker = '[]';
@@ -62,7 +64,7 @@ export const convertChannelCanvasMarkdownShortcutBody = (
       checked: false,
       text,
     }));
-    return { body: formatChannelCanvasTodoItems(todoItems), rendersAsTodo: true };
+    return { body: formatChannelCanvasTodoItems(todoItems), noteFormat: 'todo' };
   }
 
   const lineTag = lineTagByChannelCanvasMarkdownShortcutMarker[marker];
@@ -73,7 +75,7 @@ export const convertChannelCanvasMarkdownShortcutBody = (
   const { firstLineHtml, restHtml } = splitLeadingChannelCanvasRichTextLine(bodyHtmlAfterMarker);
   const convertedLine =
     lineTag === 'li' ? `<ul><li>${firstLineHtml}</li></ul>` : `<${lineTag}>${firstLineHtml}</${lineTag}>`;
-  return { body: sanitizeChannelCanvasRichTextHtml(`${convertedLine}${restHtml}`), rendersAsTodo: false };
+  return { body: sanitizeChannelCanvasRichTextHtml(`${convertedLine}${restHtml}`) };
 };
 
 export const focusChannelCanvasEditorContentStart = (editor: HTMLElement) => {

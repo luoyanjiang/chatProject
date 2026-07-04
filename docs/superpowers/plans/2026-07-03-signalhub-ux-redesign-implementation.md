@@ -32,7 +32,7 @@
 - [x] 1.4 正文内 slash 菜单（锚定光标、键盘导航、中文「、」触发；`channelCanvasInlineSlashModel` 纯 reducer/过滤/定位 + RichTextBlockEditor 内嵌菜单，行首或空白后 `/`「、」触发、IME 组合不触发、视口下缘向上翻转、空 note 原地转换否则下插；底部 QuickInsert 行暂保留，后续任务收敛）
 - [x] 1.5 选区浮动工具栏（B/I/S/高亮四件套，actions 数组渲染预留扩展槽位；`channelCanvasSelectionToolbarModel` 纯 model 判定出现/隐藏/翻转 + 选区矩形薄封装；mouseup/keyup/selectionchange 防抖触发、IME 组合不弹、视口上缘翻到选区下方、滚出视口隐藏、工具栏 mousedown preventDefault 保选区；移除「无选区→全选整块再 execCommand」降级路径，「⋮」菜单删去重复的加粗/斜体/删除线，保留项目符号/文字颜色（改为仅作用当前选区）/批注（无选区仍锚定整块，非格式化路径）；高亮固定产出 `<mark>` 以兼容 sanitize 白名单）
 - [x] 1.6 评论/版本/讨论迁出 sourceRefs（domain 迁移 + snapshot normalize 升级 v7 + 兼容读取；`ChannelCanvas` 新增 `comments`/`versionSnapshots`/`discussionMessages`/`discussionParticipants` 字段，v6 快照加载时由 `channelCanvasSourceRefMigration` 幂等迁移并从 canvas/block sourceRefs 剥离遗留序列化引用）
-- [ ] 1.7 todo/表格类型显式化（去 body 正则嗅探）
+- [x] 1.7 todo/表格类型显式化（去 body 正则嗅探；`ChannelCanvasBlock`/版本快照块新增 `noteFormat?: 'rich_text' | 'todo' | 'table'`（缺省 rich_text，kind 契约不变），渲染分派 / 模型入口 / 导出全部改判显式字段；slash 菜单、行内转换、Markdown `[]` 快捷、复制粘贴/删除恢复、版本保存/恢复显式落字段；快照 v7→v8（闸门加 v7），normalize / backendResourceHydration 用迁移专用嗅探（`channelCanvasNoteFormatMigration`，@deprecated）幂等 stamping，与 1.6 sourceRefs 迁移可叠加；表格样式 meta 仍存 body HTML 注释但不再影响类型判定）
 
 ### Phase 2 · AI 确认流（week 2-3）
 - [ ] 2.1 AI 预览块组件（流式、来源 chips、替换/插入/重写/丢弃）

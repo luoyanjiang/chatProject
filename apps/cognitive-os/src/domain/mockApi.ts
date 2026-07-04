@@ -23,6 +23,10 @@ import {
   migrateChannelCanvasSourceRefs,
   stripLegacyChannelCanvasHostedRefsFromBlock,
 } from './channelCanvasSourceRefMigration';
+import {
+  stampChannelCanvasBlockNoteFormat,
+  stampChannelCanvasVersionSnapshotNoteFormats,
+} from './channelCanvasNoteFormatMigration';
 import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
 import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 import { buildChannelPinnedItem } from './channelPins';
@@ -100,14 +104,16 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v7';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v8';
 
 /**
- * v6 快照仍可通过 normalizeCognitiveOsSnapshot 就地迁移（评论 / 版本快照 / 讨论消息
- * 从 canvas.sourceRefs 提升为独立字段），更早版本与演示数据不兼容，重建初始快照。
+ * v6 / v7 快照仍可通过 normalizeCognitiveOsSnapshot 就地迁移（v6：评论 / 版本快照 /
+ * 讨论消息从 canvas.sourceRefs 提升为独立字段；v7：todo / 表格 note 块嗅探一次 body
+ * 并 stamping 显式 noteFormat），更早版本与演示数据不兼容，重建初始快照。
  */
 const COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS = new Set<string>([
   'cognitive-os.snapshot.v6',
+  'cognitive-os.snapshot.v7',
   COGNITIVE_OS_SNAPSHOT_VERSION,
 ]);
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
@@ -718,10 +724,12 @@ export function normalizeCognitiveOsSnapshot(
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, []),
-    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []).map(migrateChannelCanvasSourceRefs),
-    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []).map(
-      stripLegacyChannelCanvasHostedRefsFromBlock,
-    ),
+    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, [])
+      .map(migrateChannelCanvasSourceRefs)
+      .map(stampChannelCanvasVersionSnapshotNoteFormats),
+    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, [])
+      .map(stripLegacyChannelCanvasHostedRefsFromBlock)
+      .map(stampChannelCanvasBlockNoteFormat),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []).map(normalizeChannelHuddleNote),

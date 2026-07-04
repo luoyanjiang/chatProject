@@ -1,4 +1,4 @@
-import type { ChannelCanvasBlock } from '../domain/types';
+import type { ChannelCanvasBlock, ChannelCanvasNoteFormat } from '../domain/types';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 
 export type ChannelCanvasSlashCommandOption = {
@@ -8,6 +8,7 @@ export type ChannelCanvasSlashCommandOption = {
   defaultBody?: string;
   defaultTitle?: string;
   iconLabel?: string;
+  noteFormat?: ChannelCanvasNoteFormat;
   opensAgentPicker?: boolean;
   roleAgentKey?: ChannelCanvasRoleAgentKey;
 };
@@ -40,13 +41,21 @@ export const getChannelCanvasBlockKindLabel = (kind: ChannelCanvasBlock['kind'])
 export const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
   { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },
-  { kind: 'note', label: '待办事项', hint: '勾选式行动项', defaultBody: '- [ ] ', defaultTitle: '待办事项' },
+  {
+    kind: 'note',
+    label: '待办事项',
+    hint: '勾选式行动项',
+    defaultBody: '- [ ] ',
+    defaultTitle: '待办事项',
+    noteFormat: 'todo',
+  },
   {
     kind: 'note',
     label: '表格',
     hint: '轻量二维内容',
     defaultBody: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
     defaultTitle: '表格',
+    noteFormat: 'table',
   },
   { iconLabel: '图', kind: 'image', label: '图片', hint: '上传或粘贴图片', defaultTitle: '图片' },
   { iconLabel: '附', kind: 'attachment', label: '附件', hint: '上传文件附件', defaultTitle: '附件' },

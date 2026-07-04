@@ -97,56 +97,50 @@ describe('convertChannelCanvasMarkdownShortcutBody', () => {
   it('converts the first line into a bullet list and keeps the remaining lines', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('-', '买菜<br>做饭')).toEqual({
       body: '<ul><li>买菜</li></ul>做饭',
-      rendersAsTodo: false,
     });
   });
 
   it('converts the asterisk marker into a bullet list', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('*', '买菜')).toEqual({
       body: '<ul><li>买菜</li></ul>',
-      rendersAsTodo: false,
     });
   });
 
   it('keeps inline formatting inside the converted line', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('-', '<strong>重点</strong>事项')).toEqual({
       body: '<ul><li><strong>重点</strong>事项</li></ul>',
-      rendersAsTodo: false,
     });
   });
 
   it('converts # into an h3 line', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('#', '本周目标')).toEqual({
       body: '<h3>本周目标</h3>',
-      rendersAsTodo: false,
     });
   });
 
   it('converts ## into an h4 line', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('##', '小节')).toEqual({
       body: '<h4>小节</h4>',
-      rendersAsTodo: false,
     });
   });
 
   it('converts > into a blockquote line', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('>', '引用一句话')).toEqual({
       body: '<blockquote>引用一句话</blockquote>',
-      rendersAsTodo: false,
     });
   });
 
   it('converts [] into the todo body format per line', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('[]', '买菜<br>做饭')).toEqual({
       body: '- [ ] 买菜\n- [ ] 做饭',
-      rendersAsTodo: true,
+      noteFormat: 'todo',
     });
   });
 
   it('creates an empty todo item when the body has no remaining text', () => {
     expect(convertChannelCanvasMarkdownShortcutBody('[]', '')).toEqual({
       body: '- [ ] ',
-      rendersAsTodo: true,
+      noteFormat: 'todo',
     });
   });
 

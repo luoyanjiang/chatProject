@@ -118,6 +118,7 @@ export function useChannelCanvasDocumentLifecycle({
       blocks: activeCanvasBlocks.map((block) => ({
         body: block.body,
         kind: block.kind,
+        noteFormat: block.noteFormat,
         order: block.order,
         title: block.title,
       })),
@@ -182,6 +183,7 @@ export function useChannelCanvasDocumentLifecycle({
         onUpdateBlock(existingBlock.id, {
           body: versionBlock.body,
           kind: versionBlock.kind,
+          noteFormat: versionBlock.noteFormat,
           order: versionBlock.order,
           title: versionBlock.title,
         });
@@ -194,6 +196,7 @@ export function useChannelCanvasDocumentLifecycle({
         onUpdateBlock(createdBlockId, {
           body: versionBlock.body,
           kind: versionBlock.kind,
+          noteFormat: versionBlock.noteFormat,
           order: versionBlock.order,
           title: versionBlock.title,
         });

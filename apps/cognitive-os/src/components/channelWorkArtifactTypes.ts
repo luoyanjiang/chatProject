@@ -24,5 +24,8 @@ export type ChannelCanvasPatch = Partial<
   >
 >;
 export type ChannelCanvasBlockPatch = Partial<
-  Pick<ChannelCanvasBlock, 'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'order' | 'sourceRefs' | 'title'>
+  Pick<
+    ChannelCanvasBlock,
+    'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'noteFormat' | 'order' | 'sourceRefs' | 'title'
+  >
 >;

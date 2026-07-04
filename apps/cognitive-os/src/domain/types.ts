@@ -272,6 +272,7 @@ export interface ChannelCanvasComment {
 export interface ChannelCanvasVersionBlockSnapshot {
   body: string;
   kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
   order: number;
   title: string;
 }
@@ -331,11 +332,18 @@ export type ChannelCanvasBlockKind =
   | 'list_ref'
   | 'package_ref';
 
+/**
+ * note 块的显式内容格式。缺省视为 rich_text；todo / table 由创建与转换入口显式落字段，
+ * 运行时渲染与模型判定只看该字段，不再对 body 做正则嗅探（旧快照由 v7→v8 迁移补齐）。
+ */
+export type ChannelCanvasNoteFormat = 'rich_text' | 'table' | 'todo';
+
 export interface ChannelCanvasBlock {
   id: string;
   canvasId: string;
   channelId: string;
   kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
   title: string;
   body: string;
   sourceRefs: string[];

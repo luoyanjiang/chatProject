@@ -287,6 +287,85 @@ describe('backend resource hydration', () => {
     expect(hydrated.channelCanvasBlocks[0]?.sourceRefs).toEqual(['channel:channel-sales']);
   });
 
+  it('stamps explicit note formats onto legacy todo and table blocks returned by the backend resource API', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-03T12:00:00.000Z');
+
+    const hydrated = hydrateSnapshotWithBackendResources(snapshot, {
+      channelCanvases: [
+        {
+          id: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-03T08:00:00.000Z',
+          createdBy: 'member-1',
+          purpose: 'custom',
+          sourceRefs: ['channel:channel-sales'],
+          status: 'active',
+          title: '后端旧文档',
+          updatedAt: '2026-07-03T09:00:00.000Z',
+          versionSnapshots: [
+            {
+              blocks: [{ body: '- [ ] 版本里的待办', kind: 'note', order: 1, title: '待办事项' }],
+              createdAt: '2026-07-03T08:30:00.000Z',
+              id: 'version-backend',
+              label: '版本 1',
+              title: '后端旧文档',
+            },
+          ],
+        },
+      ],
+      channelCanvasBlocks: [
+        {
+          id: 'canvas-block-backend-todo',
+          body: '- [ ] 跟进预算委员会访谈',
+          canvasId: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-03T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 1,
+          sourceRefs: ['channel:channel-sales'],
+          title: '待办事项',
+          updatedAt: '2026-07-03T09:00:00.000Z',
+        },
+        {
+          id: 'canvas-block-backend-table',
+          body: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
+          canvasId: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-03T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 2,
+          sourceRefs: ['channel:channel-sales'],
+          title: '表格',
+          updatedAt: '2026-07-03T09:00:00.000Z',
+        },
+        {
+          id: 'canvas-block-backend-rich-text',
+          body: '<p>正文</p>',
+          canvasId: 'canvas-backend-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-03T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 3,
+          sourceRefs: ['channel:channel-sales'],
+          title: '',
+          updatedAt: '2026-07-03T09:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(hydrated.channelCanvasBlocks.map((block) => block.noteFormat)).toEqual(['todo', 'table', undefined]);
+    expect(hydrated.channelCanvases[0]?.versionSnapshots?.[0]?.blocks[0]?.noteFormat).toBe('todo');
+  });
+
   it('hydrates external scanner resources returned by the backend resource API', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const nextSources = snapshot.externalInformationSources.map((source) =>

@@ -105,7 +105,7 @@ export function ChannelCanvasRichTextBlockEditor({
   onMoveCaretToAdjacentBlock?: (direction: 'down' | 'up') => boolean;
   onSelect?: () => void;
   onSplitBlock?: (split: ChannelCanvasRichTextSplit) => boolean;
-  onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
+  onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body' | 'noteFormat'>>) => void;
   slashCommandOptions?: ChannelCanvasSlashCommandOption[];
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -509,8 +509,11 @@ export function ChannelCanvasRichTextBlockEditor({
       }
 
       event.preventDefault();
-      onUpdateBlock(block.id, { body: conversion.body });
-      if (!conversion.rendersAsTodo) {
+      onUpdateBlock(
+        block.id,
+        conversion.noteFormat ? { body: conversion.body, noteFormat: conversion.noteFormat } : { body: conversion.body },
+      );
+      if (!conversion.noteFormat) {
         editor.innerHTML = conversion.body;
         focusChannelCanvasEditorContentStart(editor);
       }

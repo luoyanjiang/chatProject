@@ -441,7 +441,7 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     expect(selection?.anchorOffset).toBe(0);
   });
 
-  it('converts a leading "[]" into the todo body format when space is typed', () => {
+  it('converts a leading "[]" into an explicit todo block when space is typed', () => {
     const handleUpdateBlock = vi.fn();
     render(
       <ChannelCanvasRichTextBlockEditor
@@ -456,7 +456,10 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
     setCaret(editor.firstChild as Node, 2);
 
     expect(fireEvent.keyDown(editor, { bubbles: true, cancelable: true, key: ' ' })).toBe(false);
-    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', { body: '- [ ] 买菜' });
+    expect(handleUpdateBlock).toHaveBeenCalledWith('block-market-opportunity', {
+      body: '- [ ] 买菜',
+      noteFormat: 'todo',
+    });
   });
 
   it('converts a leading "#" into an h3 heading when space is typed', () => {

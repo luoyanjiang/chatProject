@@ -279,7 +279,7 @@ describe('useChannelCanvasBlockOperations caret movement across blocks', () => {
   });
 
   it('keeps default behaviour when the adjacent note renders as a todo block', () => {
-    const todoBlock = createBlock({ body: '- [ ] 待办项', id: 'block-todo', order: 1 });
+    const todoBlock = createBlock({ body: '- [ ] 待办项', id: 'block-todo', noteFormat: 'todo', order: 1 });
     const noteBlock = createBlock({ body: '正文', id: 'block-note', order: 2 });
     const { result } = renderBlockOperations({ blocks: [todoBlock, noteBlock] });
 
@@ -304,5 +304,25 @@ describe('useChannelCanvasBlockOperations caret movement across blocks', () => {
 
     expect(handled).toBe(false);
     expect(focusChannelCanvasBlockBodyAtTextOffset).not.toHaveBeenCalled();
+  });
+});
+
+describe('useChannelCanvasBlockOperations delete and restore', () => {
+  it('keeps the explicit note format when restoring deleted todo blocks', () => {
+    const todoBlock = createBlock({ body: '- [ ] 待办项', id: 'block-todo', noteFormat: 'todo', order: 1 });
+    const { onCreateBlock, onUpdateBlock, result } = renderBlockOperations({ blocks: [todoBlock] });
+
+    act(() => {
+      result.current.handleDeleteBlocks(['block-todo']);
+    });
+    act(() => {
+      result.current.handleRestoreDeletedBlocks();
+    });
+
+    expect(onCreateBlock).toHaveBeenCalledWith('canvas-project-brd', 'note');
+    expect(onUpdateBlock).toHaveBeenCalledWith(
+      'block-created',
+      expect.objectContaining({ body: '- [ ] 待办项', noteFormat: 'todo' }),
+    );
   });
 });

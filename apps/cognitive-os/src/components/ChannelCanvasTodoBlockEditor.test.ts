@@ -6,7 +6,11 @@ import {
 } from './channelCanvasTodoModel';
 import type { ChannelCanvasBlock } from '../domain/types';
 
-const createBlock = (body: string, kind: ChannelCanvasBlock['kind'] = 'note'): ChannelCanvasBlock => ({
+const createBlock = (
+  body: string,
+  kind: ChannelCanvasBlock['kind'] = 'note',
+  noteFormat?: ChannelCanvasBlock['noteFormat'],
+): ChannelCanvasBlock => ({
   body,
   canvasId: 'canvas-1',
   channelId: 'channel-sales',
@@ -15,6 +19,7 @@ const createBlock = (body: string, kind: ChannelCanvasBlock['kind'] = 'note'): C
   id: 'block-1',
   kind,
   linkedIdeaIds: [],
+  noteFormat,
   linkedSignalIds: [],
   order: 1,
   sourceRefs: [],
@@ -40,9 +45,12 @@ describe('channel canvas todo block editor model helpers', () => {
     ).toBe('- [ ] 补充用户\n- [x] 完成验证');
   });
 
-  it('recognizes todo note blocks only', () => {
-    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 补充用户'))).toBe(true);
+  it('recognizes todo note blocks by the explicit note format instead of sniffing the body', () => {
+    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 补充用户', 'note', 'todo'))).toBe(true);
+    expect(isChannelCanvasTodoBlock(createBlock('', 'note', 'todo'))).toBe(true);
+    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 未迁移不嗅探'))).toBe(false);
     expect(isChannelCanvasTodoBlock(createBlock('普通文本'))).toBe(false);
-    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 补充用户', 'attachment'))).toBe(false);
+    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 补充用户', 'note', 'rich_text'))).toBe(false);
+    expect(isChannelCanvasTodoBlock(createBlock('- [ ] 补充用户', 'attachment', 'todo'))).toBe(false);
   });
 });

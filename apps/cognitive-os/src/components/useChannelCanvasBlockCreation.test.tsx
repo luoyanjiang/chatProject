@@ -51,6 +51,8 @@ const activeList: ChannelList = {
 
 const noteOption = channelCanvasSlashCommandOptions[0];
 const headingOption = channelCanvasSlashCommandOptions[1];
+const todoOption = channelCanvasSlashCommandOptions.find((option) => option.label === '待办事项')!;
+const tableOption = channelCanvasSlashCommandOptions.find((option) => option.label === '表格')!;
 const listRefOption = channelCanvasSlashCommandOptions.find((option) => option.kind === 'list_ref')!;
 
 const renderBlockCreationHook = (blocks: ChannelCanvasBlock[]) => {
@@ -117,5 +119,67 @@ describe('useChannelCanvasBlockCreation caret slash command', () => {
     result.current.handleApplyCaretSlashCommandOption(block, noteOption, { remainingBodyHtml: '' });
 
     expect(onCreateBlock).toHaveBeenCalledWith(canvas.id, 'note');
+  });
+
+  it('stamps the explicit todo format when converting an empty note in place', () => {
+    const block = createBlock({ body: '' });
+    const { onUpdateBlock, result } = renderBlockCreationHook([block]);
+
+    result.current.handleApplyCaretSlashCommandOption(block, todoOption, { remainingBodyHtml: '' });
+
+    expect(onUpdateBlock).toHaveBeenCalledWith('block-first', {
+      body: '- [ ] ',
+      kind: 'note',
+      noteFormat: 'todo',
+      title: '待办事项',
+    });
+  });
+
+  it('clears any residual note format when converting in place to a rich text option', () => {
+    const block = createBlock({ body: '', noteFormat: 'todo' });
+    const { onUpdateBlock, result } = renderBlockCreationHook([block]);
+
+    result.current.handleApplyCaretSlashCommandOption(block, headingOption, { remainingBodyHtml: '' });
+
+    const patch = (onUpdateBlock.mock.calls[0] ?? [])[1] as Record<string, unknown>;
+    expect('noteFormat' in patch).toBe(true);
+    expect(patch.noteFormat).toBeUndefined();
+  });
+});
+
+describe('useChannelCanvasBlockCreation slash command insertion', () => {
+  it('stamps the explicit todo format when inserting a todo block', () => {
+    const block = createBlock({});
+    const { onCreateBlock, onUpdateBlock, result } = renderBlockCreationHook([block]);
+
+    result.current.handleCreateBlockByOption(todoOption, block);
+
+    expect(onCreateBlock).toHaveBeenCalledWith(canvas.id, 'note');
+    expect(onUpdateBlock).toHaveBeenCalledWith(
+      'block-created',
+      expect.objectContaining({ body: '- [ ] ', noteFormat: 'todo', title: '待办事项' }),
+    );
+  });
+
+  it('stamps the explicit table format when inserting a table block', () => {
+    const block = createBlock({});
+    const { onUpdateBlock, result } = renderBlockCreationHook([block]);
+
+    result.current.handleCreateBlockByOption(tableOption, block);
+
+    expect(onUpdateBlock).toHaveBeenCalledWith(
+      'block-created',
+      expect.objectContaining({ noteFormat: 'table', title: '表格' }),
+    );
+  });
+
+  it('does not stamp a note format when inserting a plain text block', () => {
+    const block = createBlock({});
+    const { onUpdateBlock, result } = renderBlockCreationHook([block]);
+
+    result.current.handleCreateBlockByOption(headingOption, block);
+
+    const patch = (onUpdateBlock.mock.calls[0] ?? [])[1] as Record<string, unknown>;
+    expect('noteFormat' in patch).toBe(false);
   });
 });

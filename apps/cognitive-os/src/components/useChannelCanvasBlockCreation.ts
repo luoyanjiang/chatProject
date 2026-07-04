@@ -242,6 +242,9 @@ export function useChannelCanvasBlockCreation({
       if (option.defaultTitle) {
         patch.title = option.defaultTitle;
       }
+      if (option.noteFormat) {
+        patch.noteFormat = option.noteFormat;
+      }
       if (option.kind === 'list_ref') {
         const defaultList = lists.find((list) => list.status === 'active') ?? lists[0];
         patch.body = defaultList ? serializeChannelCanvasListRef(defaultList.id) : '';
@@ -273,6 +276,7 @@ export function useChannelCanvasBlockCreation({
     const patch: ChannelCanvasBlockPatch = {
       body: option.defaultBody ?? '',
       kind: option.kind,
+      noteFormat: option.noteFormat,
       title: option.defaultTitle ?? '',
     };
     if (option.kind === 'list_ref' && option.defaultBody === undefined) {

@@ -33,6 +33,7 @@ const createRestorableBlockPatch = (block: ChannelCanvasBlock): ChannelCanvasBlo
   kind: block.kind,
   linkedIdeaIds: block.linkedIdeaIds,
   linkedSignalIds: block.linkedSignalIds,
+  noteFormat: block.noteFormat,
   order: block.order,
   sourceRefs: block.sourceRefs,
   title: block.title,
