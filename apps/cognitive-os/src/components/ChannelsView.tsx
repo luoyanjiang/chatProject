@@ -156,7 +156,6 @@ import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
-import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type {
   ActionItem,
   Channel,
@@ -539,7 +538,6 @@ export function ChannelsView({
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
-  attentionItems,
   managedAgents,
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
@@ -663,7 +661,6 @@ export function ChannelsView({
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
-  attentionItems: ChannelAttentionRailItem[];
   managedAgents: ManagedAgentDefinition[];
   signalLinkedChannelThreadSummaries: Array<{
     id: string;
@@ -3131,62 +3128,43 @@ export function ChannelsView({
         {isSlackFilesWorkspaceFocus ? (
           renderSlackFilesWorkspaceHeader()
         ) : (
-          <>
-            <ChannelHeaderPanel
-              channelDisplayName={channelHeaderDisplayName}
-              memberDirectory={channelMemberDirectory}
-              workspace={workspace}
-              onAddAiRole={onAddAiRole}
-              onCreateHuddleNote={onCreateHuddleNote}
-              onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
-              onOpenFilesDirectory={() => {
-                handleSelectChannelWorkspaceTab('discussion');
-                openSlackFilesPanel('all');
-                setSlackFilesStatus('已打开频道文件目录。');
-              }}
-              onOpenNotifications={() => setIsNotificationMenuOpen(true)}
-              onInviteMember={onInviteMember}
-              onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
-            />
-
-            <div className="channel-utility-bar">
-              {(showTabbar || !isToolFullscreenTab) && (
-                <div className="channel-toolbar-row">
-                  {showTabbar && (
-                    <ChannelWorkspaceTabs
-                      activeTab={activeTab}
-                      activeToolDraft={activeToolDraft}
-                      activeLifecycleStage={activeLifecycleStage}
-                      embedded
-                      smartLinks={workspace.smartLinks}
-                      workspace={workspace}
-                      onCreateCanvas={handleCreateCanvasFromToolbar}
-                      onCreateList={handleCreateListFromToolbar}
-                      onOpenToolDraft={handleOpenChannelToolDraft}
-                      onSelectTab={handleSelectChannelWorkspaceTab}
-                    />
-                  )}
-
-                  {!isToolFullscreenTab &&
-                    renderChannelQuickActions(
-                      isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作',
-                      isProjectPriorityView ? 'project-priority-top-actions' : undefined,
-                    )}
-                </div>
-              )}
-
-              {activeTab === 'discussion' && !isFolderToolActive ? (
-                <section className="channel-attention-rail" aria-label="频道关注事项">
-                  {attentionItems.map((item) => (
-                    <button className="attention-rail-item" key={item.key} type="button">
-                      <span>{item.label}</span>
-                      <strong>{item.count}</strong>
-                    </button>
-                  ))}
-                </section>
-              ) : null}
-            </div>
-          </>
+          <ChannelHeaderPanel
+            channelDisplayName={channelHeaderDisplayName}
+            memberDirectory={channelMemberDirectory}
+            tabs={
+              showTabbar ? (
+                <ChannelWorkspaceTabs
+                  activeTab={activeTab}
+                  activeToolDraft={activeToolDraft}
+                  activeLifecycleStage={activeLifecycleStage}
+                  embedded
+                  smartLinks={workspace.smartLinks}
+                  workspace={workspace}
+                  onCreateCanvas={handleCreateCanvasFromToolbar}
+                  onCreateList={handleCreateListFromToolbar}
+                  onOpenToolDraft={handleOpenChannelToolDraft}
+                  onSelectTab={handleSelectChannelWorkspaceTab}
+                />
+              ) : undefined
+            }
+            extraActions={
+              !isToolFullscreenTab
+                ? renderChannelQuickActions(isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作')
+                : undefined
+            }
+            workspace={workspace}
+            onAddAiRole={onAddAiRole}
+            onCreateHuddleNote={onCreateHuddleNote}
+            onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
+            onOpenFilesDirectory={() => {
+              handleSelectChannelWorkspaceTab('discussion');
+              openSlackFilesPanel('all');
+              setSlackFilesStatus('已打开频道文件目录。');
+            }}
+            onOpenNotifications={() => setIsNotificationMenuOpen(true)}
+            onInviteMember={onInviteMember}
+            onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
+          />
         )}
 
         {activeTab === 'workbench' ? (

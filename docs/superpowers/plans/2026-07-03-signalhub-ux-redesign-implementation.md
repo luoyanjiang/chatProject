@@ -42,7 +42,7 @@
 
 ### Phase 3 · 导航与布局（week 3-4）
 - [x] 3.1 全局顶栏 + 深色 rail + 频道树侧栏（双配色 token + 用户偏好持久化；40px 全局顶栏跨全宽（← → 历史/🕘 最近位置复用既有 workspaceHistory action、搜索胶囊「搜索 SignalHub · 频道、文档、项目、Agent…」+⌘K、⚡AI 事件红点计数、配色切换、帮助），68px rail 收敛为 主页/私信/活动/文档 + 更多▾（搜索/抱团/目录/机会雷达/Agent/设置——9 个一级入口全保留）+ ＋新建 + 头像在线点，264px 侧栏 = 工作区头（✏️ 新建私信 + 折叠⟨⟨，⌘\\ 保留）→ 快捷区（收件箱/AI 事件/线程/稍后处理，后两项跳收件箱对应筛选）→ 项目管理入口（项目频道分组之上，跳 overview 场景）→ 项目/领域/部门/个人频道分组（现有 channelNavigation 数据与右键菜单不变）→ 私信（`directMessageConversations` 抽为 domain，Agent 会话带 ✦）→ 工具（频道管理）；双配色 `appNavThemeModel`（深蓝 #0D2036/#14304F/#3B6BA5 默认、茄紫 #1A0D1E/#3F0F3F/#A73DAA，选中 #1164A3 / 角标 #CD2553 共用）经 CSS 变量 `--nav-rail/--nav-side/--nav-me` 注入壳层，偏好持久化走快照 `uiState.navigationTheme`（normalize 幂等回退默认）；浅色主区不变）
-- [ ] 3.2 单行频道头 + tab 收敛（阶段▾ 下拉 + ⋯溢出）
+- [x] 3.2 单行频道头 + tab 收敛（阶段▾ 下拉 + ⋯溢出；`ChannelHeaderPanel` 收敛为 44px 单行：频道名⌄（点开频道详情）+ 类型 pill + 话题截断 + tabs 同行 + 右侧成员头像组/抱团/邀请/AI 角色/⋯（aiMode/状态 pill 移入 ⋯ 菜单标题区，快捷图标经 extraActions 并入同行）；`ChannelWorkspaceTabs` 按 `channelHeaderTabsModel`（纯 model，TDD）分组：讨论 + 工具组（文档/Lists，保留「频道工具」region）直接可见，阶段▾ 下拉收纳「项目阶段」组（可见性沿用现状：仅项目频道、项目频道不含每日洞察、项目管理频道不显示；trigger 显示当前阶段），⋯溢出收纳 工作台/文件夹/频道治理/＋添加工具（原添加工具菜单二级打开），全部 tab 目的地一个不丢；原三行头部（ChannelHeaderPanel + channel-utility-bar + ChannelWorkspaceTabs 双份渲染）收敛为单组件单行——ChannelsView 与 AppWorkspaceChrome（模块视图 ideas/package/handoff/workOrders/review/knowledge 也换成完整单行头，参与人动作走 App 级 channelWorkspaceActions）共用同一 `ChannelHeaderPanel(tabs=...)`；attention rail（我的未读/我关注的线程/待我处理/收藏）迁入侧栏快捷区（region「频道关注事项」保留），不再占频道内一行；壳层高度 offset 88→84px（40 顶栏 + 44 频道头））
 - [ ] 3.3 右栏互斥单开容器（评论/证据/版本/Agent 迁入）
 - [ ] 3.4 文档排版定稿样式落地（风格 A + 章节蓝标）
 - [ ] 3.5 导出/离线/分享菜单

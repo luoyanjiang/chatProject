@@ -46,9 +46,9 @@ describe('App Slack assistant popover integration', () => {
     await userEvent.click(within(assistant).getByRole('button', { name: '总结当前频道' }));
     const channelNavigation = await screen.findByLabelText('频道工作区导航');
     expect(within(channelNavigation).queryByRole('button', { name: /^每日洞察/ })).toBeNull();
-    expect(within(channelNavigation).getByRole('button', { name: '项目优先级' }).classList.contains('active')).toBe(
-      true,
-    );
+    const stageTrigger = within(channelNavigation).getByRole('button', { name: '阶段' });
+    expect(stageTrigger.classList.contains('active')).toBe(true);
+    expect(stageTrigger.textContent).toContain('项目优先级');
     expect(screen.queryByRole('region', { name: 'Slackbot AI 助手' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: '打开 AI 助手' }));

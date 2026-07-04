@@ -117,7 +117,9 @@ describe('App backend validation experiment action queue', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Idea 池' }));
+    await userEvent.click(await screen.findByRole('button', { name: '阶段' }));
+    const stageMenu = await screen.findByRole('navigation', { name: '项目阶段' });
+    await userEvent.click(within(stageMenu).getByRole('button', { name: 'Idea 池' }));
     const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
     await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
     await userEvent.click(await screen.findByRole('button', { name: '加入行动队列' }));

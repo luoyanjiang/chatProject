@@ -20,6 +20,13 @@ const createDragDataTransfer = () => {
   };
 };
 
+const openChannelWorkbenchFromOverflow = async () => {
+  const channelTabs = await screen.findByLabelText('频道工作区导航');
+  await userEvent.click(within(channelTabs).getByRole('button', { name: '更多标签页' }));
+  const overflowMenu = await screen.findByLabelText('更多频道标签页');
+  await userEvent.click(within(overflowMenu).getByRole('button', { name: '工作台' }));
+};
+
 describe('App Slack canvas and list integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -298,14 +305,14 @@ describe('App Slack canvas and list integration', () => {
 
     await userEvent.click(within(workbench).getByRole('button', { name: `打开文档：${targetCanvas.title}` }));
     expect(await screen.findByRole('region', { name: '频道文档' })).toBeTruthy();
-    expect(await screen.findByRole('button', { name: '工作台' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '更多标签页' })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await openChannelWorkbenchFromOverflow();
     const reopenedWorkbench = await screen.findByRole('region', { name: '频道工作台' });
     await userEvent.click(within(reopenedWorkbench).getByRole('button', { name: `打开 List：${targetList.title}` }));
     expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await openChannelWorkbenchFromOverflow();
     const workflowWorkbench = await screen.findByRole('region', { name: '频道工作台' });
     await userEvent.click(
       within(workflowWorkbench).getByRole('button', { name: '打开工作流：Submit ROI evidence request' }),

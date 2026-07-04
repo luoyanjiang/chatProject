@@ -95,7 +95,6 @@ export function AppChannelsRoute({
   } = snapshotState;
   const {
     channelActor,
-    channelAttentionRail,
     channelExternalScanDigest,
     channelExternalScannerJobs,
     channelExternalSources,
@@ -555,7 +554,6 @@ export function AppChannelsRoute({
         channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
       }
       learningReview={learningLoopReview}
-      attentionItems={channelAttentionRail}
       managedAgents={managedAgents}
       signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}

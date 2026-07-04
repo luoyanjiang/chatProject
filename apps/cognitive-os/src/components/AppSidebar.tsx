@@ -39,6 +39,7 @@ import {
   type ChannelTreeExpansionState,
   type CollapsibleChannelNavigationGroupKey,
 } from '../domain/channelNavigation';
+import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type { SidebarDirectMessageEntry } from '../domain/directMessageConversations';
 import type { ProjectManagementScenarioKey } from '../domain/projectPriority';
 import type { PrimaryWorkspaceKey } from '../domain/workspaceNavigation';
@@ -185,6 +186,7 @@ function ChannelNavigationTreeNode({
 export function AppSidebar({
   activePrimaryWorkspace,
   aiEventCount,
+  attentionItems = [],
   channelNavigationGroup,
   channelNavigationTree,
   channelTreeExpansion,
@@ -204,6 +206,8 @@ export function AppSidebar({
 }: {
   activePrimaryWorkspace: PrimaryWorkspaceKey;
   aiEventCount: number;
+  /** 频道关注事项（我的未读 / 我关注的线程 / 待我处理 / 收藏）——自频道内 attention rail 并入侧栏快捷区。 */
+  attentionItems?: ChannelAttentionRailItem[];
   channelNavigationGroup: ChannelNavigationGroupKey;
   channelNavigationTree: ChannelNavigationTree;
   channelTreeExpansion: ChannelTreeExpansionState;
@@ -638,6 +642,16 @@ export function AppSidebar({
                   </button>
                 );
               })}
+              {activePrimaryWorkspace === 'channels' && attentionItems.length > 0 && (
+                <section className="sidebar-attention-rail" aria-label="频道关注事项">
+                  {attentionItems.map((item) => (
+                    <button className="sidebar-quick-item attention" key={item.key} type="button">
+                      <span>{item.label}</span>
+                      <strong className="sidebar-attention-count">{item.count}</strong>
+                    </button>
+                  ))}
+                </section>
+              )}
             </nav>
 
             {activePrimaryWorkspace === 'channels' && (

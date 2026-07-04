@@ -467,6 +467,7 @@ function App() {
         <AppSidebar
           activePrimaryWorkspace={activePrimaryWorkspace}
           aiEventCount={aiEventPanelState.triggerCount}
+          attentionItems={models.channelAttentionRail}
           channelNavigationGroup={channelNavigationGroup}
           channelNavigationTree={channelNavigationTree}
           channelTreeExpansion={channelTreeExpansion}
@@ -494,10 +495,14 @@ function App() {
               activeChannelTab={activeChannelTabForView}
               activeView={activeView}
               channelWorkspace={channelWorkspace}
+              memberDirectory={snapshotState.channelMemberRows}
               shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
               shouldShowOpportunitySpine={shouldShowOpportunityLifecycleSpine}
               spine={opportunityLifecycleSpine}
+              onAddAiRole={channelWorkspaceActions.handleAddChannelAiRole}
               onAdvanceOpportunityLifecycle={handleAdvanceOpportunityLifecycle}
+              onCreateHuddleNote={channelWorkspaceActions.handleCreateHuddleNote}
+              onInviteMember={channelWorkspaceActions.handleInviteChannelMember}
               onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
               onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
               onCreateChannelList={handleCreateChannelListFromTabs}
