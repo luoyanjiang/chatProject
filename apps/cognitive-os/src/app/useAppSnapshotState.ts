@@ -25,6 +25,7 @@ import {
   type EnterpriseRoleBinding,
 } from '../domain/enterpriseAccess';
 import type { AdminApprovalToken } from '../domain/identityAccess';
+import type { AppNavigationThemeKey } from '../domain/appNavThemeModel';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
   type AgentModelDryRunResult,
@@ -216,6 +217,9 @@ export function useAppSnapshotState() {
   const [handoffTargetSystem, setHandoffTargetSystem] = useState<ProjectManagementTargetSystem>(
     initialSnapshot.uiState.handoffTargetSystem,
   );
+  const [navigationTheme, setNavigationTheme] = useState<AppNavigationThemeKey>(
+    initialSnapshot.uiState.navigationTheme,
+  );
   const [workOrderStatusFilter, setWorkOrderStatusFilter] = useState<ProductionWorkOrderStatus | 'all'>('all');
   const [workOrderOverrides, setWorkOrderOverrides] =
     useState<Record<string, ProductionWorkOrder>>(initialSnapshot.workOrderOverrides);
@@ -332,6 +336,7 @@ export function useAppSnapshotState() {
       activeChannelLifecycleStage,
       activeChannelSmartLink,
       handoffTargetSystem,
+      navigationTheme,
     },
     channels: channelRows,
     channelSections,
@@ -449,6 +454,7 @@ export function useAppSnapshotState() {
     knowledgeInteractionRecords,
     learningEntryOverrides,
     managedAgents,
+    navigationTheme,
     notificationDeliveryIntents,
     notificationDeliveryReceipts,
     savedSearchSubscriptions,
@@ -553,6 +559,7 @@ export function useAppSnapshotState() {
       );
       setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
       setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
+      setNavigationTheme(snapshot.uiState.navigationTheme);
       setSelectedChannelId((current) =>
         snapshot.channels.some((channel) => channel.id === snapshot.uiState.selectedChannelId)
           ? snapshot.uiState.selectedChannelId
@@ -687,6 +694,7 @@ export function useAppSnapshotState() {
     learningEntryOverrides,
     learningLoopImpactMessages,
     managedAgents,
+    navigationTheme,
     notificationDeliveryIntents,
     notificationDeliveryReceipts,
     opportunityRows,
@@ -772,6 +780,7 @@ export function useAppSnapshotState() {
     setLearningEntryOverrides,
     setLearningLoopImpactMessages,
     setManagedAgents,
+    setNavigationTheme,
     setNotificationDeliveryIntents,
     setNotificationDeliveryReceipts,
     setOpportunityRows,

@@ -12,26 +12,11 @@ import {
 import type {
   Channel,
   ChannelMember,
-  ChannelParticipantKind,
 } from '../domain/types';
-
-interface DirectMessageEntry {
-  id: string;
-  authorKind: ChannelParticipantKind;
-  authorName: string;
-  authorRole: string;
-  content: string;
-  createdAt: string;
-}
-
-interface DirectMessageConversation {
-  id: string;
-  description: string;
-  kind: 'ai' | 'group' | 'human';
-  participants: ChannelMember[];
-  seedMessages: DirectMessageEntry[];
-  title: string;
-}
+import {
+  buildDirectMessageConversations,
+  type DirectMessageEntry,
+} from '../domain/directMessageConversations';
 
 export interface SignalHubDirectMessagesViewProps {
   channels: Channel[];
@@ -57,85 +42,6 @@ function formatDirectMessageTime(timestamp: string) {
     month: '2-digit',
     day: '2-digit',
   }).format(date);
-}
-
-function buildDirectMessageConversations(
-  members: ChannelMember[],
-  selectedChannelId: string,
-): DirectMessageConversation[] {
-  const selectedMembers = members.filter((member) => member.channelId === selectedChannelId);
-  const humans = selectedMembers.filter((member) => member.kind === 'human');
-  const aiMembers = selectedMembers.filter((member) => member.kind === 'ai');
-  const generalAi = aiMembers.find((member) => member.name.includes('讨论主持')) ?? aiMembers[0];
-  const salesOwner = humans.find((member) => member.name.includes('销售')) ?? humans[0];
-  const productOwner = humans.find((member) => member.name.includes('产品')) ?? humans[1] ?? humans[0];
-  const customerSuccess = humans.find((member) => member.name.includes('客户')) ?? humans[2] ?? humans[0];
-  const groupParticipants = [salesOwner, productOwner, customerSuccess].filter(
-    (member, index, list): member is ChannelMember =>
-      Boolean(member) && list.findIndex((item) => item?.id === member.id) === index,
-  );
-
-  return [
-    {
-      id: 'dm-general-ai',
-      title: '通用 AI',
-      kind: 'ai',
-      description: '先私聊整理问题、补证据和生成草稿，再决定是否转入频道。',
-      participants: generalAi ? [generalAi] : [],
-      seedMessages: [
-        {
-          id: 'dm-general-ai-seed-1',
-          authorKind: 'ai',
-          authorName: '通用 AI',
-          authorRole: '默认协作助手',
-          content: '我可以先在私信里帮你整理上下文，确认后再写入频道、文档或 List。',
-          createdAt: '2026-05-24T08:12:00.000Z',
-        },
-      ],
-    },
-    {
-      id: 'dm-human-sales',
-      title: salesOwner?.name ?? '销售负责人',
-      kind: 'human',
-      description: '和关键成员快速对齐口径，减少频道内来回确认。',
-      participants: salesOwner ? [salesOwner] : [],
-      seedMessages: [
-        {
-          id: 'dm-human-sales-seed-1',
-          authorKind: 'human',
-          authorName: salesOwner?.name ?? '销售负责人',
-          authorRole: salesOwner?.role ?? '频道成员',
-          content: 'ROI 材料先私下确认预算委员会口径，再同步到 B2C 频道会更清楚。',
-          createdAt: '2026-05-24T08:18:00.000Z',
-        },
-      ],
-    },
-    {
-      id: 'dm-group-product',
-      title: '产品协作小组',
-      kind: 'group',
-      description: '小范围协作组，适合先分工、澄清事实，再把结论回流频道。',
-      participants: groupParticipants,
-      seedMessages: [
-        {
-          id: 'dm-group-product-seed-1',
-          authorKind: 'human',
-          authorName: productOwner?.name ?? '产品经理',
-          authorRole: productOwner?.role ?? '产品负责人',
-          content: '我们先把 ROI 一页纸拆成目标用户、关键证据和预算会表述三段。',
-          createdAt: '2026-05-24T08:21:00.000Z',
-        },
-        {
-          id: 'dm-group-product-seed-2',
-          authorKind: 'ai',
-          authorName: '通用 AI',
-          authorRole: '协作助手',
-          content: '建议私聊确认后转发到当前频道，保留决策来源，避免结论散在私聊里。',
-          createdAt: '2026-05-24T08:23:00.000Z',
-        },
-      ],
-    },
-  ];
 }
 
 export function SignalHubDirectMessagesView({

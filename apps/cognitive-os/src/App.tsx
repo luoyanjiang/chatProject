@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import './App.css';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
@@ -14,12 +14,18 @@ import { useAppSignalHubActions } from './app/useAppSignalHubActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
-import { AppSidebar } from './components/AppSidebar';
+import { Header } from './components/AppHeader';
+import { AppSidebar, type SidebarInboxQuickFilter } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { parseChannelArtifactPageHash } from './components/channelArtifactPageModel';
 import type { ChannelComposerDraftRequest } from './components/ChannelsView';
+import {
+  getAppNavigationThemeCssVars,
+  getNextAppNavigationThemeKey,
+} from './domain/appNavThemeModel';
 import { getChannelNavigationLabel } from './domain/channelNavigation';
 import type { ChannelNavigationSelection } from './domain/channelNavigation';
+import { buildSidebarDirectMessageEntries } from './domain/directMessageConversations';
 import { isProjectBrdCanvas } from './domain/channelCanvasTemplates';
 import type { HuddleFollowUpDraft } from './domain/channelHuddleNotes';
 import {
@@ -59,15 +65,18 @@ function App() {
     activeView,
     auditEvents,
     channelTreeExpansion,
+    navigationTheme,
     selectedChannelId,
     setActiveChannelTab,
     setActiveView,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
+    setNavigationTheme,
     setPendingChannelCanvasFocusBlockId,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusListId,
     setSelectedChannelId,
+    setSignalHubInboxFilter,
   } = snapshotState;
 
   const models = useAppWorkspaceModels(snapshotState);
@@ -174,6 +183,22 @@ function App() {
   const handleOpenGlobalSearch = (query = '') => {
     setGlobalSearchQuery(query);
     handleOpenPrimaryWorkspaceFromCommand('search');
+  };
+  const handleToggleNavigationTheme = () => {
+    setNavigationTheme((current) => getNextAppNavigationThemeKey(current));
+  };
+  const handleOpenAiEventsPanel = () => {
+    setIsAiEventPanelOpen(true);
+    setIsAiEventPanelDismissed(false);
+  };
+  const handleOpenInboxFromSidebar = (filter: SidebarInboxQuickFilter) => {
+    setSignalHubInboxFilter(filter);
+    handleOpenPrimaryWorkspaceFromCommand('inbox');
+  };
+  const handleOpenDocumentsWorkspace = () => {
+    setActiveChannelToolDraft(undefined);
+    handlePrimaryWorkspaceSelect('channels');
+    handleChannelTabSelect('canvas');
   };
   const handleOpenChannelThreadFromInbox = (channelId: string, rootMessageId: string) => {
     setActiveChannelToolDraft(undefined);
@@ -295,6 +320,19 @@ function App() {
   ]);
 
   useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === '\\') {
+        event.preventDefault();
+        setIsSidebarCollapsed((current) => !current);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
     setWorkspaceHistory((current) => {
       const isRestoring = isRestoringWorkspaceHistoryRef.current;
       isRestoringWorkspaceHistoryRef.current = false;
@@ -380,6 +418,10 @@ function App() {
     runtimeActions,
     snapshotState,
   });
+  const sidebarDirectMessageEntries = useMemo(
+    () => buildSidebarDirectMessageEntries(snapshotState.channelMemberRows, selectedChannelId),
+    [snapshotState.channelMemberRows, selectedChannelId],
+  );
   const isStandaloneChannelToolWorkspace = activeView === 'channels' && activeChannelToolDraft === 'workflow';
   const workspaceClassName = isStandaloneChannelToolWorkspace
     ? 'workspace standalone-workspace'
@@ -395,20 +437,51 @@ function App() {
     .join(' ');
 
   return (
-    <div className={appShellClassName}>
+    <div
+      className={appShellClassName}
+      data-nav-theme={navigationTheme}
+      style={getAppNavigationThemeCssVars(navigationTheme) as CSSProperties}
+    >
+      {!isStandaloneChannelToolWorkspace && (
+        <Header
+          activeView={activeView}
+          aiEventCount={aiEventPanelState.triggerCount}
+          isCompactChannelChrome={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
+          navigationTheme={navigationTheme}
+          selectedChannel={selectedChannel}
+          signalHubSearchIndex={models.signalHubSearchIndex}
+          onOpenAiEvents={handleOpenAiEventsPanel}
+          onOpenGlobalSearch={handleOpenGlobalSearch}
+          onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
+          onNavigateWorkspaceHistory={handleNavigateWorkspaceHistory}
+          onPrepareProject={() =>
+            openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })
+          }
+          onSelectChannelTab={handleChannelTabSelectFromChrome}
+          onToggleNavigationTheme={handleToggleNavigationTheme}
+          workspaceHistoryEntries={workspaceHistory.entries}
+          workspaceHistoryIndex={workspaceHistory.currentIndex}
+        />
+      )}
       {!isStandaloneChannelToolWorkspace && (
         <AppSidebar
           activePrimaryWorkspace={activePrimaryWorkspace}
+          aiEventCount={aiEventPanelState.triggerCount}
           channelNavigationGroup={channelNavigationGroup}
           channelNavigationTree={channelNavigationTree}
           channelTreeExpansion={channelTreeExpansion}
+          directMessageEntries={sidebarDirectMessageEntries}
           isCollapsed={isSidebarCollapsed}
+          isDocumentsTabActive={activeChannelTabForView === 'canvas'}
           selectedChannelId={selectedChannelId}
           selectedProjectManagementScenario={selectedProjectManagementScenario}
           onChannelSelect={handleSidebarChannelSelect}
           onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
           onCollapseToggle={() => setIsSidebarCollapsed((current) => !current)}
+          onOpenAiEvents={handleOpenAiEventsPanel}
           onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
+          onOpenDocumentsWorkspace={handleOpenDocumentsWorkspace}
+          onOpenInbox={handleOpenInboxFromSidebar}
           onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
         />
       )}
@@ -420,33 +493,16 @@ function App() {
               activeChannelLifecycleStage={activeChannelLifecycleStage}
               activeChannelTab={activeChannelTabForView}
               activeView={activeView}
-              activeWorkspaceLabel={activeWorkspaceLabel}
-              aiEventCount={aiEventPanelState.triggerCount}
               channelWorkspace={channelWorkspace}
-              signalHubSearchIndex={models.signalHubSearchIndex}
-              selectedChannel={selectedChannel}
-              selectedIdea={activeWorkflowIdea}
               shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
               shouldShowOpportunitySpine={shouldShowOpportunityLifecycleSpine}
               spine={opportunityLifecycleSpine}
               onAdvanceOpportunityLifecycle={handleAdvanceOpportunityLifecycle}
-              onOpenAiEvents={() => {
-                setIsAiEventPanelOpen(true);
-                setIsAiEventPanelDismissed(false);
-              }}
-              onOpenGlobalSearch={handleOpenGlobalSearch}
               onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
-              onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
-              onNavigateWorkspaceHistory={handleNavigateWorkspaceHistory}
-              onPrepareProject={() =>
-                openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })
-              }
               onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
               onCreateChannelList={handleCreateChannelListFromTabs}
               onOpenChannelToolDraft={handleOpenChannelToolDraft}
               onSelectChannelTab={handleChannelTabSelectFromChrome}
-              workspaceHistoryEntries={workspaceHistory.entries}
-              workspaceHistoryIndex={workspaceHistory.currentIndex}
             />
             <AppSignalHubRoutes
               channelWorkspaceActions={channelWorkspaceActions}

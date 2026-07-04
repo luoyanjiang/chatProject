@@ -31,6 +31,11 @@ import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
 import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 import { buildChannelPinnedItem } from './channelPins';
 import { buildKnowledgeCandidates } from './selectors';
+import {
+  defaultAppNavigationThemeKey,
+  resolveAppNavigationThemeKey,
+  type AppNavigationThemeKey,
+} from './appNavThemeModel';
 import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
@@ -148,6 +153,8 @@ export interface CognitiveOsUiState {
   activeChannelLifecycleStage: ChannelLifecycleStageKey;
   activeChannelSmartLink: ChannelSmartLinkKey;
   handoffTargetSystem: ProjectManagementTargetSystem;
+  /** 导航壳层配色偏好（深蓝 / 茄紫），随快照 uiState 持久化。 */
+  navigationTheme: AppNavigationThemeKey;
 }
 
 export interface CognitiveOsSnapshot {
@@ -482,6 +489,7 @@ const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOs
     ),
     activeChannelSmartLink: memberOf(input.activeChannelSmartLink, smartLinks, base.activeChannelSmartLink),
     handoffTargetSystem: memberOf(input.handoffTargetSystem, targetSystems, base.handoffTargetSystem),
+    navigationTheme: resolveAppNavigationThemeKey(input.navigationTheme),
   };
 };
 
@@ -641,6 +649,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       activeChannelLifecycleStage: 'summary',
       activeChannelSmartLink: 'summary',
       handoffTargetSystem: 'generic',
+      navigationTheme: defaultAppNavigationThemeKey,
     },
     channels: channels.map(normalizeChannelSuiteFields),
     channelSections: [],

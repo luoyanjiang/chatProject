@@ -229,6 +229,12 @@ async function openDocumentDiscussionPanel(canvasRegion?: HTMLElement) {
   return within(resolvedCanvasRegion).findByRole('region', { name: 'Idea 验证文档 文档讨论区' });
 }
 
+const openWorkspaceFromRailMore = async (label: string) => {
+  await userEvent.click(await screen.findByRole('button', { name: '打开更多工作区' }));
+  const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+  await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: label }));
+};
+
 describe('App channel collaboration suite', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -248,12 +254,15 @@ describe('App channel collaboration suite', () => {
   it('renders the SignalHub shell with stable domain and department channel navigation', async () => {
     await renderChannelSuiteShell();
 
-    expect(screen.getByText('SignalHub')).toBeTruthy();
-    expect(screen.getByText('NexaOS')).toBeTruthy();
+    expect(screen.getAllByText('SignalHub').length).toBeGreaterThan(0);
+    expect(screen.getByText('NexaOS · 信号到机会')).toBeTruthy();
     expect(screen.getByRole('button', { name: '收件箱' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '私信' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '搜索' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Agent' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '打开更多工作区' }));
+    const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+    expect(within(railMoreMenu).getByRole('menuitem', { name: '搜索' })).toBeTruthy();
+    expect(within(railMoreMenu).getByRole('menuitem', { name: 'Agent' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
@@ -284,7 +293,7 @@ describe('App channel collaboration suite', () => {
   it('opens global search with grouped results and AI citations', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
 
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
@@ -308,13 +317,13 @@ describe('App channel collaboration suite', () => {
   it('routes saved search subscription new results into the inbox activity queue', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
     await userEvent.click(within(searchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
     expect(await within(searchWorkspace).findByText('已订阅 ROI')).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    await userEvent.click(screen.getByRole('button', { name: '主页' }));
     const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
     await userEvent.type(messageInput, '新增 ROI 预算证明材料，客户 champion 已确认可转述。');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
@@ -336,7 +345,7 @@ describe('App channel collaboration suite', () => {
   it('persists saved search subscriptions in the workspace snapshot', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
     await userEvent.click(within(searchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
@@ -366,7 +375,7 @@ describe('App channel collaboration suite', () => {
       ],
     } as ChannelSuiteSnapshotOverrides);
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
 
     await userEvent.click(within(searchWorkspace).getByRole('button', { name: '标记 ROI 新增结果已读' }));
@@ -409,7 +418,7 @@ describe('App channel collaboration suite', () => {
   it('continues evaluating saved search subscriptions after a reload', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const initialSearchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(initialSearchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'ROI');
     await userEvent.click(within(initialSearchWorkspace).getByRole('button', { name: '订阅当前搜索' }));
@@ -424,7 +433,7 @@ describe('App channel collaboration suite', () => {
     const { default: App } = await import('./App');
     render(<App />);
 
-    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    await userEvent.click(screen.getByRole('button', { name: '主页' }));
     const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
     await userEvent.type(messageInput, '重载后新增 ROI 预算证明材料，客户 champion 已确认可转述。');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
@@ -497,7 +506,7 @@ describe('App channel collaboration suite', () => {
     expect(within(attachmentCard).getByText('上传者：销售负责人')).toBeTruthy();
     expect(within(attachmentCard).getByText(/message:message-channel-sales-/)).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'roi-proof');
 
@@ -969,7 +978,7 @@ describe('App channel collaboration suite', () => {
   it('turns search results into document blocks, List items, and opportunity drafts', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
 
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), '预算委员会需要一页');
@@ -1009,7 +1018,7 @@ describe('App channel collaboration suite', () => {
       auditEvents: buildWorkflowGenerationAuditEvents(),
     });
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), '高优先级消息');
 
@@ -1132,7 +1141,7 @@ describe('App channel collaboration suite', () => {
   it('opens an Agent usage workspace for creating drafts, configuring context, and connecting agents', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    await openWorkspaceFromRailMore('Agent');
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     expect(within(agentWorkspace).getByRole('heading', { name: 'Agent 使用与接入' })).toBeTruthy();
@@ -1175,7 +1184,7 @@ describe('App channel collaboration suite', () => {
   it('opens Agent marketplace and adds an approved external agent to a channel without owning lifecycle', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    await openWorkspaceFromRailMore('Agent');
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     const marketplace = within(agentWorkspace).getByRole('region', { name: 'Agent 广场' });
@@ -1196,7 +1205,7 @@ describe('App channel collaboration suite', () => {
   it('persists managed agents and makes them inviteable in document discussions', async () => {
     await renderChannelSuiteShell();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    await openWorkspaceFromRailMore('Agent');
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开创建个人智能体草稿' }));
@@ -1273,7 +1282,7 @@ describe('App channel collaboration suite', () => {
       });
     });
 
-    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    await userEvent.click(screen.getByRole('button', { name: '主页' }));
     await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const documentDiscussion = await openDocumentDiscussionPanel(canvasRegion);
@@ -1340,7 +1349,7 @@ describe('App channel collaboration suite', () => {
       ],
     });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    await openWorkspaceFromRailMore('Agent');
 
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '打开 Agent 穿透测试' }));
@@ -1693,7 +1702,7 @@ describe('App channel collaboration suite', () => {
       contextSnapshots,
     });
 
-    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await openWorkspaceFromRailMore('搜索');
     const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
     await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), '支付重构');
 
@@ -2333,7 +2342,7 @@ describe('App channel collaboration suite', () => {
     await renderChannelSuiteApp();
 
     expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
-    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    await openWorkspaceFromRailMore('抱团');
 
     const huddleRegion = await screen.findByRole('region', { name: 'Huddle 会议记录' });
     expect(within(huddleRegion).getByRole('heading', { name: '会议记录' })).toBeTruthy();
@@ -2382,7 +2391,7 @@ describe('App channel collaboration suite', () => {
   it('inserts a Huddle follow-up draft into the channel discussion composer', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    await openWorkspaceFromRailMore('抱团');
     const huddleRegion = await screen.findByRole('region', { name: 'Huddle 会议记录' });
 
     await userEvent.click(within(huddleRegion).getByRole('button', { name: '生成会议记录' }));
@@ -2419,7 +2428,7 @@ describe('App channel collaboration suite', () => {
 
     expect(await screen.findByRole('heading', { name: '外部客户共创' })).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await openWorkspaceFromRailMore('设置');
     const sharingSummary = await screen.findByRole('region', { name: '共享权限摘要' });
     expect(within(sharingSummary).getByText('外部协作频道 1 个')).toBeTruthy();
     expect(within(sharingSummary).getByText('文档共享 10 个频道内可见')).toBeTruthy();
@@ -3337,7 +3346,7 @@ describe('App channel collaboration suite', () => {
     expect(within(inbox).getByText(threadReply.content)).toBeTruthy();
     expect(within(inbox).queryByText('文档批注等待确认')).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    await userEvent.click(screen.getByRole('button', { name: '主页' }));
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
     expect(within(messageBubble).queryByRole('button', { name: '创建线程' })).toBeNull();
     expect(within(getMessageToolbar(messageBubble)).getByRole('button', { name: '在线程中回复' })).toBeTruthy();

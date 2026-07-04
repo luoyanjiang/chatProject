@@ -12,14 +12,21 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
+  Palette,
   Search,
   Send,
   Sparkles,
   X,
+  Zap,
   type LucideProps,
 } from 'lucide-react';
+import {
+  getAppNavigationTheme,
+  getNextAppNavigationThemeKey,
+  type AppNavigationThemeKey,
+} from '../domain/appNavThemeModel';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type { Channel, IdeaRecord } from '../domain/types';
+import type { Channel } from '../domain/types';
 import { searchSignalHub, type SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type { SlackWorkspaceHistoryEntry } from '../domain/workspaceHistory';
 import { SlackAssistantPopover } from './SlackAssistantPopover';
@@ -58,11 +65,10 @@ type CommandSearchAction = {
 
 export function Header({
   activeView,
-  activeWorkspaceLabel,
   aiEventCount,
   isCompactChannelChrome = false,
+  navigationTheme,
   selectedChannel,
-  selectedIdea,
   signalHubSearchIndex,
   onOpenAiEvents,
   onOpenGlobalSearch,
@@ -70,15 +76,15 @@ export function Header({
   onNavigateWorkspaceHistory,
   onPrepareProject,
   onSelectChannelTab,
+  onToggleNavigationTheme,
   workspaceHistoryEntries,
   workspaceHistoryIndex,
 }: {
   activeView: WorkspaceViewKey;
-  activeWorkspaceLabel: string;
   aiEventCount: number;
   isCompactChannelChrome?: boolean;
+  navigationTheme: AppNavigationThemeKey;
   selectedChannel: Channel;
-  selectedIdea: IdeaRecord;
   signalHubSearchIndex: SignalHubSearchRecord[];
   onOpenAiEvents: () => void;
   onOpenGlobalSearch: (query?: string) => void;
@@ -86,6 +92,7 @@ export function Header({
   onNavigateWorkspaceHistory: (targetIndex: number) => void;
   onPrepareProject: () => void;
   onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
+  onToggleNavigationTheme: () => void;
   workspaceHistoryEntries: SlackWorkspaceHistoryEntry[];
   workspaceHistoryIndex: number;
 }) {
@@ -96,65 +103,10 @@ export function Header({
   const [isHelpMenuOpen, setIsHelpMenuOpen] = useState(false);
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
-  const isContextWorkspace = activeView === 'context';
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
-  const isInboxWorkspace = activePrimaryWorkspace === 'inbox';
-  const isSearchWorkspace = activePrimaryWorkspace === 'search';
-  const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
-  const isAgentWorkspace = activePrimaryWorkspace === 'agents';
   const isChannelManagementView = activeView === 'channelManagement';
   const selectedChannelLabel = getChannelNavigationLabel(selectedChannel);
-  const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
-  const thirdContextLabel = usesIdeaContext
-    ? '当前对象'
-    : isChannelManagementView
-      ? '管理对象'
-      : isChannelWorkspace
-        ? '当前频道'
-        : isAgentWorkspace
-          ? '管理对象'
-          : '范围规则';
-  const thirdContextValue = usesIdeaContext
-    ? selectedIdea.title
-    : isChannelManagementView
-      ? '全部频道'
-      : isChannelWorkspace
-        ? selectedChannelLabel
-        : isInboxWorkspace
-          ? '全部待处理事项'
-        : isContextWorkspace
-          ? '上下文图谱'
-        : isSearchWorkspace
-          ? '可见频道与工具'
-        : isOpportunityWorkspace
-          ? '全部频道'
-          : isAgentWorkspace
-            ? 'Agent 定义'
-            : '全局配置';
-  const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
-  const primaryContextValue = isChannelWorkspace
-    ? isChannelManagementView
-      ? '频道管理'
-      : selectedChannelLabel
-    : isInboxWorkspace
-      ? '收件箱'
-    : isContextWorkspace
-      ? 'Context Hub'
-    : isSearchWorkspace
-      ? '全局搜索'
-    : isOpportunityWorkspace
-      ? '机会雷达'
-      : isAgentWorkspace
-        ? 'Agent'
-        : activeView === 'settings'
-          ? '全局配置'
-          : '后台运营';
-  const secondaryContextLabel = isChannelManagementView ? '维护范围' : isChannelWorkspace ? 'AI 模式' : '当前模块';
-  const secondaryContextValue = isChannelManagementView
-    ? '频道目录'
-    : isChannelWorkspace
-      ? selectedChannel.aiMode
-      : activeWorkspaceLabel;
+  const nextNavigationTheme = getAppNavigationTheme(getNextAppNavigationThemeKey(navigationTheme));
   const openCommandSearch = () => {
     setCommandSearchQuery('');
     setIsCommandSearchOpen(true);
@@ -290,7 +242,9 @@ export function Header({
         Boolean(target?.isContentEditable) ||
         Boolean(target instanceof HTMLElement && target.closest('[contenteditable="true"]'));
 
-      if (event.key === '/' && !isTyping) {
+      const isCommandK = (event.metaKey || event.ctrlKey) && (event.key === 'k' || event.key === 'K');
+
+      if ((event.key === '/' && !isTyping) || isCommandK) {
         event.preventDefault();
         setCommandSearchQuery('');
         setIsAssistantPopoverOpen(false);
@@ -313,43 +267,7 @@ export function Header({
   }, []);
 
   return (
-    <header className={isCompactChannelChrome ? 'topbar channel-compact' : 'topbar'}>
-      {!isCompactChannelChrome && (
-        <div>
-          <h1>
-            {isChannelWorkspace
-              ? 'SignalHub 频道工作台'
-              : isInboxWorkspace
-                ? 'SignalHub 收件箱'
-              : isContextWorkspace
-                ? 'SignalHub Context Hub'
-              : isSearchWorkspace
-                ? 'SignalHub 搜索'
-                : isAgentWorkspace
-                  ? 'SignalHub Agent 工作台'
-                  : 'SignalHub 机会工作台'}
-          </h1>
-          <p>
-            {isChannelManagementView
-              ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
-              : isChannelWorkspace
-                ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
-                : isInboxWorkspace
-                  ? '集中处理提及、线程回复、文档批注、List 分配、Agent 请求、机会待判断和系统审批。'
-                : isContextWorkspace
-                  ? '按权限查看主题、领域、机会、工作流和订阅健康的上下文投影。'
-                : isSearchWorkspace
-                  ? '在权限范围内搜索消息、线程、文档、Lists、机会和 Agent 输出，并生成可追溯的引用回答。'
-                : isOpportunityWorkspace
-                  ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
-                  : isAgentWorkspace
-                    ? '创建、配置和管理可进入频道、讨论群与文档的 AI Agent，也可以接入外部 Agent。'
-                    : activeView === 'settings'
-                      ? '配置连接器、AI 角色、权限边界和数据源。'
-                      : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
-          </p>
-        </div>
-      )}
+    <header className={isCompactChannelChrome ? 'topbar app-topbar channel-compact' : 'topbar app-topbar'}>
       <div className="topbar-actions">
         <div className="slack-history-nav" aria-label="Slack 式历史导航">
           <button
@@ -419,8 +337,8 @@ export function Header({
           type="button"
         >
           <Search size={15} aria-hidden="true" />
-          <span>搜索 SignalHub</span>
-          <kbd>/</kbd>
+          <span>搜索 SignalHub · 频道、文档、项目、Agent…</span>
+          <kbd>⌘K</kbd>
         </button>
         <div className="slack-assistant-anchor">
           <button
@@ -448,6 +366,20 @@ export function Header({
             />
           )}
         </div>
+        <button className="event-action" onClick={handleOpenAiEvents} type="button" aria-label="打开 AI 事件">
+          <Zap size={16} aria-hidden="true" />
+          <span>AI 事件</span>
+          {aiEventCount > 0 && <strong className="event-action-dot">{aiEventCount}</strong>}
+        </button>
+        <button
+          aria-label="切换导航配色"
+          className="nav-theme-toggle"
+          onClick={onToggleNavigationTheme}
+          title={`切换为 ${nextNavigationTheme.label}`}
+          type="button"
+        >
+          <Palette size={16} aria-hidden="true" />
+        </button>
         <div className="slack-help-anchor">
           <button
             aria-expanded={isHelpMenuOpen}
@@ -466,11 +398,6 @@ export function Header({
           </button>
           {isHelpMenuOpen && <SlackHelpMenu selectedChannelLabel={selectedChannelLabel} onClose={closeHelpMenu} />}
         </div>
-        <button className="event-action" onClick={handleOpenAiEvents} type="button" aria-label="打开 AI 事件">
-          <Bot size={17} aria-hidden="true" />
-          <span>AI 事件</span>
-          {aiEventCount > 0 && <strong>{aiEventCount}</strong>}
-        </button>
         {isChannelWorkspace && !isChannelManagementView && (
           <button className="primary-action" onClick={onPrepareProject} type="button">
             准备立项
@@ -478,13 +405,6 @@ export function Header({
           </button>
         )}
       </div>
-      {!isCompactChannelChrome && (
-        <div className="context-strip">
-          <ContextStat label={primaryContextLabel} value={primaryContextValue} />
-          <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
-          <ContextStat label={thirdContextLabel} value={thirdContextValue} />
-        </div>
-      )}
       {isCommandSearchOpen && (
         <div className="slack-command-overlay" onClick={closeCommandSearch} role="presentation">
           <div
@@ -582,14 +502,5 @@ export function Header({
         </div>
       )}
     </header>
-  );
-}
-
-function ContextStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="context-stat">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }
