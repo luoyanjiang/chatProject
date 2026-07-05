@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type CSSProperties, type ChangeEvent, type ReactNode } from 'react';
+import { Fragment, useMemo, useReducer, useState, type CSSProperties, type ChangeEvent, type ReactNode } from 'react';
 import {
   buildProjectInitiationBrief,
   buildProjectManagementScenarioModel,
@@ -17,6 +17,7 @@ import {
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
+  type RankedProjectPriorityItem,
 } from '../domain/projectPriority';
 import {
   buildProjectOverview,
@@ -116,6 +117,14 @@ import {
   type ProjectInitiationReviewDiscussionSignal,
   type ProjectInitiationSnapshotReviewStatus,
 } from '../domain/projectPriorityInitiationReviewModel';
+import {
+  buildProjectPriorityReviewDrawerComments,
+  buildProjectPriorityReviewDrawerScoreDetail,
+  buildProjectPriorityReviewDrawerVoteSummary,
+  initialProjectPriorityReviewDrawerState,
+  reduceProjectPriorityReviewDrawer,
+} from '../domain/projectPriorityReviewDrawerModel';
+import { ProjectReviewVoteDrawer } from './project-management/ProjectReviewVoteDrawer';
 import {
   buildOverviewRiskDetails,
   resolveOverviewGrade,
@@ -337,6 +346,10 @@ export function ProjectPriorityWorkbench({
   const [syncedReviewVoteBySnapshotId, setSyncedReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
   const [expandedPriorityPacketProjectId, setExpandedPriorityPacketProjectId] = useState<string | undefined>();
+  const [reviewDrawerState, dispatchReviewDrawer] = useReducer(
+    reduceProjectPriorityReviewDrawer,
+    initialProjectPriorityReviewDrawerState,
+  );
   const [expandedPriorityMeetingGroups, setExpandedPriorityMeetingGroups] = useState<
     Partial<Record<ProjectPriorityMeetingGroupKey, boolean>>
   >({});
@@ -1197,6 +1210,76 @@ export function ProjectPriorityWorkbench({
     };
   };
 
+  /** 我的投票（intake 评审线程工作卡与评审抽屉共用）：本地单选投票 + 重置「已同步到讨论区」状态。 */
+  const handleCastReviewVote = (snapshotId: string, optionLabel: string) => {
+    setLocalReviewVoteBySnapshotId((current) => ({
+      ...current,
+      [snapshotId]: optionLabel,
+    }));
+    setSyncedReviewVoteBySnapshotId((current) => {
+      if (current[snapshotId] === optionLabel) {
+        return current;
+      }
+
+      const next = { ...current };
+      delete next[snapshotId];
+      return next;
+    });
+  };
+
+  const reviewDrawerEntry = reviewDrawerState.openProjectId
+    ? rankedItems.find((entry) => entry.item.id === reviewDrawerState.openProjectId)
+    : undefined;
+  const reviewDrawerSnapshot = reviewDrawerEntry ? findInitiationSnapshotForPriorityItem(reviewDrawerEntry.item) : undefined;
+  const isReviewDrawerOpen = activeScenario === 'priority' && Boolean(reviewDrawerEntry && reviewDrawerSnapshot);
+
+  const handleOpenPriorityReviewDrawer = (entry: RankedProjectPriorityItem) => {
+    dispatchReviewDrawer({ projectId: entry.item.id, type: 'open' });
+    setSelectedProjectId(entry.item.id);
+  };
+
+  const handleClosePriorityReviewDrawer = () => {
+    dispatchReviewDrawer({ type: 'close' });
+  };
+
+  /** 抽屉内「进入完整评审讨论 / 去讨论区追问」：沿用原评审直达语义跳 intake 评审讨论详情。 */
+  const handleOpenFullReviewDiscussionFromDrawer = () => {
+    if (!reviewDrawerSnapshot) {
+      return;
+    }
+
+    handleStartSubmittedInitiationReview(reviewDrawerSnapshot);
+    dispatchReviewDrawer({ type: 'close' });
+  };
+
+  const renderPriorityReviewVoteDrawer = () => {
+    if (!reviewDrawerEntry || !reviewDrawerSnapshot) {
+      return null;
+    }
+
+    const reviewSignal = buildReviewSignalWithLocalVote(reviewDrawerSnapshot.id);
+
+    return (
+      <ProjectReviewVoteDrawer
+        comments={buildProjectPriorityReviewDrawerComments(reviewDrawerSnapshot, allChannelMessages)}
+        followUpDraft={buildReviewDiscussionFollowUp(reviewSignal)}
+        myVoteLabel={localReviewVoteBySnapshotId[reviewDrawerSnapshot.id]}
+        onCastVote={(optionLabel) => handleCastReviewVote(reviewDrawerSnapshot.id, optionLabel)}
+        onClose={handleClosePriorityReviewDrawer}
+        onOpenBrd={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        onOpenFullReviewDiscussion={handleOpenFullReviewDiscussionFromDrawer}
+        onOpenProjectChannel={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        scoreDetail={buildProjectPriorityReviewDrawerScoreDetail(
+          reviewDrawerEntry,
+          selectedModelId,
+          scenarioModel.decisionQueue.find((item) => item.id === reviewDrawerEntry.item.id),
+        )}
+        snapshot={reviewDrawerSnapshot}
+        voteSummary={buildProjectPriorityReviewDrawerVoteSummary(reviewDrawerSnapshot, reviewSignal)}
+      />
+    );
+  };
+
   const handlePublishProjectPriorityAnnouncement = () => {
     const draft = buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label);
 
@@ -1488,21 +1571,7 @@ export function ProjectPriorityWorkbench({
                           aria-label={`投票选项：${option.label} ${option.votes} 票`}
                           className={option.label === reviewSignal?.leadingVoteOptionLabel ? 'selected' : undefined}
                           key={option.label}
-                          onClick={() => {
-                            setLocalReviewVoteBySnapshotId((current) => ({
-                              ...current,
-                              [snapshot.id]: option.label,
-                            }));
-                            setSyncedReviewVoteBySnapshotId((current) => {
-                              if (current[snapshot.id] === option.label) {
-                                return current;
-                              }
-
-                              const next = { ...current };
-                              delete next[snapshot.id];
-                              return next;
-                            });
-                          }}
+                          onClick={() => handleCastReviewVote(snapshot.id, option.label)}
                           type="button"
                         >
                           <span>{option.label}</span>
@@ -5200,7 +5269,15 @@ export function ProjectPriorityWorkbench({
           ))}
         </section>
       </div>
-      <div className={shouldShowProjectInspector ? 'project-priority-layout' : 'project-priority-layout scenario-expanded'}>
+      <div
+        className={
+          isReviewDrawerOpen
+            ? 'project-priority-layout review-drawer-open'
+            : shouldShowProjectInspector
+              ? 'project-priority-layout'
+              : 'project-priority-layout scenario-expanded'
+        }
+      >
         <main className="project-priority-main">
           {activeScenario === 'priority' ? (
             <section aria-label="优先级评审会议工作台" className="project-priority-meeting-workspace">
@@ -5304,7 +5381,7 @@ export function ProjectPriorityWorkbench({
                                     event.stopPropagation();
 
                                     if (initiationSnapshot) {
-                                      handleStartSubmittedInitiationReview(initiationSnapshot);
+                                      handleOpenPriorityReviewDrawer(entry);
                                     }
                                   }}
                                   title={initiationSnapshot ? undefined : '暂无立项评审线程，先在项目频道提交立项。'}
@@ -5391,7 +5468,7 @@ export function ProjectPriorityWorkbench({
                                         disabled={!initiationSnapshot}
                                         onClick={() => {
                                           if (initiationSnapshot) {
-                                            handleStartSubmittedInitiationReview(initiationSnapshot);
+                                            handleOpenPriorityReviewDrawer(entry);
                                           }
                                         }}
                                         title={
@@ -5569,7 +5646,9 @@ export function ProjectPriorityWorkbench({
           )}
         </main>
 
-        {shouldShowProjectInspector ? (
+        {isReviewDrawerOpen ? (
+          renderPriorityReviewVoteDrawer()
+        ) : shouldShowProjectInspector ? (
           <aside aria-label="项目优先级详情" className="project-priority-inspector">
             <div aria-label="项目详情分区" className="project-priority-inspector-tabs" role="tablist">
               {visibleProjectInspectorSections.map((section) => (
