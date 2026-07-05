@@ -893,6 +893,7 @@ export function ChannelCanvasSurface({
     documentAgentApi,
     onCreateBlock,
     onRecordAgentDraftApplied: onRecordCanvasAgentDraftApplied,
+    onResolveOntoCoreRefs,
     onUpdateBlock,
     selectSingleBlock,
   });

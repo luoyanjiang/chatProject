@@ -146,14 +146,18 @@ import {
   selectRetrospectiveLearningSignals,
   type ProjectKnowledgeReturnPayload,
 } from '../domain/projectKnowledgeReturn';
-import { buildDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
+import { buildChannelDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContextSignals';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { isProjectBrdCanvas, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
+import type {
+  ProjectManagementScenarioKey,
+  ProjectPriorityModelId,
+  RankedProjectPriorityItem,
+} from '../domain/projectPriority';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -659,6 +663,7 @@ export function ChannelsView({
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
   projectPriorityModelId,
+  projectPriorityRankedItems,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -843,6 +848,8 @@ export function ChannelsView({
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
+  /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
+  projectPriorityRankedItems?: RankedProjectPriorityItem[];
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -2262,16 +2269,17 @@ export function ChannelsView({
     workspace,
   });
 
-  // 回喂给文档 Agent 的业务上下文：当前从本频道的复盘学习回流组装（其余三组信号见路线图，
-  // 需分别把 ProjectPriorityItem[] 和画布级 OntoCore 解析结果上提到本层后接入）。
+  // 回喂给文档 Agent 的业务上下文：从本频道的项目优先级排名（优先级 + 证据强度）与复盘学习回流同步组装；
+  // OntoCore 实体分组在草案请求组装期异步解析后再并入（见 useChannelCanvasAgentChat）。
   const documentAgentBusinessContext = useMemo(
     () =>
-      buildDocumentAgentBusinessContext({
+      buildChannelDocumentAgentBusinessContext({
+        priorityRankedItems: projectPriorityRankedItems,
         retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
           channelId: workspace.channel.id,
         }).map((learning) => ({ title: learning.title, summary: learning.summary })),
       }),
-    [knowledgeCandidates, workspace.channel.id],
+    [knowledgeCandidates, projectPriorityRankedItems, workspace.channel.id],
   );
 
   const handleSubmit = () => {

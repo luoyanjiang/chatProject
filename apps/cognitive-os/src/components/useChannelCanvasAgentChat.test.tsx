@@ -4,7 +4,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CognitiveOsBackendDocumentAgentDraftResponse } from '../domain/backendApi';
+import type {
+  CognitiveOsBackendDocumentAgentDraftResponse,
+  CognitiveOsOntoCoreResolveResult,
+} from '../domain/backendApi';
 import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
@@ -42,6 +45,7 @@ const renderAgentChatHook = (options?: {
   blocks?: ChannelCanvasBlock[];
   businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: { generateDocumentAgentDraft: (request: unknown) => Promise<CognitiveOsBackendDocumentAgentDraftResponse> };
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
 }) => {
   const onCreateBlock = vi.fn().mockReturnValue('block-created');
   const onRecordAgentDraftApplied = vi.fn();
@@ -56,6 +60,7 @@ const renderAgentChatHook = (options?: {
       documentAgentApi: options?.documentAgentApi as never,
       onCreateBlock,
       onRecordAgentDraftApplied,
+      onResolveOntoCoreRefs: options?.onResolveOntoCoreRefs,
       onUpdateBlock,
       selectSingleBlock,
     }),
@@ -63,6 +68,32 @@ const renderAgentChatHook = (options?: {
 
   return { onCreateBlock, onRecordAgentDraftApplied, onUpdateBlock, result, selectSingleBlock };
 };
+
+const createOntoCoreResolvedEntity = () => ({
+  rid: 'store-workbench',
+  objectTypeRid: 'ObjectType.Workbench',
+  ontologyRid: 'Ontology.SignalHub',
+  primaryKey: 'store-workbench',
+  displayName: '门店销售工作台',
+  summary: '统一客户意向、库存匹配和跟进动作。',
+  keyProps: [{ label: '负责人', value: '门店运营' }],
+  url: 'https://ontocore.example/store-workbench',
+  asOf: '2026-07-01T00:00:00.000Z',
+  markings: [],
+});
+
+const generateBackendDraft = (harness: ReturnType<typeof renderAgentChatHook>, prompt = '补充预算委员会复述材料') =>
+  (async () => {
+    act(() => {
+      harness.result.current.handleInviteAgentToDocumentDiscussion('product_manager');
+    });
+    act(() => {
+      harness.result.current.handleChangeAgentChatPrompt(prompt);
+    });
+    await act(async () => {
+      await harness.result.current.handleGenerateAgentDocumentContent();
+    });
+  })();
 
 const generateLocalDraft = async (harness: ReturnType<typeof renderAgentChatHook>, prompt = '帮我补充预算委员会复述材料') => {
   act(() => {
@@ -408,6 +439,141 @@ describe('useChannelCanvasAgentChat preview flow', () => {
     expect(generateDocumentAgentDraft).toHaveBeenCalledTimes(1);
     const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [Record<string, unknown>];
     expect('businessContext' in request).toBe(false);
+  });
+
+  it('resolves the document OntoCore refs and merges them into the business context request', async () => {
+    const businessContext: DocumentAgentBusinessContext = {
+      retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+    };
+    const onResolveOntoCoreRefs = vi.fn(() =>
+      Promise.resolve<CognitiveOsOntoCoreResolveResult>({
+        items: [createOntoCoreResolvedEntity()],
+        notFound: [],
+        configured: true,
+      }),
+    );
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({
+      blocks: [createBlock({ sourceRefs: ['message:msg-1', 'ontocore:store-workbench'] })],
+      businessContext,
+      documentAgentApi: { generateDocumentAgentDraft },
+      onResolveOntoCoreRefs,
+    });
+
+    await generateBackendDraft(harness);
+
+    expect(onResolveOntoCoreRefs).toHaveBeenCalledWith(['store-workbench']);
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [
+      { businessContext?: DocumentAgentBusinessContext },
+    ];
+    expect(request.businessContext?.retrospectiveLearnings).toEqual(businessContext.retrospectiveLearnings);
+    expect(request.businessContext?.ontoCoreEntities).toEqual([
+      {
+        displayName: '门店销售工作台',
+        summary: '统一客户意向、库存匹配和跟进动作。',
+        keyProps: [{ label: '负责人', value: '门店运营' }],
+      },
+    ]);
+  });
+
+  it('omits the OntoCore group when the resolver reports OntoCore is unconfigured', async () => {
+    const businessContext: DocumentAgentBusinessContext = {
+      retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+    };
+    const onResolveOntoCoreRefs = vi.fn(() =>
+      Promise.resolve<CognitiveOsOntoCoreResolveResult>({
+        items: [],
+        notFound: ['store-workbench'],
+        configured: false,
+      }),
+    );
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({
+      blocks: [createBlock({ sourceRefs: ['ontocore:store-workbench'] })],
+      businessContext,
+      documentAgentApi: { generateDocumentAgentDraft },
+      onResolveOntoCoreRefs,
+    });
+
+    await generateBackendDraft(harness);
+
+    expect(onResolveOntoCoreRefs).toHaveBeenCalledWith(['store-workbench']);
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [
+      { businessContext?: DocumentAgentBusinessContext },
+    ];
+    expect(request.businessContext).toEqual(businessContext);
+    expect(request.businessContext?.ontoCoreEntities).toBeUndefined();
+  });
+
+  it('still generates the draft when OntoCore resolution rejects (graceful degradation)', async () => {
+    const businessContext: DocumentAgentBusinessContext = {
+      retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+    };
+    const onResolveOntoCoreRefs = vi.fn(() => Promise.reject(new Error('OntoCore gateway timeout')));
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({
+      blocks: [createBlock({ sourceRefs: ['ontocore:store-workbench'] })],
+      businessContext,
+      documentAgentApi: { generateDocumentAgentDraft },
+      onResolveOntoCoreRefs,
+    });
+
+    await generateBackendDraft(harness);
+
+    expect(generateDocumentAgentDraft).toHaveBeenCalledTimes(1);
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [
+      { businessContext?: DocumentAgentBusinessContext },
+    ];
+    expect(request.businessContext).toEqual(businessContext);
+    expect(harness.result.current.agentDraftPreview?.status).toBe('ready');
+  });
+
+  it('does not resolve OntoCore when the document has no OntoCore references', async () => {
+    const businessContext: DocumentAgentBusinessContext = {
+      retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+    };
+    const onResolveOntoCoreRefs = vi.fn(() =>
+      Promise.resolve<CognitiveOsOntoCoreResolveResult>({ items: [], notFound: [], configured: true }),
+    );
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({
+      blocks: [createBlock({ sourceRefs: ['message:msg-1'] })],
+      businessContext,
+      documentAgentApi: { generateDocumentAgentDraft },
+      onResolveOntoCoreRefs,
+    });
+
+    await generateBackendDraft(harness);
+
+    expect(onResolveOntoCoreRefs).not.toHaveBeenCalled();
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [
+      { businessContext?: DocumentAgentBusinessContext },
+    ];
+    expect(request.businessContext).toEqual(businessContext);
   });
 
   it('clears the pending preview and reports the error when the backend draft fails', async () => {

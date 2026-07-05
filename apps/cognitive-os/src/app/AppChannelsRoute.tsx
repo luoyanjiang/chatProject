@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
@@ -7,7 +7,12 @@ import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
-import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
+import {
+  createDemoProjectPriorityItems,
+  rankProjectPriorityItems,
+  type ProjectManagementScenarioKey,
+  type ProjectPriorityModelId,
+} from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
   ChannelCanvas,
@@ -183,6 +188,16 @@ export function AppChannelsRoute({
   );
   const workflowRuns = snapshotState.channelWorkflowRuns.filter(
     (run) => run.channelId === channelWorkspace.channel.id,
+  );
+  // 项目优先级排名（回喂给文档 Agent 的优先级 / 证据信号来源）：与 ProjectPriorityWorkbench 共用同一
+  // 优先级项基座，按当前评分模型排序得到（工作台另会并入其本地已通过的立项快照，不在本回喂范围）。
+  const projectPriorityRankedItems = useMemo(
+    () =>
+      rankProjectPriorityItems(
+        createDemoProjectPriorityItems(channelWorkspace.channel.id),
+        projectPriorityModelId,
+      ),
+    [channelWorkspace.channel.id, projectPriorityModelId],
   );
   const handleCloseChannelToolDraft = () => {
     setPendingWorkflowBuilderDraftId(undefined);
@@ -685,6 +700,7 @@ export function AppChannelsRoute({
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
       projectPriorityModelId={projectPriorityModelId}
+      projectPriorityRankedItems={projectPriorityRankedItems}
       onProjectManagementScenarioChange={onProjectManagementScenarioChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
