@@ -109,6 +109,7 @@ import {
   buildProjectInitiationReviewReplyDraft,
   createProjectInitiationSnapshot,
   findProjectInitiationReviewMessage,
+  fixedProjectBrdSections,
   getProjectInitiationReviewSourceRefs,
   type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
@@ -145,7 +146,7 @@ import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
-import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import { isProjectBrdCanvas, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
 import {
@@ -559,6 +560,7 @@ export function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateBrdSectionBlockFromMessage,
   onCreateCanvasBlockFromDiscussion,
   onCreateCanvasBlockFromMessage,
   onCreateCanvasBlockFromThread,
@@ -700,6 +702,11 @@ export function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateBrdSectionBlockFromMessage: (
+    message: ChannelMessage,
+    canvasId: string,
+    sectionKey: ProjectBrdSectionKey,
+  ) => void;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
   onCreateCanvasBlockFromMessage: (message: ChannelMessage, canvasId?: string) => void;
   onCreateCanvasBlockFromThread: (
@@ -920,6 +927,9 @@ export function ChannelsView({
   const [sharedPostTitle, setSharedPostTitle] = useState('');
   const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
+  const [documentInsertionBrdSectionKey, setDocumentInsertionBrdSectionKey] = useState<ProjectBrdSectionKey>(
+    fixedProjectBrdSections[0].key,
+  );
   const [documentInsertionThreadRootMessageId, setDocumentInsertionThreadRootMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [listInsertionThreadRootMessageId, setListInsertionThreadRootMessageId] = useState<string | undefined>();
@@ -3446,6 +3456,57 @@ export function ChannelsView({
                       );
                     })}
                   </div>
+                  {activeCanvases.some((canvas) => isProjectBrdCanvas(canvas)) && (
+                    <div className="channel-brd-section-writer">
+                      <p>或折叠进项目 BRD 的某个固定段落（内容会被立项抽取识别）。</p>
+                      <label className="channel-brd-section-writer-field">
+                        <span>BRD 段落</span>
+                        <select
+                          aria-label="选择 BRD 段落"
+                          onChange={(event) =>
+                            setDocumentInsertionBrdSectionKey(event.target.value as ProjectBrdSectionKey)
+                          }
+                          value={documentInsertionBrdSectionKey}
+                        >
+                          {fixedProjectBrdSections.map((section) => (
+                            <option key={section.key} value={section.key}>
+                              {section.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="channel-list-picker-options">
+                        {activeCanvases
+                          .filter((canvas) => isProjectBrdCanvas(canvas))
+                          .map((canvas) => {
+                            const canvasTitle = formatChannelDocumentTitle(canvas.title);
+                            const sectionTitle =
+                              fixedProjectBrdSections.find(
+                                (section) => section.key === documentInsertionBrdSectionKey,
+                              )?.title ?? '';
+
+                            return (
+                              <button
+                                aria-label={`写入 BRD 段落 ${sectionTitle}：${canvasTitle}`}
+                                key={`brd-${canvas.id}`}
+                                onClick={() => {
+                                  onCreateBrdSectionBlockFromMessage(
+                                    documentInsertionMessage,
+                                    canvas.id,
+                                    documentInsertionBrdSectionKey,
+                                  );
+                                  setDocumentInsertionMessageId(undefined);
+                                }}
+                                type="button"
+                              >
+                                <span>写入「{sectionTitle}」到 {canvasTitle}</span>
+                                <small>BRD</small>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                   <div className="slack-list-confirmation-actions">
                     <button
                       className="ghost-action compact-action"

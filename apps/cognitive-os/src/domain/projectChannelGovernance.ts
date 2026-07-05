@@ -263,6 +263,73 @@ export const fixedProjectBrdSections: ProjectBrdSectionDefinition[] = [
   },
 ];
 
+/**
+ * Robust matching of a Canvas block title against a fixed BRD section title.
+ *
+ * Extraction previously required a verbatim `block.title.trim() === section.title` match, so any
+ * renamed/aliased/decorated block was silently dropped. `resolveBrdSectionKeyForBlockTitle`
+ * normalizes both sides and adds a small explicit alias map so insight/idea-origin titles still
+ * fold into the correct section.
+ */
+
+// Trailing annotation groups such as（必填）(选填) / (required) that decorate a section title.
+const brdSectionTitleAnnotationPattern =
+  /[（(【[「『]\s*(必填|选填|可选|非必填|required|optional)\s*[）)】\]」』]/gi;
+// Leading / trailing bracket and punctuation decorations to strip from a candidate title.
+const brdSectionTitleLeadingDecorationPattern = /^[\s【[（(「『《：:·|\-—~〜"'“”‘’`]+/;
+const brdSectionTitleTrailingDecorationPattern = /[\s】\]）)」』》：:·|\-—~〜。.、,，;；!！?？"'“”‘’`]+$/;
+
+const normalizeBrdSectionTitle = (value: string): string => {
+  if (!value) {
+    return '';
+  }
+
+  let text = value.replace(brdSectionTitleAnnotationPattern, ' ').trim();
+  text = text.replace(brdSectionTitleLeadingDecorationPattern, '');
+  text = text.replace(brdSectionTitleTrailingDecorationPattern, '');
+  // Collapse internal whitespace runs to a single space so that decorated variants of titles that
+  // legitimately contain a space (e.g. "用户 / 客户问题") still match.
+  text = text.replace(/\s+/g, ' ').trim();
+
+  return text;
+};
+
+// Explicit alias map: insight/idea-origin titles that legitimately fold into a fixed BRD section
+// but do not share its exact wording. Keys are already-normalized alias titles. Each alias is
+// justified by the target section's title and prompt in `fixedProjectBrdSections`, and the map is
+// kept intentionally minimal.
+const brdSectionTitleAliases: Record<string, ProjectBrdSectionKey> = {
+  // marketOpportunity — prompt: "识别外部机会窗口、业务变化、渠道变化…"
+  机会窗口: 'marketOpportunity',
+  市场机会窗口: 'marketOpportunity',
+  // userProblem — title "用户 / 客户问题"; prompt: "描述目标用户、痛点…"
+  用户问题: 'userProblem',
+  客户问题: 'userProblem',
+  用户痛点: 'userProblem',
+  '用户/客户问题': 'userProblem',
+  // assumptionEvidence — title "核心假设证据"; prompt: "汇总数据分析、用户调研…"
+  核心假设: 'assumptionEvidence',
+  假设与证据: 'assumptionEvidence',
+  // risksDependencies — title "风险与依赖"
+  风险与依赖项: 'risksDependencies',
+};
+
+export function resolveBrdSectionKeyForBlockTitle(title: string): ProjectBrdSectionKey | null {
+  const normalized = normalizeBrdSectionTitle(title ?? '');
+  if (!normalized) {
+    return null;
+  }
+
+  const directMatch = fixedProjectBrdSections.find(
+    (section) => normalizeBrdSectionTitle(section.title) === normalized,
+  );
+  if (directMatch) {
+    return directMatch.key;
+  }
+
+  return brdSectionTitleAliases[normalized] ?? null;
+}
+
 export const defaultProjectRequirementFields: ProjectRequirementField[] = [
   { id: 'key', label: 'Key', required: true, type: 'text' },
   { id: 'title', label: '标题', required: true, type: 'text' },
@@ -390,7 +457,7 @@ export function buildProjectBrdDocumentFromCanvas({
   const sectionContent = fixedProjectBrdSections.reduce<Partial<Record<ProjectBrdSectionKey, string>>>(
     (contentBySection, section) => {
       const matchingBlockBodies = blocks
-        .filter((block) => block.title.trim() === section.title)
+        .filter((block) => resolveBrdSectionKeyForBlockTitle(block.title) === section.key)
         .map((block) => block.body.trim())
         .filter(Boolean);
 

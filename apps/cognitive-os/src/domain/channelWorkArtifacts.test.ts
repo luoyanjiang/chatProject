@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildBrdSectionBlockFromSource,
   copyChannelCanvas,
   applyChannelListFieldChangeSet,
   createManualChannelCanvas,
@@ -12,7 +13,31 @@ import {
   materializeChannelWorkArtifactsForTemplate,
   resolveChannelListFieldChangeSet,
 } from './channelWorkArtifacts';
-import type { ChannelCanvasBlock, ChannelDiscussion, ChannelMessage, ChannelThread } from './types';
+import {
+  buildProjectBrdDocumentFromCanvas,
+  fixedProjectBrdSections,
+} from './projectChannelGovernance';
+import type { ChannelCanvas, ChannelCanvasBlock, ChannelDiscussion, ChannelMessage, ChannelThread } from './types';
+
+const buildBrdCanvasFixture = (): ChannelCanvas => ({
+  id: 'canvas-channel-project-owned-cars-brd',
+  channelId: 'channel-project-owned-cars',
+  createdAt: '2026-06-24T08:00:00.000Z',
+  createdBy: 'member-owner',
+  directoryPath: ['频道文档', '项目立项'],
+  permissions: {
+    allowExport: true,
+    editorMemberIds: ['member-owner'],
+    viewerMemberIds: [],
+    visibility: 'channel_members',
+  },
+  purpose: 'custom',
+  sourceRefs: ['channel:channel-project-owned-cars', 'template:channel_canvas:project_brd'],
+  status: 'active',
+  title: '项目业务需求文档',
+  updatedBy: 'member-owner',
+  updatedAt: '2026-06-24T08:00:00.000Z',
+});
 
 describe('channel work artifacts', () => {
   it('materializes opportunity discovery canvas and signal list defaults', () => {
@@ -642,5 +667,119 @@ describe('channel work artifacts', () => {
         updatedAt: '2026-06-06T10:30:00.000Z',
       }),
     ]);
+  });
+
+  it('builds a BRD-section-titled bridge block from an insight/idea/message source', () => {
+    const canvas = buildBrdCanvasFixture();
+    const block = buildBrdSectionBlockFromSource({
+      actorId: 'member-owner',
+      body: '门店销售反馈高价值车源响应慢，需要优先分配。',
+      canvas,
+      existingBlocks: [],
+      now: '2026-06-24T09:00:00.000Z',
+      sectionKey: 'marketOpportunity',
+      sourceRef: 'idea:owned-cars-idea-1',
+    });
+
+    // Title is the exact fixed BRD section title so extraction folds it in verbatim.
+    expect(block.title).toBe('市场机会');
+    expect(block.body).toBe('门店销售反馈高价值车源响应慢，需要优先分配。');
+    expect(block.canvasId).toBe(canvas.id);
+    expect(block.channelId).toBe(canvas.channelId);
+    expect(block.createdBy).toBe('member-owner');
+    expect(block.order).toBe(1);
+    expect(block.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'idea:owned-cars-idea-1',
+        `canvas:${canvas.id}`,
+        'channel:channel-project-owned-cars',
+        'brd-section:marketOpportunity',
+      ]),
+    );
+  });
+
+  it('uses an evidence kind for the assumption evidence section and note otherwise', () => {
+    const canvas = buildBrdCanvasFixture();
+    const evidenceBlock = buildBrdSectionBlockFromSource({
+      actorId: 'member-owner',
+      body: '数据分析、用户访谈和竞对调研都指向优先分配高价值车源。',
+      canvas,
+      existingBlocks: [],
+      now: '2026-06-24T09:00:00.000Z',
+      sectionKey: 'assumptionEvidence',
+      sourceRef: 'insight:owned-cars-insight-1',
+    });
+    const noteBlock = buildBrdSectionBlockFromSource({
+      actorId: 'member-owner',
+      body: 'Q3 完成灰度上线，响应时长降低 30%。',
+      canvas,
+      existingBlocks: [],
+      now: '2026-06-24T09:00:00.000Z',
+      sectionKey: 'completionCriteria',
+      sourceRef: 'message:owned-cars-2',
+    });
+
+    expect(evidenceBlock.title).toBe('核心假设证据');
+    expect(evidenceBlock.kind).toBe('evidence');
+    expect(noteBlock.kind).toBe('note');
+  });
+
+  it('appends after existing blocks on the same canvas', () => {
+    const canvas = buildBrdCanvasFixture();
+    const existingBlocks: ChannelCanvasBlock[] = [
+      {
+        id: 'canvas-block-seed-1',
+        body: 'seed',
+        canvasId: canvas.id,
+        channelId: canvas.channelId,
+        createdAt: '2026-06-24T08:30:00.000Z',
+        createdBy: 'member-owner',
+        kind: 'note',
+        linkedIdeaIds: [],
+        linkedSignalIds: [],
+        order: 4,
+        sourceRefs: [`canvas:${canvas.id}`],
+        title: '范围与非范围',
+        updatedAt: '2026-06-24T08:30:00.000Z',
+      },
+    ];
+    const block = buildBrdSectionBlockFromSource({
+      actorId: 'member-owner',
+      body: '内容',
+      canvas,
+      existingBlocks,
+      now: '2026-06-24T09:00:00.000Z',
+      sectionKey: 'scope',
+      sourceRef: 'message:owned-cars-3',
+    });
+
+    expect(block.order).toBe(5);
+  });
+
+  it('produces a block guaranteed to be picked up by BRD extraction', () => {
+    const canvas = buildBrdCanvasFixture();
+    const bridged = fixedProjectBrdSections.map((section, index) =>
+      buildBrdSectionBlockFromSource({
+        actorId: 'member-owner',
+        body: `来自洞察的${section.title}内容`,
+        canvas,
+        existingBlocks: [],
+        now: `2026-06-24T09:0${index}:00.000Z`,
+        sectionKey: section.key,
+        sourceRef: `insight:owned-cars-${section.key}`,
+      }),
+    );
+
+    const brd = buildProjectBrdDocumentFromCanvas({
+      blocks: bridged,
+      canvas,
+      projectTitle: '自营收车',
+    });
+
+    for (const section of fixedProjectBrdSections) {
+      expect(brd.sections.find((candidate) => candidate.key === section.key)?.content).toContain(
+        `来自洞察的${section.title}内容`,
+      );
+    }
   });
 });

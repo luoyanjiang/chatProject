@@ -120,6 +120,7 @@ export function AppChannelsRoute({
     handleChannelKnowledgePacketReview,
     handleChannelMessageSend,
     handleCopyChannelCanvas,
+    handleCreateBrdSectionBlockFromMessage,
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
     handleCreateCanvasBlockFromThread,
@@ -580,6 +581,7 @@ export function AppChannelsRoute({
       onAddAiRole={handleAddChannelAiRole}
       onCreateCanvas={handleCreateChannelCanvas}
       onCreateCanvasFromTemplate={handleCreateChannelCanvasFromTemplate}
+      onCreateBrdSectionBlockFromMessage={handleCreateBrdSectionBlockFromMessage}
       onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
       onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
       onCreateCanvasBlockFromThread={handleCreateCanvasBlockFromThread}

@@ -10503,6 +10503,43 @@
   white-space: nowrap;
 }
 
+.channel-brd-section-writer {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.channel-brd-section-writer > p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.channel-brd-section-writer-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.channel-brd-section-writer-field select {
+  flex: 1;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .slack-list-confirmation-actions {
   display: flex;
   justify-content: flex-end;
