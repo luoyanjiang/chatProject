@@ -13,6 +13,7 @@ import {
 const buildViewItems = (
   effectRecapByTitle = new Map<string, ProjectEffectRecap>(),
   effectRecapConfirmationByTitle = new Map<string, ProjectEffectRecapConfirmation>(),
+  trackingEffectSummaryByProjectId: Record<string, string> = {},
 ) => {
   const items = createDemoProjectPriorityItems('channel-project-management');
   const project = items[0];
@@ -38,6 +39,7 @@ const buildViewItems = (
     new Map(),
     new Map(),
     new Map(),
+    trackingEffectSummaryByProjectId,
   );
 };
 
@@ -142,5 +144,72 @@ describe('projectPriorityRetrospectiveModel', () => {
       documentTitle: `${viewItem.title} 复盘文档`,
     });
     expect(draft.sourceRefs).toContain(`project-retrospective:${viewItem.id}`);
+  });
+
+  it('surfaces a tracking-recorded effect summary when there is no message effect recap', () => {
+    const project = createDemoProjectPriorityItems('channel-project-management')[0];
+    const [viewItem] = buildViewItems(new Map(), new Map(), {
+      [project.id]: '试点转化率 +11%（跟进记录）',
+    });
+
+    expect(viewItem.effectRecapSummary).toBe('试点转化率 +11%（跟进记录）');
+    expect(viewItem.currentProjection).toBe('试点转化率 +11%（跟进记录）');
+    expect(viewItem.aiJudgement).toBe('已回收效果');
+    expect(viewItem.learningAction).toBe('生成知识提案');
+    expect(viewItem.retrospectiveDraft).toContain('已收到最近效果回收');
+  });
+
+  it('keeps the message-based effect recap when both a message recap and a tracking effect exist', () => {
+    const project = createDemoProjectPriorityItems('channel-project-management')[0];
+    const [viewItem] = buildViewItems(
+      new Map([
+        [
+          project.title,
+          {
+            link: 'https://analytics.local/owned',
+            messageId: 'message-recap',
+            projectTitle: project.title,
+            summary: '消息口径转化率 +9%',
+          },
+        ],
+      ]),
+      new Map(),
+      { [project.id]: '跟进口径转化率 +5%' },
+    );
+
+    expect(viewItem.effectRecapSummary).toBe('消息口径转化率 +9%');
+    expect(viewItem.effectRecapLink).toBe('https://analytics.local/owned');
+    expect(viewItem.effectRecapMessageId).toBe('message-recap');
+  });
+
+  it('ignores placeholder tracking effect summaries so 复盘 stays unchanged', () => {
+    const project = createDemoProjectPriorityItems('channel-project-management')[0];
+    const [viewItem] = buildViewItems(new Map(), new Map(), {
+      [project.id]: '待项目 Owner 补充上线效果',
+    });
+
+    expect(viewItem.effectRecapSummary).toBeUndefined();
+    expect(viewItem.aiJudgement).toBe('可生成学习提案');
+    expect(viewItem.learningAction).toBe('生成知识提案');
+  });
+
+  it('resolves the effect recap after a whitespace and decoration title variation', () => {
+    const project = createDemoProjectPriorityItems('channel-project-management')[0];
+    const [viewItem] = buildViewItems(
+      new Map([
+        [
+          `【 ${project.title} 】`,
+          {
+            link: 'https://analytics.local/decorated',
+            messageId: 'message-decorated',
+            projectTitle: project.title,
+            summary: '装饰标题口径转化率 +7%',
+          },
+        ],
+      ]),
+    );
+
+    expect(viewItem.effectRecapSummary).toBe('装饰标题口径转化率 +7%');
+    expect(viewItem.effectRecapMessageId).toBe('message-decorated');
   });
 });
