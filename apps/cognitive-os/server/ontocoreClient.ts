@@ -102,6 +102,42 @@ function identityHeaders(identity?: OntoCoreCallerIdentity): Record<string, stri
   return h;
 }
 
+// OntoCore 服务鉴权:静态 JWT 优先(向后兼容),否则 OAuth2 client_credentials 自动续期
+// (与 AgentHub 同一信任模型:ONTOCORE_OAUTH_TOKEN_URL + ONTOCORE_CLIENT_ID + ONTOCORE_CLIENT_SECRET)。
+// 到期前 30s 单飞刷新;取不到 token 时 fail-safe 退回无鉴权(依赖 OntoCore demo 兜底),不阻断数据面。
+let _ocTokenCache: { token: string; expiresAt: number } | null = null;
+let _ocInflight: Promise<string> | null = null;
+const _OC_TOKEN_SKEW_MS = 30_000;
+
+async function mintOntoCoreToken(): Promise<string> {
+  const tokenUrl = process.env.ONTOCORE_OAUTH_TOKEN_URL;
+  const clientId = process.env.ONTOCORE_CLIENT_ID;
+  const clientSecret = process.env.ONTOCORE_CLIENT_SECRET;
+  if (!tokenUrl || !clientId || !clientSecret) return '';
+  const res = await fetch(tokenUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`OntoCore token endpoint ${res.status}`);
+  const j = (await res.json()) as { access_token?: string; expires_in?: number };
+  if (!j.access_token) throw new Error('OntoCore token endpoint returned no access_token');
+  _ocTokenCache = { token: j.access_token, expiresAt: Date.now() + (j.expires_in ?? 300) * 1000 };
+  return j.access_token;
+}
+
+async function resolveServiceToken(staticToken: string): Promise<string> {
+  if (staticToken) return staticToken;
+  if (_ocTokenCache && Date.now() < _ocTokenCache.expiresAt - _OC_TOKEN_SKEW_MS) return _ocTokenCache.token;
+  if (!_ocInflight) _ocInflight = mintOntoCoreToken().finally(() => { _ocInflight = null; });
+  try {
+    return await _ocInflight;
+  } catch {
+    return '';
+  }
+}
+
 export function createOntoCoreClient(config: OntoCoreClientConfig = {}): OntoCoreClient {
   const baseUrl = (config.baseUrl ?? process.env.ONTOCORE_URL ?? '').replace(/\/$/, '');
   const serviceToken = config.serviceToken ?? process.env.ONTOCORE_SERVICE_JWT ?? '';
@@ -121,11 +157,12 @@ export function createOntoCoreClient(config: OntoCoreClientConfig = {}): OntoCor
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const token = await resolveServiceToken(serviceToken);
       const response = await fetchFn(`${baseUrl}/api/v2/context/resolve`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          ...(serviceToken ? { authorization: `Bearer ${serviceToken}` } : {}),
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
           ...identityHeaders(identity),
         },
         body: JSON.stringify({ rids: wanted }),
