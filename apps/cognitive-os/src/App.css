@@ -26637,6 +26637,174 @@ button:focus-visible {
   padding: 12px;
 }
 
+/* 战略拆解（top-down）：与其它场景共用卡片/队列/详情栏视觉语言，仅补齐战略特有的输入、覆盖与战役样式。 */
+.project-strategy-decomposition {
+  align-content: start;
+}
+
+.project-strategy-input {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px 12px;
+}
+
+.project-strategy-input-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.project-strategy-input-heading p {
+  margin: 4px 0 0;
+  color: #5a6478;
+  font-size: 0.76rem;
+}
+
+.project-strategy-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 1px solid #cdd6e4;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.project-strategy-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.project-strategy-bets {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.project-strategy-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-strategy-coverage span {
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-strategy-coverage span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-strategy-bet-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.project-strategy-bet-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.project-strategy-status {
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 850;
+  padding: 2px 8px;
+}
+
+.project-strategy-status.committed {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.project-strategy-status.parked {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.project-strategy-status.proposed {
+  background: #eaf4ff;
+  color: #0b5cad;
+}
+
+.project-strategy-bet-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+
+.project-strategy-detail {
+  flex: 0 0 300px;
+  max-width: 300px;
+}
+
+.project-strategy-detail-body {
+  display: grid;
+  gap: 10px;
+}
+
+.project-strategy-detail-objective {
+  margin: 0;
+  color: #334155;
+  font-size: 0.8rem;
+}
+
+.project-strategy-detail-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.project-strategy-detail-body h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+
+.project-strategy-detail-body ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+}
+
+.project-strategy-detail-body li {
+  font-size: 0.76rem;
+}
+
+.project-strategy-detail-body li small {
+  display: block;
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
+.project-strategy-detail-hint {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.project-strategy-empty {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
 .project-management-overview {
   align-content: start;
 }

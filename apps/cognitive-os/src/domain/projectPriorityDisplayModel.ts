@@ -87,6 +87,8 @@ export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, Pro
   learning: ['learning'],
   overview: ['portfolio'],
   priority: ['portfolio'],
+  // 战略拆解是组合层视角，复用 portfolio 洞察（与总览/优先级同源）。
+  strategy: ['portfolio'],
 };
 
 export const projectChannelIdByTitle: Record<string, string> = {

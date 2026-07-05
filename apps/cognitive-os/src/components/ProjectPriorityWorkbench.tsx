@@ -46,7 +46,21 @@ import {
 } from '../domain/projectManagementLifecycleProjection';
 import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
-import type { ChannelList, ChannelListItem, ChannelMessage, ProjectManagementTargetSystem } from '../domain/types';
+import {
+  createStrategyStatement,
+  deriveStrategyBets,
+  summarizeStrategyCoverage,
+} from '../domain/strategyDecompositionModel';
+import { ideas as demoIdeaRecords } from '../domain/sampleData';
+import type {
+  ChannelList,
+  ChannelListItem,
+  ChannelMessage,
+  IdeaRecord,
+  Opportunity,
+  ProjectManagementTargetSystem,
+  StrategyBetStatus,
+} from '../domain/types';
 import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import { ProjectRetrospectiveAcceptanceQueueBoard } from './project-management/ProjectRetrospectiveAcceptanceQueueBoard';
 import { buildProjectRetrospectiveAcceptanceQueue } from './projectRetrospectiveAcceptanceQueueModel';
@@ -306,6 +320,91 @@ type BusinessPlanExtraBlock = {
   value: string;
 };
 
+// F10 数据来源（诚实记录）：战略拆解需要「自底向上」的机会/想法作为关联对象。工作台目前只通过
+// createDemoProjectPriorityItems 播种「自顶向下」的项目项，真实的 Opportunity / IdeaRecord 尚未从 App 层
+// （AppChannelsRoute → ChannelsView → 工作台 props）串接进来。因此当前用「与既有 demo 项目主题同源」的演示
+// 机会集，配合 sampleData 的 demo 想法（ideas）作为数据源；后续切片可把这两者替换为 props 注入的实时机会/
+// 想法，而无需改动纯领域模型 strategyDecompositionModel。
+const STRATEGY_DECOMPOSITION_DEMO_NOW = '2026-07-05T00:00:00.000Z';
+const STRATEGY_DECOMPOSITION_DEMO_PERIOD = '2026 Q3';
+const STRATEGY_DECOMPOSITION_DEMO_STATEMENT =
+  '做强自营收车履约效率，提升门店销售转化，建立数据协同网络支撑复盘，沉淀行业化 ROI 证明材料支撑预算审批';
+
+const makeStrategyDemoOpportunity = (
+  overrides: Partial<Opportunity> & Pick<Opportunity, 'id' | 'title' | 'summary' | 'businessImpact'>,
+): Opportunity => ({
+  status: 'triaged',
+  ownerRole: '频道管理员',
+  channelIds: ['channel-project-management'],
+  signalIds: [],
+  sourceRefs: [],
+  evidenceRefs: [],
+  ontologyRefs: [],
+  relatedIdeaIds: [],
+  hypothesisIds: [],
+  knowledgeInteractionIds: [],
+  heatScore: 60,
+  evidenceStrength: 0.6,
+  knowledgeSupport: 0.6,
+  riskLevel: 'L1',
+  createdAt: STRATEGY_DECOMPOSITION_DEMO_NOW,
+  updatedAt: STRATEGY_DECOMPOSITION_DEMO_NOW,
+  ...overrides,
+});
+
+const strategyDecompositionDemoOpportunities: Opportunity[] = [
+  makeStrategyDemoOpportunity({
+    id: 'opp-owned-car-fulfillment',
+    title: '自营收车高价值车源履约机会',
+    summary: '收车线索响应慢，需要按车源价值处理',
+    businessImpact: 82,
+    heatScore: 88,
+  }),
+  makeStrategyDemoOpportunity({
+    id: 'opp-owned-car-pricing',
+    title: '自营收车估价一致性机会',
+    summary: '估价口径不一致影响收车履约效率',
+    businessImpact: 63,
+    heatScore: 66,
+  }),
+  makeStrategyDemoOpportunity({
+    id: 'opp-store-sales-conversion',
+    title: '门店销售转化提升机会',
+    summary: '门店销售转化率低迷，缺少统一跟进',
+    businessImpact: 74,
+    heatScore: 72,
+  }),
+  makeStrategyDemoOpportunity({
+    id: 'opp-data-network-metric',
+    title: '数据协同网络口径机会',
+    summary: '复盘取数困难，缺少统一事件口径',
+    businessImpact: 68,
+    heatScore: 61,
+  }),
+  makeStrategyDemoOpportunity({
+    id: 'opp-budget-roi',
+    title: '中型客户预算审批 ROI 证明机会',
+    summary: '客户 champion 缺少内部审批材料',
+    businessImpact: 71,
+    heatScore: 70,
+  }),
+  makeStrategyDemoOpportunity({
+    id: 'opp-loyalty-orphan',
+    title: '会员复购忠诚度机会',
+    summary: '会员复购率下滑，缺乏运营抓手',
+    businessImpact: 55,
+    heatScore: 52,
+  }),
+];
+
+const strategyDecompositionDemoIdeas: IdeaRecord[] = demoIdeaRecords;
+
+const strategyBetStatusLabel: Record<StrategyBetStatus, string> = {
+  committed: '必赢',
+  parked: '暂缓',
+  proposed: '候选',
+};
+
 interface ProjectDetailRailProps {
   ariaLabel: string;
   className: string;
@@ -431,6 +530,10 @@ export function ProjectPriorityWorkbench({
     setSelectedOverviewFallbackChannelId(undefined);
   };
   const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
+  // 战略拆解（top-down）：可编辑的战略语句、选中的必赢战役、以及用户对战役状态的本地覆盖。
+  const [strategyStatementDraft, setStrategyStatementDraft] = useState(STRATEGY_DECOMPOSITION_DEMO_STATEMENT);
+  const [selectedStrategyBetId, setSelectedStrategyBetId] = useState<string | undefined>();
+  const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -506,6 +609,44 @@ export function ProjectPriorityWorkbench({
     () => buildProjectManagementScenarioModel(priorityItems, selectedModelId),
     [priorityItems, selectedModelId],
   );
+  // 战略拆解派生（全部来自纯领域模型 strategyDecompositionModel，可判定、可重放）。
+  const strategyStatement = useMemo(
+    () =>
+      createStrategyStatement({
+        period: STRATEGY_DECOMPOSITION_DEMO_PERIOD,
+        statement: strategyStatementDraft,
+        now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+      }),
+    [strategyStatementDraft],
+  );
+  const strategyBets = useMemo(
+    () =>
+      deriveStrategyBets({
+        strategy: strategyStatement,
+        opportunities: strategyDecompositionDemoOpportunities,
+        ideas: strategyDecompositionDemoIdeas,
+        now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+      }),
+    [strategyStatement],
+  );
+  const strategyCoverage = useMemo(
+    () => summarizeStrategyCoverage(strategyBets, strategyDecompositionDemoOpportunities),
+    [strategyBets],
+  );
+  const strategyOpportunityById = useMemo(
+    () => new Map(strategyDecompositionDemoOpportunities.map((opportunity) => [opportunity.id, opportunity])),
+    [],
+  );
+  const strategyIdeaById = useMemo(
+    () => new Map(strategyDecompositionDemoIdeas.map((idea) => [idea.id, idea])),
+    [],
+  );
+  const selectedStrategyBet = useMemo(
+    () => strategyBets.find((bet) => bet.id === selectedStrategyBetId),
+    [strategyBets, selectedStrategyBetId],
+  );
+  const resolveStrategyBetStatus = (betId: string, derivedStatus: StrategyBetStatus): StrategyBetStatus =>
+    strategyBetStatusOverrides[betId] ?? derivedStatus;
   const overviewItems = useMemo(
     () => {
       const rankedOverviewItems = rankedItems.map((entry) => ({
@@ -3057,7 +3198,206 @@ export function ProjectPriorityWorkbench({
     );
   };
 
+  const renderStrategyDecompositionPanel = () => {
+    const coveragePercent = Math.round(strategyCoverage.coverageRatio * 100);
+    const selectedBetStatus = selectedStrategyBet
+      ? resolveStrategyBetStatus(selectedStrategyBet.id, selectedStrategyBet.status)
+      : undefined;
+    const selectedLinkedOpportunities = selectedStrategyBet
+      ? selectedStrategyBet.linkedOpportunityIds
+          .map((opportunityId) => strategyOpportunityById.get(opportunityId))
+          .filter((opportunity): opportunity is Opportunity => Boolean(opportunity))
+      : [];
+    const selectedLinkedIdeas = selectedStrategyBet
+      ? selectedStrategyBet.linkedIdeaIds
+          .map((ideaId) => strategyIdeaById.get(ideaId))
+          .filter((idea): idea is IdeaRecord => Boolean(idea))
+      : [];
+
+    return (
+      <section aria-label="战略拆解工作台" className="project-management-scenario-panel project-strategy-decomposition">
+        <section aria-label="战略输入" className="project-strategy-input">
+          <div className="project-strategy-input-heading">
+            <h3>本季度战略拆成哪些必赢战役？</h3>
+            <p>
+              输入一句公司战略 / 季度 OKR（{strategyStatement.period}），系统据此拆出 3–6 个必赢战役，并关联既有机会与想法（top-down 遇上 bottom-up）。
+            </p>
+          </div>
+          <textarea
+            aria-label="本季度战略 / OKR"
+            className="project-strategy-textarea"
+            onChange={(event) => setStrategyStatementDraft(event.target.value)}
+            rows={3}
+            value={strategyStatementDraft}
+          />
+        </section>
+
+        <div className="project-strategy-body">
+          <section aria-label="必赢战役" className="project-strategy-bets">
+            <div aria-label="战略覆盖摘要" className="project-strategy-coverage" role="group">
+              <span>机会 {strategyCoverage.totalOpportunities}</span>
+              <span>已覆盖 {strategyCoverage.coveredCount}</span>
+              <span className={strategyCoverage.orphanCount > 0 ? 'warning' : undefined}>
+                孤儿 {strategyCoverage.orphanCount}
+              </span>
+              <span>覆盖率 {coveragePercent}%</span>
+            </div>
+            {strategyBets.length === 0 ? (
+              <p className="project-strategy-empty">先输入一句战略，AI 会把它拆成必赢战役并关联机会。</p>
+            ) : (
+              <div className="project-management-queue">
+                {strategyBets.map((bet, index) => {
+                  const status = resolveStrategyBetStatus(bet.id, bet.status);
+                  const linkedOpportunities = bet.linkedOpportunityIds
+                    .map((opportunityId) => strategyOpportunityById.get(opportunityId))
+                    .filter((opportunity): opportunity is Opportunity => Boolean(opportunity));
+                  const linkedIdeas = bet.linkedIdeaIds
+                    .map((ideaId) => strategyIdeaById.get(ideaId))
+                    .filter((idea): idea is IdeaRecord => Boolean(idea));
+
+                  return (
+                    <article
+                      className={
+                        bet.id === selectedStrategyBetId
+                          ? 'project-management-queue-row selected'
+                          : 'project-management-queue-row'
+                      }
+                      key={bet.id}
+                    >
+                      <button
+                        aria-label={`选择必赢战役：${bet.title}`}
+                        className="project-management-queue-row-main"
+                        onClick={() => setSelectedStrategyBetId(bet.id)}
+                        type="button"
+                      >
+                        <div className="project-intake-card-title">
+                          <span>{`战役 ${index + 1}`}</span>
+                          <strong>{bet.title}</strong>
+                        </div>
+                        <small>{bet.objective}</small>
+                        <div className="project-strategy-bet-links">
+                          {linkedOpportunities.map((opportunity) => (
+                            <span className="project-intake-tag" key={opportunity.id} title={opportunity.summary}>
+                              机会 · {opportunity.title}
+                            </span>
+                          ))}
+                          {linkedIdeas.map((idea) => (
+                            <span className="project-intake-tag" key={idea.id} title={idea.summary}>
+                              想法 · {idea.title}
+                            </span>
+                          ))}
+                          {linkedOpportunities.length === 0 && linkedIdeas.length === 0 ? (
+                            <span className="project-intake-tag warning">暂无关联机会 / 想法</span>
+                          ) : null}
+                        </div>
+                        <div className="project-strategy-bet-foot">
+                          <span>对齐 {bet.alignmentScore}</span>
+                          <span className={`project-strategy-status ${status}`}>{strategyBetStatusLabel[status]}</span>
+                        </div>
+                      </button>
+                      <div className="project-strategy-bet-actions">
+                        <button
+                          aria-label={`标记必赢：${bet.title}`}
+                          className="secondary-action compact"
+                          onClick={() =>
+                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'committed' }))
+                          }
+                          type="button"
+                        >
+                          标记必赢
+                        </button>
+                        <button
+                          aria-label={`暂缓战役：${bet.title}`}
+                          className="secondary-action compact"
+                          onClick={() =>
+                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'parked' }))
+                          }
+                          type="button"
+                        >
+                          暂缓
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {selectedStrategyBet && selectedBetStatus ? (
+            <ProjectDetailRail
+              ariaLabel="必赢战役详情"
+              className="project-strategy-detail"
+              closeAriaLabel="关闭必赢战役详情"
+              eyebrow="必赢战役"
+              onClose={() => setSelectedStrategyBetId(undefined)}
+              title={selectedStrategyBet.title}
+            >
+              <div className="project-strategy-detail-body">
+                <p className="project-strategy-detail-objective">{selectedStrategyBet.objective}</p>
+                <div className="project-strategy-detail-meta">
+                  <span>对齐分 {selectedStrategyBet.alignmentScore}</span>
+                  <span className={`project-strategy-status ${selectedBetStatus}`}>
+                    {strategyBetStatusLabel[selectedBetStatus]}
+                  </span>
+                </div>
+                <section aria-label="成功指标">
+                  <h4>成功指标</h4>
+                  <ul>
+                    {selectedStrategyBet.successMetrics.map((metric) => (
+                      <li key={metric}>{metric}</li>
+                    ))}
+                  </ul>
+                </section>
+                <section aria-label="关联机会">
+                  <h4>关联机会（{selectedLinkedOpportunities.length}）</h4>
+                  {selectedLinkedOpportunities.length > 0 ? (
+                    <ul>
+                      {selectedLinkedOpportunities.map((opportunity) => (
+                        <li key={opportunity.id}>
+                          <strong>{opportunity.title}</strong>
+                          <small>
+                            业务影响 {opportunity.businessImpact}
+                            {opportunity.businessImpact >= 60 ? ' · 强机会' : ''}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>暂无关联机会，属待补齐的战役。</p>
+                  )}
+                </section>
+                <section aria-label="关联想法">
+                  <h4>关联想法（{selectedLinkedIdeas.length}）</h4>
+                  {selectedLinkedIdeas.length > 0 ? (
+                    <ul>
+                      {selectedLinkedIdeas.map((idea) => (
+                        <li key={idea.id}>
+                          <strong>{idea.title}</strong>
+                          <small>{idea.status}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>暂无关联想法。</p>
+                  )}
+                </section>
+                <p className="project-strategy-detail-hint">
+                  用上方「在讨论区追问 AI」把该战役的机会取舍带入讨论区评审。
+                </p>
+              </div>
+            </ProjectDetailRail>
+          ) : null}
+        </div>
+      </section>
+    );
+  };
+
   const renderScenarioPanel = () => {
+    if (activeScenario === 'strategy') {
+      return renderStrategyDecompositionPanel();
+    }
+
     if (!selectedItem) {
       return null;
     }
@@ -5414,7 +5754,8 @@ export function ProjectPriorityWorkbench({
       return { disabled: true, disabledReason: '暂无可追问的 AI 洞察。' };
     }
 
-    if (activeScenario === 'priority' || activeScenario === 'overview') {
+    // 战略拆解与总览/优先级同属组合层视角，复用既有的优先级公告草稿下游（真实 handler，无伪造 AI）。
+    if (activeScenario === 'priority' || activeScenario === 'overview' || activeScenario === 'strategy') {
       if (!onDraftProjectPriorityAnnouncement || rankedItems.length === 0) {
         return { disabled: true, disabledReason: '暂无可发布的优先级排序，无法在讨论区追问 AI。' };
       }

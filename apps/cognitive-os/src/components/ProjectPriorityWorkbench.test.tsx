@@ -654,6 +654,51 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(intakeInsights).getByText(/立项材料在下方/)).toBeTruthy();
   });
 
+  it('decomposes strategy into 必赢战役 with coverage, shared detail rail, and F6 AI-assist (strategy scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 战略拆解是第一支场景（top-down，先于立项）。
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+
+    // 战略语句输入。
+    expect(within(panel).getByRole('textbox', { name: '本季度战略 / OKR' })).toBeTruthy();
+
+    // 3–6 支必赢战役。
+    const bets = within(panel).getByRole('region', { name: '必赢战役' });
+    const betButtons = within(bets).getAllByRole('button', { name: /^选择必赢战役：/ });
+    expect(betButtons.length).toBeGreaterThanOrEqual(3);
+    expect(betButtons.length).toBeLessThanOrEqual(6);
+
+    // 覆盖摘要：覆盖 vs 孤儿机会（top-down meets bottom-up 信号）。
+    const coverage = within(panel).getByRole('group', { name: '战略覆盖摘要' });
+    expect(within(coverage).getByText(/孤儿/)).toBeTruthy();
+
+    // 点选一支战役 → 复用共享详情栏（F5）。
+    await user.click(betButtons[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/对齐/)).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实 onDraftProjectPriorityAnnouncement 下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

@@ -150,7 +150,7 @@ export interface ProjectInitiationBrief {
   markdown: string;
 }
 
-export type ProjectManagementScenarioKey = 'overview' | 'priority' | 'intake' | 'handoff' | 'learning';
+export type ProjectManagementScenarioKey = 'strategy' | 'overview' | 'priority' | 'intake' | 'handoff' | 'learning';
 
 export interface ProjectManagementScenarioTab {
   key: ProjectManagementScenarioKey;
@@ -159,6 +159,7 @@ export interface ProjectManagementScenarioTab {
 }
 
 export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
+  { key: 'strategy', label: '战略拆解', description: '把战略拆成必赢战役并关联机会' },
   { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
   { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断' },
   { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池' },
