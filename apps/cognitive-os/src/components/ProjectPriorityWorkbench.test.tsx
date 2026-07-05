@@ -593,6 +593,67 @@ describe('ProjectPriorityWorkbench', () => {
     );
   });
 
+  it('exposes one consistent AI-assist entry that routes each scenario to its real draft downstream (F6)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+    const handleDraftProjectTrackingSync = vi.fn();
+    const handleDraftProjectRetrospectiveNote = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 优先级场景：读只读洞察卡旁的一致入口 → 真实的优先级发布草稿下游（沿用既有 build*Draft）。
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    const priorityInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const priorityAssist = within(priorityInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(priorityAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(priorityAssist);
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+    const priorityDraft = handleDraftProjectPriorityAnnouncement.mock.calls[0][0];
+    // 内容全部来自既有 buildProjectPriorityAnnouncementDraft，不编造任何 AI 文本。
+    expect(priorityDraft.sourceLabel).toMatch(/^项目优先级排序 · /);
+    expect(priorityDraft.body).toContain('项目优先级发布');
+    expect(handleDraftProjectTrackingSync).not.toHaveBeenCalled();
+    expect(handleDraftProjectRetrospectiveNote).not.toHaveBeenCalled();
+
+    // 跟进场景：同一入口、同一措辞 → 真实的项目跟进同步草稿下游。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    const trackingInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const trackingAssist = within(trackingInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(trackingAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(trackingAssist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    const trackingDraft = handleDraftProjectTrackingSync.mock.calls[0][0];
+    expect(trackingDraft.sourceLabel).toMatch(/^项目跟进 · /);
+    expect(trackingDraft.body).toContain('项目跟进同步：');
+
+    // 复盘场景：同一入口 → 真实的项目复盘文档草稿下游。
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+    const learningInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const learningAssist = within(learningInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(learningAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(learningAssist);
+    expect(handleDraftProjectRetrospectiveNote).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectRetrospectiveNote.mock.calls[0][0].sourceLabel).toMatch(/^项目频道复盘文档 · /);
+
+    // 立项场景：没有对应的既有讨论草稿下游 → 显式禁用并给出原因，而非伪造 AI 回复或静默 no-op。
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+    const intakeInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const intakeAssist = within(intakeInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(intakeAssist.hasAttribute('disabled')).toBe(true);
+    expect(within(intakeInsights).getByText(/立项材料在下方/)).toBeTruthy();
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

@@ -5404,6 +5404,68 @@ export function ProjectPriorityWorkbench({
     );
   }
 
+  // F6：把只读的「AI 项目组合洞察」升级为跨场景一致的「在讨论区追问 AI」入口。
+  // 每个场景都复用它既有的真实 build*Draft + onDraftProject* 下游（与散落各处的一次性按钮同源），
+  // 不新增 AI 引擎、也不伪造任何 AI 文本；草稿内容全部来自既有洞察数据与既有 build*Draft 助手。
+  // 立项场景没有对应的既有讨论草稿下游，因此显式禁用并给出原因，而非静默 no-op 或编造 AI 回复。
+  const focusedAiAssistInsight = focusedAiInsights[0];
+  const resolveFocusedAiAssist = (): { disabled: boolean; disabledReason?: string; run?: () => void } => {
+    if (!focusedAiAssistInsight) {
+      return { disabled: true, disabledReason: '暂无可追问的 AI 洞察。' };
+    }
+
+    if (activeScenario === 'priority' || activeScenario === 'overview') {
+      if (!onDraftProjectPriorityAnnouncement || rankedItems.length === 0) {
+        return { disabled: true, disabledReason: '暂无可发布的优先级排序，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectPriorityAnnouncement(buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label)),
+      };
+    }
+
+    if (activeScenario === 'handoff') {
+      const trackingItemForAssist = selectedTrackingItem ?? projectTrackingItems[0];
+
+      if (!onDraftProjectTrackingSync || !trackingItemForAssist) {
+        return { disabled: true, disabledReason: '暂无可跟进的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectTrackingSync(
+            buildProjectTrackingSyncDraft(
+              trackingItemForAssist,
+              trackingItemForAssist.effectSummary,
+              trackingItemForAssist.effectLink,
+              selectedTrackingItem?.id === trackingItemForAssist.id ? selectedTrackingReviewContext : undefined,
+            ),
+          ),
+      };
+    }
+
+    if (activeScenario === 'learning') {
+      if (!onDraftProjectRetrospectiveNote || !selectedRetrospectiveItem) {
+        return { disabled: true, disabledReason: '暂无可复盘的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () => onDraftProjectRetrospectiveNote(buildProjectRetrospectiveNoteDraft(selectedRetrospectiveItem)),
+      };
+    }
+
+    // intake：立项材料在下方 AI 预审队列内补齐并提交评审，没有独立的讨论区追问下游 → 显式禁用并说明。
+    return {
+      disabled: true,
+      disabledReason: '立项材料在下方预审队列内补齐并提交评审，暂无独立的讨论区追问入口。',
+    };
+  };
+  const focusedAiAssist = resolveFocusedAiAssist();
+
   return (
     <section aria-label="项目优先级工作台" className="project-priority-workbench">
       <div className="project-management-scenario-shell">
@@ -5440,6 +5502,20 @@ export function ProjectPriorityWorkbench({
               <p>{insight.detail}</p>
             </article>
           ))}
+          <div className="project-management-ai-assist">
+            <button
+              className="secondary-action compact"
+              disabled={focusedAiAssist.disabled}
+              onClick={focusedAiAssist.run}
+              title={focusedAiAssist.disabledReason}
+              type="button"
+            >
+              在讨论区追问 AI
+            </button>
+            {focusedAiAssist.disabled && focusedAiAssist.disabledReason ? (
+              <p className="project-management-ai-assist-reason">{focusedAiAssist.disabledReason}</p>
+            ) : null}
+          </div>
         </section>
       </div>
       <div
