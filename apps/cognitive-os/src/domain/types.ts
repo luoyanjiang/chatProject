@@ -1742,6 +1742,34 @@ export interface StrategyBet {
   status: StrategyBetStatus;
 }
 
+// 可行性评估（Feasibility Gate）：对一个候选（已验证想法 / 已承诺战役 / 机会）做四维可判定评估
+// （市场 / 技术 / 资源 / 风险），并给出 go / no_go / hold 立项建议。纯函数、可判定，无 LLM 调用；
+// 每个维度的评分/文案全部由输入（关联机会的业务影响、想法的证据强度/风险等）模板化派生，不编造事实。
+export type FeasibilitySubjectKind = 'idea' | 'strategy_bet' | 'opportunity';
+
+export type FeasibilityRecommendation = 'go' | 'no_go' | 'hold';
+
+export interface FeasibilityDimension {
+  score: number;
+  rationale: string;
+  signals: string[];
+}
+
+export interface FeasibilityAssessment {
+  id: string;
+  subjectId: string;
+  subjectKind: FeasibilitySubjectKind;
+  dimensions: {
+    market: FeasibilityDimension;
+    tech: FeasibilityDimension;
+    resource: FeasibilityDimension;
+    risk: FeasibilityDimension;
+  };
+  overallScore: number;
+  recommendation: FeasibilityRecommendation;
+  createdAt: string;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
