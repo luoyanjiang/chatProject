@@ -23,6 +23,37 @@ export function isChannelCanvasOntoCoreSourceRef(sourceRef: string): boolean {
   return extractChannelCanvasOntoCoreRid(sourceRef) !== null;
 }
 
+/** 从一组 sourceRefs 抽取去重后的 OntoCore rid（用于行动包 query_ontocore 只读解析）。 */
+export function collectChannelCanvasOntoCoreRids(sourceRefs: string[]): string[] {
+  const rids = sourceRefs
+    .map((sourceRef) => extractChannelCanvasOntoCoreRid(sourceRef))
+    .filter((rid): rid is string => rid !== null);
+  return Array.from(new Set(rids));
+}
+
+/** OntoCore 未接入 / 无可解析引用时的只读回执降级文案。 */
+export const CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY = 'OntoCore 未接入，已记录只读查询意图';
+export const CHANNEL_CANVAS_ONTOCORE_EMPTY_SUMMARY = '未发现可解析的 OntoCore 引用';
+
+/**
+ * 把 OntoCore 解析结果汇总成只读回执摘要（label/type + 命中数）；未配置 / 未命中优雅降级。
+ */
+export function summarizeChannelCanvasOntoCoreResolveReceipt(result: CognitiveOsOntoCoreResolveResult): string {
+  if (!result.configured) {
+    return CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY;
+  }
+
+  if (result.items.length === 0) {
+    return `未命中任何 OntoCore 实体（共 ${result.notFound.length} 个引用）`;
+  }
+
+  const labels = result.items
+    .map((entity) => `${entity.displayName || entity.rid}（${entity.objectTypeRid || '实体'}）`)
+    .join('、');
+  const notFoundSuffix = result.notFound.length > 0 ? `；${result.notFound.length} 个未命中` : '';
+  return `已解析 ${result.items.length} 个 OntoCore 实体：${labels}${notFoundSuffix}`;
+}
+
 export type OntoCoreEntityResolutionStatus =
   | 'loading'
   | 'resolved'

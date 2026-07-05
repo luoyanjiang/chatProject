@@ -46,10 +46,16 @@
   - mock 模式（`resourceApi` undefined）：仅本地 `setChannelMessageRows` + 整快照镜像 localStorage，行为一致无网络；backend 模式 patch + 审计走后端并享离线重放。
 
 ### P5-5 · 三类意图动作接真实下游
-- [ ] `handoff_deliveryhub` → connector job 队列（复用 `appConnectorJobActions.buildProjectManagementConnectorJob` + `persistConnectorJobQueueResources`，回执 = `externalProjectId`，审计 `connector.job_*`）。
-- [ ] `query_ontocore` → P5-3 的 resolve 端点（只读，回执 = 解析实体摘要）。
-- [ ] `propose_opportunity` → 落 `opportunities` 表（表已存在）+ 审计。
-- [ ] 三类回执从 `intent-<kind>-<ts>` 占位改为真实下游回执；`create_list_item`（唯一现有真执行）作模板。TDD + 全量测试。
+- [x] `handoff_deliveryhub` → connector job 队列（复用 `buildProjectManagementConnectorJob` + `persistConnectorJobQueueResources`，回执 = 提交的 connector job id + 待执行系统回执 pending，审计 `connector.job_queued`）。
+  - 纯构造器 `buildChannelCanvasHandoffConnectorRequest`（`src/domain/channelCanvasActionPacketDownstream.ts`）从行动包上下文（canvas/channel/agent/摘要）产 ready 态 adapter payload connector 请求（带 `agent:`/`canvas:` 来源标记）；app 执行器 `createChannelCanvasActionPacketActions`（`src/app/appChannelCanvasActionPacketActions.ts`）`buildProjectManagementConnectorJob` + `persistConnectorJobQueueResources`（落 `connector_requests`+`connector_jobs`）+ 审计 `connector.job_queued`（addAuditEvent + `audit_events` upsert 双写）。
+- [x] `query_ontocore` → P5-3 的 resolve 端点（只读，回执 = 解析实体摘要 label/type + 命中数）；未接入降级「OntoCore 未接入」。
+  - 复用已透传的 `onResolveOntoCoreRefs`（P5-3，`AppChannelsRoute→ChannelsView→ChannelCanvasSurface`）注入 hook；rid 提取 `collectChannelCanvasOntoCoreRids` + 摘要 `summarizeChannelCanvasOntoCoreResolveReceipt`（`channelCanvasOntoCoreEntityModel.ts`）；只读、无需确认语义不变；无解析器 / 无 rid / 解析异常一律降级不阻塞。
+- [x] `propose_opportunity` → 落 `opportunities` 表（表已存在）+ 审计 `opportunity.proposed`。
+  - 纯构造器 `buildChannelCanvasProposedOpportunity`（emerging 状态，`evidenceRefs` 带 `agent:`/`canvas:` 标记 AI 提议）；app 执行器 `setOpportunityRows` + `persistBackendResourceMutation` upsert `opportunities` + 审计 `opportunity.proposed` 双写；回执 = opportunity id + 标题。
+- [x] 三类回执从 `intent-<kind>-<ts>` 占位改为真实下游回执；`create_list_item`（唯一现有真执行）作模板保持不变。
+  - hook `executeDocumentDiscussionPacketAction`（`useChannelCanvasDocumentDiscussion.ts`）改 async：create_list_item 保持；handoff/opportunity 经新 prop `onExecuteCanvasActionPacketDownstream`（app 执行器，`AppChannelsRoute→ChannelsView→ChannelCanvasSurface→hook` 透传）；query_ontocore 经 `onResolveOntoCoreRefs`；执行器缺省/异常降级为意图占位回执；`handleConfirmDocumentDiscussionActionPacket` 改 async 顺序执行。回执结构/审计对齐 2.4 的 `channel_canvas.action_packet_confirmed`。
+  - 降级：mock 模式（`resourceApi` undefined）`persistBackendResourceMutation` 早退，本地 `setState` 生效不阻塞；OntoCore 未配置纯降级文案；handoff 的 `externalProjectId` 由 worker 后续回填，回执先标 pending。
+  - TDD：`channelCanvasActionPacketDownstream.test.ts` + `channelCanvasOntoCoreEntityModel.test.ts` + `useChannelCanvasDocumentDiscussion.test.tsx` + `appChannelCanvasActionPacketActions.test.ts` + 集成 `App.channelSuite.test.tsx`（回执/审计/降级/create_list_item 不回归）。
 
 ## Rules
 

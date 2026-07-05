@@ -74,3 +74,24 @@ export type ChannelCanvasActionPacketDecisionPayload = {
   packetStatus: ChannelCanvasActionPacketStatus;
   receipts: ChannelCanvasActionPacketReceipt[];
 };
+
+/**
+ * 行动包意图动作接真实下游（P5-5）的执行上下文：从文档讨论行动包抽取，交给 app 层执行器
+ * 构造 connector job / opportunity 并落库、记审计。ontocore 只读查询在 hook 内直接经解析器完成。
+ */
+export type ChannelCanvasActionPacketDownstreamInput = {
+  agentLabel: string;
+  agentRef?: string;
+  canvasId: string;
+  canvasTitle: string;
+  executedAt: string;
+  kind: ChannelCanvasDocumentDiscussionActionKind;
+  messageId: string;
+  summary: string;
+};
+
+/** app 层执行器返回的下游回执片段（hook 补全 actionId/executedAt 后落到行动包）。 */
+export type ChannelCanvasActionPacketDownstreamResult = {
+  receiptId: string;
+  summary: string;
+};

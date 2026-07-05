@@ -121,6 +121,8 @@ import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLif
 
 import type {
   ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
   ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasExportedPayload,
@@ -198,6 +200,7 @@ export function ChannelCanvasSurface({
   onCopyCanvas,
   onDeleteCanvas,
   onDeleteBlock,
+  onExecuteCanvasActionPacketDownstream,
   onFocusBlockSettled,
   onFocusCanvasSettled,
   onRecordCanvasActionPacketDecision,
@@ -235,6 +238,10 @@ export function ChannelCanvasSurface({
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
   /** 行动包经人工确认执行/拒绝后记录审计（缺省时仅执行与持久化，不记审计）。 */
@@ -982,7 +989,9 @@ export function ChannelCanvasSurface({
     managedAgents,
     onCreateBlock,
     onCreateListItem,
+    onExecuteActionPacketDownstream: onExecuteCanvasActionPacketDownstream,
     onRecordActionPacketDecision: onRecordCanvasActionPacketDecision,
+    onResolveOntoCoreRefs,
     onUpdateBlock,
     onUpdateCanvas,
     onUpdateListItem,

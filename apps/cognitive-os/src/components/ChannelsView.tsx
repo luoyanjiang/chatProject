@@ -76,6 +76,8 @@ import {
   ChannelCanvasSurface,
   ChannelListsSurface,
   type ChannelCanvasActionPacketDecisionPayload,
+  type ChannelCanvasActionPacketDownstreamInput,
+  type ChannelCanvasActionPacketDownstreamResult,
   type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
   type ChannelCanvasExportedPayload,
@@ -587,6 +589,7 @@ export function ChannelsView({
   onOpenCanvasArtifact,
   onOpenListItemArtifact,
   onPinMessage,
+  onExecuteCanvasActionPacketDownstream,
   onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
   onRecordCanvasExported,
@@ -744,6 +747,10 @@ export function ChannelsView({
   onOpenCanvasArtifact: (canvasId: string) => void;
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
   onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
   /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
@@ -3282,6 +3289,7 @@ export function ChannelsView({
             onCopyCanvas={onCopyCanvas}
             onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
+            onExecuteCanvasActionPacketDownstream={onExecuteCanvasActionPacketDownstream}
             onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
             onRecordCanvasActionPacketDecision={onRecordCanvasActionPacketDecision}

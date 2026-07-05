@@ -1,5 +1,6 @@
 import { createChannelArtifactActions } from './appChannelArtifactActions';
 import { createChannelAgentUsageActions } from './appChannelAgentUsageActions';
+import { createChannelCanvasActionPacketActions } from './appChannelCanvasActionPacketActions';
 import { createChannelContentReviewActions } from './appChannelContentReviewActions';
 import { createChannelDerivedArtifactActions } from './appChannelDerivedArtifactActions';
 import { createChannelExternalInsightActions } from './appChannelExternalInsightActions';
@@ -126,6 +127,14 @@ export function useAppChannelWorkspaceActions({
     setChannelListItems,
     setChannelLists,
     setChannelPinnedItems,
+  });
+
+  const channelCanvasActionPacketActions = createChannelCanvasActionPacketActions({
+    addAuditEvent,
+    channelActor,
+    persistBackendResourceMutation,
+    selectedChannel,
+    setOpportunityRows,
   });
 
   const humanChannelActor =
@@ -364,6 +373,7 @@ export function useAppChannelWorkspaceActions({
 
   return {
     ...channelArtifactActions,
+    ...channelCanvasActionPacketActions,
     ...channelMessageSendActions,
     ...channelMessageQuickActions,
     ...channelDerivedArtifactActions,

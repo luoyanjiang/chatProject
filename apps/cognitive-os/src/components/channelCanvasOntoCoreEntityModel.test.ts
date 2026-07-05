@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import {
+  CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY,
   buildOntoCoreEntityCardView,
+  collectChannelCanvasOntoCoreRids,
   extractChannelCanvasOntoCoreRid,
   initialOntoCoreEntityCacheState,
   isChannelCanvasOntoCoreSourceRef,
   ontoCoreEntityCacheReducer,
   selectOntoCoreEntityResolution,
   selectOntoCoreRidsToRequest,
+  summarizeChannelCanvasOntoCoreResolveReceipt,
 } from './channelCanvasOntoCoreEntityModel';
 
 const resolvedResult: CognitiveOsOntoCoreResolveResult = {
@@ -47,6 +50,50 @@ describe('extractChannelCanvasOntoCoreRid', () => {
   it('classifies ontocore source refs', () => {
     expect(isChannelCanvasOntoCoreSourceRef('ontology:acme')).toBe(true);
     expect(isChannelCanvasOntoCoreSourceRef('channel:sales')).toBe(false);
+  });
+});
+
+describe('collectChannelCanvasOntoCoreRids', () => {
+  it('extracts and de-duplicates ontocore rids from mixed source refs', () => {
+    expect(
+      collectChannelCanvasOntoCoreRids([
+        'ontocore:ri.ontology.main.object.account-42',
+        'ontology:ri.ontology.main.object.account-42',
+        'canvas:canvas-idea',
+        'message:m-1',
+        'ontocore:ri.ontology.main.object.deal-7',
+      ]),
+    ).toEqual(['ri.ontology.main.object.account-42', 'ri.ontology.main.object.deal-7']);
+  });
+
+  it('returns an empty list when no ontocore refs are present', () => {
+    expect(collectChannelCanvasOntoCoreRids(['canvas:x', 'agent:y'])).toEqual([]);
+  });
+});
+
+describe('summarizeChannelCanvasOntoCoreResolveReceipt', () => {
+  it('summarizes resolved entities with label/type and hit count', () => {
+    expect(summarizeChannelCanvasOntoCoreResolveReceipt(resolvedResult)).toBe(
+      '已解析 1 个 OntoCore 实体：Acme 大客户（ri.ontology.main.object-type.account）',
+    );
+  });
+
+  it('appends a not-found suffix when some rids miss', () => {
+    expect(
+      summarizeChannelCanvasOntoCoreResolveReceipt({ ...resolvedResult, notFound: ['missing-rid'] }),
+    ).toBe('已解析 1 个 OntoCore 实体：Acme 大客户（ri.ontology.main.object-type.account）；1 个未命中');
+  });
+
+  it('degrades gracefully when OntoCore is not configured', () => {
+    expect(
+      summarizeChannelCanvasOntoCoreResolveReceipt({ configured: false, items: [], notFound: ['x'] }),
+    ).toBe(CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY);
+  });
+
+  it('reports zero hits when configured but nothing matched', () => {
+    expect(
+      summarizeChannelCanvasOntoCoreResolveReceipt({ configured: true, items: [], notFound: ['a', 'b'] }),
+    ).toBe('未命中任何 OntoCore 实体（共 2 个引用）');
   });
 });
 
