@@ -37,6 +37,7 @@ export interface ChannelAiRoleRequest {
 export function ChannelHeaderPanel({
   channelDisplayName,
   memberDirectory = [],
+  tabs,
   workspace,
   onAddAiRole,
   onCreateHuddleNote,
@@ -49,6 +50,8 @@ export function ChannelHeaderPanel({
 }: {
   channelDisplayName: string;
   memberDirectory?: ChannelMember[];
+  /** 单行频道头中并入同一行的频道工作区 tabs。 */
+  tabs?: ReactNode;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateHuddleNote?: () => string | undefined;
@@ -243,16 +246,28 @@ export function ChannelHeaderPanel({
   };
 
   return (
-    <div className="channel-header">
-      <div>
-        <div className="candidate-meta">
-          <Badge tone="accent">{workspace.channel.type}</Badge>
-          <Badge>{workspace.channel.aiMode}</Badge>
-          <Badge>{workspace.channel.status}</Badge>
-        </div>
-        <h2>{channelDisplayName}</h2>
-        <p>{workspace.channel.summary}</p>
+    <div className="channel-header single-row">
+      <div className="channel-header-primary">
+        <button
+          aria-label={`打开 ${channelDisplayName} 频道详情`}
+          className="channel-header-name"
+          onClick={() => {
+            onOpenChannelDetails?.();
+            closeChannelMorePanels();
+            closeHuddlePanels();
+          }}
+          title="打开频道详情"
+          type="button"
+        >
+          <h2>{channelDisplayName}</h2>
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
+        <Badge tone="accent">{workspace.channel.type}</Badge>
+        <p className="channel-header-topic" title={workspace.channel.summary}>
+          {workspace.channel.summary}
+        </p>
       </div>
+      {tabs ? <div className="channel-header-tabs">{tabs}</div> : null}
       <div className="channel-header-actions">
         <div className="avatar-stack" aria-label="频道参与人">
           {workspace.participants.slice(0, 5).map((member) => (
@@ -350,6 +365,9 @@ export function ChannelHeaderPanel({
                   <div>
                     <span>更多频道操作</span>
                     <strong>{`# ${channelDisplayName}`}</strong>
+                    <small className="channel-header-more-meta">
+                      {`${workspace.channel.type} · AI ${workspace.channel.aiMode} · ${workspace.channel.status}`}
+                    </small>
                   </div>
                   <button aria-label="关闭频道更多操作" className="icon-button" onClick={closeChannelMorePanels} type="button">
                     <X size={14} aria-hidden="true" />

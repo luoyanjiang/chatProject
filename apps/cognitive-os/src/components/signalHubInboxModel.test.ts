@@ -14,7 +14,6 @@ import type {
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import type { UserChannelPreference } from '../domain/workspaceNavigation';
-import { serializeChannelCanvasCommentRef } from './channelCanvasDiscussionModel';
 import { buildSignalHubInboxItems } from './signalHubInboxModel';
 
 describe('buildSignalHubInboxItems', () => {
@@ -81,15 +80,16 @@ describe('buildSignalHubInboxItems', () => {
       createdBy: activeActorId,
       id: 'canvas-inbox-doc',
       purpose: 'idea_validation',
-      sourceRefs: [
-        serializeChannelCanvasCommentRef({
+      sourceRefs: [],
+      comments: [
+        {
           createdAt: '2026-05-23T09:06:00.000Z',
           id: 'comment-inbox-doc-open',
           replies: [],
           scope: 'document',
           status: 'open',
           text: '补充 ROI 证据后再写入正文',
-        }),
+        },
       ],
       status: 'active',
       title: 'Idea 验证文档',
@@ -193,16 +193,17 @@ describe('buildSignalHubInboxItems', () => {
       createdBy: activeActorId,
       id: 'canvas-inbox-hitl',
       purpose: 'idea_validation',
-      sourceRefs: [
-        serializeChannelCanvasCommentRef({
+      sourceRefs: [],
+      comments: [
+        {
           createdAt: '2026-06-20T09:05:00.000Z',
           id: 'comment-open-hitl',
           replies: [],
           scope: 'document',
           status: 'open',
           text: '补 ROI 证据后再交给 Agent 执行',
-        }),
-        serializeChannelCanvasCommentRef({
+        },
+        {
           createdAt: '2026-06-20T09:06:00.000Z',
           id: 'comment-resolved-hitl',
           replies: [],
@@ -210,7 +211,7 @@ describe('buildSignalHubInboxItems', () => {
           scope: 'document',
           status: 'resolved',
           text: '已解决的历史批注',
-        }),
+        },
       ],
       status: 'active',
       title: 'ROI 证据文档',

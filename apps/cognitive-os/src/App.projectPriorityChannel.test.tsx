@@ -6,6 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const openChannelTabsOverflowMenu = async (user: ReturnType<typeof userEvent.setup>, channelTabs: HTMLElement) => {
+  await user.click(within(channelTabs).getByRole('button', { name: '更多标签页' }));
+  return await screen.findByLabelText('更多频道标签页');
+};
+
 describe('App project priority channel integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -65,9 +70,10 @@ describe('App project priority channel integration', () => {
     expect(within(channelWorkspace).getByRole('region', { name: '项目优先级快捷操作' })).toBeTruthy();
     expect(within(channelWorkspace).queryByRole('region', { name: '频道关注事项' })).toBeNull();
     expect(
-      channelWorkspace.querySelector('.channel-toolbar-row .channel-slack-actions[aria-label="项目优先级快捷操作"]'),
+      channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]'),
     ).toBeTruthy();
-    expect(channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]')).toBeNull();
+    expect(channelWorkspace.querySelector('.channel-toolbar-row')).toBeNull();
+    expect(channelWorkspace.querySelector('.channel-utility-bar')).toBeNull();
     expect(channelWorkspace.querySelector('.project-priority-top-action-row')).toBeNull();
 
     const workspaceNav = within(channelWorkspace).getByLabelText('频道工作区导航');
@@ -89,10 +95,13 @@ describe('App project priority channel integration', () => {
     expect(within(channelTree).getByRole('button', { name: '立项管理' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '项目跟进' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '复盘管理' })).toBeTruthy();
-    await user.click(within(workspaceNav).getByRole('button', { name: '添加工具' }));
+    const overflowMenu = await openChannelTabsOverflowMenu(user, workspaceNav);
+    await user.click(within(overflowMenu).getByRole('button', { name: '添加工具' }));
     expect(await screen.findByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
+    await user.keyboard('{Escape}');
 
-    await user.click(within(workspaceNav).getByRole('button', { name: '频道治理' }));
+    const governanceOverflowMenu = await openChannelTabsOverflowMenu(user, workspaceNav);
+    await user.click(within(governanceOverflowMenu).getByRole('button', { name: '频道治理' }));
     await user.selectOptions(await screen.findByRole('combobox', { name: '项目优先级模型' }), 'wsjf');
 
     await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
@@ -165,7 +174,9 @@ describe('App project priority channel integration', () => {
     const discussionWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
     expect(within(discussionWorkspace).getByRole('heading', { name: '项目管理', level: 2 })).toBeTruthy();
     expect(within(discussionWorkspace).queryByRole('heading', { name: '项目优先级', level: 2 })).toBeNull();
-    expect(within(discussionWorkspace).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
+    expect(within(discussionWorkspace).queryByRole('region', { name: '频道关注事项' })).toBeNull();
+    const sidebarQuickSection = screen.getByRole('navigation', { name: '侧栏快捷区' });
+    expect(within(sidebarQuickSection).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
   });
 

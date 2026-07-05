@@ -1,15 +1,32 @@
 import { useState } from 'react';
 import { Send, X } from 'lucide-react';
-import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
+import type { AgentOutputConfirmationState, AgentOutputEvaluationPayload } from './AgentOutputCard';
 import { AgentOutputCard } from './AgentOutputCard';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 
 export type ChannelCanvasAgentLatestOutput = {
+  /** 真实确认状态：草案预览中=待人工确认，确认写入后=已确认，丢弃=已退回。 */
+  confirmationState: Extract<AgentOutputConfirmationState, 'confirmed' | 'pending_human_confirmation' | 'rejected'>;
   content: string;
   contextUsed: string[];
   id: string;
   sourceRefs: string[];
   title: string;
+};
+
+const agentOutputActionDescriptions: Record<ChannelCanvasAgentLatestOutput['confirmationState'], string> = {
+  confirmed: '该输出已经写入当前频道文档，后续变更仍需要人工继续编辑或确认。',
+  pending_human_confirmation: '草案已生成但尚未写入文档；确认后才会写入块并记录来源与审计。',
+  rejected: '草案已被丢弃，未写入文档。',
+};
+
+const agentOutputActionStatusByConfirmation: Record<
+  ChannelCanvasAgentLatestOutput['confirmationState'],
+  'confirmed' | 'pending_confirmation' | 'rejected'
+> = {
+  confirmed: 'confirmed',
+  pending_human_confirmation: 'pending_confirmation',
+  rejected: 'rejected',
 };
 
 export type ChannelCanvasAgentChatMessage = {
@@ -39,6 +56,7 @@ export function ChannelCanvasAgentChatPanel({
   agentPrompt,
   onChangePrompt,
   onClose,
+  onConfirmAgentOutput,
   onEvaluateAgentOutput = () => undefined,
   onGenerate,
   onRecommendAgent = () => undefined,
@@ -49,6 +67,8 @@ export function ChannelCanvasAgentChatPanel({
   agentPrompt: string;
   onChangePrompt: (value: string) => void;
   onClose: () => void;
+  /** 确认把当前待确认草案写入文档（等价于预览卡的「插入下方」）。 */
+  onConfirmAgentOutput: () => void;
   onEvaluateAgentOutput?: (payload: AgentOutputEvaluationPayload) => void;
   onGenerate: () => void;
   onRecommendAgent?: (agentId: string) => void;
@@ -102,11 +122,11 @@ export function ChannelCanvasAgentChatPanel({
           <AgentOutputCard
             actionSuggestions={[
               {
-                description: '该输出已经写入当前频道文档，后续变更仍需要人工继续编辑或确认。',
+                description: agentOutputActionDescriptions[agentChat.latestOutput.confirmationState],
                 id: `${agentChat.latestOutput.id}-write-document`,
                 label: '写入文档',
                 riskLevel: 'L1',
-                status: 'confirmed',
+                status: agentOutputActionStatusByConfirmation[agentChat.latestOutput.confirmationState],
               },
             ]}
             agent={{
@@ -124,7 +144,7 @@ export function ChannelCanvasAgentChatPanel({
               supportedOutputTypes: ['document_draft'],
               version: 'signalhub-local',
             }}
-            confirmationState="confirmed"
+            confirmationState={agentChat.latestOutput.confirmationState}
             contextUsed={agentChat.latestOutput.contextUsed}
             output={{
               content: agentChat.latestOutput.content,
@@ -133,7 +153,11 @@ export function ChannelCanvasAgentChatPanel({
             }}
             sourceRefs={agentChat.latestOutput.sourceRefs}
             statusMessage={agentFeedbackStatus}
-            onConfirmAction={() => undefined}
+            onConfirmAction={() => {
+              if (agentChat.latestOutput?.confirmationState === 'pending_human_confirmation') {
+                onConfirmAgentOutput();
+              }
+            }}
             onEvaluate={handleEvaluateAgentOutput}
             onRecommend={handleRecommendAgent}
             onSuggestImprovement={handleSuggestAgentImprovement}

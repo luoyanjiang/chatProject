@@ -6,6 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const openWorkspaceFromRailMore = async (label: string) => {
+  await userEvent.click(await screen.findByRole('button', { name: '打开更多工作区' }));
+  const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+  await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: label }));
+};
+
 describe('App Slack standalone Directory workspace integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -36,7 +42,7 @@ describe('App Slack standalone Directory workspace integration', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: '目录' }));
+    await openWorkspaceFromRailMore('目录');
     const directoryWorkspace = await screen.findByRole('region', { name: 'SignalHub 目录' });
     expect(within(directoryWorkspace).getByRole('heading', { name: '目录' })).toBeTruthy();
     expect(within(directoryWorkspace).getByRole('region', { name: '人员目录' })).toBeTruthy();
@@ -77,7 +83,7 @@ describe('App Slack standalone Directory workspace integration', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: '目录' }));
+    await openWorkspaceFromRailMore('目录');
     const directoryWorkspace = await screen.findByRole('region', { name: 'SignalHub 目录' });
     await userEvent.type(within(directoryWorkspace).getByRole('searchbox', { name: '搜索目录' }), 'B2C');
     await userEvent.click(within(directoryWorkspace).getByRole('button', { name: /查看文档：Idea 验证文档/ }));

@@ -236,12 +236,113 @@ export interface ChannelCanvas {
   purpose: ChannelCanvasPurpose;
   status: 'active' | 'archived';
   sourceRefs: string[];
+  comments?: ChannelCanvasComment[];
+  versionSnapshots?: ChannelCanvasVersionSnapshot[];
+  discussionMessages?: ChannelCanvasDocumentDiscussionMessage[];
+  discussionParticipants?: ChannelCanvasDocumentDiscussionParticipants;
   directoryPath?: string[];
   permissions?: ChannelArtifactPermissions;
   createdBy: string;
   createdAt: string;
   updatedBy?: string;
   updatedAt: string;
+}
+
+export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+
+export interface ChannelCanvasCommentReply {
+  authorLabel?: string;
+  createdAt: string;
+  id: string;
+  text: string;
+}
+
+export interface ChannelCanvasComment {
+  anchorText?: string;
+  blockId?: string;
+  createdAt: string;
+  id: string;
+  replies?: ChannelCanvasCommentReply[];
+  resolvedAt?: string;
+  status: 'open' | 'resolved';
+  scope: 'annotation' | 'document';
+  text: string;
+}
+
+export interface ChannelCanvasVersionBlockSnapshot {
+  body: string;
+  kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
+  order: number;
+  title: string;
+}
+
+export interface ChannelCanvasVersionSnapshot {
+  blocks: ChannelCanvasVersionBlockSnapshot[];
+  createdAt: string;
+  id: string;
+  label: string;
+  title: string;
+}
+
+export type ChannelCanvasDocumentDiscussionActionKind =
+  | 'create_list_item'
+  | 'handoff_deliveryhub'
+  | 'propose_opportunity'
+  | 'query_ontocore';
+
+export type ChannelCanvasDocumentDiscussionActionStatus = 'confirmed' | 'done' | 'pending';
+
+export interface ChannelCanvasDocumentDiscussionActionProposal {
+  /** @deprecated 旧对话框式确认的门槛标记；2.4 起整包走行内 HITL 确认，仅为兼容历史数据保留。 */
+  confirmationRequired?: boolean;
+  description: string;
+  id: string;
+  kind: ChannelCanvasDocumentDiscussionActionKind;
+  label: string;
+  resultLabel?: string;
+  status?: ChannelCanvasDocumentDiscussionActionStatus;
+  targetSystem: 'DeliveryHub' | 'OntoCore' | 'SignalHub';
+}
+
+export type ChannelCanvasActionPacketStatus = 'executed' | 'partially_executed' | 'pending' | 'rejected';
+
+/** 行动包单项动作的执行回执：结果摘要 + 回执 id（如创建出的 List 项 id / 意图记录 id）。 */
+export interface ChannelCanvasActionPacketReceipt {
+  actionId: string;
+  executedAt?: string;
+  receiptId: string;
+  summary: string;
+}
+
+/**
+ * Agent 行动包的 HITL 状态：pending →（人工逐项勾选确认）executed | partially_executed | rejected。
+ * 状态与回执持久化在讨论消息上，随 canvas.discussionMessages 走既有讨论 patch 路径。
+ */
+export interface ChannelCanvasActionPacketState {
+  decidedAt?: string;
+  receipts: ChannelCanvasActionPacketReceipt[];
+  status: ChannelCanvasActionPacketStatus;
+}
+
+export interface ChannelCanvasDocumentDiscussionMessage {
+  actionPacket?: ChannelCanvasActionPacketState;
+  actionProposals?: ChannelCanvasDocumentDiscussionActionProposal[];
+  /** Agent 消息的 `agent:` 来源标记（如 agent:document-agent-architect），行动包产物沿用。 */
+  authorAgentRef?: string;
+  authorLabel: string;
+  authorType: 'agent' | 'user';
+  bodyToAppend?: string;
+  id: string;
+  isAppendedToDocument?: boolean;
+  titleToAppend?: string;
+  text: string;
+}
+
+export interface ChannelCanvasDocumentDiscussionParticipants {
+  managedAgentIds: string[];
+  memberIds: string[];
+  roleKeys: ChannelCanvasRoleAgentKey[];
 }
 
 export type ChannelCanvasBlockKind =
@@ -255,11 +356,18 @@ export type ChannelCanvasBlockKind =
   | 'list_ref'
   | 'package_ref';
 
+/**
+ * note 块的显式内容格式。缺省视为 rich_text；todo / table 由创建与转换入口显式落字段，
+ * 运行时渲染与模型判定只看该字段，不再对 body 做正则嗅探（旧快照由 v7→v8 迁移补齐）。
+ */
+export type ChannelCanvasNoteFormat = 'rich_text' | 'table' | 'todo';
+
 export interface ChannelCanvasBlock {
   id: string;
   canvasId: string;
   channelId: string;
   kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
   title: string;
   body: string;
   sourceRefs: string[];
@@ -1909,6 +2017,11 @@ export interface AuditEvent {
     | 'search.subscription_seen'
     | 'channel.notification_preference_updated'
     | 'channel_canvas.block_created'
+    | 'channel_canvas.agent_draft_applied'
+    | 'channel_canvas.action_packet_confirmed'
+    | 'channel_canvas.action_packet_rejected'
+    | 'channel_canvas.exported'
+    | 'workspace.offline_mutations_replayed'
     | 'channel_list.item_created'
     | 'channel_list.item_updated'
     | 'channel_artifact.governance_discovery_recorded'
@@ -2008,7 +2121,9 @@ export interface AuditEvent {
     | 'UserChannelPreference'
     | 'ChannelMessage'
     | 'ChannelThread'
+    | 'ChannelCanvas'
     | 'ChannelCanvasBlock'
+    | 'ChannelCanvasDocumentDiscussionMessage'
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
     | 'ChannelWorkflowDraft'

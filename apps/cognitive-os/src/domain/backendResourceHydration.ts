@@ -5,6 +5,14 @@ import type {
   CognitiveOsBackendWorkerOperations,
 } from './backendApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import {
+  migrateChannelCanvasSourceRefs,
+  stripLegacyChannelCanvasHostedRefsFromBlock,
+} from './channelCanvasSourceRefMigration';
+import {
+  stampChannelCanvasBlockNoteFormat,
+  stampChannelCanvasVersionSnapshotNoteFormats,
+} from './channelCanvasNoteFormatMigration';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import {
   mergeAgentModelProviderCatalog,
@@ -323,8 +331,12 @@ export function hydrateSnapshotWithBackendResources(
     channelThreads: resources.channelThreads ?? snapshot.channelThreads,
     channelDiscussions: resources.channelDiscussions ?? snapshot.channelDiscussions,
     channelPinnedItems: resources.channelPinnedItems ?? snapshot.channelPinnedItems,
-    channelCanvases: resources.channelCanvases ?? snapshot.channelCanvases,
-    channelCanvasBlocks: resources.channelCanvasBlocks ?? snapshot.channelCanvasBlocks,
+    channelCanvases: (resources.channelCanvases ?? snapshot.channelCanvases)
+      .map(migrateChannelCanvasSourceRefs)
+      .map(stampChannelCanvasVersionSnapshotNoteFormats),
+    channelCanvasBlocks: (resources.channelCanvasBlocks ?? snapshot.channelCanvasBlocks)
+      .map(stripLegacyChannelCanvasHostedRefsFromBlock)
+      .map(stampChannelCanvasBlockNoteFormat),
     channelLists: resources.channelLists ?? snapshot.channelLists,
     channelListItems: resources.channelListItems ?? snapshot.channelListItems,
     channelHuddleNotes: resources.channelHuddleNotes ?? snapshot.channelHuddleNotes,

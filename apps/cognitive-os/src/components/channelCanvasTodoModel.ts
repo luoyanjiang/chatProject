@@ -22,4 +22,4 @@ export const formatChannelCanvasTodoItems = (items: ChannelCanvasTodoItem[]) =>
   items.map((item) => `- [${item.checked ? 'x' : ' '}] ${item.text}`).join('\n');
 
 export const isChannelCanvasTodoBlock = (block: ChannelCanvasBlock) =>
-  block.kind === 'note' && /^\s*-\s*\[[ xX]\]/.test(block.body);
+  block.kind === 'note' && block.noteFormat === 'todo';

@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -63,7 +63,9 @@ describe('App backend readiness panel', () => {
     const { default: App } = await import('./App');
 
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /^设置$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '打开更多工作区' }));
+    const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+    await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: '设置' }));
 
     await waitFor(() => {
       expect(requests.some((request) => request.url.endsWith('/api/readiness'))).toBe(true);

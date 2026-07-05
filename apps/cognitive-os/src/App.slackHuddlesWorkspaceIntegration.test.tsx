@@ -6,6 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const openWorkspaceFromRailMore = async (label: string) => {
+  await userEvent.click(await screen.findByRole('button', { name: '打开更多工作区' }));
+  const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+  await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: label }));
+};
+
 describe('App Slack standalone Huddles workspace integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -36,7 +42,7 @@ describe('App Slack standalone Huddles workspace integration', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    await openWorkspaceFromRailMore('抱团');
     const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
     expect(within(huddlesWorkspace).getByRole('heading', { name: '抱团' })).toBeTruthy();
     expect(within(huddlesWorkspace).getByText('多人 Huddle 和 AI 会议记录在 SignalHub 中作为治理后的会议沉淀，不拥有音视频传输本身。')).toBeTruthy();
@@ -74,7 +80,7 @@ describe('App Slack standalone Huddles workspace integration', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    await openWorkspaceFromRailMore('抱团');
     const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
 
     await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '生成会议记录' }));
@@ -109,7 +115,7 @@ describe('App Slack standalone Huddles workspace integration', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    await openWorkspaceFromRailMore('抱团');
     const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
 
     await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '生成会议记录' }));

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
+import { getNextChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
@@ -95,7 +96,6 @@ export function AppChannelsRoute({
   } = snapshotState;
   const {
     channelActor,
-    channelAttentionRail,
     channelExternalScanDigest,
     channelExternalScannerJobs,
     channelExternalSources,
@@ -151,6 +151,9 @@ export function AppChannelsRoute({
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
     handleRecommendChannelAgent,
+    handleRecordChannelCanvasActionPacketDecision,
+    handleRecordChannelCanvasAgentDraftApplied,
+    handleRecordChannelCanvasExported,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,
@@ -542,6 +545,7 @@ export function AppChannelsRoute({
       actions={actions}
       activeToolDraft={activeChannelToolDraft}
       documentAgentApi={cognitiveOsCommandApi}
+      documentOfflineSync={runtimeActions.offlineSync}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}
       knowledgePacket={channelKnowledgePacket}
@@ -553,7 +557,6 @@ export function AppChannelsRoute({
         channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
       }
       learningReview={learningLoopReview}
-      attentionItems={channelAttentionRail}
       managedAgents={managedAgents}
       signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
@@ -565,6 +568,10 @@ export function AppChannelsRoute({
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
       contextSnapshots={snapshotState.contextSnapshots}
+      documentCanvasWidth={snapshotState.documentCanvasWidth}
+      onToggleDocumentCanvasWidth={() =>
+        snapshotState.setDocumentCanvasWidth((current) => getNextChannelCanvasDocumentWidthKey(current))
+      }
       setActiveSmartLink={handleChannelSmartLinkChange}
       summary={channelSummary}
       workspace={channelWorkspace}
@@ -607,6 +614,9 @@ export function AppChannelsRoute({
       onOpenProjectChannel={handleOpenProjectChannel}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPinMessage={handlePinChannelMessage}
+      onRecordCanvasActionPacketDecision={handleRecordChannelCanvasActionPacketDecision}
+      onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
+      onRecordCanvasExported={handleRecordChannelCanvasExported}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasFavorite={handleToggleChannelCanvasFavorite}

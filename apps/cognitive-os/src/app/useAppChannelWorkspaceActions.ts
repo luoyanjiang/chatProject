@@ -110,6 +110,7 @@ export function useAppChannelWorkspaceActions({
   const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
 
   const channelArtifactActions = createChannelArtifactActions({
+    addAuditEvent,
     channelActor,
     channelCanvasBlocks,
     channelListItems,

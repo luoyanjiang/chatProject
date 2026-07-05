@@ -1,9 +1,11 @@
+import { Fragment } from 'react';
 import { Bot, Send, UserPlus } from 'lucide-react';
 import type { ChannelMember, ManagedAgentDefinition } from '../domain/types';
 import {
   channelCanvasRoleAgentProfiles,
   type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
+import { ChannelCanvasActionPacketCard } from './ChannelCanvasActionPacketCard';
 import type { ChannelCanvasDocumentDiscussionMessage } from './channelCanvasDiscussionModel';
 
 export function ChannelCanvasDocumentDiscussionPanel({
@@ -23,7 +25,8 @@ export function ChannelCanvasDocumentDiscussionPanel({
   onAddMember,
   onAppendAgentMessage,
   onChangeDraft,
-  onRequestAction,
+  onConfirmActionPacket,
+  onRejectActionPacket,
   onSubmitMessage,
   onToggleAgentPicker,
   onToggleMemberPicker,
@@ -44,7 +47,8 @@ export function ChannelCanvasDocumentDiscussionPanel({
   onAddMember: (memberId: string) => void;
   onAppendAgentMessage: (messageId: string) => void;
   onChangeDraft: (value: string) => void;
-  onRequestAction: (messageId: string, actionId: string) => void;
+  onConfirmActionPacket: (messageId: string, selectedActionIds: string[]) => void;
+  onRejectActionPacket: (messageId: string) => void;
   onSubmitMessage: () => void;
   onToggleAgentPicker: () => void;
   onToggleMemberPicker: () => void;
@@ -199,43 +203,32 @@ export function ChannelCanvasDocumentDiscussionPanel({
           <span>我会结合当前文档上下文协助梳理问题、分派角色和沉淀后续动作。</span>
         </p>
         {messages.map((message) => (
-          <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
-            <strong>{message.authorLabel}</strong>
-            <span>{message.text}</span>
-            {message.bodyToAppend ? (
-              message.isAppendedToDocument ? (
-                <small className="slack-canvas-discussion-action-status">已写入文档</small>
-              ) : (
-                <button
-                  className="secondary-action compact-action slack-canvas-discussion-write-action"
-                  onClick={() => onAppendAgentMessage(message.id)}
-                  type="button"
-                >
-                  写入文档：{message.authorLabel}
-                </button>
-              )
-            ) : null}
+          <Fragment key={message.id}>
+            <p className={`slack-canvas-agent-chat-message ${message.authorType}`}>
+              <strong>{message.authorLabel}</strong>
+              <span>{message.text}</span>
+              {message.bodyToAppend ? (
+                message.isAppendedToDocument ? (
+                  <small className="slack-canvas-discussion-action-status">已写入文档</small>
+                ) : (
+                  <button
+                    className="secondary-action compact-action slack-canvas-discussion-write-action"
+                    onClick={() => onAppendAgentMessage(message.id)}
+                    type="button"
+                  >
+                    写入文档：{message.authorLabel}
+                  </button>
+                )
+              ) : null}
+            </p>
             {message.actionProposals?.length ? (
-              <span className="slack-canvas-discussion-action-cards" role="group" aria-label={`动作提案：${message.authorLabel}`}>
-                {message.actionProposals.map((action) =>
-                  action.status === 'confirmed' || action.status === 'done' ? (
-                    <small className="slack-canvas-discussion-action-status" key={action.id}>
-                      {action.resultLabel ?? `已确认：${action.label}`}
-                    </small>
-                  ) : (
-                    <button
-                      className="secondary-action compact-action slack-canvas-discussion-proposal-action"
-                      key={action.id}
-                      onClick={() => onRequestAction(message.id, action.id)}
-                      type="button"
-                    >
-                      确认动作：{action.label}
-                    </button>
-                  ),
-                )}
-              </span>
+              <ChannelCanvasActionPacketCard
+                message={message}
+                onConfirm={onConfirmActionPacket}
+                onReject={onRejectActionPacket}
+              />
             ) : null}
-          </p>
+          </Fragment>
         ))}
       </div>
 

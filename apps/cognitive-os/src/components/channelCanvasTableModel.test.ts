@@ -89,7 +89,7 @@ describe('channel canvas table model', () => {
     ]);
   });
 
-  it('recognizes table blocks by markdown separator rows', () => {
+  it('recognizes table blocks by the explicit note format instead of sniffing the body', () => {
     const block: ChannelCanvasBlock = {
       body: '| 名称 | 说明 |\n| --- | --- |',
       canvasId: 'canvas-1',
@@ -100,6 +100,7 @@ describe('channel canvas table model', () => {
       kind: 'note',
       linkedIdeaIds: [],
       linkedSignalIds: [],
+      noteFormat: 'table',
       order: 1,
       sourceRefs: [],
       title: '表格',
@@ -107,7 +108,9 @@ describe('channel canvas table model', () => {
     };
 
     expect(isChannelCanvasTableBlock(block)).toBe(true);
-    expect(isChannelCanvasTableBlock({ ...block, body: '普通文本' })).toBe(false);
+    expect(isChannelCanvasTableBlock({ ...block, body: '普通文本' })).toBe(true);
+    expect(isChannelCanvasTableBlock({ ...block, noteFormat: undefined })).toBe(false);
+    expect(isChannelCanvasTableBlock({ ...block, noteFormat: 'rich_text' })).toBe(false);
     expect(isChannelCanvasTableBlock({ ...block, kind: 'image' })).toBe(false);
   });
 });

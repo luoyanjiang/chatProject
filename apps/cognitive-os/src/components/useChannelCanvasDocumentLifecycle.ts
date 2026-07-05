@@ -3,11 +3,10 @@ import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { createUiTemporalIdPart } from './channelWorkArtifactModel';
 import {
   getChannelCanvasVersions,
-  serializeChannelCanvasVersionRef,
   type ChannelCanvasVersionSnapshot,
 } from './channelCanvasVersionModel';
 import type { ChannelCanvasSemanticExportOptions, ChannelCanvasExportFormat } from './channelCanvasExportModel';
-import type { ChannelCanvasBlockPatch, ChannelCanvasPatch } from './channelWorkArtifactTypes';
+import type { ChannelCanvasBlockPatch, ChannelCanvasExportedPayload, ChannelCanvasPatch } from './channelWorkArtifactTypes';
 
 type UseChannelCanvasDocumentLifecycleOptions = {
   activeCanvas?: ChannelCanvas;
@@ -19,6 +18,8 @@ type UseChannelCanvasDocumentLifecycleOptions = {
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onDeleteCanvas: (canvasId: string) => void;
+  /** 导出动作审计：每次导出（PDF/Word/Markdown/长图）都带 format metadata 记录。 */
+  onRecordExported?: (payload: ChannelCanvasExportedPayload) => void;
   onSelectCanvas: (canvasId?: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -35,6 +36,7 @@ export function useChannelCanvasDocumentLifecycle({
   onCopyCanvas,
   onDeleteBlock,
   onDeleteCanvas,
+  onRecordExported,
   onSelectCanvas,
   onUpdateBlock,
   onUpdateCanvas,
@@ -48,7 +50,7 @@ export function useChannelCanvasDocumentLifecycle({
   const [compareVersionId, setCompareVersionId] = useState<string | undefined>();
   const [checkedVersionIds, setCheckedVersionIds] = useState<string[]>([]);
 
-  const activeCanvasVersions = activeCanvas ? getChannelCanvasVersions(activeCanvas.sourceRefs) : [];
+  const activeCanvasVersions = getChannelCanvasVersions(activeCanvas);
   const selectedCanvasVersion =
     activeCanvasVersions.find((version) => version.id === selectedVersionId) ?? activeCanvasVersions.at(-1);
   const compareCanvasVersion =
@@ -102,9 +104,15 @@ export function useChannelCanvasDocumentLifecycle({
 
     setIsDocumentMenuOpen(false);
     void import('./channelCanvasExportModel')
-      .then(({ downloadChannelCanvasDocument }) =>
-        downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format, exportOptions),
-      )
+      .then(async ({ downloadChannelCanvasDocument }) => {
+        await downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format, exportOptions);
+        onRecordExported?.({
+          blockCount: activeCanvasBlocks.length,
+          canvasId: activeCanvas.id,
+          format,
+          title: activeCanvas.title,
+        });
+      })
       .catch(() => undefined);
   };
 
@@ -119,6 +127,7 @@ export function useChannelCanvasDocumentLifecycle({
       blocks: activeCanvasBlocks.map((block) => ({
         body: block.body,
         kind: block.kind,
+        noteFormat: block.noteFormat,
         order: block.order,
         title: block.title,
       })),
@@ -129,7 +138,7 @@ export function useChannelCanvasDocumentLifecycle({
     };
 
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasVersionRef(version)],
+      versionSnapshots: [...(activeCanvas.versionSnapshots ?? []), version],
     });
     setSelectedVersionId(version.id);
     setCompareVersionId(undefined);
@@ -183,6 +192,7 @@ export function useChannelCanvasDocumentLifecycle({
         onUpdateBlock(existingBlock.id, {
           body: versionBlock.body,
           kind: versionBlock.kind,
+          noteFormat: versionBlock.noteFormat,
           order: versionBlock.order,
           title: versionBlock.title,
         });
@@ -195,6 +205,7 @@ export function useChannelCanvasDocumentLifecycle({
         onUpdateBlock(createdBlockId, {
           body: versionBlock.body,
           kind: versionBlock.kind,
+          noteFormat: versionBlock.noteFormat,
           order: versionBlock.order,
           title: versionBlock.title,
         });

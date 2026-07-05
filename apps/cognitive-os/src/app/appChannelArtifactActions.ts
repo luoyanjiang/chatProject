@@ -1,6 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 import {
+  type ChannelCanvasActionPacketDecisionPayload,
+  type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
+  type ChannelCanvasExportedPayload,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
   type ChannelListItemPatch,
@@ -43,6 +46,7 @@ import {
   resolveChannelListFieldChangeSet,
 } from '../domain/channelWorkArtifacts';
 import type {
+  AuditEvent,
   Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
@@ -56,6 +60,7 @@ import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
 
 interface CreateChannelArtifactActionsOptions {
+  addAuditEvent?: (event: AuditEvent, options?: { openPanel?: boolean }) => void;
   channelActor?: ChannelMember;
   channelCanvasBlocks: ChannelCanvasBlock[];
   channelListItems: ChannelListItem[];
@@ -76,6 +81,7 @@ interface CreateChannelArtifactActionsOptions {
 }
 
 export function createChannelArtifactActions({
+  addAuditEvent,
   channelActor,
   channelCanvasBlocks,
   channelListItems,
@@ -158,6 +164,7 @@ export function createChannelArtifactActions({
     const currentItem = channelListItems.find((item) => item.id === itemId);
     const persistedPatch: Partial<ChannelListItem> = {
       ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('status' in patch && patch.status ? { status: patch.status } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
@@ -173,6 +180,7 @@ export function createChannelArtifactActions({
         return {
           ...item,
           ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
@@ -621,10 +629,14 @@ export function createChannelArtifactActions({
     const actor = resolveHumanActor();
     const currentCanvas = channelWorkspace.canvases.find((canvas) => canvas.id === canvasId);
     const persistedPatch: Partial<ChannelCanvas> = {
+      ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
       ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+      ...('discussionMessages' in patch ? { discussionMessages: patch.discussionMessages ?? [] } : {}),
+      ...('discussionParticipants' in patch ? { discussionParticipants: patch.discussionParticipants } : {}),
       ...('permissions' in patch ? { permissions: patch.permissions } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...('versionSnapshots' in patch ? { versionSnapshots: patch.versionSnapshots ?? [] } : {}),
       updatedBy: patch.updatedBy ?? actor?.id ?? currentCanvas?.updatedBy ?? currentCanvas?.createdBy,
       updatedAt: now,
     };
@@ -637,10 +649,14 @@ export function createChannelArtifactActions({
 
         return {
           ...canvas,
+          ...('comments' in patch ? { comments: patch.comments ?? [] } : {}),
           ...('directoryPath' in patch ? { directoryPath: patch.directoryPath ?? [] } : {}),
+          ...('discussionMessages' in patch ? { discussionMessages: patch.discussionMessages ?? [] } : {}),
+          ...('discussionParticipants' in patch ? { discussionParticipants: patch.discussionParticipants } : {}),
           ...('permissions' in patch ? { permissions: patch.permissions } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          ...('versionSnapshots' in patch ? { versionSnapshots: patch.versionSnapshots ?? [] } : {}),
           updatedBy: patch.updatedBy ?? actor?.id ?? canvas.updatedBy ?? canvas.createdBy,
           updatedAt: now,
         };
@@ -663,6 +679,7 @@ export function createChannelArtifactActions({
       ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
       ...('linkedIdeaIds' in patch ? { linkedIdeaIds: patch.linkedIdeaIds ?? [] } : {}),
       ...('linkedSignalIds' in patch ? { linkedSignalIds: patch.linkedSignalIds ?? [] } : {}),
+      ...('noteFormat' in patch ? { noteFormat: patch.noteFormat } : {}),
       ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
@@ -681,6 +698,7 @@ export function createChannelArtifactActions({
           ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
           ...('linkedIdeaIds' in patch ? { linkedIdeaIds: patch.linkedIdeaIds ?? [] } : {}),
           ...('linkedSignalIds' in patch ? { linkedSignalIds: patch.linkedSignalIds ?? [] } : {}),
+          ...('noteFormat' in patch ? { noteFormat: patch.noteFormat } : {}),
           ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
@@ -694,6 +712,127 @@ export function createChannelArtifactActions({
         operation: 'channel_canvas_block.update',
         resourceId: blockId,
         resourceTable: 'channel_canvas_blocks',
+      },
+    );
+  };
+
+  /**
+   * AI 草案经人工确认写入文档块后的审计：预览态不落审计，
+   * 只有确认「替换/插入下方」真正写入时才记录并双写 audit_events。
+   */
+  const handleRecordChannelCanvasAgentDraftApplied = (payload: ChannelCanvasAgentDraftAppliedPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === payload.canvasId);
+    const now = new Date().toISOString();
+    const modeLabel = payload.mode === 'replace' ? '替换原文' : '插入下方';
+    const event: AuditEvent = {
+      action: 'channel_canvas.agent_draft_applied',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-agent-draft-${payload.blockId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        agentLabel: payload.agentLabel,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        draftId: payload.draftId,
+        mode: payload.mode,
+        sourceRefs: payload.sourceRefs,
+        summary: payload.summary,
+      },
+      summary: `${actorLabel} 确认 ${payload.agentLabel} 草案（${modeLabel}）写入文档：${formatChannelDocumentTitle(canvas?.title)}`,
+      targetId: payload.blockId,
+      targetType: 'ChannelCanvasBlock',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: 'channel_canvas.agent_draft_applied',
+        resourceId: event.id,
+        resourceTable: 'audit_events',
+      },
+    );
+  };
+
+  /**
+   * 文档导出审计：每次导出（PDF/Word/Markdown/长图）都记录格式与文档信息，
+   * 对齐 agent_draft_applied 的 addAuditEvent + audit_events 双写模式。
+   */
+  const handleRecordChannelCanvasExported = (payload: ChannelCanvasExportedPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const now = new Date().toISOString();
+    const formatLabelByFormat: Record<ChannelCanvasExportedPayload['format'], string> = {
+      docx: 'Word',
+      image: '长图',
+      markdown: 'Markdown',
+      pdf: 'PDF',
+    };
+    const event: AuditEvent = {
+      action: 'channel_canvas.exported',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-exported-${payload.canvasId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        blockCount: payload.blockCount,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        format: payload.format,
+      },
+      summary: `${actorLabel} 导出文档（${formatLabelByFormat[payload.format]}）：${formatChannelDocumentTitle(payload.title)}`,
+      targetId: payload.canvasId,
+      targetType: 'ChannelCanvas',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: 'channel_canvas.exported',
+        resourceId: event.id,
+        resourceTable: 'audit_events',
+      },
+    );
+  };
+
+  /**
+   * 行动包 HITL 决策审计：确认执行 / 拒绝都要记录（对齐 agent_draft_applied 的
+   * addAuditEvent + audit_events 双写模式），回执 id 一并入档以便追溯执行产物。
+   */
+  const handleRecordChannelCanvasActionPacketDecision = (payload: ChannelCanvasActionPacketDecisionPayload) => {
+    const actor = resolveHumanActor();
+    const actorLabel = actor?.name ?? actor?.id ?? 'SignalHub User';
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === payload.canvasId);
+    const now = new Date().toISOString();
+    const documentTitle = formatChannelDocumentTitle(canvas?.title);
+    const isConfirmed = payload.decision === 'confirmed';
+    const event: AuditEvent = {
+      action: isConfirmed ? 'channel_canvas.action_packet_confirmed' : 'channel_canvas.action_packet_rejected',
+      actor: actorLabel,
+      createdAt: now,
+      id: `audit-channel-canvas-action-packet-${payload.messageId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      metadata: {
+        agentLabel: payload.agentLabel,
+        canvasId: payload.canvasId,
+        channelId: selectedChannel.id,
+        executedActionKinds: payload.executedActionKinds,
+        messageId: payload.messageId,
+        packetStatus: payload.packetStatus,
+        receipts: payload.receipts.map((receipt) => ({ actionId: receipt.actionId, receiptId: receipt.receiptId })),
+      },
+      summary: isConfirmed
+        ? `${actorLabel} 确认执行 ${payload.agentLabel} 行动包（${payload.receipts.length} 项）：${documentTitle}`
+        : `${actorLabel} 拒绝 ${payload.agentLabel} 行动包：${documentTitle}`,
+      targetId: payload.messageId,
+      targetType: 'ChannelCanvasDocumentDiscussionMessage',
+    };
+    addAuditEvent?.(event, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<AuditEvent>('audit_events', event, event.id),
+      {
+        operation: event.action,
+        resourceId: event.id,
+        resourceTable: 'audit_events',
       },
     );
   };
@@ -720,6 +859,9 @@ export function createChannelArtifactActions({
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleRecordChannelCanvasActionPacketDecision,
+    handleRecordChannelCanvasAgentDraftApplied,
+    handleRecordChannelCanvasExported,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,

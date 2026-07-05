@@ -19,10 +19,28 @@ import {
   promoteSignalsToOpportunity,
 } from './opportunitySignals';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import {
+  migrateChannelCanvasSourceRefs,
+  stripLegacyChannelCanvasHostedRefsFromBlock,
+} from './channelCanvasSourceRefMigration';
+import {
+  stampChannelCanvasBlockNoteFormat,
+  stampChannelCanvasVersionSnapshotNoteFormats,
+} from './channelCanvasNoteFormatMigration';
 import { createChannelCanvasFromTemplate } from './channelCanvasTemplates';
 import { getChannelDefaultCanvasSourceRef } from './channelDefaultCanvas';
 import { buildChannelPinnedItem } from './channelPins';
 import { buildKnowledgeCandidates } from './selectors';
+import {
+  defaultAppNavigationThemeKey,
+  resolveAppNavigationThemeKey,
+  type AppNavigationThemeKey,
+} from './appNavThemeModel';
+import {
+  defaultChannelCanvasDocumentWidthKey,
+  resolveChannelCanvasDocumentWidthKey,
+  type ChannelCanvasDocumentWidthKey,
+} from './channelCanvasDocumentWidthModel';
 import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
@@ -96,7 +114,18 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v6';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v8';
+
+/**
+ * v6 / v7 快照仍可通过 normalizeCognitiveOsSnapshot 就地迁移（v6：评论 / 版本快照 /
+ * 讨论消息从 canvas.sourceRefs 提升为独立字段；v7：todo / 表格 note 块嗅探一次 body
+ * 并 stamping 显式 noteFormat），更早版本与演示数据不兼容，重建初始快照。
+ */
+const COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS = new Set<string>([
+  'cognitive-os.snapshot.v6',
+  'cognitive-os.snapshot.v7',
+  COGNITIVE_OS_SNAPSHOT_VERSION,
+]);
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -129,6 +158,10 @@ export interface CognitiveOsUiState {
   activeChannelLifecycleStage: ChannelLifecycleStageKey;
   activeChannelSmartLink: ChannelSmartLinkKey;
   handoffTargetSystem: ProjectManagementTargetSystem;
+  /** 导航壳层配色偏好（深蓝 / 茄紫），随快照 uiState 持久化。 */
+  navigationTheme: AppNavigationThemeKey;
+  /** 文档编辑区内容列宽度偏好（标准 820 / 超宽 1120），随快照 uiState 持久化。 */
+  documentCanvasWidth: ChannelCanvasDocumentWidthKey;
 }
 
 export interface CognitiveOsSnapshot {
@@ -463,6 +496,8 @@ const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOs
     ),
     activeChannelSmartLink: memberOf(input.activeChannelSmartLink, smartLinks, base.activeChannelSmartLink),
     handoffTargetSystem: memberOf(input.handoffTargetSystem, targetSystems, base.handoffTargetSystem),
+    navigationTheme: resolveAppNavigationThemeKey(input.navigationTheme),
+    documentCanvasWidth: resolveChannelCanvasDocumentWidthKey(input.documentCanvasWidth),
   };
 };
 
@@ -622,6 +657,8 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       activeChannelLifecycleStage: 'summary',
       activeChannelSmartLink: 'summary',
       handoffTargetSystem: 'generic',
+      navigationTheme: defaultAppNavigationThemeKey,
+      documentCanvasWidth: defaultChannelCanvasDocumentWidthKey,
     },
     channels: channels.map(normalizeChannelSuiteFields),
     channelSections: [],
@@ -705,8 +742,12 @@ export function normalizeCognitiveOsSnapshot(
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, []),
-    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
-    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
+    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, [])
+      .map(migrateChannelCanvasSourceRefs)
+      .map(stampChannelCanvasVersionSnapshotNoteFormats),
+    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, [])
+      .map(stripLegacyChannelCanvasHostedRefsFromBlock)
+      .map(stampChannelCanvasBlockNoteFormat),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []).map(normalizeChannelHuddleNote),
@@ -899,7 +940,10 @@ export function createCognitiveOsMockApi(
           return initial;
         }
 
-        if (parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
+        if (
+          typeof parsed.schemaVersion !== 'string' ||
+          !COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS.has(parsed.schemaVersion)
+        ) {
           const initial = createInitialCognitiveOsSnapshot(now());
           storage.write(JSON.stringify(initial));
           return initial;

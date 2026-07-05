@@ -32,7 +32,7 @@ type ExportTextRun = {
 
 type ExportParagraph = {
   index?: number;
-  kind: 'bullet' | 'numbered' | 'paragraph';
+  kind: 'bullet' | 'heading3' | 'heading4' | 'numbered' | 'paragraph' | 'quote';
   runs: ExportTextRun[];
 };
 
@@ -40,16 +40,25 @@ type ExportSection =
   | {
       kind: 'media';
       payloadText: string;
+      sourceRefs: string[];
       title: string;
     }
   | {
       kind: 'paragraphs';
       paragraphs: ExportParagraph[];
+      sourceRefs: string[];
       title: string;
     }
   | {
       kind: 'table';
       rows: string[][];
+      sourceRefs: string[];
+      title: string;
+    }
+  | {
+      items: Array<{ checked: boolean; text: string }>;
+      kind: 'todos';
+      sourceRefs: string[];
       title: string;
     };
 
@@ -77,24 +86,109 @@ export const getChannelCanvasExportLines = (canvas: ChannelCanvas, blocks: Chann
   ];
 };
 
-const getChannelCanvasExportMarkdown = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
-  const title = formatChannelDocumentTitle(canvas.title);
-  const body = blocks
-    .map((block) => {
-      const blockTitle = formatChannelDocumentTitle(block.title, '无标题块');
-      const blockBody =
-        block.kind === 'image' || block.kind === 'attachment'
-          ? getChannelCanvasMediaExportText(block)
-          : stripChannelCanvasHtmlToText(block.body);
-      return `## ${blockTitle}\n\n${blockBody || '空内容'}`;
-    })
-    .join('\n\n');
+const formatMarkdownRuns = (runs: ExportTextRun[]) =>
+  runs
+    .map((run) => {
+      if (run.break) {
+        return '\n'.repeat(run.break);
+      }
 
-  return `# ${title}\n\n${body}`.trim();
+      let text = run.text;
+      if (!text.trim()) {
+        return text;
+      }
+      if (run.strike) {
+        text = `~~${text}~~`;
+      }
+      if (run.italic) {
+        text = `*${text}*`;
+      }
+      if (run.bold) {
+        text = `**${text}**`;
+      }
+      return text;
+    })
+    .join('');
+
+const formatMarkdownTableCell = (cell: string) => cell.replaceAll('|', '｜').replace(/\r?\n/g, '<br>') || ' ';
+
+const formatMarkdownTable = (rows: string[][]) => {
+  const [headerRow, ...bodyRows] = rows.length > 0 ? rows : [['列 1', '列 2']];
+  return [
+    `| ${headerRow.map(formatMarkdownTableCell).join(' | ')} |`,
+    `| ${headerRow.map(() => '---').join(' | ')} |`,
+    ...bodyRows.map((row) => `| ${row.map(formatMarkdownTableCell).join(' | ')} |`),
+  ].join('\n');
 };
 
-const createChannelCanvasMarkdownBlob = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) =>
-  new Blob([getChannelCanvasExportMarkdown(canvas, blocks)], { type: 'text/markdown;charset=utf-8' });
+/**
+ * 语义化 Markdown 导出：块标题→`##`、body 内 h3/h4→`##`/`###`、todo→`- [ ]`、
+ * 表格→MD 表格、引用→`>`；块 sourceRefs 收敛为文末脚注列表（`[^n]: ref`）。
+ */
+export const getChannelCanvasExportMarkdown = (
+  canvas: ChannelCanvas,
+  blocks: ChannelCanvasBlock[],
+  options?: ChannelCanvasSemanticExportOptions,
+) => {
+  const title = formatChannelDocumentTitle(canvas.title);
+  const footnoteRefs: string[] = [];
+  const buildFootnoteMarkers = (sourceRefs: string[]) =>
+    sourceRefs
+      .map((sourceRef) => {
+        const existingIndex = footnoteRefs.indexOf(sourceRef);
+        const footnoteIndex = existingIndex >= 0 ? existingIndex : footnoteRefs.push(sourceRef) - 1;
+        return `[^${footnoteIndex + 1}]`;
+      })
+      .join('');
+
+  const sectionsMarkdown = getChannelCanvasExportSections(canvas, blocks, options).map((section) => {
+    const heading = `## ${section.title}${buildFootnoteMarkers(section.sourceRefs)}`;
+    if (section.kind === 'media') {
+      return `${heading}\n\n${section.payloadText}`;
+    }
+    if (section.kind === 'table') {
+      return `${heading}\n\n${formatMarkdownTable(section.rows)}`;
+    }
+    if (section.kind === 'todos') {
+      const todoLines = section.items.map((item) => `- [${item.checked ? 'x' : ' '}] ${item.text || '待补充'}`);
+      return `${heading}\n\n${todoLines.join('\n')}`;
+    }
+
+    const paragraphLines = section.paragraphs.map((paragraph) => {
+      const text = formatMarkdownRuns(paragraph.runs);
+      if (paragraph.kind === 'heading3') {
+        return `## ${text}`;
+      }
+      if (paragraph.kind === 'heading4') {
+        return `### ${text}`;
+      }
+      if (paragraph.kind === 'quote') {
+        return `> ${text.replace(/\n+/g, '\n> ')}`;
+      }
+      if (paragraph.kind === 'bullet') {
+        return `- ${text}`;
+      }
+      if (paragraph.kind === 'numbered') {
+        return `${paragraph.index}. ${text}`;
+      }
+      return text;
+    });
+    return `${heading}\n\n${paragraphLines.join('\n') || '空内容'}`;
+  });
+
+  const footnotes =
+    footnoteRefs.length > 0
+      ? `## 来源\n\n${footnoteRefs.map((sourceRef, index) => `[^${index + 1}]: ${sourceRef}`).join('\n')}`
+      : '';
+
+  return [`# ${title}`, ...sectionsMarkdown, footnotes].filter(Boolean).join('\n\n').trim();
+};
+
+const createChannelCanvasMarkdownBlob = (
+  canvas: ChannelCanvas,
+  blocks: ChannelCanvasBlock[],
+  options?: ChannelCanvasSemanticExportOptions,
+) => new Blob([getChannelCanvasExportMarkdown(canvas, blocks, options)], { type: 'text/markdown;charset=utf-8' });
 
 const createChannelCanvasImageBlob = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
   const lines = getChannelCanvasExportLines(canvas, blocks).slice(0, 32);
@@ -221,6 +315,21 @@ const getRichTextParagraphs = (body: string): ExportParagraph[] => {
       return;
     }
 
+    if (node instanceof Element && node.tagName === 'H3') {
+      pushParagraph('heading3', collectInlineRuns(node));
+      return;
+    }
+
+    if (node instanceof Element && node.tagName === 'H4') {
+      pushParagraph('heading4', collectInlineRuns(node));
+      return;
+    }
+
+    if (node instanceof Element && node.tagName === 'BLOCKQUOTE') {
+      pushParagraph('quote', collectInlineRuns(node));
+      return;
+    }
+
     if (node instanceof Element && (node.tagName === 'DIV' || node.tagName === 'P')) {
       pushParagraph('paragraph', collectInlineRuns(node));
       return;
@@ -278,10 +387,12 @@ const getChannelCanvasExportSections = (
 ): ExportSection[] =>
   blocks.map((block) => {
     const title = formatChannelDocumentTitle(block.title, '无标题块');
+    const sourceRefs = block.sourceRefs;
     if (isChannelCanvasMediaBlock(block)) {
       return {
         kind: 'media',
         payloadText: getChannelCanvasMediaExportText(block),
+        sourceRefs,
         title,
       };
     }
@@ -289,6 +400,7 @@ const getChannelCanvasExportSections = (
       return {
         kind: 'table',
         rows: getEmbeddedListRows(block, options) ?? [['嵌入 List'], [formatChannelDocumentTitle(block.title, '未命名 List')]],
+        sourceRefs,
         title,
       };
     }
@@ -296,16 +408,15 @@ const getChannelCanvasExportSections = (
       return {
         kind: 'table',
         rows: parseChannelCanvasTableBody(block.body),
+        sourceRefs,
         title,
       };
     }
     if (isChannelCanvasTodoBlock(block)) {
       return {
-        kind: 'paragraphs',
-        paragraphs: parseChannelCanvasTodoItems(block.body).map((item) => ({
-          kind: 'bullet',
-          runs: [{ text: `${item.checked ? '☑' : '☐'} ${item.text || '待补充'}` }],
-        })),
+        items: parseChannelCanvasTodoItems(block.body),
+        kind: 'todos',
+        sourceRefs,
         title,
       };
     }
@@ -313,6 +424,7 @@ const getChannelCanvasExportSections = (
     return {
       kind: 'paragraphs',
       paragraphs: getRichTextParagraphs(block.body),
+      sourceRefs,
       title,
     };
   });
@@ -355,6 +467,17 @@ const createChannelCanvasPdfBlob = (
         { fontSize: 8, text: ' ' },
       ];
     }
+    if (section.kind === 'todos') {
+      return [
+        { fontSize: 15, text: section.title },
+        ...section.items.map((item) => ({
+          fontSize: 11,
+          indent: 10,
+          text: `${item.checked ? '☑' : '☐'} ${item.text || '待补充'}`,
+        })),
+        { fontSize: 8, text: ' ' },
+      ];
+    }
 
     return [
       { fontSize: 15, text: section.title },
@@ -362,6 +485,15 @@ const createChannelCanvasPdfBlob = (
         const paragraphText = paragraph.runs
           .map((run) => `${run.break ? '\n'.repeat(run.break) : ''}${run.text}`)
           .join('');
+        if (paragraph.kind === 'heading3') {
+          return [{ fontSize: 14, text: paragraphText }];
+        }
+        if (paragraph.kind === 'heading4') {
+          return [{ fontSize: 12, text: paragraphText }];
+        }
+        if (paragraph.kind === 'quote') {
+          return [{ fontSize: 11, indent: 12, text: `> ${paragraphText}` }];
+        }
         const prefix = paragraph.kind === 'bullet' ? '• ' : paragraph.kind === 'numbered' ? `${paragraph.index}. ` : '';
         return [{ fontSize: 11, indent: paragraph.kind === 'paragraph' ? 0 : 10, text: `${prefix}${paragraphText}` }];
       }),
@@ -548,6 +680,29 @@ const createChannelCanvasDocxBlob = async (
 
     if (section.kind === 'paragraphs') {
       section.paragraphs.forEach((paragraph) => {
+        if (paragraph.kind === 'heading3' || paragraph.kind === 'heading4') {
+          children.push(
+            new Paragraph({
+              children: createTextRuns(
+                paragraph.runs.map((run) => ({ ...run, bold: true })),
+              ),
+              heading: paragraph.kind === 'heading3' ? HeadingLevel.HEADING_3 : HeadingLevel.HEADING_4,
+              spacing: { after: 100, before: 140 },
+            }),
+          );
+          return;
+        }
+        if (paragraph.kind === 'quote') {
+          children.push(
+            new Paragraph({
+              alignment: AlignmentType.LEFT,
+              children: createTextRuns(paragraph.runs.map((run) => ({ ...run, italic: true }))),
+              indent: { left: 360 },
+              spacing: { after: 100 },
+            }),
+          );
+          return;
+        }
         const runs =
           paragraph.kind === 'numbered'
             ? [{ bold: true, text: `${paragraph.index}. ` }, ...paragraph.runs]
@@ -557,6 +712,20 @@ const createChannelCanvasDocxBlob = async (
             ...(paragraph.kind === 'bullet' ? { bullet: { level: 0 } } : {}),
             alignment: AlignmentType.LEFT,
             children: createTextRuns(runs),
+            spacing: { after: 100 },
+          }),
+        );
+      });
+      continue;
+    }
+
+    if (section.kind === 'todos') {
+      section.items.forEach((item) => {
+        children.push(
+          new Paragraph({
+            alignment: AlignmentType.LEFT,
+            bullet: { level: 0 },
+            children: [new TextRun({ text: `${item.checked ? '☑' : '☐'} ${item.text || '待补充'}` })],
             spacing: { after: 100 },
           }),
         );
@@ -653,6 +822,56 @@ const createChannelCanvasDocxBlob = async (
   return Packer.toBlob(documentFile);
 };
 
+/** 长图导出的截图根节点：文档正文（普通与最大化路径共用同一 class）。 */
+export const channelCanvasDocumentImageExportSelector = '.slack-canvas-document';
+
+/**
+ * 用 html2canvas 把渲染中的文档节点整体截为长图（PNG）。
+ * 拿不到 blob 时返回 undefined，调用方回退到 SVG 文本快照。
+ */
+export const captureChannelCanvasDocumentImageBlob = async (documentNode: HTMLElement) => {
+  const { default: html2canvas } = await import('html2canvas');
+  const renderedCanvas = await html2canvas(documentNode, {
+    backgroundColor: '#ffffff',
+    logging: false,
+    useCORS: true,
+  });
+
+  if (typeof renderedCanvas.toBlob === 'function') {
+    return await new Promise<Blob | undefined>((resolve) => {
+      renderedCanvas.toBlob((blob) => resolve(blob ?? undefined), 'image/png');
+    });
+  }
+
+  const bytes = dataUrlToBytes(renderedCanvas.toDataURL('image/png'));
+  return bytes ? new Blob([bytes], { type: 'image/png' }) : undefined;
+};
+
+/**
+ * 长图导出：优先截取当前渲染的文档节点（html2canvas），
+ * 无 DOM 节点或截图失败（如 jsdom）时回退到 SVG 文本快照，保证导出永不空手。
+ */
+const createChannelCanvasImageExport = async (
+  canvas: ChannelCanvas,
+  blocks: ChannelCanvasBlock[],
+): Promise<{ blob: Blob; extension: 'png' | 'svg' }> => {
+  if (typeof document !== 'undefined') {
+    const documentNode = document.querySelector<HTMLElement>(channelCanvasDocumentImageExportSelector);
+    if (documentNode) {
+      try {
+        const capturedBlob = await captureChannelCanvasDocumentImageBlob(documentNode);
+        if (capturedBlob) {
+          return { blob: capturedBlob, extension: 'png' };
+        }
+      } catch {
+        // html2canvas 在受限环境（如 jsdom）会失败，回退 SVG 快照。
+      }
+    }
+  }
+
+  return { blob: createChannelCanvasImageBlob(canvas, blocks), extension: 'svg' };
+};
+
 export const createChannelCanvasExportBlob = async (
   canvas: ChannelCanvas,
   blocks: ChannelCanvasBlock[],
@@ -663,13 +882,13 @@ export const createChannelCanvasExportBlob = async (
     return createChannelCanvasDocxBlob(canvas, blocks, options);
   }
   if (format === 'markdown') {
-    return createChannelCanvasMarkdownBlob(canvas, blocks);
+    return createChannelCanvasMarkdownBlob(canvas, blocks, options);
   }
   if (format === 'pdf') {
     return createChannelCanvasPdfBlob(canvas, blocks, options);
   }
 
-  return createChannelCanvasImageBlob(canvas, blocks);
+  return (await createChannelCanvasImageExport(canvas, blocks)).blob;
 };
 
 export const downloadChannelCanvasDocument = async (
@@ -683,17 +902,20 @@ export const downloadChannelCanvasDocument = async (
   }
 
   const title = formatChannelDocumentTitle(canvas.title);
-  const blob = await createChannelCanvasExportBlob(canvas, blocks, format, options);
-  const extensionByFormat: Record<ChannelCanvasExportFormat, string> = {
-    docx: 'docx',
-    image: 'svg',
-    markdown: 'md',
-    pdf: 'pdf',
-  };
+  let blob: Blob;
+  let extension: string;
+  if (format === 'image') {
+    const imageExport = await createChannelCanvasImageExport(canvas, blocks);
+    blob = imageExport.blob;
+    extension = imageExport.extension;
+  } else {
+    blob = await createChannelCanvasExportBlob(canvas, blocks, format, options);
+    extension = format === 'markdown' ? 'md' : format;
+  }
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = objectUrl;
-  link.download = `${sanitizeChannelCanvasExportFileName(title)}.${extensionByFormat[format]}`;
+  link.download = `${sanitizeChannelCanvasExportFileName(title)}.${extension}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

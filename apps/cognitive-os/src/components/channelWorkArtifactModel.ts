@@ -1,6 +1,6 @@
-import type { ChannelCanvasBlock } from '../domain/types';
+import type { ChannelCanvasBlock, ChannelCanvasRoleAgentKey } from '../domain/types';
 
-export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+export type { ChannelCanvasRoleAgentKey } from '../domain/types';
 
 export const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], string> = {
   assumption: '无标题假设',
@@ -64,6 +64,9 @@ export const channelCanvasRoleAgentKeys: ChannelCanvasRoleAgentKey[] = [
   'architect',
   'developer',
 ];
+
+/** 文档场景默认 Agent（清单首位）：选区 AI 改写、空行 Ask AI 等未显式选角色的入口使用。 */
+export const channelCanvasDefaultDocumentAgentKey: ChannelCanvasRoleAgentKey = channelCanvasRoleAgentKeys[0];
 
 export const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
 

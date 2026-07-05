@@ -192,7 +192,7 @@ export const formatChannelCanvasTableBody = (rows: string[][], metadata?: Channe
 };
 
 export const isChannelCanvasTableBlock = (block: ChannelCanvasBlock) =>
-  block.kind === 'note' && /\|[\s:-]*---[\s:-]*\|/.test(block.body);
+  block.kind === 'note' && block.noteFormat === 'table';
 
 export type ChannelCanvasTableCellPosition = {
   columnIndex: number;

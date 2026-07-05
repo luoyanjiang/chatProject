@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChannelCanvasBlock, ChannelWorkspace } from '../domain/types';
 import { resolveChannelDefaultCanvasId } from '../domain/channelDefaultCanvas';
-import { getVisibleChannelCanvasSourceRefs } from './channelCanvasDiscussionModel';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 
 type UseChannelCanvasDocumentContextOptions = {
@@ -50,7 +49,6 @@ export function useChannelCanvasDocumentContext({
 
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
-  const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
@@ -59,7 +57,6 @@ export function useChannelCanvasDocumentContext({
     activeCanvas,
     activeCanvasBlocks,
     activeCanvasTitle,
-    activeCanvasVisibleSourceRefs,
     blocksByCanvasId,
     setActiveCanvasId,
   };

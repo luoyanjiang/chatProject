@@ -75,7 +75,10 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
+  type ChannelCanvasActionPacketDecisionPayload,
+  type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
+  type ChannelCanvasExportedPayload,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
   type ChannelListItemPatch,
@@ -139,6 +142,7 @@ import {
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
+import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
@@ -150,11 +154,11 @@ import {
   type ChannelToolDraftKey,
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
+import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
-import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type {
   ActionItem,
   Channel,
@@ -528,6 +532,7 @@ export function ChannelsView({
   allChannelMessages = [],
   actions,
   documentAgentApi,
+  documentOfflineSync,
   externalScanDigest,
   externalScannerJobs,
   externalSources,
@@ -537,7 +542,6 @@ export function ChannelsView({
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
-  attentionItems,
   managedAgents,
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
@@ -547,6 +551,8 @@ export function ChannelsView({
   currentActorId,
   contextSignals,
   contextSnapshots,
+  documentCanvasWidth,
+  onToggleDocumentCanvasWidth,
   setActiveSmartLink,
   summary,
   workspace,
@@ -581,6 +587,9 @@ export function ChannelsView({
   onOpenCanvasArtifact,
   onOpenListItemArtifact,
   onPinMessage,
+  onRecordCanvasActionPacketDecision,
+  onRecordCanvasAgentDraftApplied,
+  onRecordCanvasExported,
   onRecordCanvasRecent,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
@@ -650,6 +659,11 @@ export function ChannelsView({
   allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  /** 文档区离线提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
+  documentOfflineSync?: {
+    onRetrySync?: () => void;
+    state: AppOfflineSyncState;
+  };
   externalScanDigest: ExternalInformationScanDigest;
   externalScannerJobs: ExternalScannerJob[];
   externalSources: ExternalInformationSource[];
@@ -659,7 +673,6 @@ export function ChannelsView({
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
-  attentionItems: ChannelAttentionRailItem[];
   managedAgents: ManagedAgentDefinition[];
   signalLinkedChannelThreadSummaries: Array<{
     id: string;
@@ -674,6 +687,10 @@ export function ChannelsView({
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
   contextSnapshots: ContextSnapshotProjection[];
+  /** 文档编辑区内容列宽度偏好（标准 820 / 超宽 1120），随快照 uiState 持久化。 */
+  documentCanvasWidth: ChannelCanvasDocumentWidthKey;
+  /** 文档工具区「宽度」切换：标准 / 超宽两档循环。 */
+  onToggleDocumentCanvasWidth: () => void;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
@@ -725,6 +742,10 @@ export function ChannelsView({
   onOpenCanvasArtifact: (canvasId: string) => void;
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
+  onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
+  onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
+  onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
@@ -3125,62 +3146,43 @@ export function ChannelsView({
         {isSlackFilesWorkspaceFocus ? (
           renderSlackFilesWorkspaceHeader()
         ) : (
-          <>
-            <ChannelHeaderPanel
-              channelDisplayName={channelHeaderDisplayName}
-              memberDirectory={channelMemberDirectory}
-              workspace={workspace}
-              onAddAiRole={onAddAiRole}
-              onCreateHuddleNote={onCreateHuddleNote}
-              onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
-              onOpenFilesDirectory={() => {
-                handleSelectChannelWorkspaceTab('discussion');
-                openSlackFilesPanel('all');
-                setSlackFilesStatus('已打开频道文件目录。');
-              }}
-              onOpenNotifications={() => setIsNotificationMenuOpen(true)}
-              onInviteMember={onInviteMember}
-              onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
-            />
-
-            <div className="channel-utility-bar">
-              {(showTabbar || !isToolFullscreenTab) && (
-                <div className="channel-toolbar-row">
-                  {showTabbar && (
-                    <ChannelWorkspaceTabs
-                      activeTab={activeTab}
-                      activeToolDraft={activeToolDraft}
-                      activeLifecycleStage={activeLifecycleStage}
-                      embedded
-                      smartLinks={workspace.smartLinks}
-                      workspace={workspace}
-                      onCreateCanvas={handleCreateCanvasFromToolbar}
-                      onCreateList={handleCreateListFromToolbar}
-                      onOpenToolDraft={handleOpenChannelToolDraft}
-                      onSelectTab={handleSelectChannelWorkspaceTab}
-                    />
-                  )}
-
-                  {!isToolFullscreenTab &&
-                    renderChannelQuickActions(
-                      isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作',
-                      isProjectPriorityView ? 'project-priority-top-actions' : undefined,
-                    )}
-                </div>
-              )}
-
-              {activeTab === 'discussion' && !isFolderToolActive ? (
-                <section className="channel-attention-rail" aria-label="频道关注事项">
-                  {attentionItems.map((item) => (
-                    <button className="attention-rail-item" key={item.key} type="button">
-                      <span>{item.label}</span>
-                      <strong>{item.count}</strong>
-                    </button>
-                  ))}
-                </section>
-              ) : null}
-            </div>
-          </>
+          <ChannelHeaderPanel
+            channelDisplayName={channelHeaderDisplayName}
+            memberDirectory={channelMemberDirectory}
+            tabs={
+              showTabbar ? (
+                <ChannelWorkspaceTabs
+                  activeTab={activeTab}
+                  activeToolDraft={activeToolDraft}
+                  activeLifecycleStage={activeLifecycleStage}
+                  embedded
+                  smartLinks={workspace.smartLinks}
+                  workspace={workspace}
+                  onCreateCanvas={handleCreateCanvasFromToolbar}
+                  onCreateList={handleCreateListFromToolbar}
+                  onOpenToolDraft={handleOpenChannelToolDraft}
+                  onSelectTab={handleSelectChannelWorkspaceTab}
+                />
+              ) : undefined
+            }
+            extraActions={
+              !isToolFullscreenTab
+                ? renderChannelQuickActions(isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作')
+                : undefined
+            }
+            workspace={workspace}
+            onAddAiRole={onAddAiRole}
+            onCreateHuddleNote={onCreateHuddleNote}
+            onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
+            onOpenFilesDirectory={() => {
+              handleSelectChannelWorkspaceTab('discussion');
+              openSlackFilesPanel('all');
+              setSlackFilesStatus('已打开频道文件目录。');
+            }}
+            onOpenNotifications={() => setIsNotificationMenuOpen(true)}
+            onInviteMember={onInviteMember}
+            onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
+          />
         )}
 
         {activeTab === 'workbench' ? (
@@ -3255,10 +3257,13 @@ export function ChannelsView({
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={documentAgentApi}
+            documentWidth={documentCanvasWidth}
             focusBlockId={pendingCanvasFocusBlockId}
             focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
+            offlineSync={documentOfflineSync}
             workspace={workspace}
+            onToggleDocumentWidth={onToggleDocumentCanvasWidth}
             onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
             onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
@@ -3269,6 +3274,9 @@ export function ChannelsView({
             onDeleteBlock={onDeleteCanvasBlock}
             onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
+            onRecordCanvasActionPacketDecision={onRecordCanvasActionPacketDecision}
+            onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
+            onRecordCanvasExported={onRecordCanvasExported}
             onRecordCanvasRecent={onRecordCanvasRecent}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}

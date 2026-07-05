@@ -596,7 +596,7 @@ export function buildSignalHubInboxItems({
   const documentCommentInboxItems: SignalHubInboxItem[] = canvases
     .filter((canvas) => canvas.channelId === channel.id && canvas.status !== 'archived')
     .flatMap((canvas) =>
-      getChannelCanvasComments(canvas.sourceRefs)
+      getChannelCanvasComments(canvas)
         .filter((comment) => comment.status !== 'resolved')
         .map((comment) => ({
           actionLabel: '打开评论',

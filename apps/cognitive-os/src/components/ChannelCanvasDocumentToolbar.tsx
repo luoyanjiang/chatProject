@@ -125,7 +125,7 @@ export function ChannelCanvasDocumentToolbar({
             </button>
             <button onClick={() => onExportDocument('image')} role="menuitem" type="button">
               <PanelTop size={14} aria-hidden="true" />
-              导出为图片
+              导出为长图
             </button>
             <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
             <button onClick={onSaveCurrentVersion} role="menuitem" type="button">
