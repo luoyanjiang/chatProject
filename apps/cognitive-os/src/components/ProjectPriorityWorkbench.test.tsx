@@ -1140,10 +1140,10 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(packet).getByText(/BRD：brd-channel-project-owned-cars v1/)).toBeTruthy();
 
     await user.click(within(packet).getByRole('button', { name: '从决策包打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(packet).getByRole('button', { name: '从决策包打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(packet).getByRole('button', { name: '从决策包进入评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).not.toHaveBeenCalled();
@@ -1177,11 +1177,12 @@ describe('ProjectPriorityWorkbench', () => {
 
     const table = within(workbench).getByRole('table', { name: '项目优先级表' });
 
+    // BRD 直达文档（canvas）标签页，频道直达讨论（discussion）标签页——两个直达按钮请求不同的工作区 tab。
     await user.click(within(table).getByRole('button', { name: '从排序表打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(table).getByRole('button', { name: '从排序表打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(table).getByRole('button', { name: '从排序表进入评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).not.toHaveBeenCalled();
@@ -1401,10 +1402,10 @@ describe('ProjectPriorityWorkbench', () => {
     const drawer = within(workbench).getByRole('complementary', { name: '评审投票抽屉：自营收车' });
 
     await user.click(within(drawer).getByRole('button', { name: '从评审抽屉打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(drawer).getByRole('button', { name: '从评审抽屉打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(drawer).getByRole('button', { name: '进入完整评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledWith(

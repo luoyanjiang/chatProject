@@ -794,7 +794,7 @@ export function ChannelsView({
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
-  onOpenProjectChannel?: (channelId: string) => void;
+  onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;

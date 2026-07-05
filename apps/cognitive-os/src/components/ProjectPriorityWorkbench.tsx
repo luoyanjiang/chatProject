@@ -47,6 +47,7 @@ import {
 import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
 import type { ChannelList, ChannelListItem, ChannelMessage, ProjectManagementTargetSystem } from '../domain/types';
+import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import { ProjectRetrospectiveAcceptanceQueueBoard } from './project-management/ProjectRetrospectiveAcceptanceQueueBoard';
 import { buildProjectRetrospectiveAcceptanceQueue } from './projectRetrospectiveAcceptanceQueueModel';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
@@ -234,7 +235,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectLearningArchiveFollowUp?: (draft: ProjectLearningArchiveFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
-  onOpenProjectChannel?: (channelId: string) => void;
+  onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
   onCastReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onRecordSubmittedInitiationDecision?: (
     snapshot: ProjectInitiationSnapshot,
@@ -1118,14 +1119,23 @@ export function ProjectPriorityWorkbench({
     setCreateCounter((current) => current + 1);
   };
 
-  const handleOpenProjectChannel = (projectTitle: string, fallbackChannelId?: string) => {
+  const handleOpenProjectChannel = (
+    projectTitle: string,
+    fallbackChannelId?: string,
+    tab?: ChannelWorkspaceTabKey,
+  ) => {
     const projectChannelId = projectChannelIdByTitle[projectTitle] ?? fallbackChannelId;
 
     if (!projectChannelId) {
       return;
     }
 
-    onOpenProjectChannel?.(projectChannelId);
+    // 仅在明确指定目标 tab 时透传，避免改变既有单参调用点的行为（默认仍落文档/canvas）。
+    if (tab) {
+      onOpenProjectChannel?.(projectChannelId, tab);
+    } else {
+      onOpenProjectChannel?.(projectChannelId);
+    }
   };
 
   const handleReviewSubmittedInitiation = (
@@ -1257,9 +1267,13 @@ export function ProjectPriorityWorkbench({
         myVoteLabel={reviewSignal?.myVoteOptionLabel}
         onCastVote={(optionLabel) => handleCastReviewVote(reviewDrawerSnapshot.id, optionLabel)}
         onClose={handleClosePriorityReviewDrawer}
-        onOpenBrd={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        onOpenBrd={() =>
+          handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId, 'canvas')
+        }
         onOpenFullReviewDiscussion={handleOpenFullReviewDiscussionFromDrawer}
-        onOpenProjectChannel={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        onOpenProjectChannel={() =>
+          handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId, 'discussion')
+        }
         scoreDetail={buildProjectPriorityReviewDrawerScoreDetail(
           reviewDrawerEntry,
           selectedModelId,
@@ -5369,7 +5383,7 @@ export function ProjectPriorityWorkbench({
                                   aria-label={`从排序表打开 BRD：${entry.item.title}`}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId);
+                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'canvas');
                                   }}
                                   type="button"
                                 >
@@ -5394,7 +5408,7 @@ export function ProjectPriorityWorkbench({
                                   aria-label={`从排序表打开项目频道：${entry.item.title}`}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId);
+                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'discussion');
                                   }}
                                   type="button"
                                 >
@@ -5459,7 +5473,9 @@ export function ProjectPriorityWorkbench({
                                     <div className="project-priority-inline-packet-actions">
                                       <button
                                         aria-label={`从决策包打开 BRD：${entry.item.title}`}
-                                        onClick={() => handleOpenProjectChannel(entry.item.title, entry.item.channelId)}
+                                        onClick={() =>
+                                          handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'canvas')
+                                        }
                                         type="button"
                                       >
                                         打开 BRD
@@ -5481,7 +5497,9 @@ export function ProjectPriorityWorkbench({
                                       </button>
                                       <button
                                         aria-label={`从决策包打开项目频道：${entry.item.title}`}
-                                        onClick={() => handleOpenProjectChannel(entry.item.title, entry.item.channelId)}
+                                        onClick={() =>
+                                          handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'discussion')
+                                        }
                                         type="button"
                                       >
                                         项目频道

@@ -22,7 +22,7 @@ import type {
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
-import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
+import type { ChannelNotificationLevel, ChannelToolDraftKey, ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import { cognitiveOsApiMode, cognitiveOsCommandApi, cognitiveOsResourceApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
@@ -214,9 +214,9 @@ export function AppChannelsRoute({
     setPendingWorkflowBuilderDraftId(workflowDraftId);
     onOpenChannelToolDraft?.('workflow');
   };
-  const handleOpenProjectChannel = (channelId: string) => {
+  const handleOpenProjectChannel = (channelId: string, tab: ChannelWorkspaceTabKey = 'canvas') => {
     handleChannelSelect(channelId);
-    handleChannelTabSelect('canvas');
+    handleChannelTabSelect(tab);
   };
   const handleCreateProjectRetrospectiveDocument = (draft: ProjectRetrospectiveNoteDraft) => {
     const placement = draft.documentPlacement;
