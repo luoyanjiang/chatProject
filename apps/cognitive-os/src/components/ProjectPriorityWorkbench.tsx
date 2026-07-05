@@ -235,6 +235,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
   onOpenProjectChannel?: (channelId: string) => void;
+  onCastReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onRecordSubmittedInitiationDecision?: (
     snapshot: ProjectInitiationSnapshot,
     decision: 'approved' | 'revision_requested',
@@ -315,6 +316,7 @@ export function ProjectPriorityWorkbench({
   onDraftOntoCoreReturnRequest,
   onOpenInitiationReviewDiscussion,
   onOpenProjectChannel,
+  onCastReviewVote,
   onRecordSubmittedInitiationDecision,
   submittedInitiationReviewSignals = {},
   onUpsertSubmittedInitiation,
@@ -349,8 +351,6 @@ export function ProjectPriorityWorkbench({
   const [trackingOwnerRiskNoteByProjectId, setTrackingOwnerRiskNoteByProjectId] = useState<Record<string, string>>({});
   const [savedTrackingRiskNoteByProjectId, setSavedTrackingRiskNoteByProjectId] = useState<Record<string, string>>({});
   const [selectedExecutionSystem, setSelectedExecutionSystem] = useState<ProjectExecutionSystemKey>('internalList');
-  const [localReviewVoteBySnapshotId, setLocalReviewVoteBySnapshotId] = useState<Record<string, string>>({});
-  const [syncedReviewVoteBySnapshotId, setSyncedReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
   const [expandedPriorityPacketProjectId, setExpandedPriorityPacketProjectId] = useState<string | undefined>();
   const [spineStageFilter, setSpineStageFilter] = useState<ProjectLifecycleSpineStageKey | undefined>();
@@ -1201,58 +1201,19 @@ export function ProjectPriorityWorkbench({
     onOpenInitiationReviewDiscussion?.({ ...snapshot, status: 'submitted' });
   };
 
-  const buildReviewSignalWithLocalVote = (snapshotId: string): ProjectInitiationReviewDiscussionSignal | undefined => {
-    const baseSignal = submittedInitiationReviewSignals[snapshotId];
-    const localVoteLabel = localReviewVoteBySnapshotId[snapshotId];
-
-    if (!baseSignal && !localVoteLabel) {
-      return undefined;
-    }
-
-    const optionLabels = ['通过', '有条件通过', '退回修改', '不通过'];
-    const optionByLabel = new Map(
-      (baseSignal?.voteOptions ?? []).map((option) => [option.label, { ...option }]),
-    );
-
-    for (const label of optionLabels) {
-      if (!optionByLabel.has(label)) {
-        optionByLabel.set(label, { label, votes: 0 });
-      }
-    }
-
-    if (localVoteLabel) {
-      const option = optionByLabel.get(localVoteLabel) ?? { label: localVoteLabel, votes: 0 };
-      optionByLabel.set(localVoteLabel, { ...option, votes: option.votes + 1 });
-    }
-
-    const voteOptions = Array.from(optionByLabel.values()).sort(
-      (left, right) => optionLabels.indexOf(left.label) - optionLabels.indexOf(right.label),
-    );
-    const leadingOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
-
-    return {
-      leadingVoteOptionLabel: leadingOption?.votes ? leadingOption.label : undefined,
-      messageId: baseSignal?.messageId ?? `local-review-${snapshotId}`,
-      totalVotes: voteOptions.reduce((total, option) => total + option.votes, 0),
-      voteOptions,
-    };
-  };
-
-  /** 我的投票（intake 评审线程工作卡与评审抽屉共用）：本地单选投票 + 重置「已同步到讨论区」状态。 */
+  /**
+   * 我的投票（intake 评审线程工作卡与评审抽屉共用）：落评审消息 poll 的 voterIds
+   * （走后端 patch + 审计双写，享离线持久化）。真值直接读持久 poll 派生的评审信号，
+   * 不再叠加组件本地态。
+   */
   const handleCastReviewVote = (snapshotId: string, optionLabel: string) => {
-    setLocalReviewVoteBySnapshotId((current) => ({
-      ...current,
-      [snapshotId]: optionLabel,
-    }));
-    setSyncedReviewVoteBySnapshotId((current) => {
-      if (current[snapshotId] === optionLabel) {
-        return current;
-      }
+    const snapshot = allSubmittedInitiations.find((entry) => entry.id === snapshotId);
 
-      const next = { ...current };
-      delete next[snapshotId];
-      return next;
-    });
+    if (!snapshot) {
+      return;
+    }
+
+    onCastReviewVote?.(snapshot, optionLabel);
   };
 
   const reviewDrawerEntry = reviewDrawerState.openProjectId
@@ -1285,13 +1246,13 @@ export function ProjectPriorityWorkbench({
       return null;
     }
 
-    const reviewSignal = buildReviewSignalWithLocalVote(reviewDrawerSnapshot.id);
+    const reviewSignal = submittedInitiationReviewSignals[reviewDrawerSnapshot.id];
 
     return (
       <ProjectReviewVoteDrawer
         comments={buildProjectPriorityReviewDrawerComments(reviewDrawerSnapshot, allChannelMessages)}
         followUpDraft={buildReviewDiscussionFollowUp(reviewSignal)}
-        myVoteLabel={localReviewVoteBySnapshotId[reviewDrawerSnapshot.id]}
+        myVoteLabel={reviewSignal?.myVoteOptionLabel}
         onCastVote={(optionLabel) => handleCastReviewVote(reviewDrawerSnapshot.id, optionLabel)}
         onClose={handleClosePriorityReviewDrawer}
         onOpenBrd={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
@@ -1359,9 +1320,8 @@ export function ProjectPriorityWorkbench({
                 submittedInitiationReviewStatusById,
                 submittedInitiationReviewSignals,
               );
-              const reviewSignal = buildReviewSignalWithLocalVote(snapshot.id);
-              const localReviewVoteLabel = localReviewVoteBySnapshotId[snapshot.id];
-              const syncedReviewVoteLabel = syncedReviewVoteBySnapshotId[snapshot.id];
+              const reviewSignal = submittedInitiationReviewSignals[snapshot.id];
+              const myReviewVoteLabel = reviewSignal?.myVoteOptionLabel;
               const reviewVoteDecision = getReviewVoteDecision(reviewSignal);
               const canRecordReviewDecision = reviewStatus === 'under_review';
               const canRecordApprovalDecision =
@@ -1607,30 +1567,16 @@ export function ProjectPriorityWorkbench({
                         </button>
                       ))}
                     </div>
-                    {localReviewVoteLabel ? (
+                    {myReviewVoteLabel ? (
                       <div className="project-initiation-review-sync">
-                        <span className="project-initiation-review-my-vote">我的投票：{localReviewVoteLabel}</span>
-                        <button
-                          className="secondary-action compact"
-                          onClick={() =>
-                            setSyncedReviewVoteBySnapshotId((current) => ({
-                              ...current,
-                              [snapshot.id]: localReviewVoteLabel,
-                            }))
-                          }
-                          type="button"
+                        <span className="project-initiation-review-my-vote">我的投票：{myReviewVoteLabel}</span>
+                        <span
+                          aria-label="评审投票同步状态"
+                          className="project-initiation-review-sync-status"
+                          role="status"
                         >
-                          同步我的投票到讨论区
-                        </button>
-                        {syncedReviewVoteLabel === localReviewVoteLabel ? (
-                          <span
-                            aria-label="评审投票同步状态"
-                            className="project-initiation-review-sync-status"
-                            role="status"
-                          >
-                            投票已同步到讨论区
-                          </span>
-                        ) : null}
+                          投票已落讨论区 poll
+                        </span>
                       </div>
                     ) : null}
                     <div className="project-initiation-review-minutes">

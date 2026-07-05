@@ -16,6 +16,7 @@ import type {
 import type {
   ActionItem,
   AuditEvent,
+  ChannelMessage,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
@@ -693,6 +694,35 @@ export const persistConnectorConfigResource = (
       ),
     ],
   });
+
+/**
+ * 立项评审投票落库：patch 评审 message 的 poll（voterIds 真值）+ 双写 audit_events。
+ * 走 batch，享 P5-2 离线队列跨刷新持久化；mock 模式无 resourceApi 时由调用方本地 setState 承担。
+ */
+export async function persistProjectInitiationReviewVoteResources(
+  api: BackendResourceMutationApi,
+  {
+    auditEvent,
+    message,
+  }: {
+    auditEvent: AuditEvent;
+    message: ChannelMessage;
+  },
+  options: BackendResourceMutationOptions = {},
+) {
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-initiation-review-vote-${message.id}-${auditEvent.id}`,
+    idempotencyKey: `resource-batch:initiation-review-vote:${message.id}:${auditEvent.id}`,
+    operation: '记录立项评审投票',
+    startedAt: options.startedAt,
+    steps: [
+      createPatchResourceStep<ChannelMessage>(`patch-review-vote-poll-${message.id}`, 'channel_messages', message.id, {
+        poll: message.poll,
+      }),
+      createAuditEventStep(auditEvent),
+    ],
+  });
+}
 
 export async function persistConnectorJobQueueResources(
   api: BackendResourceMutationApi,

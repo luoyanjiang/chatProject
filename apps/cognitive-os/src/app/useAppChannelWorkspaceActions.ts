@@ -8,6 +8,7 @@ import { createChannelMessageQuickActions } from './appChannelMessageQuickAction
 import { createChannelMessageSendActions } from './appChannelMessageSendActions';
 import { createChannelParticipantActions } from './appChannelParticipantActions';
 import { createChannelWorkflowCommandActions } from './appChannelWorkflowCommandActions';
+import { createProjectInitiationReviewVoteActions } from './appProjectInitiationReviewVoteActions';
 import { createIdeaDiscussionActions } from './appIdeaDiscussionActions';
 import { createSignalHubSearchResultActions } from './appSignalHubSearchResultActions';
 import {
@@ -324,6 +325,14 @@ export function useAppChannelWorkspaceActions({
     setIsAiEventPanelOpen,
   });
 
+  const projectInitiationReviewVoteActions = createProjectInitiationReviewVoteActions({
+    addAuditEvent,
+    channelActor,
+    channelMessageRows,
+    persistBackendResourceMutation,
+    setChannelMessageRows,
+  });
+
   const channelContentReviewActions = createChannelContentReviewActions({
     addAuditEvent,
     applyWorkflowEffects,
@@ -366,5 +375,6 @@ export function useAppChannelWorkspaceActions({
     ...channelParticipantActions,
     ...channelExternalInsightActions,
     ...channelContentReviewActions,
+    ...projectInitiationReviewVoteActions,
   };
 }

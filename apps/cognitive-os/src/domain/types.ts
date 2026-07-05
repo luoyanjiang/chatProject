@@ -1995,6 +1995,7 @@ export interface AuditEvent {
     | 'project.submission_blocked'
     | 'project.approved'
     | 'project.approval_blocked'
+    | 'initiation_review.vote_cast'
     | 'handoff.sent'
     | 'handoff.blocked'
     | 'connector.accepted'

@@ -40,7 +40,10 @@
   - 为 P5-5 `query_ontocore` 预留复用点：同一 `/ontocore/resolve` 端点（回执 = 解析实体摘要，只读）。
 
 ### P5-4 · 评审投票落 poll + 审计
-- [ ] `handleCastReviewVote` 从本地 `useState` 改为 patch 目标 review message 的 `poll.options[].voterIds`（走 `persistBackendResourceMutation` + `channel_messages` patch step，即享 P5-2 离线保障）；删本地叠加态 `localReviewVoteBySnapshotId`/`syncedReviewVoteBySnapshotId`；新增审计 `initiation_review.vote_cast`（`createAuditEventStep` 双写）；裁决/摘要仍走 `getReviewVoteDecision`（真值现来自持久 poll）。评审抽屉（4.2）与 intake 场景共用同一路径。TDD + 全量测试。
+- [x] `handleCastReviewVote` 从本地 `useState` 改为 patch 目标 review message 的 `poll.options[].voterIds`（走 `persistBackendResourceMutation` + `channel_messages` patch step，即享 P5-2 离线保障）；删本地叠加态 `localReviewVoteBySnapshotId`/`syncedReviewVoteBySnapshotId`；新增审计 `initiation_review.vote_cast`（`createAuditEventStep` 双写）；裁决/摘要仍走 `getReviewVoteDecision`（真值现来自持久 poll）。评审抽屉（4.2）与 intake 场景共用同一路径。TDD + 全量测试。
+  - 纯 model `castProjectInitiationReviewVote`（一人一票：投新选项从其他选项移除 voterId、加到目标；再次点同选项＝取消）+ `buildProjectInitiationReviewVoteAuditEvent`（`initiation_review.vote_cast`，metadata 带 snapshotId/optionLabel/voterId/isCancelled），signal 加 `myVoteOptionLabel?`（`ChannelsView.projectInitiationReviewSignals` 从 `poll.voterIds` 派生当前用户已投项）。
+  - 落库 `persistProjectInitiationReviewVoteResources`（`channel_messages` patch poll + `audit_events` upsert，走 batch 享 P5-2 离线队列）；app 层 `createProjectInitiationReviewVoteActions.handleCastProjectInitiationReviewVote`（`useAppChannelWorkspaceActions` 装配，`AppChannelsRoute→ChannelsView.onCastInitiationReviewVote→ProjectPriorityWorkbench.onCastReviewVote` 逐级透传）：定位评审 message → 算新 poll → `setChannelMessageRows` + `addAuditEvent` 双写 + `persistBackendResourceMutation`。
+  - mock 模式（`resourceApi` undefined）：仅本地 `setChannelMessageRows` + 整快照镜像 localStorage，行为一致无网络；backend 模式 patch + 审计走后端并享离线重放。
 
 ### P5-5 · 三类意图动作接真实下游
 - [ ] `handoff_deliveryhub` → connector job 队列（复用 `appConnectorJobActions.buildProjectManagementConnectorJob` + `persistConnectorJobQueueResources`，回执 = `externalProjectId`，审计 `connector.job_*`）。

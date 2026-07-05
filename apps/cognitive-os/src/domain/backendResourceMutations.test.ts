@@ -26,6 +26,7 @@ import {
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
+  persistProjectInitiationReviewVoteResources,
   persistSignalHubNotificationDeliveryBatchResources,
   runBackendResourceMutationBatch,
   runSerializedBackendResourceMutationBatch,
@@ -746,6 +747,52 @@ describe('backend resource mutations', () => {
     expect(calls[0]).toMatchObject({ row: action });
     expect(calls[1]).toMatchObject({ row: approvalOutboxItem });
     expect(calls[2]).toMatchObject({ row: auditEvent });
+  });
+
+  it('persists an initiation review vote by patching the message poll and double-writing the audit event', async () => {
+    const reviewMessage: ChannelMessage = {
+      authorId: 'member-pmo',
+      authorKind: 'human',
+      authorName: 'PMO',
+      authorRole: 'PMO',
+      channelId: 'channel-project-management',
+      content: '<p>立项评审：自营收车</p>',
+      createdAt: '2026-06-24T10:00:00.000Z',
+      id: 'message-review-root',
+      kind: 'message',
+      poll: {
+        id: 'poll-review',
+        options: [
+          { id: 'poll-review-option-0', label: '通过', voterIds: ['member-pmo', 'member-tech-lead'] },
+          { id: 'poll-review-option-1', label: '有条件通过', voterIds: [] },
+          { id: 'poll-review-option-2', label: '退回修改', voterIds: [] },
+          { id: 'poll-review-option-3', label: '不通过', voterIds: [] },
+        ],
+        selectionMode: 'single',
+        title: '立项评审投票',
+      },
+      sourceRefs: ['project-initiation:initiation-owned-cars-v1'],
+    };
+    const auditEvent: AuditEvent = {
+      id: 'audit-initiation-review-vote-message-review-root-member-tech-lead',
+      action: 'initiation_review.vote_cast',
+      actor: '技术负责人',
+      createdAt: '2026-06-24T12:00:00.000Z',
+      summary: '技术负责人 在「自营收车」立项评审投票：通过',
+      targetId: 'message-review-root',
+      targetType: 'ChannelMessage',
+    };
+    const { api, calls } = createRecordingApi();
+
+    await persistProjectInitiationReviewVoteResources(api, { auditEvent, message: reviewMessage });
+
+    expect(calls.map((call) => call.tableName)).toEqual(['channel_messages', 'audit_events']);
+    expect(calls[0]).toMatchObject({
+      method: 'patch',
+      resourceId: 'message-review-root',
+      row: { poll: reviewMessage.poll },
+    });
+    expect(calls[1]).toMatchObject({ method: 'upsert', row: auditEvent });
   });
 
   it('persists connector configs and queued connector job resources', async () => {

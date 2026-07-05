@@ -132,6 +132,7 @@ export function AppChannelsRoute({
     handleCreateChannelList,
     handleCreateChannelListItem,
     handleCreateChannelThread,
+    handleCastProjectInitiationReviewVote,
     handleCreateExperimentListItemFromMessage,
     handleCreateExperimentListItemFromThread,
     handleCreateHuddleNote,
@@ -659,6 +660,7 @@ export function AppChannelsRoute({
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
       onVoteMessagePoll={handleVoteChannelMessagePoll}
+      onCastInitiationReviewVote={handleCastProjectInitiationReviewVote}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
       onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}

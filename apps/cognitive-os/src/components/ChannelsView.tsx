@@ -627,6 +627,7 @@ export function ChannelsView({
   onUpdateListItem,
   onToggleMessageLater,
   onVoteMessagePoll,
+  onCastInitiationReviewVote,
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
@@ -793,6 +794,7 @@ export function ChannelsView({
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
   onVoteMessagePoll: (message: ChannelMessage, optionId: string) => void;
+  onCastInitiationReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
     input: {
@@ -1717,18 +1719,22 @@ export function ChannelsView({
           votes: option.voterIds.length,
         })) ?? [];
       const leadingVoteOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+      const myVoteOption = currentActorId
+        ? reviewMessage.poll?.options.find((option) => option.voterIds.includes(currentActorId))
+        : undefined;
 
       signals[snapshot.id] = {
         leadingVoteOptionLabel:
           leadingVoteOption && leadingVoteOption.votes > 0 ? leadingVoteOption.label : undefined,
         messageId: reviewMessage.id,
+        myVoteOptionLabel: myVoteOption?.label,
         totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
         voteOptions,
       };
     }
 
     return signals;
-  }, [projectInitiationSnapshots, workspace.messages]);
+  }, [currentActorId, projectInitiationSnapshots, workspace.messages]);
   const handleSubmitProjectInitiationFromCanvas = useCallback(
     (request: ProjectBrdCanvasSubmissionRequest): ProjectBrdCanvasSubmissionResult => {
       if (!onUpsertProjectInitiationSnapshot) {
@@ -3238,6 +3244,7 @@ export function ChannelsView({
               onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
               onOpenProjectChannel={onOpenProjectChannel}
               onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
+              onCastReviewVote={onCastInitiationReviewVote}
               submittedInitiationReviewSignals={projectInitiationReviewSignals}
               onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
               projectChannelListItems={projectChannelListItems}
