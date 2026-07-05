@@ -4,7 +4,6 @@ import {
   buildProjectManagementScenarioModel,
   calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
-  deriveProjectPriorityMatrixPoints,
   getProjectPriorityModel,
   projectManagementScenarioTabs,
   rankProjectPriorityItems,
@@ -106,7 +105,6 @@ import {
   getCommitteeCalibrationValue,
   getCommitteeScore,
   getDefaultInputsForModel,
-  getMatrixPointEdgeClass,
 } from '../domain/projectPriorityCommitteeScoreModel';
 import {
   buildInitiationVersionChain,
@@ -132,6 +130,8 @@ import {
   reduceProjectPriorityReviewDrawer,
 } from '../domain/projectPriorityReviewDrawerModel';
 import { ProjectReviewVoteDrawer } from './project-management/ProjectReviewVoteDrawer';
+import { ProjectQuadrantChart } from './project-management/ProjectQuadrantChart';
+import { buildProjectQuadrantChartModel } from '../domain/projectQuadrantChartModel';
 import {
   buildOverviewRiskDetails,
   resolveOverviewGrade,
@@ -407,9 +407,9 @@ export function ProjectPriorityWorkbench({
     submittedInitiationReviewStatusById,
   ]);
   const rankedItems = useMemo(() => rankProjectPriorityItems(priorityItems, selectedModelId), [priorityItems, selectedModelId]);
-  const matrixPoints = useMemo(
-    () => deriveProjectPriorityMatrixPoints(priorityItems, selectedModelId),
-    [priorityItems, selectedModelId],
+  const projectQuadrantChartModel = useMemo(
+    () => buildProjectQuadrantChartModel(rankedItems, selectedModelId),
+    [rankedItems, selectedModelId],
   );
   const scenarioModel = useMemo(
     () => buildProjectManagementScenarioModel(priorityItems, selectedModelId),
@@ -5662,36 +5662,15 @@ export function ProjectPriorityWorkbench({
               <section aria-label="项目优先级矩阵" className="project-priority-panel project-priority-matrix-panel">
                 <div className="project-priority-section-heading">
                   <div>
-                    <h3>二象限 / 四象限判断图</h3>
-                    <p>点击项目名称即可打开右侧详情；Y 轴代表价值，X 轴代表投入。</p>
+                    <h3>四象限判断图（价值 × 成本）</h3>
+                    <p>纵轴价值、横轴成本；象限底色提示决策取向，虚线为可调阈值；点击落点打开右侧详情。</p>
                   </div>
                 </div>
-                <div className="project-priority-matrix">
-                  <span className="project-priority-quadrant top-left">高价值 / 低投入</span>
-                  <span className="project-priority-quadrant top-right">高价值 / 高投入</span>
-                  <span className="project-priority-quadrant bottom-left">低投入补强</span>
-                  <span className="project-priority-quadrant bottom-right">暂缓或重构</span>
-                  <span className="project-priority-axis y">Value / impact / delay cost</span>
-                  <span className="project-priority-axis x">Effort / cost / job size</span>
-                  {matrixPoints.map((point) => (
-                    <button
-                      aria-label={`矩阵选择项目：${point.label}`}
-                      className={`project-priority-matrix-point ${point.reviewStatus} ${getMatrixPointEdgeClass(point.xPercent)} ${
-                        point.id === selectedItem.id ? 'selected' : ''
-                      }`}
-                      key={point.id}
-                      onClick={() => setSelectedProjectId(point.id)}
-                      style={{
-                        bottom: `${point.yPercent}%`,
-                        left: `${point.xPercent}%`,
-                      }}
-                      type="button"
-                    >
-                      <span aria-hidden="true" />
-                      <strong>{point.label}</strong>
-                    </button>
-                  ))}
-                </div>
+                <ProjectQuadrantChart
+                  model={projectQuadrantChartModel}
+                  onSelectProject={setSelectedProjectId}
+                  selectedProjectId={selectedItem.id}
+                />
               </section>
             </section>
           ) : (

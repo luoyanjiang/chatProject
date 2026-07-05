@@ -32227,144 +32227,107 @@ button:focus-visible {
   min-height: 306px;
 }
 
-.project-priority-matrix {
-  position: relative;
-  min-height: 246px;
-  overflow: hidden;
-  border-bottom: 2px solid #94a3b8;
-  border-left: 2px solid #94a3b8;
-  background:
-    linear-gradient(90deg, rgba(15, 118, 110, 0.04) 0 50%, rgba(180, 83, 9, 0.04) 50% 100%),
-    linear-gradient(0deg, rgba(22, 101, 52, 0.07) 0 50%, rgba(11, 92, 173, 0.07) 50% 100%);
+.project-quadrant-chart {
+  --quadrant-dot: #0b5cad;
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.project-priority-matrix::before,
-.project-priority-matrix::after {
-  position: absolute;
-  content: '';
-  pointer-events: none;
+@media (prefers-color-scheme: dark) {
+  .project-quadrant-chart {
+    --quadrant-dot: #4c8fd2;
+  }
 }
 
-.project-priority-matrix::before {
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  border-left: 1px dashed #aab4c3;
+.project-quadrant-chart .quadrant-fill {
+  opacity: 0.55;
 }
 
-.project-priority-matrix::after {
-  top: 50%;
-  right: 0;
-  left: 0;
-  border-top: 1px dashed #aab4c3;
+.project-quadrant-chart .quadrant-fill.do-now {
+  fill: #e7f4ec;
 }
 
-.project-priority-quadrant,
-.project-priority-axis {
-  position: absolute;
-  z-index: 1;
-  color: #475569;
-  font-size: 0.74rem;
+.project-quadrant-chart .quadrant-fill.schedule {
+  fill: #fdf2e2;
+}
+
+.project-quadrant-chart .quadrant-fill.quick-fill {
+  fill: #f1f5f9;
+}
+
+.project-quadrant-chart .quadrant-fill.avoid {
+  fill: #fdeceb;
+}
+
+.project-quadrant-chart .quadrant-corner-label {
+  fill: #475569;
+  font-size: 12px;
   font-weight: 800;
-  pointer-events: none;
 }
 
-.project-priority-quadrant.top-left {
-  top: 12px;
-  left: 14px;
-  color: #0b5cad;
+.project-quadrant-chart .quadrant-axis {
+  stroke: #94a3b8;
+  stroke-width: 1.5;
 }
 
-.project-priority-quadrant.top-right {
-  top: 12px;
-  right: 14px;
-  color: #0b5cad;
+.project-quadrant-chart .quadrant-tick-label,
+.project-quadrant-chart .quadrant-axis-label {
+  fill: #64748b;
+  font-size: 11px;
 }
 
-.project-priority-quadrant.bottom-left {
-  bottom: 12px;
-  left: 14px;
-  color: #166534;
+.project-quadrant-chart .quadrant-threshold {
+  stroke: #94a3b8;
+  stroke-dasharray: 5 4;
+  stroke-width: 1.5;
 }
 
-.project-priority-quadrant.bottom-right {
-  right: 14px;
-  bottom: 12px;
-  color: #92400e;
+.project-quadrant-chart .quadrant-threshold-label {
+  fill: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 700;
 }
 
-.project-priority-axis.y {
-  top: 42px;
-  left: 12px;
+.project-quadrant-chart .project-quadrant-dot {
+  fill: var(--quadrant-dot);
+  stroke: #ffffff;
+  stroke-width: 2;
+  transition: r 120ms ease;
 }
 
-.project-priority-axis.x {
-  right: 12px;
-  bottom: 40px;
-}
-
-.project-priority-matrix-point {
-  position: absolute;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  max-width: 220px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
-  color: #172033;
+.project-quadrant-chart .project-quadrant-point {
   cursor: pointer;
-  gap: 6px;
-  padding: 5px 7px;
-  text-align: left;
-  transform: translate(-50%, 50%);
 }
 
-.project-priority-matrix-point > span {
-  width: 12px;
-  height: 12px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: #0b5cad;
-  box-shadow: 0 0 0 3px #dbeafe;
+.project-quadrant-chart .project-quadrant-point-label {
+  fill: #172033;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
-.project-priority-matrix-point strong {
-  overflow: hidden;
-  color: inherit;
-  font-size: 0.72rem;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.project-quadrant-chart .project-quadrant-point.spotlight .project-quadrant-point-label {
+  font-size: 12.5px;
+  font-weight: 800;
 }
 
-.project-priority-matrix-point.edge-left {
-  transform: translate(0, 50%);
+.project-quadrant-chart .project-quadrant-point:hover .project-quadrant-dot,
+.project-quadrant-chart .project-quadrant-point:focus-visible .project-quadrant-dot {
+  r: 9;
 }
 
-.project-priority-matrix-point.edge-right {
-  transform: translate(calc(-100% + 12px), 50%);
+.project-quadrant-chart .project-quadrant-point:focus-visible {
+  outline: none;
 }
 
-.project-priority-matrix-point.ready > span {
-  background: #166534;
-  box-shadow: 0 0 0 3px #dcfce7;
+.project-quadrant-chart .project-quadrant-point:focus-visible .project-quadrant-dot {
+  stroke: var(--quadrant-dot);
+  stroke-width: 3;
 }
 
-.project-priority-matrix-point.needs_review > span {
-  background: #b45309;
-  box-shadow: 0 0 0 3px #fef3c7;
-}
-
-.project-priority-matrix-point.blocked > span {
-  background: #b91c1c;
-  box-shadow: 0 0 0 3px #fee2e2;
-}
-
-.project-priority-matrix-point.selected {
-  border-color: #0b5cad;
-  box-shadow: 0 0 0 2px #bfdbfe, 0 10px 22px rgba(15, 23, 42, 0.18);
+.project-quadrant-chart .project-quadrant-point.selected .project-quadrant-dot {
+  stroke: var(--quadrant-dot);
+  stroke-width: 3;
 }
 
 .project-priority-inspector {

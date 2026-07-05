@@ -26,15 +26,15 @@ export const formatEvaluationBreakdown = (item: ProjectPriorityItem, modelId: Pr
     .breakdown.map((part) => `${part.label} ${formatEvaluationValue(part.value)}`)
     .join(' · ');
 
-export const getCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) => {
-  const multiplierByStatus: Record<ProjectPriorityReviewStatus, number> = {
-    blocked: 0.92,
-    needs_review: 0.96,
-    ready: 1.02,
-  };
-
-  return entry.score.score * multiplierByStatus[entry.review.status];
+/** 委员会校准乘数：按 AI 评审状态放大/压缩 AI 建议分，四象限图的综合评估值共用同一口径。 */
+export const committeeScoreMultiplierByReviewStatus: Record<ProjectPriorityReviewStatus, number> = {
+  blocked: 0.92,
+  needs_review: 0.96,
+  ready: 1.02,
 };
+
+export const getCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) =>
+  entry.score.score * committeeScoreMultiplierByReviewStatus[entry.review.status];
 
 export const formatCommitteeScore = (entry: { review: ProjectPriorityReview; score: ProjectPriorityScore }) =>
   formatScore(getCommitteeScore(entry));
