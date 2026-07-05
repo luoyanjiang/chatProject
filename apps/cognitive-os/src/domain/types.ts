@@ -1719,6 +1719,29 @@ export interface IdeaRecord {
   productType: '产品功能型' | '服务交付型' | '运营实验型' | 'AI Agent/自动化型';
 }
 
+// 战略拆解（top-down）：一句公司战略 / 季度 OKR 被拆成 3–6 个必赢战役（StrategyBet），
+// 每个战役再联动既有的自底向上机会 / 想法（Opportunity / IdeaRecord），形成 top-down meets bottom-up。
+export interface StrategyStatement {
+  id: string;
+  period: string;
+  statement: string;
+  createdAt: string;
+}
+
+export type StrategyBetStatus = 'proposed' | 'committed' | 'parked';
+
+export interface StrategyBet {
+  id: string;
+  strategyId: string;
+  title: string;
+  objective: string;
+  successMetrics: string[];
+  linkedOpportunityIds: string[];
+  linkedIdeaIds: string[];
+  alignmentScore: number;
+  status: StrategyBetStatus;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
