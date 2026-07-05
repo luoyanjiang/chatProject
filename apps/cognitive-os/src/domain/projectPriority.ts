@@ -150,7 +150,7 @@ export interface ProjectInitiationBrief {
   markdown: string;
 }
 
-export type ProjectManagementScenarioKey = 'overview' | 'priority' | 'intake' | 'decision' | 'handoff' | 'learning';
+export type ProjectManagementScenarioKey = 'overview' | 'priority' | 'intake' | 'handoff' | 'learning';
 
 export interface ProjectManagementScenarioTab {
   key: ProjectManagementScenarioKey;

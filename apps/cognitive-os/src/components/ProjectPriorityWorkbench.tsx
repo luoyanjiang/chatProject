@@ -3198,34 +3198,6 @@ export function ProjectPriorityWorkbench({
       );
     }
 
-    if (activeScenario === 'decision') {
-      return (
-        <section className="project-management-scenario-panel">
-          <div className="project-priority-section-heading">
-            <div>
-              <h3>决策准备</h3>
-              <p>把可评审项目压缩成会议可读的决策摘要，保留评分、证据和需要追问的问题。</p>
-            </div>
-          </div>
-          <div className="project-management-queue">
-            {scenarioModel.decisionQueue.map((item) => (
-              <button
-                className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
-                key={item.id}
-                onClick={() => setSelectedProjectId(item.id)}
-                type="button"
-              >
-                <span>#{item.rank} · {formatScore(item.score)}</span>
-                <strong>{item.title}</strong>
-                <small>{item.decisionBrief}</small>
-                <small>{item.reviewerQuestion}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-      );
-    }
-
     if (activeScenario === 'handoff') {
       const resolveRecordedTrackingEffectSummary = (item: ProjectTrackingItem) =>
         (trackingEffectSummaryByProjectId[item.id] ?? '').trim();

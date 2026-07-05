@@ -82,7 +82,6 @@ export const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string
 };
 
 export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
-  decision: ['decision'],
   handoff: ['handoff'],
   intake: ['intake'],
   learning: ['learning'],
