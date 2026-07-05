@@ -1,6 +1,7 @@
 import type {
   CognitiveOsBackendResourceApi,
   CognitiveOsBackendResourceMutationBatchRequest,
+  CognitiveOsBackendResourceMutationBatchStep,
   CognitiveOsBackendResourceTableName,
 } from './backendApi';
 import type { ChannelCreationResult } from './channelCreation';
@@ -223,6 +224,141 @@ export async function runBackendResourceMutationBatch(
   }
 
   return receipt;
+}
+
+/**
+ * 从一个 backend mutation 闭包中「捕获」出可序列化的 batch 请求，而不真正写库。
+ *
+ * 传入一个只记录、不落库的捕获用 api：
+ * - 走 batch 的闭包（`persist*Resources` → `runBackendResourceMutationBatch` →
+ *   `api.runResourceMutationBatch(serializeBackendResourceMutationBatch(input))`）
+ *   会把去掉 `run` 的纯数据请求交给捕获 api，直接留存；
+ * - 直接调用 `api.upsert/patch/deleteResource` 的裸闭包会被合成为单步请求，
+ *   使用调用方给的 fallback 描述符补齐 id/idempotencyKey/operation。
+ *
+ * 捕获在闭包同步执行阶段即完成（`serializeBackendResourceMutationBatch` 与直接
+ * api 调用都在首个 await 之前发生），因此无需等待返回的 Promise。这样离线写入
+ * 不再压入不可序列化的闭包，而是压入可跨刷新持久化的纯数据请求。
+ */
+export const captureSerializableBackendResourceMutationBatch = (
+  mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+  fallback: { id: string; idempotencyKey: string; operation: string },
+): CognitiveOsBackendResourceMutationBatchRequest | undefined => {
+  let capturedBatch: CognitiveOsBackendResourceMutationBatchRequest | undefined;
+  const directSteps: CognitiveOsBackendResourceMutationBatchStep[] = [];
+  const capturedAt = new Date(0).toISOString();
+
+  const capturingApi: BackendResourceMutationApi = {
+    deleteResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      resourceId: string,
+    ) => {
+      directSteps.push({
+        id: `${fallback.id}-step-${directSteps.length}`,
+        operation: 'delete',
+        resourceId,
+        tableName,
+      });
+      return undefined as Row | undefined;
+    },
+    patchResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      resourceId: string,
+      patch: Partial<Row>,
+    ) => {
+      directSteps.push({
+        id: `${fallback.id}-step-${directSteps.length}`,
+        operation: 'patch',
+        patch: patch as Record<string, unknown>,
+        resourceId,
+        tableName,
+      });
+      return { id: resourceId, ...patch } as Row;
+    },
+    upsertResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      row: Row,
+      resourceId?: string,
+    ) => {
+      directSteps.push({
+        id: `${fallback.id}-step-${directSteps.length}`,
+        operation: 'upsert',
+        resourceId,
+        row: row as Record<string, unknown>,
+        tableName,
+      });
+      return row;
+    },
+    runResourceMutationBatch: async (request) => {
+      capturedBatch = request;
+      return {
+        id: request.id,
+        idempotencyKey: request.idempotencyKey,
+        operation: request.operation,
+        status: 'succeeded',
+        startedAt: request.startedAt ?? capturedAt,
+        completedAt: request.startedAt ?? capturedAt,
+        succeededCount: request.steps.length,
+        failedCount: 0,
+        skippedCount: 0,
+        steps: request.steps.map((step) => ({
+          id: step.id,
+          operation: step.operation,
+          resourceId: step.resourceId,
+          tableName: step.tableName,
+          status: 'succeeded' as const,
+          completedAt: request.startedAt ?? capturedAt,
+        })),
+      };
+    },
+  };
+
+  try {
+    // 同步阶段即完成捕获；返回的 Promise 仅需吞掉可能的异步拒绝，避免未处理拒绝告警。
+    void Promise.resolve(mutation(capturingApi)).catch(() => undefined);
+  } catch {
+    return undefined;
+  }
+
+  if (capturedBatch) {
+    return capturedBatch;
+  }
+
+  if (directSteps.length > 0) {
+    return {
+      id: fallback.id,
+      idempotencyKey: fallback.idempotencyKey,
+      operation: fallback.operation,
+      steps: directSteps,
+    };
+  }
+
+  return undefined;
+};
+
+/**
+ * 重放一个已序列化的 batch 请求（跨刷新恢复后联网重放用）。
+ * 有 batch 端点时整包投递（享后端幂等）；否则按序逐步派发（后写胜出由入队顺序保证）。
+ */
+export async function runSerializedBackendResourceMutationBatch(
+  api: BackendResourceMutationApi,
+  request: CognitiveOsBackendResourceMutationBatchRequest,
+): Promise<unknown> {
+  if (api.runResourceMutationBatch) {
+    return api.runResourceMutationBatch(request);
+  }
+
+  for (const step of request.steps) {
+    if (step.operation === 'delete') {
+      await api.deleteResource(step.tableName, step.resourceId);
+    } else if (step.operation === 'patch') {
+      await api.patchResource(step.tableName, step.resourceId, step.patch);
+    } else {
+      await api.upsertResource(step.tableName, step.row, step.resourceId);
+    }
+  }
+
+  return undefined;
 }
 
 const createUpsertResourceStep = <Row>(

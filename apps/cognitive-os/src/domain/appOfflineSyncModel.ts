@@ -27,6 +27,8 @@ export const initialAppOfflineSyncState: AppOfflineSyncState = {
 export type AppOfflineSyncEvent =
   /** navigator offline / backend 网络请求失败 / 初始加载即离线回退。 */
   | { type: 'connection_lost' }
+  /** 页面刷新后从 localStorage 恢复出的待同步队列（跨刷新持久化）。 */
+  | { pendingCount: number; type: 'queue_hydrated' }
   /** 离线期间新增一笔待同步 backend mutation（也用于「请求失败即离线」）。 */
   | { type: 'mutation_queued' }
   /** 恢复联网，开始按序重放待同步队列。 */
@@ -43,6 +45,11 @@ export const reduceAppOfflineSync = (
   switch (event.type) {
     case 'connection_lost':
       return state.phase === 'offline' ? state : { ...state, lastSyncedCount: 0, phase: 'offline' };
+    case 'queue_hydrated':
+      // 恢复出的待同步项＝离线态（联网后由重放驱动流转到 synced/online）。
+      return event.pendingCount > 0
+        ? { ...state, lastSyncedCount: 0, pendingMutationCount: event.pendingCount, phase: 'offline' }
+        : state;
     case 'mutation_queued':
       return {
         ...state,

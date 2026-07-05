@@ -26,7 +26,11 @@
   - 后端无需改：`channel_canvas_blocks` 走通用 `resource_rows.row_data jsonb`，`tableMetadata` 自动往返。
 
 ### P5-2 · 离线待同步队列持久化跨刷新
-- [ ] `useAppOfflineSync` 队列元素从闭包 `run` 改存「序列化 batch input（`BackendResourceMutationStep` 去 run）+ RunOptions（纯数据）」→ localStorage 持久化；`persistBackendResourceMutation`（appWorkflowRuntimeActions.ts）回传可序列化 batch input 而非裸闭包；重连按序用 `runBackendResourceMutationBatch`/`api.runResourceMutationBatch` 重建执行（后写胜出 + 审计 `workspace.offline_mutations_replayed`）；跨刷新恢复：启动时读 localStorage 待同步队列，联网即重放。**不改 85 处调用点**（描述符层已齐备，改造集中在 offline sync + persist 回传）。TDD + 全量测试。
+- [x] `useAppOfflineSync` 队列元素从闭包 `run` 改存「序列化 batch input（`BackendResourceMutationStep` 去 run）+ RunOptions（纯数据）」→ localStorage 持久化；`persistBackendResourceMutation`（appWorkflowRuntimeActions.ts）回传可序列化 batch input 而非裸闭包；重连按序用 `runBackendResourceMutationBatch`/`api.runResourceMutationBatch` 重建执行（后写胜出 + 审计 `workspace.offline_mutations_replayed`）；跨刷新恢复：启动时读 localStorage 待同步队列，联网即重放。**不改 85 处调用点**（描述符层已齐备，改造集中在 offline sync + persist 回传）。TDD + 全量测试。
+  - 队列元素新结构 `SerializableOfflineMutation { options: {operation, resourceId?, resourceTable}; request: CognitiveOsBackendResourceMutationBatchRequest }`（`src/domain/appOfflineMutationQueuePersistence.ts`），`AppOfflineQueuedMutation` 改为其别名；持久化 key `cognitive-os:offline-mutation-queue:v1:<workspaceId>`（沿用 workspacePersistence 命名 + workspaceId 隔离），入队/每条成功重放后同步落盘，队列排空即清 key。
+  - persist 回传零改调用点：`persistBackendResourceMutation` 离线时用新增 `captureSerializableBackendResourceMutationBatch`（`backendResourceMutations.ts`）以「只记录不落库的捕获 api」把闭包同步捕获为纯数据请求——走 batch 的闭包经 `runResourceMutationBatch` 留存完整请求，裸 `api.upsert/patch/delete` 闭包合成单步请求（fallback 描述符补 id/idempotencyKey）。
+  - 跨刷新恢复：`useAppOfflineSync` 启动读 localStorage 队列 → 联网即用 `runSerializedBackendResourceMutationBatch` 按序重放（后写胜出）→ 审计 `workspace.offline_mutations_replayed` → 清空持久化队列；未联网则保留待下次。mock 模式 `isEnabled=false` 不排队、不落盘。
+  - 遗留：重放冲突仍「后写胜出」（不做逐资源 diff/合并）。
 
 ### P5-3 · 接 ontocoreClient 点亮 OntoCore 实体解析卡
 - [ ] backend：service options 加 `ontocore`（`createOntoCoreClient`），仿 `/knowledge-integration/query` 加 `/api/workspaces/:id/ontocore/resolve` POST（鉴权 + 转发用户 identity headers + 未配置 503/降级）。前端：API 客户端加 `resolveOntoCoreRefs(rids)`；`ontocore:`/`ontology:` sourceRef 角标悬停 → 实体解析卡（挂 `ChannelCanvasBlockContent`/来源角标处，复用 PR #6 的 knowledge 组渲染点），展示 resolve 返回的实体 label/type/摘要 + notFound 降级；mock 模式（`configured:false`）纯角标不弹卡。TDD + 全量测试。

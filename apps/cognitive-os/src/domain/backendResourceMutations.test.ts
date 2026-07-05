@@ -15,6 +15,7 @@ import {
   buildProjectManagementConnectorRequest,
 } from './selectors';
 import {
+  captureSerializableBackendResourceMutationBatch,
   persistActionPromotionResources,
   persistChannelCanvasBlockCreationResources,
   persistChannelCreationResources,
@@ -27,6 +28,7 @@ import {
   persistInactiveChannelArchiveResources,
   persistSignalHubNotificationDeliveryBatchResources,
   runBackendResourceMutationBatch,
+  runSerializedBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
 import {
@@ -782,5 +784,180 @@ describe('backend resource mutations', () => {
       method: 'upsert',
       row: job,
     });
+  });
+});
+
+describe('serializable offline mutation capture and replay', () => {
+  const fallback = {
+    id: 'offline-mutation-channel_list_item.create-item-roi',
+    idempotencyKey: 'offline-mutation:channel_list_item.create:item-roi',
+    operation: 'channel_list_item.create',
+  };
+
+  it('captures a batch-producing closure as a run-free serializable request', () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-21T12:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const experimentList = artifacts.lists.find((list) => list.kind === 'experiment_tracker') ?? artifacts.lists[0];
+    const message: ChannelMessage = {
+      id: 'message-roi-proof',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '验证 ROI 材料是否能推动预算审批。',
+      createdAt: '2026-05-21T12:05:00.000Z',
+      kind: 'message',
+    };
+    const result = createChannelListItemFromMessage({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingItems: [],
+      list: experimentList,
+      message,
+      now: '2026-05-21T12:06:00.000Z',
+    });
+
+    const request = captureSerializableBackendResourceMutationBatch(
+      (api) => persistChannelListItemCreationResources(api, result, { startedAt: '2026-05-21T12:06:00.000Z' }),
+      fallback,
+    );
+
+    expect(request).toEqual({
+      id: `resource-batch-channel-list-item-${result.item.id}`,
+      idempotencyKey: `resource-batch:channel-list-item:${result.item.id}`,
+      operation: '创建频道工作表条目',
+      startedAt: '2026-05-21T12:06:00.000Z',
+      steps: [
+        {
+          id: `upsert-channel-list-item-${result.item.id}`,
+          operation: 'upsert',
+          resourceId: result.item.id,
+          row: result.item,
+          tableName: 'channel_list_items',
+        },
+        {
+          id: `upsert-audit-event-${result.auditEvent?.id}`,
+          operation: 'upsert',
+          resourceId: result.auditEvent?.id,
+          row: result.auditEvent,
+          tableName: 'audit_events',
+        },
+      ],
+    });
+    // 捕获出的 step 是纯数据（不含闭包 run），可 JSON 往返。
+    request?.steps.forEach((step) => expect('run' in step).toBe(false));
+    expect(JSON.parse(JSON.stringify(request))).toEqual(request);
+  });
+
+  it('captures a raw upsert closure as a synthesized single-step request using the fallback descriptor', () => {
+    const auditEvent: AuditEvent = {
+      id: 'audit-action-promoted-1',
+      action: 'cognitive_diff.action_promoted',
+      actor: '销售负责人',
+      createdAt: '2026-07-05T10:00:00.000Z',
+      summary: '销售负责人将 Daily Diff 建议转入行动队列',
+      targetId: 'action-1',
+      targetType: 'ActionItem',
+    };
+
+    const request = captureSerializableBackendResourceMutationBatch(
+      (api) => api.upsertResource('audit_events', auditEvent, auditEvent.id),
+      {
+        id: 'offline-mutation-cognitive_diff.action_promoted-audit-action-promoted-1',
+        idempotencyKey: 'offline-mutation:cognitive_diff.action_promoted:audit-action-promoted-1',
+        operation: 'cognitive_diff.action_promoted',
+      },
+    );
+
+    expect(request).toEqual({
+      id: 'offline-mutation-cognitive_diff.action_promoted-audit-action-promoted-1',
+      idempotencyKey: 'offline-mutation:cognitive_diff.action_promoted:audit-action-promoted-1',
+      operation: 'cognitive_diff.action_promoted',
+      steps: [
+        {
+          id: 'offline-mutation-cognitive_diff.action_promoted-audit-action-promoted-1-step-0',
+          operation: 'upsert',
+          resourceId: auditEvent.id,
+          row: auditEvent,
+          tableName: 'audit_events',
+        },
+      ],
+    });
+  });
+
+  it('captures raw patch and delete closures with the correct discriminated step shape', () => {
+    const patchRequest = captureSerializableBackendResourceMutationBatch(
+      (api) => api.patchResource('channel_list_items', 'item-1', { fieldValues: { status: 'done' } }),
+      { id: 'fb', idempotencyKey: 'fb-key', operation: 'channel_list_item.update' },
+    );
+    expect(patchRequest?.steps[0]).toEqual({
+      id: 'fb-step-0',
+      operation: 'patch',
+      patch: { fieldValues: { status: 'done' } },
+      resourceId: 'item-1',
+      tableName: 'channel_list_items',
+    });
+
+    const deleteRequest = captureSerializableBackendResourceMutationBatch(
+      (api) => api.deleteResource('channel_list_items', 'item-1'),
+      { id: 'fb', idempotencyKey: 'fb-key', operation: 'channel_list_item.delete' },
+    );
+    expect(deleteRequest?.steps[0]).toEqual({
+      id: 'fb-step-0',
+      operation: 'delete',
+      resourceId: 'item-1',
+      tableName: 'channel_list_items',
+    });
+  });
+
+  it('replays a serialized request through the batch endpoint when available', async () => {
+    const { api, batchRequests, fallbackCalls } = createBatchEndpointRecordingApi();
+    const request: CognitiveOsBackendResourceMutationBatchRequest = {
+      id: 'offline-mutation-replay',
+      idempotencyKey: 'offline-mutation:replay',
+      operation: 'channel_canvas_block.update',
+      steps: [
+        {
+          id: 'step-0',
+          operation: 'upsert',
+          resourceId: 'block-1',
+          row: { id: 'block-1', body: '更新内容' },
+          tableName: 'channel_canvas_blocks',
+        },
+      ],
+    };
+
+    await runSerializedBackendResourceMutationBatch(api, request);
+
+    expect(batchRequests).toEqual([request]);
+    expect(fallbackCalls).toEqual([]);
+  });
+
+  it('replays a serialized request step-by-step in order when no batch endpoint exists', async () => {
+    const { api, calls } = createRecordingApi();
+    const request: CognitiveOsBackendResourceMutationBatchRequest = {
+      id: 'offline-mutation-replay',
+      idempotencyKey: 'offline-mutation:replay',
+      operation: 'channel_lifecycle',
+      steps: [
+        { id: 's0', operation: 'upsert', resourceId: 'channel-1', row: { id: 'channel-1' }, tableName: 'channels' },
+        { id: 's1', operation: 'patch', patch: { status: 'Archived' }, resourceId: 'channel-1', tableName: 'channels' },
+        { id: 's2', operation: 'delete', resourceId: 'member-1', tableName: 'channel_members' },
+      ],
+    };
+
+    await runSerializedBackendResourceMutationBatch(api, request);
+
+    expect(calls).toEqual([
+      { method: 'upsert', tableName: 'channels', resourceId: 'channel-1', row: { id: 'channel-1' } },
+      { method: 'patch', tableName: 'channels', resourceId: 'channel-1', row: { status: 'Archived' } },
+      { method: 'delete', tableName: 'channel_members', resourceId: 'member-1' },
+    ]);
   });
 });
