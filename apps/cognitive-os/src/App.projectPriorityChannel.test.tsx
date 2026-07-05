@@ -180,6 +180,43 @@ describe('App project priority channel integration', () => {
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
   });
 
+  it('shows the resolved project channel handle as an identity cue on the priority row and detail (F4)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const priorityTable = within(workbench).getByRole('table', { name: '项目优先级表' });
+    // F4：优先级行显示解析出的频道 handle（# 频道名），把工作台行与侧栏频道对象绑定为同一项目。
+    const ownedCarRow = within(priorityTable)
+      .getByRole('button', { name: '选择项目：自营收车' })
+      .closest('tr') as HTMLElement;
+    expect(within(ownedCarRow).getByText('# 自营收车')).toBeTruthy();
+
+    // 详情头也带上同一 handle，作为一致的身份线索。
+    await user.click(within(priorityTable).getByRole('button', { name: '选择项目：自营收车' }));
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    expect(within(inspector).getByText('# 自营收车')).toBeTruthy();
+  });
+
   it('opens the project channel from the project management overview', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:00:00.000Z');

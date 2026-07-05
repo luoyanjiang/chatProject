@@ -75,7 +75,6 @@ import { ProjectSavedViewBar } from './project-management/ProjectSavedViewBar';
 import {
   aiInsightStagesByScenario,
   insightToneLabel,
-  projectChannelIdByTitle,
   projectInspectorSections,
   projectLifecycleStageLabelByStage,
   projectManagementCommitteeReceiptCheckNow,
@@ -84,6 +83,8 @@ import {
   projectRiskLabelByLevel,
   projectStageLabelByStage,
   projectStatusDistributionPalette,
+  resolveProjectChannelHandle,
+  resolveProjectChannelId,
   reviewLabelByStatus,
   statusLabelByStatus,
   type ProjectInspectorSectionKey,
@@ -410,7 +411,7 @@ export function ProjectPriorityWorkbench({
   }, [localSubmittedInitiations, submittedInitiations]);
   const priorityItems = useMemo(() => {
     const existingProjectKeys = new Set(
-      items.flatMap((item) => [item.channelId, projectChannelIdByTitle[item.title] ?? item.channelId, item.title]),
+      items.flatMap((item) => [item.channelId, resolveProjectChannelId(item), item.title]),
     );
     const approvedSnapshotItems = allSubmittedInitiations
       .filter(
@@ -447,7 +448,7 @@ export function ProjectPriorityWorkbench({
         executionMode: 'signalhub_basic' as const,
         grade: resolveOverviewGrade(entry.rank),
         progressPercent: resolveOverviewProgress(entry.item, entry.review.status),
-        projectChannelId: projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId,
+        projectChannelId: resolveProjectChannelId(entry.item),
         resourcePressure: resolveOverviewResourcePressure(entry.score.effortAxis),
         riskLevel: resolveOverviewRiskLevel(entry.item, entry.review.status),
         stage: resolveOverviewStage(entry.item, entry.review.status),
@@ -485,7 +486,7 @@ export function ProjectPriorityWorkbench({
       const rankedTrackingItems = rankedItems
         .filter((entry) => entry.item.status === 'approved')
         .map((entry) => {
-          const projectChannelId = projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId;
+          const projectChannelId = resolveProjectChannelId(entry.item);
           return deriveProjectTrackingMetrics(
             entry.item,
             entry.score,
@@ -506,7 +507,7 @@ export function ProjectPriorityWorkbench({
         .filter((snapshot) => !rankedTrackingChannelIds.has(snapshot.projectChannelId))
         .map((snapshot) => {
           const item = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
-          const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+          const projectChannelId = resolveProjectChannelId(item);
           return deriveProjectTrackingMetrics(
             item,
             calculateProjectPriorityScore(item, selectedModelId),
@@ -650,7 +651,7 @@ export function ProjectPriorityWorkbench({
   // projectChannelId 采用同一口径），从而“选优先级项 → 总览自动定位到它的频道”。
   const selectedProjectOverviewChannelId = useMemo(() => {
     const item = priorityItems.find((entry) => entry.id === selectedProjectId);
-    return item ? projectChannelIdByTitle[item.title] ?? item.channelId : undefined;
+    return item ? resolveProjectChannelId(item) : undefined;
   }, [priorityItems, selectedProjectId]);
   const selectedOverviewProject = useMemo(() => {
     if (isOverviewDetailDismissed) {
@@ -704,7 +705,7 @@ export function ProjectPriorityWorkbench({
       (snapshot) =>
         snapshot.projectTitle === item.title ||
         snapshot.projectChannelId === item.channelId ||
-        snapshot.projectChannelId === projectChannelIdByTitle[item.title],
+        snapshot.projectChannelId === resolveProjectChannelId(item),
     );
   const selectedPriorityInitiationSnapshot = selectedItem
     ? findInitiationSnapshotForPriorityItem(selectedItem)
@@ -815,7 +816,7 @@ export function ProjectPriorityWorkbench({
     }
 
     return priorityItems.map((item) => {
-      const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+      const projectChannelId = resolveProjectChannelId(item);
       const snapshot = snapshotByProjectKey.get(projectChannelId) ?? snapshotByProjectKey.get(item.title);
       const reviewStatus = snapshot
         ? getInitiationSnapshotReviewStatus(
@@ -1161,7 +1162,7 @@ export function ProjectPriorityWorkbench({
     fallbackChannelId?: string,
     tab?: ChannelWorkspaceTabKey,
   ) => {
-    const projectChannelId = projectChannelIdByTitle[projectTitle] ?? fallbackChannelId;
+    const projectChannelId = resolveProjectChannelId({ title: projectTitle, channelId: fallbackChannelId });
 
     if (!projectChannelId) {
       return;
@@ -2239,8 +2240,7 @@ export function ProjectPriorityWorkbench({
     const handleSelectOverviewProject = (project: ProjectOverviewInput) => {
       const matchingPriorityItem = priorityItems.find(
         (item) =>
-          (projectChannelIdByTitle[item.title] ?? item.channelId) === project.projectChannelId ||
-          item.title === project.title,
+          resolveProjectChannelId(item) === project.projectChannelId || item.title === project.title,
       );
 
       if (matchingPriorityItem) {
@@ -5190,6 +5190,14 @@ export function ProjectPriorityWorkbench({
         <div className="project-priority-inspector-heading">
           <span>Selected project</span>
           <strong>#{selectedEntry.rank}</strong>
+          {resolveProjectChannelHandle(selectedEntry.item) ? (
+            <small
+              className="project-priority-channel-handle"
+              title={`项目频道：# ${resolveProjectChannelHandle(selectedEntry.item)}`}
+            >
+              {`# ${resolveProjectChannelHandle(selectedEntry.item)}`}
+            </small>
+          ) : null}
         </div>
         <label>
           项目名称
@@ -5355,6 +5363,8 @@ export function ProjectPriorityWorkbench({
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);
+                        // F4：解析出的项目频道 handle，作为「此行 = 侧栏该频道」的身份线索。
+                        const projectChannelHandle = resolveProjectChannelHandle(entry.item);
 
                         return (
                           <Fragment key={entry.item.id}>
@@ -5391,6 +5401,14 @@ export function ProjectPriorityWorkbench({
                                     </span>
                                   ) : null}
                                   <small>{entry.item.owner}</small>
+                                  {projectChannelHandle ? (
+                                    <small
+                                      className="project-priority-channel-handle"
+                                      title={`项目频道：# ${projectChannelHandle}`}
+                                    >
+                                      {`# ${projectChannelHandle}`}
+                                    </small>
+                                  ) : null}
                                 </button>
                               </td>
                               <td className="project-priority-evaluation-values">

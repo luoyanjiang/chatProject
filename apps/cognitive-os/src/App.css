@@ -32135,6 +32135,17 @@ button:focus-visible {
   color: #667085;
 }
 
+.project-priority-channel-handle {
+  color: #7a8699;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.project-priority-inspector-heading .project-priority-channel-handle {
+  margin-left: auto;
+}
+
 .project-priority-project-types {
   display: flex;
   flex-wrap: wrap;
