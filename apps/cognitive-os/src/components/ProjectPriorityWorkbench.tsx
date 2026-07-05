@@ -47,6 +47,7 @@ import {
 import { buildProjectManagementOperationalExport } from '../domain/projectManagementOperationalExport';
 import type { ProjectLifecycleStage } from '../domain/projectLifecycleEvents';
 import type { ChannelList, ChannelListItem, ChannelMessage, ProjectManagementTargetSystem } from '../domain/types';
+import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import { ProjectRetrospectiveAcceptanceQueueBoard } from './project-management/ProjectRetrospectiveAcceptanceQueueBoard';
 import { buildProjectRetrospectiveAcceptanceQueue } from './projectRetrospectiveAcceptanceQueueModel';
 import { buildProjectRetrospectiveLearningImpactPacket } from './projectRetrospectiveLearningImpactPacketModel';
@@ -74,7 +75,6 @@ import { ProjectSavedViewBar } from './project-management/ProjectSavedViewBar';
 import {
   aiInsightStagesByScenario,
   insightToneLabel,
-  projectChannelIdByTitle,
   projectInspectorSections,
   projectLifecycleStageLabelByStage,
   projectManagementCommitteeReceiptCheckNow,
@@ -83,6 +83,8 @@ import {
   projectRiskLabelByLevel,
   projectStageLabelByStage,
   projectStatusDistributionPalette,
+  resolveProjectChannelHandle,
+  resolveProjectChannelId,
   reviewLabelByStatus,
   statusLabelByStatus,
   type ProjectInspectorSectionKey,
@@ -234,7 +236,7 @@ interface ProjectPriorityWorkbenchProps {
   onDraftProjectLearningArchiveFollowUp?: (draft: ProjectLearningArchiveFollowUpDraft) => void;
   onDraftOntoCoreReturnRequest?: (draft: ProjectOntoCoreReturnRequestDraft) => void;
   onOpenInitiationReviewDiscussion?: (snapshot: ProjectInitiationSnapshot) => void;
-  onOpenProjectChannel?: (channelId: string) => void;
+  onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
   onCastReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onRecordSubmittedInitiationDecision?: (
     snapshot: ProjectInitiationSnapshot,
@@ -249,6 +251,10 @@ interface ProjectPriorityWorkbenchProps {
   activeScenario?: ProjectManagementScenarioKey;
   showScenarioTabs?: boolean;
   onScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  // F3：与 activeScenario 同款「受控/非受控」写法，让选中的项目可从 App 提升，
+  // 从而跨越 ChannelsView（以 channel.id 为 key）的重挂而不丢失。
+  selectedProjectId?: string;
+  onSelectedProjectIdChange?: (projectId: string) => void;
 }
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
@@ -300,6 +306,70 @@ type BusinessPlanExtraBlock = {
   value: string;
 };
 
+interface ProjectDetailRailProps {
+  ariaLabel: string;
+  className: string;
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  channelHandle?: string;
+  headerActions?: ReactNode;
+  onClose?: () => void;
+  closeAriaLabel?: string;
+  children: ReactNode;
+}
+
+// F5：统一“点选一行 → 右侧详情栏”的呈现骨架。各子视图（项目总览 / 项目跟进 / 项目复盘）
+// 的详情内容天然不同，但容器、标题头（眉标 + 标题 + 频道 handle）与「关闭详情」关闭件
+// 应当保持一致，避免同一手势在不同视图里得到外观各异的详情、破坏跨视图的肌肉记忆。
+function ProjectDetailRail({
+  ariaLabel,
+  className,
+  eyebrow,
+  title,
+  channelHandle,
+  headerActions,
+  onClose,
+  closeAriaLabel,
+  children,
+}: ProjectDetailRailProps) {
+  const hasActions = Boolean(headerActions) || Boolean(onClose);
+
+  return (
+    <aside aria-label={ariaLabel} className={`project-detail-rail ${className}`} data-testid="project-detail-rail">
+      <header className="project-detail-rail-heading">
+        <div className="project-detail-rail-heading-main">
+          {eyebrow != null ? <span className="project-detail-rail-eyebrow">{eyebrow}</span> : null}
+          <h3>{title}</h3>
+          {channelHandle ? (
+            <small
+              className="project-priority-channel-handle project-detail-rail-handle"
+              title={`项目频道：# ${channelHandle}`}
+            >
+              {`# ${channelHandle}`}
+            </small>
+          ) : null}
+        </div>
+        {hasActions ? (
+          <div className="project-detail-rail-heading-actions">
+            {headerActions}
+            {onClose ? (
+              <button
+                aria-label={closeAriaLabel}
+                className="project-detail-rail-close secondary-action compact"
+                onClick={onClose}
+                type="button"
+              >
+                关闭详情
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+      {children}
+    </aside>
+  );
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -323,14 +393,22 @@ export function ProjectPriorityWorkbench({
   projectChannelListItems = [],
   projectChannelLists = [],
   onScenarioChange,
+  selectedProjectId: controlledSelectedProjectId,
+  onSelectedProjectIdChange,
   selectedModelId,
   showScenarioTabs = true,
   submittedInitiations = [],
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
-  const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
-  const [selectedTrackingProjectId, setSelectedTrackingProjectId] = useState<string | undefined>();
+  const [uncontrolledSelectedProjectId, setUncontrolledSelectedProjectId] = useState(
+    () => createDemoProjectPriorityItems(channelId)[0].id,
+  );
+  // F3：与 activeScenario 同款受控/非受控。App 可从外部提升该选择，使其跨越 ChannelsView 重挂存活。
+  const selectedProjectId = controlledSelectedProjectId ?? uncontrolledSelectedProjectId;
+  // F2：项目跟进 / 项目总览 的详情是否被手动收起。默认收起（等价于旧的“未选中”态），
+  // 一旦用户选中任意项目（selectProject）即展开，从而让选择在五个子视图之间自动带过来。
+  const [isTrackingDetailDismissed, setIsTrackingDetailDismissed] = useState(true);
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
@@ -338,7 +416,20 @@ export function ProjectPriorityWorkbench({
     isProjectManagementChannel ? 'overview' : 'priority',
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
-  const [selectedOverviewProjectChannelId, setSelectedOverviewProjectChannelId] = useState<string | undefined>();
+  const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
+  // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
+  // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
+  const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
+  // F2：统一选择入口——所有“选中某个项目”的动作都走这里，写入统一的 selectedProjectId，
+  // 并展开各子视图详情、清空总览兜底，从而在 优先级/立项/跟进/总览/矩阵 间共享同一选择。
+  const selectProject = (projectId: string) => {
+    // 同 activeScenario：受控时也同步维护非受控态，并把变化冒泡给 App（F3）。
+    setUncontrolledSelectedProjectId(projectId);
+    onSelectedProjectIdChange?.(projectId);
+    setIsTrackingDetailDismissed(false);
+    setIsOverviewDetailDismissed(false);
+    setSelectedOverviewFallbackChannelId(undefined);
+  };
   const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
@@ -384,7 +475,7 @@ export function ProjectPriorityWorkbench({
   }, [localSubmittedInitiations, submittedInitiations]);
   const priorityItems = useMemo(() => {
     const existingProjectKeys = new Set(
-      items.flatMap((item) => [item.channelId, projectChannelIdByTitle[item.title] ?? item.channelId, item.title]),
+      items.flatMap((item) => [item.channelId, resolveProjectChannelId(item), item.title]),
     );
     const approvedSnapshotItems = allSubmittedInitiations
       .filter(
@@ -421,7 +512,7 @@ export function ProjectPriorityWorkbench({
         executionMode: 'signalhub_basic' as const,
         grade: resolveOverviewGrade(entry.rank),
         progressPercent: resolveOverviewProgress(entry.item, entry.review.status),
-        projectChannelId: projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId,
+        projectChannelId: resolveProjectChannelId(entry.item),
         resourcePressure: resolveOverviewResourcePressure(entry.score.effortAxis),
         riskLevel: resolveOverviewRiskLevel(entry.item, entry.review.status),
         stage: resolveOverviewStage(entry.item, entry.review.status),
@@ -454,12 +545,24 @@ export function ProjectPriorityWorkbench({
     [allSubmittedInitiations, rankedItems, submittedInitiationReviewSignals, submittedInitiationReviewStatusById],
   );
   const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  // F9：优先级管理是「排序」的唯一真相来源。这里从与优先级视图完全相同的 rankedItems 派生
+  // 「频道 → 权威 rank」映射（不另行计算排序），供项目总览交叉引用其规范优先级排名。
+  const priorityRankByChannelId = useMemo(() => {
+    const rankByChannelId: Record<string, number> = {};
+    for (const entry of rankedItems) {
+      const channelId = resolveProjectChannelId(entry.item);
+      if (channelId && !(channelId in rankByChannelId)) {
+        rankByChannelId[channelId] = entry.rank;
+      }
+    }
+    return rankByChannelId;
+  }, [rankedItems]);
   const projectTrackingItems = useMemo(
     () => {
       const rankedTrackingItems = rankedItems
         .filter((entry) => entry.item.status === 'approved')
         .map((entry) => {
-          const projectChannelId = projectChannelIdByTitle[entry.item.title] ?? entry.item.channelId;
+          const projectChannelId = resolveProjectChannelId(entry.item);
           return deriveProjectTrackingMetrics(
             entry.item,
             entry.score,
@@ -480,7 +583,7 @@ export function ProjectPriorityWorkbench({
         .filter((snapshot) => !rankedTrackingChannelIds.has(snapshot.projectChannelId))
         .map((snapshot) => {
           const item = createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId);
-          const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+          const projectChannelId = resolveProjectChannelId(item);
           return deriveProjectTrackingMetrics(
             item,
             calculateProjectPriorityScore(item, selectedModelId),
@@ -620,13 +723,25 @@ export function ProjectPriorityWorkbench({
   const prioritySyncAttentionReceipts = visiblePrioritySyncReceipts.filter(
     (receipt) => receipt.tone === 'conflict' || receipt.tone === 'coordination' || receipt.tone === 'pending',
   );
-  const selectedOverviewProject = useMemo(
-    () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
-    [overviewItems, selectedOverviewProjectChannelId],
-  );
+  // F2：统一选择——把 selectedProjectId 映射到项目总览所用的 channelId（与 overviewItems 的
+  // projectChannelId 采用同一口径），从而“选优先级项 → 总览自动定位到它的频道”。
+  const selectedProjectOverviewChannelId = useMemo(() => {
+    const item = priorityItems.find((entry) => entry.id === selectedProjectId);
+    return item ? resolveProjectChannelId(item) : undefined;
+  }, [priorityItems, selectedProjectId]);
+  const selectedOverviewProject = useMemo(() => {
+    if (isOverviewDetailDismissed) {
+      return undefined;
+    }
+    // 兜底 channelId 优先（用于没有对应优先级项的总览条目）；否则用统一选择派生的频道。
+    const overviewChannelId = selectedOverviewFallbackChannelId ?? selectedProjectOverviewChannelId;
+    return overviewChannelId
+      ? overviewItems.find((project) => project.projectChannelId === overviewChannelId)
+      : undefined;
+  }, [isOverviewDetailDismissed, overviewItems, selectedOverviewFallbackChannelId, selectedProjectOverviewChannelId]);
   const selectedTrackingItem = useMemo(
-    () => projectTrackingItems.find((item) => item.id === selectedTrackingProjectId),
-    [projectTrackingItems, selectedTrackingProjectId],
+    () => (isTrackingDetailDismissed ? undefined : projectTrackingItems.find((item) => item.id === selectedProjectId)),
+    [isTrackingDetailDismissed, projectTrackingItems, selectedProjectId],
   );
   const selectedTrackingReviewContext = selectedTrackingItem
     ? buildProjectTrackingReviewContext(
@@ -666,7 +781,7 @@ export function ProjectPriorityWorkbench({
       (snapshot) =>
         snapshot.projectTitle === item.title ||
         snapshot.projectChannelId === item.channelId ||
-        snapshot.projectChannelId === projectChannelIdByTitle[item.title],
+        snapshot.projectChannelId === resolveProjectChannelId(item),
     );
   const selectedPriorityInitiationSnapshot = selectedItem
     ? findInitiationSnapshotForPriorityItem(selectedItem)
@@ -777,7 +892,7 @@ export function ProjectPriorityWorkbench({
     }
 
     return priorityItems.map((item) => {
-      const projectChannelId = projectChannelIdByTitle[item.title] ?? item.channelId;
+      const projectChannelId = resolveProjectChannelId(item);
       const snapshot = snapshotByProjectKey.get(projectChannelId) ?? snapshotByProjectKey.get(item.title);
       const reviewStatus = snapshot
         ? getInitiationSnapshotReviewStatus(
@@ -1108,7 +1223,7 @@ export function ProjectPriorityWorkbench({
     };
 
     setItems((currentItems) => [nextProject, ...currentItems]);
-    setSelectedProjectId(projectId);
+    selectProject(projectId);
     setUncontrolledActiveScenario('intake');
     onScenarioChange?.('intake');
     setActiveInspectorSection('overview');
@@ -1118,14 +1233,23 @@ export function ProjectPriorityWorkbench({
     setCreateCounter((current) => current + 1);
   };
 
-  const handleOpenProjectChannel = (projectTitle: string, fallbackChannelId?: string) => {
-    const projectChannelId = projectChannelIdByTitle[projectTitle] ?? fallbackChannelId;
+  const handleOpenProjectChannel = (
+    projectTitle: string,
+    fallbackChannelId?: string,
+    tab?: ChannelWorkspaceTabKey,
+  ) => {
+    const projectChannelId = resolveProjectChannelId({ title: projectTitle, channelId: fallbackChannelId });
 
     if (!projectChannelId) {
       return;
     }
 
-    onOpenProjectChannel?.(projectChannelId);
+    // 仅在明确指定目标 tab 时透传，避免改变既有单参调用点的行为（默认仍落文档/canvas）。
+    if (tab) {
+      onOpenProjectChannel?.(projectChannelId, tab);
+    } else {
+      onOpenProjectChannel?.(projectChannelId);
+    }
   };
 
   const handleReviewSubmittedInitiation = (
@@ -1185,8 +1309,7 @@ export function ProjectPriorityWorkbench({
 
       return [approvedItem, ...currentItems];
     });
-    setSelectedProjectId(approvedProjectId);
-    setSelectedTrackingProjectId(approvedProjectId);
+    selectProject(approvedProjectId);
     setUncontrolledActiveScenario('handoff');
     onScenarioChange?.('handoff');
   };
@@ -1226,7 +1349,7 @@ export function ProjectPriorityWorkbench({
 
   const handleOpenPriorityReviewDrawer = (entry: RankedProjectPriorityItem) => {
     dispatchReviewDrawer({ projectId: entry.item.id, type: 'open' });
-    setSelectedProjectId(entry.item.id);
+    selectProject(entry.item.id);
   };
 
   const handleClosePriorityReviewDrawer = () => {
@@ -1257,9 +1380,13 @@ export function ProjectPriorityWorkbench({
         myVoteLabel={reviewSignal?.myVoteOptionLabel}
         onCastVote={(optionLabel) => handleCastReviewVote(reviewDrawerSnapshot.id, optionLabel)}
         onClose={handleClosePriorityReviewDrawer}
-        onOpenBrd={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        onOpenBrd={() =>
+          handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId, 'canvas')
+        }
         onOpenFullReviewDiscussion={handleOpenFullReviewDiscussionFromDrawer}
-        onOpenProjectChannel={() => handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId)}
+        onOpenProjectChannel={() =>
+          handleOpenProjectChannel(reviewDrawerEntry.item.title, reviewDrawerEntry.item.channelId, 'discussion')
+        }
         scoreDetail={buildProjectPriorityReviewDrawerScoreDetail(
           reviewDrawerEntry,
           selectedModelId,
@@ -1810,14 +1937,14 @@ export function ProjectPriorityWorkbench({
       const isSelectedInIntakeQueue = scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
 
       if (!isSelectedInIntakeQueue && preferredIntakeItem) {
-        setSelectedProjectId(preferredIntakeItem.id);
+        selectProject(preferredIntakeItem.id);
       }
     }
   };
 
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
-    setSelectedProjectId(projectId);
+    selectProject(projectId);
   };
 
   const togglePriorityMeetingGroup = (groupKey: ProjectPriorityMeetingGroupKey) => {
@@ -2179,9 +2306,32 @@ export function ProjectPriorityWorkbench({
       const filter = overviewSavedViews.find((view) => view.id === viewId)?.filterKey ?? 'all';
       setProjectOverviewSavedViewFilter(filter);
 
+      // F2：选择本身仍统一保存在 selectedProjectId，这里仅在被筛掉时收起总览详情（不清空全局选择）。
       if (selectedOverviewProject && !matchesOverviewSavedView(selectedOverviewProject, filter)) {
-        setSelectedOverviewProjectChannelId(undefined);
+        setIsOverviewDetailDismissed(true);
       }
+    };
+    // F2：总览行 → 统一选择。命中优先级项则写入 selectedProjectId；否则（例如尚未通过评审的
+    // 立项快照，没有对应优先级项）优雅兜底，仅按 channelId 展示其总览详情，不影响其它视图选择。
+    const handleSelectOverviewProject = (project: ProjectOverviewInput) => {
+      const matchingPriorityItem = priorityItems.find(
+        (item) =>
+          resolveProjectChannelId(item) === project.projectChannelId || item.title === project.title,
+      );
+
+      if (matchingPriorityItem) {
+        selectProject(matchingPriorityItem.id);
+        return;
+      }
+
+      setSelectedOverviewFallbackChannelId(project.projectChannelId);
+      setIsOverviewDetailDismissed(false);
+    };
+    // F9：从总览交叉跳转到优先级管理（排序的唯一真相来源）。先做统一选择，再复用既有场景切换，
+    // 使优先级视图定位到同一项目，避免「两个视图各说各的 top 项目」。
+    const handleViewOverviewRankInPriority = (project: ProjectOverviewInput) => {
+      handleSelectOverviewProject(project);
+      handleSelectScenario('priority');
     };
     const submittedReviewStatuses = allSubmittedInitiations.map((snapshot) =>
       getInitiationSnapshotReviewStatus(
@@ -2741,7 +2891,7 @@ export function ProjectPriorityWorkbench({
         <section aria-label="项目组合表" className="project-management-overview-table-section">
           <div>
             <h3>S级项目进展 / 项目组合表</h3>
-            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。</span>
+            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。排序以「优先级管理」为准。</span>
           </div>
           <ProjectSavedViewBar
             activeViewId={
@@ -2760,6 +2910,7 @@ export function ProjectPriorityWorkbench({
               <thead>
                 <tr>
                   <th>项目</th>
+                  <th>优先级</th>
                   <th>阶段</th>
                   <th>进度</th>
                   <th>风险等级</th>
@@ -2768,18 +2919,39 @@ export function ProjectPriorityWorkbench({
                 </tr>
               </thead>
               <tbody>
-                {visibleOverviewItems.map((project) => (
+                {visibleOverviewItems.map((project) => {
+                  // F9：交叉引用优先级管理的权威排名（同一 rankProjectPriorityItems 结果）。
+                  const priorityRank = priorityRankByChannelId[project.projectChannelId];
+
+                  return (
                   <tr key={project.projectChannelId}>
                     <td>
                       <button
                         aria-label={`查看项目详情：${project.title}`}
                         className="project-management-project-link"
-                        onClick={() => setSelectedOverviewProjectChannelId(project.projectChannelId)}
+                        onClick={() => handleSelectOverviewProject(project)}
                         type="button"
                       >
                         <strong>{project.title}</strong>
                         {project.grade === 'S' ? <span>S级</span> : null}
                       </button>
+                    </td>
+                    <td className="project-management-overview-rank-cell">
+                      {typeof priorityRank === 'number' ? (
+                        <button
+                          aria-label={`在优先级管理查看排序：${project.title}`}
+                          className="project-management-overview-rank-link"
+                          onClick={() => handleViewOverviewRankInPriority(project)}
+                          title="优先级管理是排序的唯一真相来源，点击查看完整排序。"
+                          type="button"
+                        >
+                          #{priorityRank}
+                        </button>
+                      ) : (
+                        <span className="project-management-overview-rank-empty" title="尚未进入优先级排序">
+                          —
+                        </span>
+                      )}
                     </td>
                     <td>{projectStageLabelByStage[project.stage]}</td>
                     <td>
@@ -2803,17 +2975,52 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {selectedOverviewProject ? (
-              <aside aria-label="项目总览详情" className="project-management-overview-detail">
-                <div>
-                  <span>
-                    {selectedOverviewProject.grade}级 · {projectStageLabelByStage[selectedOverviewProject.stage]}
-                  </span>
-                  <h3>{selectedOverviewProject.title}</h3>
-                </div>
+              <ProjectDetailRail
+                ariaLabel="项目总览详情"
+                channelHandle={resolveProjectChannelHandle({
+                  channelId: selectedOverviewProject.projectChannelId,
+                  title: selectedOverviewProject.title,
+                })}
+                className="project-management-overview-detail"
+                closeAriaLabel="关闭项目总览详情"
+                eyebrow={`${selectedOverviewProject.grade}级 · ${projectStageLabelByStage[selectedOverviewProject.stage]}`}
+                headerActions={
+                  <button
+                    aria-label={`从项目详情打开项目频道：${selectedOverviewProject.title}`}
+                    className="primary-action compact"
+                    onClick={() =>
+                      handleOpenProjectChannel(selectedOverviewProject.title, selectedOverviewProject.projectChannelId)
+                    }
+                    type="button"
+                  >
+                    打开项目频道
+                  </button>
+                }
+                onClose={() => setIsOverviewDetailDismissed(true)}
+                title={selectedOverviewProject.title}
+              >
+                {typeof priorityRankByChannelId[selectedOverviewProject.projectChannelId] === 'number' ? (
+                  <section aria-label="总览优先级排名" className="project-management-overview-priority-rank">
+                    <div>
+                      <span>优先级排名</span>
+                      <strong>#{priorityRankByChannelId[selectedOverviewProject.projectChannelId]}</strong>
+                    </div>
+                    <small>排序以优先级管理为准，此处仅交叉引用其权威排名。</small>
+                    <button
+                      aria-label="在优先级管理查看排序"
+                      className="secondary-action compact"
+                      onClick={() => handleViewOverviewRankInPriority(selectedOverviewProject)}
+                      type="button"
+                    >
+                      在优先级管理查看排序
+                    </button>
+                  </section>
+                ) : null}
                 {selectedOverviewInitiationSnapshot && selectedOverviewInitiationStatus ? (
                   <section aria-label="总览立项来源" className="project-management-overview-source">
                     <h4>立项来源</h4>
@@ -2842,23 +3049,7 @@ export function ProjectPriorityWorkbench({
                     ))}
                   </div>
                 </section>
-                <button
-                  aria-label={`从项目详情打开项目频道：${selectedOverviewProject.title}`}
-                  className="primary-action compact"
-                  onClick={() => handleOpenProjectChannel(selectedOverviewProject.title, selectedOverviewProject.projectChannelId)}
-                  type="button"
-                >
-                  打开项目频道
-                </button>
-                <button
-                  aria-label="关闭项目总览详情"
-                  className="secondary-action compact"
-                  onClick={() => setSelectedOverviewProjectChannelId(undefined)}
-                  type="button"
-                >
-                  关闭详情
-                </button>
-              </aside>
+              </ProjectDetailRail>
             ) : null}
           </div>
         </section>
@@ -2908,7 +3099,7 @@ export function ProjectPriorityWorkbench({
                     <button
                       aria-label={`选择立项项目：${item.title}`}
                       className="project-management-queue-row-main"
-                      onClick={() => setSelectedProjectId(item.id)}
+                      onClick={() => selectProject(item.id)}
                       type="button"
                     >
                       <div className="project-intake-card-title">
@@ -3184,34 +3375,6 @@ export function ProjectPriorityWorkbench({
       );
     }
 
-    if (activeScenario === 'decision') {
-      return (
-        <section className="project-management-scenario-panel">
-          <div className="project-priority-section-heading">
-            <div>
-              <h3>决策准备</h3>
-              <p>把可评审项目压缩成会议可读的决策摘要，保留评分、证据和需要追问的问题。</p>
-            </div>
-          </div>
-          <div className="project-management-queue">
-            {scenarioModel.decisionQueue.map((item) => (
-              <button
-                className={item.id === selectedItem.id ? 'project-management-queue-row selected' : 'project-management-queue-row'}
-                key={item.id}
-                onClick={() => setSelectedProjectId(item.id)}
-                type="button"
-              >
-                <span>#{item.rank} · {formatScore(item.score)}</span>
-                <strong>{item.title}</strong>
-                <small>{item.decisionBrief}</small>
-                <small>{item.reviewerQuestion}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-      );
-    }
-
     if (activeScenario === 'handoff') {
       const resolveRecordedTrackingEffectSummary = (item: ProjectTrackingItem) =>
         (trackingEffectSummaryByProjectId[item.id] ?? '').trim();
@@ -3317,8 +3480,9 @@ export function ProjectPriorityWorkbench({
       const handleSelectProjectTrackingViewFilter = (nextFilter: ProjectTrackingViewFilter) => {
         setProjectTrackingViewFilter(nextFilter);
 
+        // F2：选择统一在 selectedProjectId，这里仅在被筛掉时收起跟进详情（不清空全局选择）。
         if (selectedTrackingItem && !matchesProjectTrackingFilter(selectedTrackingItem, nextFilter)) {
-          setSelectedTrackingProjectId(undefined);
+          setIsTrackingDetailDismissed(true);
         }
       };
       const resolveTrackingReviewContext = (item: ProjectTrackingItem) =>
@@ -3330,8 +3494,7 @@ export function ProjectPriorityWorkbench({
           allChannelMessages,
         );
       const handleOpenProjectTrackingItem = (item: ProjectTrackingItem) => {
-        setSelectedProjectId(item.id);
-        setSelectedTrackingProjectId(item.id);
+        selectProject(item.id);
       };
       const highRiskTrackingItem = projectTrackingItems.find((item) => item.riskStars >= 4);
       const needsEffectTrackingItem = projectTrackingItems.find((item) => !resolveRecordedTrackingEffectSummary(item));
@@ -4000,13 +4163,18 @@ export function ProjectPriorityWorkbench({
                 )}
               </section>
               {selectedTrackingItem ? (
-                <aside aria-label="项目跟进详情" className="project-tracking-detail">
-                  <div className="project-tracking-detail-heading">
-                    <div>
-                      <span>{selectedTrackingItem.owner}</span>
-                      <h3>{selectedTrackingItem.title}</h3>
-                    </div>
-                    <div>
+                <ProjectDetailRail
+                  ariaLabel="项目跟进详情"
+                  channelHandle={resolveProjectChannelHandle({
+                    channelId: selectedTrackingItem.channelId,
+                    id: selectedTrackingItem.id,
+                    title: selectedTrackingItem.title,
+                  })}
+                  className="project-tracking-detail"
+                  closeAriaLabel="关闭项目跟进详情"
+                  eyebrow={selectedTrackingItem.owner}
+                  headerActions={
+                    <>
                       <button
                         aria-label={`打开项目频道：${selectedTrackingItem.title}`}
                         className="secondary-action compact"
@@ -4022,16 +4190,11 @@ export function ProjectPriorityWorkbench({
                       >
                         生成跟进同步
                       </button>
-                      <button
-                        aria-label="关闭项目跟进详情"
-                        className="secondary-action compact"
-                        onClick={() => setSelectedTrackingProjectId(undefined)}
-                        type="button"
-                      >
-                        关闭
-                      </button>
-                    </div>
-                  </div>
+                    </>
+                  }
+                  onClose={() => setIsTrackingDetailDismissed(true)}
+                  title={selectedTrackingItem.title}
+                >
                   {selectedTrackingNextAction ? (
                     <section aria-label="项目跟进下一步" className="project-tracking-next-action">
                       <article>
@@ -4141,7 +4304,7 @@ export function ProjectPriorityWorkbench({
                               <button
                                 aria-label={`处理：${group.label}`}
                                 className="secondary-action compact"
-                                onClick={() => setSelectedTrackingProjectId(selectedTrackingItem.id)}
+                                onClick={() => selectProject(selectedTrackingItem.id)}
                                 type="button"
                               >
                                 处理
@@ -4356,7 +4519,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     ) : null}
                   </section>
-                </aside>
+                </ProjectDetailRail>
               ) : null}
             </div>
           ) : (
@@ -4485,7 +4648,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`查看项目复盘：${item.title}`}
                           className="project-management-project-link"
-                          onClick={() => setSelectedProjectId(item.id)}
+                          onClick={() => selectProject(item.id)}
                           type="button"
                         >
                           <strong>{item.title}</strong>
@@ -4503,13 +4666,17 @@ export function ProjectPriorityWorkbench({
             </table>
           </section>
           {selectedRetrospectiveItem ? (
-            <aside aria-label="项目复盘详情" className="project-retrospective-detail">
-              <div className="project-tracking-detail-heading">
-                <div>
-                  <span>{selectedRetrospectiveItem.project.owner}</span>
-                  <h3>{selectedRetrospectiveItem.title}</h3>
-                </div>
-                <div>
+            <ProjectDetailRail
+              ariaLabel="项目复盘详情"
+              channelHandle={resolveProjectChannelHandle({
+                channelId: selectedRetrospectiveItem.project.channelId,
+                id: selectedRetrospectiveItem.id,
+                title: selectedRetrospectiveItem.title,
+              })}
+              className="project-retrospective-detail"
+              eyebrow={selectedRetrospectiveItem.project.owner}
+              headerActions={
+                <>
                   <button
                     aria-label={`打开项目频道：${selectedRetrospectiveItem.title}`}
                     className="secondary-action compact"
@@ -4561,8 +4728,10 @@ export function ProjectPriorityWorkbench({
                       ) : null}
                     </>
                   )}
-                </div>
-              </div>
+                </>
+              }
+              title={selectedRetrospectiveItem.title}
+            >
               <section aria-label="复盘下一步" className="project-retrospective-next-action">
                 <article>
                   <span>当前动作</span>
@@ -4994,7 +5163,7 @@ export function ProjectPriorityWorkbench({
                 <h4>下一轮模型校准</h4>
                 <p>{selectedRetrospectiveItem.modelCalibration}</p>
               </section>
-            </aside>
+            </ProjectDetailRail>
           ) : null}
         </div>
       </section>
@@ -5150,6 +5319,14 @@ export function ProjectPriorityWorkbench({
         <div className="project-priority-inspector-heading">
           <span>Selected project</span>
           <strong>#{selectedEntry.rank}</strong>
+          {resolveProjectChannelHandle(selectedEntry.item) ? (
+            <small
+              className="project-priority-channel-handle"
+              title={`项目频道：# ${resolveProjectChannelHandle(selectedEntry.item)}`}
+            >
+              {`# ${resolveProjectChannelHandle(selectedEntry.item)}`}
+            </small>
+          ) : null}
         </div>
         <label>
           项目名称
@@ -5227,6 +5404,68 @@ export function ProjectPriorityWorkbench({
     );
   }
 
+  // F6：把只读的「AI 项目组合洞察」升级为跨场景一致的「在讨论区追问 AI」入口。
+  // 每个场景都复用它既有的真实 build*Draft + onDraftProject* 下游（与散落各处的一次性按钮同源），
+  // 不新增 AI 引擎、也不伪造任何 AI 文本；草稿内容全部来自既有洞察数据与既有 build*Draft 助手。
+  // 立项场景没有对应的既有讨论草稿下游，因此显式禁用并给出原因，而非静默 no-op 或编造 AI 回复。
+  const focusedAiAssistInsight = focusedAiInsights[0];
+  const resolveFocusedAiAssist = (): { disabled: boolean; disabledReason?: string; run?: () => void } => {
+    if (!focusedAiAssistInsight) {
+      return { disabled: true, disabledReason: '暂无可追问的 AI 洞察。' };
+    }
+
+    if (activeScenario === 'priority' || activeScenario === 'overview') {
+      if (!onDraftProjectPriorityAnnouncement || rankedItems.length === 0) {
+        return { disabled: true, disabledReason: '暂无可发布的优先级排序，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectPriorityAnnouncement(buildProjectPriorityAnnouncementDraft(rankedItems, selectedModel.label)),
+      };
+    }
+
+    if (activeScenario === 'handoff') {
+      const trackingItemForAssist = selectedTrackingItem ?? projectTrackingItems[0];
+
+      if (!onDraftProjectTrackingSync || !trackingItemForAssist) {
+        return { disabled: true, disabledReason: '暂无可跟进的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectTrackingSync(
+            buildProjectTrackingSyncDraft(
+              trackingItemForAssist,
+              trackingItemForAssist.effectSummary,
+              trackingItemForAssist.effectLink,
+              selectedTrackingItem?.id === trackingItemForAssist.id ? selectedTrackingReviewContext : undefined,
+            ),
+          ),
+      };
+    }
+
+    if (activeScenario === 'learning') {
+      if (!onDraftProjectRetrospectiveNote || !selectedRetrospectiveItem) {
+        return { disabled: true, disabledReason: '暂无可复盘的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () => onDraftProjectRetrospectiveNote(buildProjectRetrospectiveNoteDraft(selectedRetrospectiveItem)),
+      };
+    }
+
+    // intake：立项材料在下方 AI 预审队列内补齐并提交评审，没有独立的讨论区追问下游 → 显式禁用并说明。
+    return {
+      disabled: true,
+      disabledReason: '立项材料在下方预审队列内补齐并提交评审，暂无独立的讨论区追问入口。',
+    };
+  };
+  const focusedAiAssist = resolveFocusedAiAssist();
+
   return (
     <section aria-label="项目优先级工作台" className="project-priority-workbench">
       <div className="project-management-scenario-shell">
@@ -5263,6 +5502,20 @@ export function ProjectPriorityWorkbench({
               <p>{insight.detail}</p>
             </article>
           ))}
+          <div className="project-management-ai-assist">
+            <button
+              className="secondary-action compact"
+              disabled={focusedAiAssist.disabled}
+              onClick={focusedAiAssist.run}
+              title={focusedAiAssist.disabledReason}
+              type="button"
+            >
+              在讨论区追问 AI
+            </button>
+            {focusedAiAssist.disabled && focusedAiAssist.disabledReason ? (
+              <p className="project-management-ai-assist-reason">{focusedAiAssist.disabledReason}</p>
+            ) : null}
+          </div>
         </section>
       </div>
       <div
@@ -5315,6 +5568,8 @@ export function ProjectPriorityWorkbench({
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);
+                        // F4：解析出的项目频道 handle，作为「此行 = 侧栏该频道」的身份线索。
+                        const projectChannelHandle = resolveProjectChannelHandle(entry.item);
 
                         return (
                           <Fragment key={entry.item.id}>
@@ -5339,7 +5594,7 @@ export function ProjectPriorityWorkbench({
                               <td>
                                 <button
                                   aria-label={`选择项目：${entry.item.title}`}
-                                  onClick={() => setSelectedProjectId(entry.item.id)}
+                                  onClick={() => selectProject(entry.item.id)}
                                   type="button"
                                 >
                                   <strong>{entry.item.title}</strong>
@@ -5351,6 +5606,14 @@ export function ProjectPriorityWorkbench({
                                     </span>
                                   ) : null}
                                   <small>{entry.item.owner}</small>
+                                  {projectChannelHandle ? (
+                                    <small
+                                      className="project-priority-channel-handle"
+                                      title={`项目频道：# ${projectChannelHandle}`}
+                                    >
+                                      {`# ${projectChannelHandle}`}
+                                    </small>
+                                  ) : null}
                                 </button>
                               </td>
                               <td className="project-priority-evaluation-values">
@@ -5369,7 +5632,7 @@ export function ProjectPriorityWorkbench({
                                   aria-label={`从排序表打开 BRD：${entry.item.title}`}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId);
+                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'canvas');
                                   }}
                                   type="button"
                                 >
@@ -5394,7 +5657,7 @@ export function ProjectPriorityWorkbench({
                                   aria-label={`从排序表打开项目频道：${entry.item.title}`}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId);
+                                    handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'discussion');
                                   }}
                                   type="button"
                                 >
@@ -5459,7 +5722,9 @@ export function ProjectPriorityWorkbench({
                                     <div className="project-priority-inline-packet-actions">
                                       <button
                                         aria-label={`从决策包打开 BRD：${entry.item.title}`}
-                                        onClick={() => handleOpenProjectChannel(entry.item.title, entry.item.channelId)}
+                                        onClick={() =>
+                                          handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'canvas')
+                                        }
                                         type="button"
                                       >
                                         打开 BRD
@@ -5481,7 +5746,9 @@ export function ProjectPriorityWorkbench({
                                       </button>
                                       <button
                                         aria-label={`从决策包打开项目频道：${entry.item.title}`}
-                                        onClick={() => handleOpenProjectChannel(entry.item.title, entry.item.channelId)}
+                                        onClick={() =>
+                                          handleOpenProjectChannel(entry.item.title, entry.item.channelId, 'discussion')
+                                        }
                                         type="button"
                                       >
                                         项目频道
@@ -5524,7 +5791,7 @@ export function ProjectPriorityWorkbench({
                             <button
                               aria-label={`讨论校准分歧：${entry.item.title}`}
                               className="secondary-action compact"
-                              onClick={() => setSelectedProjectId(entry.item.id)}
+                              onClick={() => selectProject(entry.item.id)}
                               type="button"
                             >
                               讨论校准
@@ -5616,7 +5883,7 @@ export function ProjectPriorityWorkbench({
                 </div>
                 <ProjectQuadrantChart
                   model={projectQuadrantChartModel}
-                  onSelectProject={setSelectedProjectId}
+                  onSelectProject={selectProject}
                   selectedProjectId={selectedItem.id}
                 />
               </section>

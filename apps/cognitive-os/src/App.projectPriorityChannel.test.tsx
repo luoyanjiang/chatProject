@@ -180,6 +180,43 @@ describe('App project priority channel integration', () => {
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
   });
 
+  it('shows the resolved project channel handle as an identity cue on the priority row and detail (F4)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const priorityTable = within(workbench).getByRole('table', { name: '项目优先级表' });
+    // F4：优先级行显示解析出的频道 handle（# 频道名），把工作台行与侧栏频道对象绑定为同一项目。
+    const ownedCarRow = within(priorityTable)
+      .getByRole('button', { name: '选择项目：自营收车' })
+      .closest('tr') as HTMLElement;
+    expect(within(ownedCarRow).getByText('# 自营收车')).toBeTruthy();
+
+    // 详情头也带上同一 handle，作为一致的身份线索。
+    await user.click(within(priorityTable).getByRole('button', { name: '选择项目：自营收车' }));
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    expect(within(inspector).getByText('# 自营收车')).toBeTruthy();
+  });
+
   it('opens the project channel from the project management overview', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:00:00.000Z');
@@ -215,6 +252,50 @@ describe('App project priority channel integration', () => {
     expect(within(canvasSurface).getByRole('group', { name: '文档块：市场机会' })).toBeTruthy();
     expect(within(canvasSurface).getByRole('group', { name: '文档块：核心假设证据' })).toBeTruthy();
   });
+
+  it('surfaces the canonical priority rank in 项目总览 and cross-links to 优先级管理 (F9)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(projectManagementWorkspace).findByRole('region', {
+      name: '项目优先级工作台',
+    });
+    const portfolioTable = within(workbench).getByRole('table', { name: '项目组合表' });
+
+    // F9：总览行携带来自 rankProjectPriorityItems 的权威优先级排名（与优先级视图同源）。
+    expect(within(portfolioTable).getByText('#1')).toBeTruthy();
+    const ownedCarRankLink = within(portfolioTable).getByRole('button', {
+      name: '在优先级管理查看排序：自营收车',
+    });
+    expect(ownedCarRankLink.textContent).toMatch(/^#\d+$/);
+
+    // 打开总览详情，确认详情也交叉引用同一权威排名并提供跳转优先级管理的入口。
+    await user.click(within(portfolioTable).getByRole('button', { name: '查看项目详情：自营收车' }));
+    const overviewDetail = within(workbench).getByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByText(ownedCarRankLink.textContent as string)).toBeTruthy();
+
+    // 交叉链接复用既有场景切换，切到优先级管理（排序真相来源）。
+    await user.click(within(overviewDetail).getByRole('button', { name: '在优先级管理查看排序' }));
+    expect(await within(workbench).findByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    expect(within(workbench).queryByRole('table', { name: '项目组合表' })).toBeNull();
+  }, 15_000);
 
   it('opens project channels with a pinned default BRD Canvas document', async () => {
     const user = userEvent.setup();
@@ -1938,4 +2019,132 @@ describe('App project priority channel integration', () => {
     expect(within(domainWorkspace).getByText(/自营收车/)).toBeTruthy();
     expect(within(domainWorkspace).getByText(/加盟商专项/)).toBeTruthy();
   });
+
+  it('returns from a project channel to the project management priority ranking via the header affordance', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T13:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    // 真实项目频道（映射到某个优先级项）应展示「回优先级管理」入口。
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const returnControl = within(projectWorkspace).getByRole('button', {
+      name: '从 自营收车 回到优先级管理排名',
+    });
+
+    await user.click(returnControl);
+
+    // 落到项目管理频道的优先级管理排名（priority 场景）。
+    const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(managementWorkspace).findByRole('region', { name: '项目优先级工作台' });
+    expect(within(workbench).getByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    // 项目管理频道本身不是项目频道，不应展示回优先级管理入口（可见性按项目频道集合收敛）。
+    expect(within(managementWorkspace).queryByRole('button', { name: /回到优先级管理排名/ })).toBeNull();
+  }, 20_000);
+
+  it('carries the selected project across project management sub-views', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售，默认选中的是自营收车）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 切到「项目总览」：选择应随之带过来，详情展示门店销售。
+    await user.click(within(channelTree).getByRole('button', { name: '项目总览' }));
+    const overviewDetail = await screen.findByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByRole('heading', { name: '门店销售' })).toBeTruthy();
+
+    // 在总览里改选自营收车（已立项项目），选择应反向写回统一状态。
+    await user.click(within(workbench).getByRole('button', { name: '查看项目详情：自营收车' }));
+    await waitFor(() =>
+      expect(within(overviewDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy(),
+    );
+
+    // 回到「优先级管理」：详情面板保持自营收车（总览 → 优先级 带过来）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('自营收车'),
+    );
+
+    // 切到「项目跟进」：跟进详情应自动展示自营收车（选择带到跟进视图）。
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const trackingDetail = await screen.findByRole('complementary', { name: '项目跟进详情' });
+    expect(within(trackingDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+  }, 20_000);
+
+  it('keeps the selected project after navigating into a project channel and back', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 进入某个项目频道（ChannelsView 以 channel.id 为 key，会卸载并重挂工作台）。
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    await screen.findByRole('region', { name: '自营收车 频道工作区' });
+
+    // 回到项目管理的优先级管理排名；跨越重挂后，之前选中的项目应仍被选中。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售'),
+    );
+  }, 30_000);
 });

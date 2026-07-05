@@ -22,7 +22,7 @@ import type {
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
-import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
+import type { ChannelNotificationLevel, ChannelToolDraftKey, ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import { cognitiveOsApiMode, cognitiveOsCommandApi, cognitiveOsResourceApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
@@ -38,7 +38,9 @@ interface AppChannelsRouteProps {
   onComposerDraftSettled?: (draftId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
@@ -46,6 +48,7 @@ interface AppChannelsRouteProps {
   pendingThreadRootMessageId?: string;
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -68,7 +71,9 @@ export function AppChannelsRoute({
   onComposerDraftSettled,
   onEnsureProjectRequirementList,
   onOpenChannelToolDraft,
+  onOpenProjectManagementPriority,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onProjectPriorityModelChange,
   onUpsertProjectInitiationSnapshot,
   onThreadFocusSettled,
@@ -76,6 +81,7 @@ export function AppChannelsRoute({
   pendingThreadRootMessageId,
   projectInitiationSnapshots,
   projectManagementScenario,
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
   runtimeActions,
   signalHubActions,
@@ -214,9 +220,9 @@ export function AppChannelsRoute({
     setPendingWorkflowBuilderDraftId(workflowDraftId);
     onOpenChannelToolDraft?.('workflow');
   };
-  const handleOpenProjectChannel = (channelId: string) => {
+  const handleOpenProjectChannel = (channelId: string, tab: ChannelWorkspaceTabKey = 'canvas') => {
     handleChannelSelect(channelId);
-    handleChannelTabSelect('canvas');
+    handleChannelTabSelect(tab);
   };
   const handleCreateProjectRetrospectiveDocument = (draft: ProjectRetrospectiveNoteDraft) => {
     const placement = draft.documentPlacement;
@@ -632,6 +638,7 @@ export function AppChannelsRoute({
         handleChannelTabSelect('lists');
       }}
       onOpenProjectChannel={handleOpenProjectChannel}
+      onOpenProjectManagementPriority={onOpenProjectManagementPriority}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPersistProjectKnowledgeReturn={handlePersistProjectKnowledgeReturn}
       onPinMessage={handlePinChannelMessage}
@@ -699,9 +706,11 @@ export function AppChannelsRoute({
       projectChannelLists={snapshotState.channelLists}
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
+      projectManagementSelectedProjectId={projectManagementSelectedProjectId}
       projectPriorityModelId={projectPriorityModelId}
       projectPriorityRankedItems={projectPriorityRankedItems}
       onProjectManagementScenarioChange={onProjectManagementScenarioChange}
+      onProjectManagementSelectedProjectIdChange={onProjectManagementSelectedProjectIdChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}

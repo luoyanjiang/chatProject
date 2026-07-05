@@ -366,6 +366,44 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
   });
 
+  it('renders overview, tracking, and retrospective detail rails through one shared wrapper (F5)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 项目总览：点选一行 → 详情栏走共享骨架，关闭件统一为“关闭详情”。
+    await user.click(within(workbench).getByRole('tab', { name: '项目总览' }));
+    await user.click(
+      within(within(workbench).getByRole('table', { name: '项目组合表' })).getByRole('button', {
+        name: '查看项目详情：自营收车',
+      }),
+    );
+    const overviewDetail = within(workbench).getByRole('complementary', { name: '项目总览详情' });
+    expect(overviewDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(overviewDetail.className).toContain('project-detail-rail');
+    expect(within(overviewDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+    const overviewClose = within(overviewDetail).getByRole('button', { name: '关闭项目总览详情' });
+    expect(overviewClose.textContent).toBe('关闭详情');
+
+    // 项目跟进：同一手势 → 同一详情骨架 + 同一“关闭详情”关闭件。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    await user.click(within(workbench).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const trackingDetail = within(workbench).getByRole('complementary', { name: '项目跟进详情' });
+    expect(trackingDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(trackingDetail.className).toContain('project-detail-rail');
+    const trackingClose = within(trackingDetail).getByRole('button', { name: '关闭项目跟进详情' });
+    expect(trackingClose.textContent).toBe('关闭详情');
+
+    // 项目复盘：常驻详情也走同一骨架（内容天然不同、外观成为一个系统）。
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+    const retrospectiveDetail = within(workbench).getByRole('complementary', { name: '项目复盘详情' });
+    expect(retrospectiveDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(retrospectiveDetail.className).toContain('project-detail-rail');
+    expect(within(retrospectiveDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+  });
+
   it('connects project tracking to each project channel execution surface without flattening details', async () => {
     const user = userEvent.setup();
     const handleOpenProjectChannel = vi.fn();
@@ -553,6 +591,67 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectTrackingSync).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceLabel: '项目效果回收 · 自营收车' }),
     );
+  });
+
+  it('exposes one consistent AI-assist entry that routes each scenario to its real draft downstream (F6)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+    const handleDraftProjectTrackingSync = vi.fn();
+    const handleDraftProjectRetrospectiveNote = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 优先级场景：读只读洞察卡旁的一致入口 → 真实的优先级发布草稿下游（沿用既有 build*Draft）。
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    const priorityInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const priorityAssist = within(priorityInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(priorityAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(priorityAssist);
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+    const priorityDraft = handleDraftProjectPriorityAnnouncement.mock.calls[0][0];
+    // 内容全部来自既有 buildProjectPriorityAnnouncementDraft，不编造任何 AI 文本。
+    expect(priorityDraft.sourceLabel).toMatch(/^项目优先级排序 · /);
+    expect(priorityDraft.body).toContain('项目优先级发布');
+    expect(handleDraftProjectTrackingSync).not.toHaveBeenCalled();
+    expect(handleDraftProjectRetrospectiveNote).not.toHaveBeenCalled();
+
+    // 跟进场景：同一入口、同一措辞 → 真实的项目跟进同步草稿下游。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    const trackingInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const trackingAssist = within(trackingInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(trackingAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(trackingAssist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    const trackingDraft = handleDraftProjectTrackingSync.mock.calls[0][0];
+    expect(trackingDraft.sourceLabel).toMatch(/^项目跟进 · /);
+    expect(trackingDraft.body).toContain('项目跟进同步：');
+
+    // 复盘场景：同一入口 → 真实的项目复盘文档草稿下游。
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+    const learningInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const learningAssist = within(learningInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(learningAssist.hasAttribute('disabled')).toBe(false);
+    await user.click(learningAssist);
+    expect(handleDraftProjectRetrospectiveNote).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectRetrospectiveNote.mock.calls[0][0].sourceLabel).toMatch(/^项目频道复盘文档 · /);
+
+    // 立项场景：没有对应的既有讨论草稿下游 → 显式禁用并给出原因，而非伪造 AI 回复或静默 no-op。
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+    const intakeInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const intakeAssist = within(intakeInsights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(intakeAssist.hasAttribute('disabled')).toBe(true);
+    expect(within(intakeInsights).getByText(/立项材料在下方/)).toBeTruthy();
   });
 
   it('summarizes selected project tracking health with compact operational context', async () => {
@@ -1140,10 +1239,10 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(packet).getByText(/BRD：brd-channel-project-owned-cars v1/)).toBeTruthy();
 
     await user.click(within(packet).getByRole('button', { name: '从决策包打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(packet).getByRole('button', { name: '从决策包打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(packet).getByRole('button', { name: '从决策包进入评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).not.toHaveBeenCalled();
@@ -1177,11 +1276,12 @@ describe('ProjectPriorityWorkbench', () => {
 
     const table = within(workbench).getByRole('table', { name: '项目优先级表' });
 
+    // BRD 直达文档（canvas）标签页，频道直达讨论（discussion）标签页——两个直达按钮请求不同的工作区 tab。
     await user.click(within(table).getByRole('button', { name: '从排序表打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(table).getByRole('button', { name: '从排序表打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(table).getByRole('button', { name: '从排序表进入评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).not.toHaveBeenCalled();
@@ -1401,10 +1501,10 @@ describe('ProjectPriorityWorkbench', () => {
     const drawer = within(workbench).getByRole('complementary', { name: '评审投票抽屉：自营收车' });
 
     await user.click(within(drawer).getByRole('button', { name: '从评审抽屉打开 BRD：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'canvas');
 
     await user.click(within(drawer).getByRole('button', { name: '从评审抽屉打开项目频道：自营收车' }));
-    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars');
+    expect(handleOpenProjectChannel).toHaveBeenLastCalledWith('channel-project-owned-cars', 'discussion');
 
     await user.click(within(drawer).getByRole('button', { name: '进入完整评审讨论：自营收车' }));
     expect(handleOpenInitiationReviewDiscussion).toHaveBeenCalledWith(

@@ -82,7 +82,6 @@ export const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string
 };
 
 export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
-  decision: ['decision'],
   handoff: ['handoff'],
   intake: ['intake'],
   learning: ['learning'],
@@ -98,4 +97,55 @@ export const projectChannelIdByTitle: Record<string, string> = {
   经销模式专项: 'channel-dealer-model',
   自营收车: 'channel-project-owned-cars',
   门店销售: 'channel-store-sales',
+};
+
+// F4：把优先级项 → 项目频道 的连接从「易碎的标题字符串」升级为「稳定的项目项 id」。
+// 背景（诚实记录调研结论）：demo 优先级项都由 createDemoProjectPriorityItems(hostChannelId) 生成，
+// 因此它们的 item.channelId 全部等于工作台宿主频道（channel-project-management），并不指向各自的
+// 侧栏项目频道；真正解析到侧栏频道的唯一来源是标题映射 projectChannelIdByTitle。标题会被改名、也可能
+// 两个项目撞名，从而静默打断 BRD/跟进/频道 的交叉链接。item.id 是每个项目项已经携带的稳定且唯一的
+// 标识，用它做连接键比可变的展示标题更健壮（可抵御改名与撞名）。因此这里新增以 item.id 为键的映射，
+// 并把标题映射保留为「历史兜底」（立项快照派生项没有 id-map 条目，仍靠标题或自身 channelId 解析）。
+export const projectChannelIdById: Record<string, string> = {
+  'project-priority-c2c': 'channel-project-c2c',
+  'project-priority-category-motion': 'channel-project-category-motion',
+  'project-priority-dcn': 'channel-project-dcn',
+  'project-priority-dealer-mode': 'channel-dealer-model',
+  'project-priority-franchise': 'channel-franchise',
+  'project-priority-owned-car-purchase': 'channel-project-owned-cars',
+  'project-priority-store-sales': 'channel-store-sales',
+};
+
+// F4：项目频道 id → 侧栏频道 handle（频道名），仅用于「身份线索」的展示（# 频道名）。
+export const projectChannelHandleById: Record<string, string> = {
+  'channel-dealer-model': '经销模式专项',
+  'channel-franchise': '加盟商专项',
+  'channel-project-c2c': 'C2C专项',
+  'channel-project-category-motion': '品类动效',
+  'channel-project-dcn': 'DCN',
+  'channel-project-owned-cars': '自营收车',
+  'channel-store-sales': '门店销售',
+};
+
+interface ProjectChannelLinkSource {
+  id?: string;
+  title?: string;
+  channelId?: string;
+}
+
+// F4：所有连接口径集中于此。优先稳定 id，其次历史标题映射，最后回退到项目项自身的 channelId。
+export function resolveProjectChannelId(item: ProjectChannelLinkSource & { channelId: string }): string;
+export function resolveProjectChannelId(item: ProjectChannelLinkSource): string | undefined;
+export function resolveProjectChannelId(item: ProjectChannelLinkSource): string | undefined {
+  return (
+    (item.id ? projectChannelIdById[item.id] : undefined) ??
+    (item.title ? projectChannelIdByTitle[item.title] : undefined) ??
+    item.channelId
+  );
+}
+
+// F4：解析出的项目频道 handle（频道名）。未登记的频道返回 undefined，让身份线索保持隐藏。
+export const resolveProjectChannelHandle = (item: ProjectChannelLinkSource): string | undefined => {
+  const channelId = resolveProjectChannelId(item);
+  return channelId ? projectChannelHandleById[channelId] : undefined;
 };

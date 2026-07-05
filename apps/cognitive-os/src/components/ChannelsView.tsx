@@ -158,6 +158,7 @@ import type {
   ProjectPriorityModelId,
   RankedProjectPriorityItem,
 } from '../domain/projectPriority';
+import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -618,6 +619,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onEnsureProjectRequirementList,
   onUpsertProjectInitiationSnapshot,
   onRemoveMember,
@@ -625,6 +627,7 @@ export function ChannelsView({
   onOpenWorkflowDraft,
   onOpenToolDraft,
   onOpenProjectChannel,
+  onOpenProjectManagementPriority,
   onCreateProjectRetrospectiveDocument,
   onPersistProjectKnowledgeReturn,
   onSelectTab,
@@ -662,6 +665,7 @@ export function ChannelsView({
   projectChannelLists = [],
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
   projectPriorityRankedItems,
   workflowDrafts = [],
@@ -788,13 +792,15 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
-  onOpenProjectChannel?: (channelId: string) => void;
+  onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
@@ -847,6 +853,7 @@ export function ChannelsView({
   projectChannelLists?: ChannelList[];
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
   /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
   projectPriorityRankedItems?: RankedProjectPriorityItem[];
@@ -918,6 +925,9 @@ export function ChannelsView({
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const activeProjectManagementScenario = projectManagementScenario;
   const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
+  const activeProjectManagementSelectedProjectId = projectManagementSelectedProjectId;
+  const handleProjectManagementSelectedProjectIdChange =
+    onProjectManagementSelectedProjectIdChange ?? (() => undefined);
   const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
   const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
   const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
@@ -1628,6 +1638,11 @@ export function ChannelsView({
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isProjectGovernanceChannel = workspace.channel.id === 'channel-project-management';
+  // 真实项目频道：id 命中优先级项 → 项目频道映射集合，用于反向导航回优先级管理排名（F1）。
+  const isMappedProjectChannel = useMemo(
+    () => Object.values(projectChannelIdByTitle).includes(workspace.channel.id),
+    [workspace.channel.id],
+  );
   const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
@@ -3251,6 +3266,9 @@ export function ChannelsView({
               setSlackFilesStatus('已打开频道文件目录。');
             }}
             onOpenNotifications={() => setIsNotificationMenuOpen(true)}
+            onOpenProjectManagementPriority={
+              isMappedProjectChannel ? onOpenProjectManagementPriority : undefined
+            }
             onInviteMember={onInviteMember}
             onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
           />
@@ -3293,6 +3311,10 @@ export function ChannelsView({
               channelName={channelDisplayName}
               showScenarioTabs={!isProjectGovernanceChannel}
               onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+              selectedProjectId={isProjectGovernanceChannel ? activeProjectManagementSelectedProjectId : undefined}
+              onSelectedProjectIdChange={
+                isProjectGovernanceChannel ? handleProjectManagementSelectedProjectIdChange : undefined
+              }
               onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
               onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
               onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
