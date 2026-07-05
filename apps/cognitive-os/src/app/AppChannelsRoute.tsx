@@ -38,6 +38,7 @@ interface AppChannelsRouteProps {
   onComposerDraftSettled?: (draftId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
@@ -68,6 +69,7 @@ export function AppChannelsRoute({
   onComposerDraftSettled,
   onEnsureProjectRequirementList,
   onOpenChannelToolDraft,
+  onOpenProjectManagementPriority,
   onProjectManagementScenarioChange,
   onProjectPriorityModelChange,
   onUpsertProjectInitiationSnapshot,
@@ -632,6 +634,7 @@ export function AppChannelsRoute({
         handleChannelTabSelect('lists');
       }}
       onOpenProjectChannel={handleOpenProjectChannel}
+      onOpenProjectManagementPriority={onOpenProjectManagementPriority}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPersistProjectKnowledgeReturn={handlePersistProjectKnowledgeReturn}
       onPinMessage={handlePinChannelMessage}

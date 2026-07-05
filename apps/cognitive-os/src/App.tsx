@@ -176,6 +176,12 @@ function App() {
     setActiveChannelToolDraft(draft);
     handleChannelTabSelect('discussion');
   };
+  const handleOpenProjectManagementPriority = () => {
+    setActiveChannelToolDraft(undefined);
+    setSelectedProjectManagementScenario('priority');
+    handleChannelSelect('channel-project-management');
+    handleChannelTabSelect('priority');
+  };
   const handleOpenPrimaryWorkspaceFromCommand = (workspace: PrimaryWorkspaceKey) => {
     setActiveChannelToolDraft(undefined);
     handlePrimaryWorkspaceSelect(workspace);
@@ -536,6 +542,7 @@ function App() {
             }}
             onEnsureProjectRequirementList={handleEnsureProjectRequirementList}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onOpenProjectManagementPriority={handleOpenProjectManagementPriority}
             onUpsertProjectInitiationSnapshot={handleUpsertProjectInitiationSnapshot}
             onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             projectManagementScenario={selectedProjectManagementScenario}

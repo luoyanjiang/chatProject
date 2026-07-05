@@ -1938,4 +1938,40 @@ describe('App project priority channel integration', () => {
     expect(within(domainWorkspace).getByText(/自营收车/)).toBeTruthy();
     expect(within(domainWorkspace).getByText(/加盟商专项/)).toBeTruthy();
   });
+
+  it('returns from a project channel to the project management priority ranking via the header affordance', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T13:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    // 真实项目频道（映射到某个优先级项）应展示「回优先级管理」入口。
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const returnControl = within(projectWorkspace).getByRole('button', {
+      name: '从 自营收车 回到优先级管理排名',
+    });
+
+    await user.click(returnControl);
+
+    // 落到项目管理频道的优先级管理排名（priority 场景）。
+    const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(managementWorkspace).findByRole('region', { name: '项目优先级工作台' });
+    expect(within(workbench).getByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    // 项目管理频道本身不是项目频道，不应展示回优先级管理入口（可见性按项目频道集合收敛）。
+    expect(within(managementWorkspace).queryByRole('button', { name: /回到优先级管理排名/ })).toBeNull();
+  }, 20_000);
 });

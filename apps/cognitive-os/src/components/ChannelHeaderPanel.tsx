@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   Headphones,
+  ListChecks,
   LogOut,
   Mic,
   MonitorUp,
@@ -44,6 +45,7 @@ export function ChannelHeaderPanel({
   onOpenChannelDetails,
   onOpenFilesDirectory,
   onOpenNotifications,
+  onOpenProjectManagementPriority,
   onInviteMember,
   onSelectChannelTool,
   extraActions,
@@ -58,6 +60,11 @@ export function ChannelHeaderPanel({
   onOpenChannelDetails?: () => void;
   onOpenFilesDirectory?: () => void;
   onOpenNotifications?: () => void;
+  /**
+   * 仅在真实项目频道（映射到某个优先级项）传入：从项目频道反向跳回项目管理频道的
+   * 优先级管理排名，闭合「排序表 → 项目频道 → 排序表」的双向导航。
+   */
+  onOpenProjectManagementPriority?: () => void;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onSelectChannelTool?: (tab: ChannelToolKey) => void;
   extraActions?: ReactNode;
@@ -266,6 +273,18 @@ export function ChannelHeaderPanel({
         <p className="channel-header-topic" title={workspace.channel.summary}>
           {workspace.channel.summary}
         </p>
+        {onOpenProjectManagementPriority ? (
+          <button
+            aria-label={`从 ${channelDisplayName} 回到优先级管理排名`}
+            className="secondary-action compact channel-header-priority-return"
+            onClick={onOpenProjectManagementPriority}
+            title="回到项目管理频道的优先级管理排名"
+            type="button"
+          >
+            <ListChecks size={14} aria-hidden="true" />
+            回优先级管理
+          </button>
+        ) : null}
       </div>
       {tabs ? <div className="channel-header-tabs">{tabs}</div> : null}
       <div className="channel-header-actions">

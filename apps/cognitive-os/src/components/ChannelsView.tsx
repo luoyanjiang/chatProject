@@ -158,6 +158,7 @@ import type {
   ProjectPriorityModelId,
   RankedProjectPriorityItem,
 } from '../domain/projectPriority';
+import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -625,6 +626,7 @@ export function ChannelsView({
   onOpenWorkflowDraft,
   onOpenToolDraft,
   onOpenProjectChannel,
+  onOpenProjectManagementPriority,
   onCreateProjectRetrospectiveDocument,
   onPersistProjectKnowledgeReturn,
   onSelectTab,
@@ -795,6 +797,7 @@ export function ChannelsView({
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
@@ -1628,6 +1631,11 @@ export function ChannelsView({
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isProjectGovernanceChannel = workspace.channel.id === 'channel-project-management';
+  // 真实项目频道：id 命中优先级项 → 项目频道映射集合，用于反向导航回优先级管理排名（F1）。
+  const isMappedProjectChannel = useMemo(
+    () => Object.values(projectChannelIdByTitle).includes(workspace.channel.id),
+    [workspace.channel.id],
+  );
   const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
@@ -3251,6 +3259,9 @@ export function ChannelsView({
               setSlackFilesStatus('已打开频道文件目录。');
             }}
             onOpenNotifications={() => setIsNotificationMenuOpen(true)}
+            onOpenProjectManagementPriority={
+              isMappedProjectChannel ? onOpenProjectManagementPriority : undefined
+            }
             onInviteMember={onInviteMember}
             onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
           />
