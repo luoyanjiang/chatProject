@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectInitiationSnapshot } from './projectChannelGovernance';
 import { createDemoProjectPriorityItems } from './projectPriority';
+import type { ChannelMessage } from './types';
 import {
   buildInitiationVersionChain,
+  buildProjectInitiationReviewVoteAuditEvent,
   buildProjectInitiationTask,
+  castProjectInitiationReviewVote,
   createInitiationSnapshotFromPriorityItem,
   createPriorityItemFromInitiationSnapshot,
   formatReviewVoteSummary,
@@ -11,6 +14,36 @@ import {
   getReviewVoteDecision,
   getSnapshotStatusFromReviewStatus,
 } from './projectPriorityInitiationReviewModel';
+
+const createReviewMessageWithPoll = (
+  optionOverrides: Array<{ label: string; voterIds: string[] }> = [
+    { label: '通过', voterIds: ['member-pmo'] },
+    { label: '有条件通过', voterIds: [] },
+    { label: '退回修改', voterIds: [] },
+    { label: '不通过', voterIds: [] },
+  ],
+): ChannelMessage => ({
+  authorId: 'member-pmo',
+  authorKind: 'human',
+  authorName: 'PMO',
+  authorRole: 'PMO',
+  channelId: 'channel-project-management',
+  content: '<p>立项评审：自营收车</p>',
+  createdAt: '2026-06-24T10:00:00.000Z',
+  id: 'message-review-root',
+  kind: 'message',
+  poll: {
+    id: 'poll-review',
+    options: optionOverrides.map((option, index) => ({
+      id: `poll-review-option-${index}`,
+      label: option.label,
+      voterIds: option.voterIds,
+    })),
+    selectionMode: 'single',
+    title: '立项评审投票',
+  },
+  sourceRefs: ['project-initiation:initiation-owned-cars-v1'],
+});
 
 const createSnapshot = (overrides: Partial<ProjectInitiationSnapshot> = {}): ProjectInitiationSnapshot => ({
   auditId: 'audit-initiation-channel-project-owned-cars-1',
@@ -120,5 +153,101 @@ describe('projectPriorityInitiationReviewModel', () => {
 
     expect(gapTask.key).toBe('marketOpportunity');
     expect(gapTask.proposedValue).toContain(item.title);
+  });
+
+  it('casts a review vote by adding the voter id to the target poll option', () => {
+    const message = createReviewMessageWithPoll();
+    const result = castProjectInitiationReviewVote({ message, optionLabel: '通过', voterId: 'member-tech-lead' });
+
+    expect(result?.isCancelled).toBe(false);
+    expect(result?.optionId).toBe('poll-review-option-0');
+    expect(result?.message.poll?.options.find((option) => option.label === '通过')?.voterIds).toEqual([
+      'member-pmo',
+      'member-tech-lead',
+    ]);
+  });
+
+  it('enforces one vote per reviewer by moving the voter id across options', () => {
+    const message = createReviewMessageWithPoll([
+      { label: '通过', voterIds: ['member-tech-lead'] },
+      { label: '有条件通过', voterIds: [] },
+      { label: '退回修改', voterIds: [] },
+      { label: '不通过', voterIds: [] },
+    ]);
+    const result = castProjectInitiationReviewVote({ message, optionLabel: '退回修改', voterId: 'member-tech-lead' });
+
+    expect(result?.isCancelled).toBe(false);
+    expect(result?.message.poll?.options.find((option) => option.label === '通过')?.voterIds).toEqual([]);
+    expect(result?.message.poll?.options.find((option) => option.label === '退回修改')?.voterIds).toEqual([
+      'member-tech-lead',
+    ]);
+  });
+
+  it('cancels the vote when the reviewer re-clicks the option they already voted for', () => {
+    const message = createReviewMessageWithPoll([
+      { label: '通过', voterIds: ['member-tech-lead'] },
+      { label: '有条件通过', voterIds: [] },
+      { label: '退回修改', voterIds: [] },
+      { label: '不通过', voterIds: [] },
+    ]);
+    const result = castProjectInitiationReviewVote({ message, optionLabel: '通过', voterId: 'member-tech-lead' });
+
+    expect(result?.isCancelled).toBe(true);
+    expect(result?.message.poll?.options.every((option) => !option.voterIds.includes('member-tech-lead'))).toBe(true);
+  });
+
+  it('ignores votes when the poll or option is missing or the voter is blank', () => {
+    const message = createReviewMessageWithPoll();
+
+    expect(castProjectInitiationReviewVote({ message, optionLabel: '不存在的选项', voterId: 'member-pmo' })).toBeUndefined();
+    expect(castProjectInitiationReviewVote({ message, optionLabel: '通过', voterId: '   ' })).toBeUndefined();
+    expect(
+      castProjectInitiationReviewVote({ message: { ...message, poll: undefined }, optionLabel: '通过', voterId: 'member-pmo' }),
+    ).toBeUndefined();
+  });
+
+  it('derives the review vote decision from the persistent poll voter ids', () => {
+    const message = createReviewMessageWithPoll([
+      { label: '通过', voterIds: ['member-pmo', 'member-tech-lead'] },
+      { label: '有条件通过', voterIds: [] },
+      { label: '退回修改', voterIds: ['member-finance'] },
+      { label: '不通过', voterIds: [] },
+    ]);
+    const voteOptions = message.poll?.options.map((option) => ({ label: option.label, votes: option.voterIds.length }));
+    const leadingVoteOptionLabel = [...(voteOptions ?? [])].sort((left, right) => right.votes - left.votes)[0]?.label;
+
+    const decision = getReviewVoteDecision({
+      leadingVoteOptionLabel,
+      messageId: message.id,
+      totalVotes: (voteOptions ?? []).reduce((sum, option) => sum + option.votes, 0),
+      voteOptions,
+    });
+
+    expect(decision.kind).toBe('approval');
+    expect(decision.summary).toBe('投票：通过 2 票领先');
+  });
+
+  it('builds a vote_cast audit event carrying snapshot, label, voter and cancel flag', () => {
+    const snapshot = createSnapshot();
+    const auditEvent = buildProjectInitiationReviewVoteAuditEvent({
+      actorName: '技术负责人',
+      isCancelled: false,
+      now: '2026-06-24T12:00:00.000Z',
+      optionLabel: '通过',
+      reviewMessageId: 'message-review-root',
+      snapshot,
+      voterId: 'member-tech-lead',
+    });
+
+    expect(auditEvent.action).toBe('initiation_review.vote_cast');
+    expect(auditEvent.targetType).toBe('ChannelMessage');
+    expect(auditEvent.targetId).toBe('message-review-root');
+    expect(auditEvent.metadata).toMatchObject({
+      isCancelled: false,
+      optionLabel: '通过',
+      snapshotId: snapshot.id,
+      voterId: 'member-tech-lead',
+    });
+    expect(auditEvent.summary).toContain('自营收车');
   });
 });

@@ -76,6 +76,8 @@ import {
   ChannelCanvasSurface,
   ChannelListsSurface,
   type ChannelCanvasActionPacketDecisionPayload,
+  type ChannelCanvasActionPacketDownstreamInput,
+  type ChannelCanvasActionPacketDownstreamResult,
   type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
   type ChannelCanvasExportedPayload,
@@ -155,7 +157,7 @@ import {
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
 import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
-import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
@@ -587,10 +589,12 @@ export function ChannelsView({
   onOpenCanvasArtifact,
   onOpenListItemArtifact,
   onPinMessage,
+  onExecuteCanvasActionPacketDownstream,
   onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
   onRecordCanvasExported,
   onRecordCanvasRecent,
+  onResolveOntoCoreRefs,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
@@ -626,6 +630,7 @@ export function ChannelsView({
   onUpdateListItem,
   onToggleMessageLater,
   onVoteMessagePoll,
+  onCastInitiationReviewVote,
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
@@ -742,11 +747,17 @@ export function ChannelsView({
   onOpenCanvasArtifact: (canvasId: string) => void;
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
   onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
   /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
   onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时文档 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
@@ -790,6 +801,7 @@ export function ChannelsView({
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
   onVoteMessagePoll: (message: ChannelMessage, optionId: string) => void;
+  onCastInitiationReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
     input: {
@@ -1714,18 +1726,22 @@ export function ChannelsView({
           votes: option.voterIds.length,
         })) ?? [];
       const leadingVoteOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+      const myVoteOption = currentActorId
+        ? reviewMessage.poll?.options.find((option) => option.voterIds.includes(currentActorId))
+        : undefined;
 
       signals[snapshot.id] = {
         leadingVoteOptionLabel:
           leadingVoteOption && leadingVoteOption.votes > 0 ? leadingVoteOption.label : undefined,
         messageId: reviewMessage.id,
+        myVoteOptionLabel: myVoteOption?.label,
         totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
         voteOptions,
       };
     }
 
     return signals;
-  }, [projectInitiationSnapshots, workspace.messages]);
+  }, [currentActorId, projectInitiationSnapshots, workspace.messages]);
   const handleSubmitProjectInitiationFromCanvas = useCallback(
     (request: ProjectBrdCanvasSubmissionRequest): ProjectBrdCanvasSubmissionResult => {
       if (!onUpsertProjectInitiationSnapshot) {
@@ -3235,6 +3251,7 @@ export function ChannelsView({
               onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
               onOpenProjectChannel={onOpenProjectChannel}
               onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
+              onCastReviewVote={onCastInitiationReviewVote}
               submittedInitiationReviewSignals={projectInitiationReviewSignals}
               onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
               projectChannelListItems={projectChannelListItems}
@@ -3272,12 +3289,14 @@ export function ChannelsView({
             onCopyCanvas={onCopyCanvas}
             onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
+            onExecuteCanvasActionPacketDownstream={onExecuteCanvasActionPacketDownstream}
             onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
             onRecordCanvasActionPacketDecision={onRecordCanvasActionPacketDecision}
             onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
             onRecordCanvasExported={onRecordCanvasExported}
             onRecordCanvasRecent={onRecordCanvasRecent}
+            onResolveOntoCoreRefs={onResolveOntoCoreRefs}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}

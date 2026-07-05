@@ -35,6 +35,21 @@ describe('app offline sync model', () => {
     expect(afterSecondQueued.phase).toBe('offline');
   });
 
+  it('hydrates a persisted queue into an offline state carrying the restored pending count', () => {
+    const hydrated = reduceAppOfflineSync(initialAppOfflineSyncState, {
+      pendingCount: 3,
+      type: 'queue_hydrated',
+    });
+    expect(hydrated.phase).toBe('offline');
+    expect(hydrated.pendingMutationCount).toBe(3);
+    expect(isAppOfflineSyncOffline(hydrated)).toBe(true);
+
+    // 空队列的恢复是无操作，保持 online。
+    expect(reduceAppOfflineSync(initialAppOfflineSyncState, { pendingCount: 0, type: 'queue_hydrated' })).toEqual(
+      initialAppOfflineSyncState,
+    );
+  });
+
   it('marks offline when a mutation is queued from a backend request failure while nominally online', () => {
     const state = reduceAppOfflineSync(initialAppOfflineSyncState, { type: 'mutation_queued' });
     expect(state.phase).toBe('offline');

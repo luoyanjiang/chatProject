@@ -79,6 +79,9 @@ export const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl
 export const knowledgeIntegrationQueryPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/knowledge-integration/query`;
 
+export const ontoCoreResolvePath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/ontocore/resolve`;
+
 export const signalHubSearchAnswerPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/search/answer`;
 

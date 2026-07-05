@@ -6,6 +6,8 @@ export type {
 } from './ChannelCanvasSurface';
 export type {
   ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
   ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasExportedPayload,

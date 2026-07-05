@@ -13,6 +13,7 @@ import {
   stampChannelCanvasBlockNoteFormat,
   stampChannelCanvasVersionSnapshotNoteFormats,
 } from './channelCanvasNoteFormatMigration';
+import { migrateChannelCanvasBlockTableMetadata } from './channelCanvasTableMetadataMigration';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import {
   mergeAgentModelProviderCatalog,
@@ -336,7 +337,8 @@ export function hydrateSnapshotWithBackendResources(
       .map(stampChannelCanvasVersionSnapshotNoteFormats),
     channelCanvasBlocks: (resources.channelCanvasBlocks ?? snapshot.channelCanvasBlocks)
       .map(stripLegacyChannelCanvasHostedRefsFromBlock)
-      .map(stampChannelCanvasBlockNoteFormat),
+      .map(stampChannelCanvasBlockNoteFormat)
+      .map(migrateChannelCanvasBlockTableMetadata),
     channelLists: resources.channelLists ?? snapshot.channelLists,
     channelListItems: resources.channelListItems ?? snapshot.channelListItems,
     channelHuddleNotes: resources.channelHuddleNotes ?? snapshot.channelHuddleNotes,

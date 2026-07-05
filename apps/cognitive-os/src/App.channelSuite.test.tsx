@@ -2296,8 +2296,10 @@ describe('App channel collaboration suite', () => {
     expect(within(packetCard).queryByRole('checkbox')).toBeNull();
     const receipts = within(packetCard).getByRole('group', { name: '执行回执：架构师 Agent' });
     expect(within(receipts).getByText('已创建 List 条目：架构师 Agent 后续动作')).toBeTruthy();
-    expect(within(receipts).getByText('已记录机会提案，等待人工进入机会流程')).toBeTruthy();
-    expect(within(receipts).getByText('已发起 OntoCore 只读查询请求')).toBeTruthy();
+    // propose_opportunity 接真实下游：落 opportunities 表，回执带机会标题
+    expect(within(receipts).getByText('已提议机会：Idea 验证文档 · 架构师 Agent 机会提案')).toBeTruthy();
+    // query_ontocore 只读：mock 模式无解析器 → 优雅降级「未接入」，不阻塞确认
+    expect(within(receipts).getByText('OntoCore 未接入，已记录只读查询意图')).toBeTruthy();
     expect(within(receipts).getAllByText(/回执 /).length).toBe(3);
     expect(screen.queryByRole('dialog', { name: /确认跨系统动作/ })).toBeNull();
 
@@ -2311,6 +2313,7 @@ describe('App channel collaboration suite', () => {
           title?: string;
         }>;
         channelListItems?: Array<{ sourceRefs?: string[]; title?: string }>;
+        opportunities?: Array<{ evidenceRefs?: string[]; status?: string; title?: string }>;
       };
       expect(
         saved.channelListItems?.some(
@@ -2325,6 +2328,14 @@ describe('App channel collaboration suite', () => {
             message.actionPacket?.status === 'partially_executed' && message.actionPacket?.receipts?.length === 3,
         ),
       ).toBe(true);
+      // propose_opportunity 真实落 opportunities 表，带 agent 来源标记
+      expect(
+        saved.opportunities?.some(
+          (opportunity) =>
+            opportunity.title === 'Idea 验证文档 · 架构师 Agent 机会提案' &&
+            opportunity.evidenceRefs?.includes('agent:document-agent-architect'),
+        ),
+      ).toBe(true);
       expect(
         saved.auditEvents?.some(
           (event) =>
@@ -2332,7 +2343,7 @@ describe('App channel collaboration suite', () => {
         ),
       ).toBe(true);
     });
-  });
+  }, 15000);
 
   it('rejects a document discussion action packet without executing any action', async () => {
     await renderChannelSuiteApp();
@@ -4484,14 +4495,14 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{ body?: string; tableMetadata?: { tableWidth?: number }; title?: string }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"tableWidth":760'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            block.tableMetadata?.tableWidth === 760,
         ),
       ).toBe(true);
     });
@@ -5552,14 +5563,18 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{
+          body?: string;
+          tableMetadata?: { mergedCells?: Record<string, { columnSpan: number; rowSpan: number }> };
+          title?: string;
+        }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"columnSpan":2'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            Object.values(block.tableMetadata?.mergedCells ?? {}).some((span) => span.columnSpan === 2),
         ),
       ).toBe(true);
     });
@@ -5613,16 +5628,24 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{
+          body?: string;
+          tableMetadata?: {
+            hasLeftHeaderColumn?: boolean;
+            highlightedCells?: Record<string, string>;
+            verticalAlign?: string;
+          };
+          title?: string;
+        }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"verticalAlign":"middle"') &&
-            block.body.includes('"hasLeftHeaderColumn":true') &&
-            block.body.includes('"highlightedCells":{"1:0":"yellow"}'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            block.tableMetadata?.verticalAlign === 'middle' &&
+            block.tableMetadata?.hasLeftHeaderColumn === true &&
+            block.tableMetadata?.highlightedCells?.['1:0'] === 'yellow',
         ),
       ).toBe(true);
     });

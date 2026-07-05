@@ -43,10 +43,12 @@ const createReviewSignalsForSnapshot = (
     { label: '退回修改', votes: 0 },
     { label: '不通过', votes: 0 },
   ],
+  myVoteOptionLabel?: string,
 ) => ({
   [snapshot.id]: {
     leadingVoteOptionLabel: voteOptions.toSorted((left, right) => right.votes - left.votes)[0]?.label,
     messageId: `message-${snapshot.id}`,
+    myVoteOptionLabel,
     totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
     voteOptions,
   },
@@ -1263,16 +1265,27 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('complementary', { name: '评审投票抽屉：品类动效' })).toBeTruthy();
   });
 
-  it('casts a drawer vote through the same intake review vote path and shows the updated summary', async () => {
+  it('casts a drawer vote through the same intake review vote callback and reads my vote from the persistent poll', async () => {
     const user = userEvent.setup();
+    const handleCastReviewVote = vi.fn();
     const snapshot = createSubmittedInitiationSnapshot();
 
     render(
       <ProjectPriorityWorkbench
         channelId="channel-project-management"
         channelName="项目管理"
+        onCastReviewVote={handleCastReviewVote}
         selectedModelId="rice"
-        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(snapshot)}
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(
+          snapshot,
+          [
+            { label: '通过', votes: 1 },
+            { label: '有条件通过', votes: 0 },
+            { label: '退回修改', votes: 0 },
+            { label: '不通过', votes: 0 },
+          ],
+          '通过',
+        )}
         submittedInitiations={[snapshot]}
       />,
     );
@@ -1282,19 +1295,26 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('button', { name: '从排序表进入评审讨论：自营收车' }));
 
     const drawer = within(workbench).getByRole('complementary', { name: '评审投票抽屉：自营收车' });
-    await user.click(within(drawer).getByRole('button', { name: '抽屉投票：通过' }));
-
-    const voteStatus = within(drawer).getByRole('status');
-    expect(voteStatus.textContent).toContain('2/2 票');
-    expect(voteStatus.textContent).toContain('裁决预览：通过 2 票领先');
+    // 「我的投票」直接读持久 poll 派生的评审信号（myVoteOptionLabel）。
     expect(within(drawer).getByText('我的投票：通过')).toBeTruthy();
+
+    await user.click(within(drawer).getByRole('button', { name: '抽屉投票：有条件通过' }));
+    expect(handleCastReviewVote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: snapshot.id }),
+      '有条件通过',
+    );
 
     await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
     expect(within(workbench).queryByRole('complementary', { name: '评审投票抽屉：自营收车' })).toBeNull();
 
+    // intake 评审线程工作卡与评审抽屉共用同一投票回调与持久 poll 真值。
     const workCard = within(workbench).getByRole('region', { name: '评审线程工作卡：自营收车' });
     expect(within(workCard).getByText('我的投票：通过')).toBeTruthy();
-    expect(within(workCard).getByRole('button', { name: '同步我的投票到讨论区' })).toBeTruthy();
+    await user.click(within(workCard).getByRole('button', { name: '投票选项：退回修改 0 票' }));
+    expect(handleCastReviewVote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: snapshot.id }),
+      '退回修改',
+    );
   });
 
   it('lists the review discussion thread read-only in the drawer with a quick follow-up entry', async () => {
@@ -2122,8 +2142,9 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getAllByText('AI定价专项').length).toBeGreaterThan(0);
   });
 
-  it('lets a reviewer cast a local single-choice vote and updates the review thread work card', async () => {
+  it('casts a review vote from the work card through the shared persistence callback', async () => {
     const user = userEvent.setup();
+    const handleCastReviewVote = vi.fn();
     const submittedSnapshot = createSubmittedInitiationSnapshot({
       committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
       id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
@@ -2137,44 +2158,7 @@ describe('ProjectPriorityWorkbench', () => {
       <ProjectPriorityWorkbench
         channelId="channel-project-management"
         channelName="项目管理"
-        selectedModelId="rice"
-        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
-          { label: '通过', votes: 1 },
-          { label: '有条件通过', votes: 0 },
-          { label: '退回修改', votes: 0 },
-          { label: '不通过', votes: 0 },
-        ])}
-        submittedInitiations={[submittedSnapshot]}
-      />,
-    );
-
-    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
-    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
-
-    let reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
-    await user.click(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 0 票' }));
-
-    reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
-    expect(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 1 票' })).toBeTruthy();
-    expect(within(reviewCard).getByText('我的投票：有条件通过')).toBeTruthy();
-    expect(within(reviewCard).getByText('未投票 1')).toBeTruthy();
-  });
-
-  it('lets a reviewer sync their local vote back to the review discussion thread', async () => {
-    const user = userEvent.setup();
-    const submittedSnapshot = createSubmittedInitiationSnapshot({
-      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
-      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
-      projectChannelId: 'channel-project-ai-pricing',
-      projectTitle: 'AI定价专项',
-      projectType: 'ai_automation',
-      status: 'under_review',
-    });
-
-    render(
-      <ProjectPriorityWorkbench
-        channelId="channel-project-management"
-        channelName="项目管理"
+        onCastReviewVote={handleCastReviewVote}
         selectedModelId="rice"
         submittedInitiationReviewSignals={createReviewSignalsForSnapshot(submittedSnapshot, [
           { label: '通过', votes: 1 },
@@ -2191,10 +2175,51 @@ describe('ProjectPriorityWorkbench', () => {
 
     const reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
     await user.click(within(reviewCard).getByRole('button', { name: '投票选项：有条件通过 0 票' }));
-    await user.click(within(reviewCard).getByRole('button', { name: '同步我的投票到讨论区' }));
 
+    expect(handleCastReviewVote).toHaveBeenCalledTimes(1);
+    expect(handleCastReviewVote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: submittedSnapshot.id }),
+      '有条件通过',
+    );
+  });
+
+  it('shows my vote and the persisted-to-poll status derived from the persistent review signal', async () => {
+    const user = userEvent.setup();
+    const submittedSnapshot = createSubmittedInitiationSnapshot({
+      committeeReviewerIds: ['member-pmo', 'member-tech-lead', 'member-finance'],
+      id: 'initiation-channel-project-ai-pricing-2026-06-24T09-00-00-000Z',
+      projectChannelId: 'channel-project-ai-pricing',
+      projectTitle: 'AI定价专项',
+      projectType: 'ai_automation',
+      status: 'under_review',
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        submittedInitiationReviewSignals={createReviewSignalsForSnapshot(
+          submittedSnapshot,
+          [
+            { label: '通过', votes: 1 },
+            { label: '有条件通过', votes: 1 },
+            { label: '退回修改', votes: 0 },
+            { label: '不通过', votes: 0 },
+          ],
+          '有条件通过',
+        )}
+        submittedInitiations={[submittedSnapshot]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
+
+    const reviewCard = within(workbench).getByRole('region', { name: '评审线程工作卡：AI定价专项' });
+    expect(within(reviewCard).getByText('我的投票：有条件通过')).toBeTruthy();
     expect(within(reviewCard).getByRole('status', { name: '评审投票同步状态' }).textContent).toContain(
-      '投票已同步到讨论区',
+      '投票已落讨论区 poll',
     );
   });
 

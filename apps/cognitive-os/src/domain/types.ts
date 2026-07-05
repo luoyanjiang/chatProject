@@ -362,12 +362,47 @@ export type ChannelCanvasBlockKind =
  */
 export type ChannelCanvasNoteFormat = 'rich_text' | 'table' | 'todo';
 
+export type ChannelCanvasTableMergedCell = {
+  columnSpan: number;
+  rowSpan: number;
+};
+
+export type ChannelCanvasTableHighlightColor =
+  | 'blue'
+  | 'gray'
+  | 'green'
+  | 'orange'
+  | 'pink'
+  | 'purple'
+  | 'red'
+  | 'teal'
+  | 'yellow';
+
+export type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
+
+/**
+ * 表格 note 块的结构化样式元数据。历史上（v8 及更早）序列化进 body 尾部的
+ * `cognitive-os-table-meta` HTML 注释，v8→v9 迁移后落在 block.tableMetadata 结构化字段，
+ * 随 channel_canvas_blocks 的 jsonb 往返；运行时读写只看该字段，不再往 body 藏注释。
+ */
+export type ChannelCanvasTableMetadata = {
+  columnWidths?: Record<number, number>;
+  hasLeftHeaderColumn?: boolean;
+  highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
+  mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
+  rowHeights?: Record<number, number>;
+  tableWidth?: number;
+  verticalAlign?: ChannelCanvasTableVerticalAlign;
+};
+
 export interface ChannelCanvasBlock {
   id: string;
   canvasId: string;
   channelId: string;
   kind: ChannelCanvasBlockKind;
   noteFormat?: ChannelCanvasNoteFormat;
+  /** 表格块（noteFormat === 'table'）的结构化样式元数据；非表格块缺省不落此字段。 */
+  tableMetadata?: ChannelCanvasTableMetadata;
   title: string;
   body: string;
   sourceRefs: string[];
@@ -1960,11 +1995,13 @@ export interface AuditEvent {
     | 'project.submission_blocked'
     | 'project.approved'
     | 'project.approval_blocked'
+    | 'initiation_review.vote_cast'
     | 'handoff.sent'
     | 'handoff.blocked'
     | 'connector.accepted'
     | 'connector.failed'
     | 'connector.blocked'
+    | 'connector.job_queued'
     | 'connector.job_succeeded'
     | 'connector.job_failed'
     | 'connector.job_retried'
@@ -2041,6 +2078,7 @@ export interface AuditEvent {
     | 'external_scanner.job_queued'
     | 'signal.manual_marked'
     | 'opportunity.created_from_signal'
+    | 'opportunity.proposed'
     | 'opportunity.owner_assigned'
     | 'opportunity.research_requested'
     | 'opportunity.idea_created'

@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, FileSearch, MessageSquareQuote, NotebookTabs } from 'lucide-react';
 import type { ChannelCanvas, ChannelCanvasBlock, ChannelMessage } from '../domain/types';
+import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
+import { ChannelCanvasOntoCoreEntityBadge } from './ChannelCanvasOntoCoreEntityBadge';
+import { isChannelCanvasOntoCoreSourceRef } from './channelCanvasOntoCoreEntityModel';
 import {
   buildChannelCanvasEvidenceWorkbenchModel,
   type ChannelCanvasEvidenceExcerpt,
@@ -44,6 +47,7 @@ export function ChannelCanvasEvidenceWorkbench({
   onCreateAnnotation,
   onCreateGapListItem,
   onRequestGapAgentReview,
+  onResolveOntoCoreRefs,
 }: {
   blocks: ChannelCanvasBlock[];
   canCreateGapListItem?: boolean;
@@ -53,6 +57,8 @@ export function ChannelCanvasEvidenceWorkbench({
   onCreateAnnotation?: (excerpt: ChannelCanvasEvidenceExcerpt) => boolean | void;
   onCreateGapListItem?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
   onRequestGapAgentReview?: (gap: ChannelCanvasEvidenceGap) => boolean | void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
 }) {
   const [activeTab, setActiveTab] = useState<EvidenceWorkbenchTab>('sources');
   const [annotatedExcerptId, setAnnotatedExcerptId] = useState<string>();
@@ -134,7 +140,17 @@ export function ChannelCanvasEvidenceWorkbench({
                 <FileSearch size={14} aria-hidden="true" />
                 <div>
                   <strong>{source.label}</strong>
-                  <span>{source.ref}</span>
+                  <span>
+                    {isChannelCanvasOntoCoreSourceRef(source.ref) ? (
+                      <ChannelCanvasOntoCoreEntityBadge
+                        label={source.ref}
+                        sourceRef={source.ref}
+                        onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+                      />
+                    ) : (
+                      source.ref
+                    )}
+                  </span>
                   <p>{source.summary}</p>
                 </div>
               </article>

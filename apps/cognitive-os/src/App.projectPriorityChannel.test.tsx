@@ -563,6 +563,66 @@ describe('App project priority channel integration', () => {
     expect(within(reviewContext).getByText(/结论确认：已收到结论/)).toBeTruthy();
   });
 
+  it('persists a review work-card vote into the discussion poll voter ids and reflects my vote', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '立项管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+    expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent).toContain(
+      '立项评审：门店销售',
+    );
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    let submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect((screen.getByRole('textbox', { name: '频道消息输入' }).textContent ?? '').trim()).toBe('');
+    });
+
+    // 通过评审线程工作卡投票（intake 场景），投票落评审消息 poll 的 voterIds。
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    let reviewCard = within(submittedSnapshots).getByRole('region', { name: '评审线程工作卡：门店销售' });
+    expect(within(reviewCard).getByRole('button', { name: '投票选项：通过 0 票' })).toBeTruthy();
+    await user.click(within(reviewCard).getByRole('button', { name: '投票选项：通过 0 票' }));
+
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    reviewCard = within(submittedSnapshots).getByRole('region', { name: '评审线程工作卡：门店销售' });
+    await waitFor(() => {
+      expect(within(reviewCard).getByRole('button', { name: '投票选项：通过 1 票' })).toBeTruthy();
+    });
+    expect(within(reviewCard).getByText('我的投票：通过')).toBeTruthy();
+    expect(within(reviewCard).getByText('评审结论：投票：通过 1 票领先')).toBeTruthy();
+
+    // 真值就是讨论区评审消息的 poll：讨论区 radiogroup 反映同一票。
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    const reviewPoll = await screen.findByRole('radiogroup', { name: '立项评审投票' });
+    expect(within(reviewPoll).getByRole('radio', { name: '通过，1 票' })).toBeTruthy();
+  }, 15_000);
+
   it('creates the initial retrospective material as a project-channel Canvas document', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T11:00:00.000Z');

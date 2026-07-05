@@ -21548,6 +21548,159 @@ describe('cognitive os backend service', () => {
     expect(fetchCalls).toHaveLength(1);
   });
 
+  it('resolves ontocore refs directly from OntoCore and forwards the end-user identity', async () => {
+    const received: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      received.push({
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        headers: new Headers(init?.headers),
+        url: String(input),
+      });
+
+      return new Response(
+        JSON.stringify({
+          items: [
+            {
+              rid: 'ri.ontology.main.object.account-42',
+              objectTypeRid: 'ri.ontology.main.object-type.account',
+              ontologyRid: 'ri.ontology.main.ontology.core',
+              primaryKey: 'account-42',
+              displayName: 'Acme 大客户',
+              summary: '战略客户，年度合同 200 万。',
+              keyProps: [{ label: '区域', value: '华东' }],
+              url: 'https://ontocore.example.com/objects/account-42',
+              asOf: '2026-07-05T00:00:00.000Z',
+              markings: ['pii'],
+            },
+          ],
+          notFound: [],
+        }),
+        { headers: { 'content-type': 'application/json' }, status: 200 },
+      );
+    };
+    const service = createCognitiveOsBackendService({
+      ontocore: {
+        baseUrl: 'https://ontocore.example.com',
+        serviceToken: 'svc-token',
+        fetchFn,
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-ontocore/ontocore/resolve',
+        { rids: ['ri.ontology.main.object.account-42'] },
+        { headers: { 'x-cognitive-os-actor': 'user-sales-member' } },
+      ),
+    );
+    const payload = await readJson<{
+      items: Array<{ rid: string; displayName: string }>;
+      notFound: string[];
+      configured: boolean;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.configured).toBe(true);
+    expect(payload.items[0]).toMatchObject({
+      rid: 'ri.ontology.main.object.account-42',
+      displayName: 'Acme 大客户',
+    });
+    expect(received).toEqual([
+      expect.objectContaining({
+        body: { rids: ['ri.ontology.main.object.account-42'] },
+        url: 'https://ontocore.example.com/api/v2/context/resolve',
+      }),
+    ]);
+    expect(received[0]?.headers.get('x-user-id')).toBe('user-sales-member');
+    expect(received[0]?.headers.get('authorization')).toBe('Bearer svc-token');
+  });
+
+  it('extracts ontocore rids from source refs when explicit rids are absent', async () => {
+    const received: Array<{ body: unknown }> = [];
+    const fetchFn: typeof fetch = async (_input, init) => {
+      received.push({ body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+      return new Response(JSON.stringify({ items: [], notFound: ['acme'] }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      ontocore: { baseUrl: 'https://ontocore.example.com', fetchFn },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-ontocore/ontocore/resolve', {
+        sourceRefs: ['ontology:acme', 'knowledge:item:crm', 'ontocore:beta'],
+      }),
+    );
+    const payload = await readJson<{ configured: boolean }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.configured).toBe(true);
+    expect(received).toEqual([{ body: { rids: ['acme', 'beta'] } }]);
+  });
+
+  it('degrades ontocore resolve to configured:false with 200 when OntoCore is not deployed', async () => {
+    const service = createCognitiveOsBackendService();
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-ontocore/ontocore/resolve', {
+        rids: ['ri.ontology.main.object.account-42'],
+      }),
+    );
+    const payload = await readJson<{ items: unknown[]; notFound: string[]; configured: boolean }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.configured).toBe(false);
+    expect(payload.items).toEqual([]);
+    expect(payload.notFound).toEqual(['ri.ontology.main.object.account-42']);
+  });
+
+  it('enforces enterprise RBAC before resolving ontocore refs', async () => {
+    const fetchCalls: unknown[] = [];
+    const fetchFn: typeof fetch = async () => {
+      fetchCalls.push(1);
+      return new Response(JSON.stringify({ items: [], notFound: [] }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-ontocore-auditor',
+            principalId: 'member-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: { id: 'ws-ontocore-rbac', type: 'workspace' },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-ontocore-rbac',
+          },
+        ],
+      },
+      ontocore: { baseUrl: 'https://ontocore.example.com', fetchFn },
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-ontocore-rbac/ontocore/resolve',
+        { rids: ['ri.account-42'] },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'member-auditor',
+            'x-cognitive-os-actor-type': 'user',
+            'x-cognitive-os-tenant-id': 'tenant-acme',
+          },
+        },
+      ),
+    );
+
+    expect(denied.status).toBe(403);
+    expect(fetchCalls).toHaveLength(0);
+  });
+
   it('applies extended knowledge platform callback kinds through the backend command endpoint', async () => {
     const service = createCognitiveOsBackendService();
 

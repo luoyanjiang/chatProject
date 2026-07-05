@@ -5,9 +5,10 @@ import {
 import type { AppOfflineQueuedMutation } from './useAppOfflineSync';
 import { isLikelyOfflineNetworkError } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi, CognitiveOsBackendWorkflowCommand } from '../domain/backendApi';
-import type {
-  BackendResourceMutationApi,
-  BackendResourceMutationBatchReceipt,
+import {
+  captureSerializableBackendResourceMutationBatch,
+  type BackendResourceMutationApi,
+  type BackendResourceMutationBatchReceipt,
 } from '../domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from '../domain/backendResourceMutationTelemetry';
 import type { CognitiveOsMockApi, CognitiveOsSnapshot } from '../domain/mockApi';
@@ -77,6 +78,29 @@ export function createWorkflowRuntimeActions({
     setIsAiEventPanelDismissed(false);
   };
 
+  // 离线入队：把 mutation 闭包「捕获」成可序列化 batch 请求再压队（跨刷新持久化），
+  // 不再压入不可序列化的裸闭包。fallback 描述符仅用于裸 api 调用（非 batch）闭包。
+  const enqueueSerializableOfflineMutation = (
+    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+    options: BackendResourceMutationRunOptions,
+  ) => {
+    if (!offlineSync) {
+      return;
+    }
+
+    const resourceKey = options.resourceId ?? 'workspace';
+    const request = captureSerializableBackendResourceMutationBatch(mutation, {
+      id: `offline-mutation-${options.operation}-${resourceKey}`,
+      idempotencyKey: `offline-mutation:${options.operation}:${resourceKey}`,
+      operation: options.operation,
+    });
+    if (!request) {
+      return;
+    }
+
+    offlineSync.enqueueOfflineMutation({ options, request });
+  };
+
   const persistBackendResourceMutation = (
     mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
     options: BackendResourceMutationRunOptions,
@@ -88,7 +112,7 @@ export function createWorkflowRuntimeActions({
     // 离线中（断网 / 初始离线快照回退）：本地状态已写入且整快照持续镜像
     // localStorage（零丢失），backend mutation 进待同步队列，重连按序重放。
     if (offlineSync?.isOffline()) {
-      offlineSync.enqueueOfflineMutation({ options, run: mutation });
+      enqueueSerializableOfflineMutation(mutation, options);
       return;
     }
 
@@ -110,7 +134,7 @@ export function createWorkflowRuntimeActions({
         // 网络类失败＝离线信号：转入待同步队列并亮起离线提示条（不弹失败审计，
         // 重放完成后统一记 workspace.offline_mutations_replayed）。
         if (offlineSync && isLikelyOfflineNetworkError(error)) {
-          offlineSync.enqueueOfflineMutation({ options, run: mutation });
+          enqueueSerializableOfflineMutation(mutation, options);
           return;
         }
 

@@ -18,7 +18,7 @@ import type {
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
-import { cognitiveOsApiMode, cognitiveOsCommandApi } from './appRuntime';
+import { cognitiveOsApiMode, cognitiveOsCommandApi, cognitiveOsResourceApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
@@ -132,6 +132,7 @@ export function AppChannelsRoute({
     handleCreateChannelList,
     handleCreateChannelListItem,
     handleCreateChannelThread,
+    handleCastProjectInitiationReviewVote,
     handleCreateExperimentListItemFromMessage,
     handleCreateExperimentListItemFromThread,
     handleCreateHuddleNote,
@@ -149,6 +150,7 @@ export function AppChannelsRoute({
     handleMarkChannelThreadAsSignal,
     handleMarkChannelThreadRead,
     handlePinChannelMessage,
+    handleExecuteChannelCanvasActionPacketDownstream,
     handleQueueChannelExternalScanJob,
     handleRecommendChannelAgent,
     handleRecordChannelCanvasActionPacketDecision,
@@ -614,10 +616,12 @@ export function AppChannelsRoute({
       onOpenProjectChannel={handleOpenProjectChannel}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPinMessage={handlePinChannelMessage}
+      onExecuteCanvasActionPacketDownstream={handleExecuteChannelCanvasActionPacketDownstream}
       onRecordCanvasActionPacketDecision={handleRecordChannelCanvasActionPacketDecision}
       onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
       onRecordCanvasExported={handleRecordChannelCanvasExported}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
+      onResolveOntoCoreRefs={cognitiveOsResourceApi?.resolveOntoCoreRefs}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasFavorite={handleToggleChannelCanvasFavorite}
       onToggleCanvasPin={handleToggleChannelCanvasPin}
@@ -658,6 +662,7 @@ export function AppChannelsRoute({
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
       onVoteMessagePoll={handleVoteChannelMessagePoll}
+      onCastInitiationReviewVote={handleCastProjectInitiationReviewVote}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
       onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}

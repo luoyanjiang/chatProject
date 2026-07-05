@@ -790,6 +790,35 @@ export interface CognitiveOsBackendKnowledgeIntegrationQueryResponse {
   result: CognitiveOsKnowledgeIntegrationQueryResult;
 }
 
+/**
+ * OntoCore 实体解析结果（前端契约，镜像 server/ontocoreClient.ts 的出站响应）。
+ * 未接入 / 无权限时优雅降级：`configured=false` 表示 OntoCore 未部署，`notFound` 收集解析失败的 rid。
+ */
+export interface CognitiveOsOntoCoreResolvedEntity {
+  rid: string;
+  objectTypeRid: string;
+  ontologyRid: string;
+  primaryKey: string;
+  displayName: string;
+  summary: string;
+  keyProps: Array<{ label: string; value: string }>;
+  url: string;
+  asOf: string;
+  markings: string[];
+}
+
+export interface CognitiveOsOntoCoreResolveResult {
+  items: CognitiveOsOntoCoreResolvedEntity[];
+  notFound: string[];
+  configured: boolean;
+  error?: string;
+}
+
+export interface CognitiveOsOntoCoreResolveRequest {
+  rids?: string[];
+  sourceRefs?: string[];
+}
+
 export type CognitiveOsSignalHubSearchAnswerRequest = SignalHubSearchAnswerReadModelRequest;
 
 export type CognitiveOsBackendSearchAnswerResponse = SignalHubSearchAnswerReadModelResponse;
@@ -1445,6 +1474,11 @@ export interface CognitiveOsBackendResourceApi {
   queryKnowledgeIntegration: (
     request: CognitiveOsKnowledgeIntegrationQueryRequest,
   ) => Promise<CognitiveOsBackendKnowledgeIntegrationQueryResponse>;
+  /**
+   * 解析 `ontocore:`/`ontology:` 文档引用为实体（直连 OntoCore 数据面，转发用户身份做 CBAC）。
+   * 仅 backend 模式可用；未接入时后端返回 `configured=false` 降级结果。
+   */
+  resolveOntoCoreRefs: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   querySignalHubSearchAnswer: (
     request: CognitiveOsSignalHubSearchAnswerRequest,
   ) => Promise<CognitiveOsBackendSearchAnswerResponse>;

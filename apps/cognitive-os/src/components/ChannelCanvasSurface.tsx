@@ -22,7 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
-import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import {
   buildChannelCanvasBacklinks,
   type ChannelCanvasBacklink,
@@ -121,6 +121,8 @@ import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLif
 
 import type {
   ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
   ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
   ChannelCanvasExportedPayload,
@@ -198,12 +200,14 @@ export function ChannelCanvasSurface({
   onCopyCanvas,
   onDeleteCanvas,
   onDeleteBlock,
+  onExecuteCanvasActionPacketDownstream,
   onFocusBlockSettled,
   onFocusCanvasSettled,
   onRecordCanvasActionPacketDecision,
   onRecordCanvasAgentDraftApplied,
   onRecordCanvasExported,
   onRecordCanvasRecent,
+  onResolveOntoCoreRefs,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
@@ -234,6 +238,10 @@ export function ChannelCanvasSurface({
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
   /** 行动包经人工确认执行/拒绝后记录审计（缺省时仅执行与持久化，不记审计）。 */
@@ -243,6 +251,8 @@ export function ChannelCanvasSurface({
   /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
   onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时文档 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
@@ -979,7 +989,9 @@ export function ChannelCanvasSurface({
     managedAgents,
     onCreateBlock,
     onCreateListItem,
+    onExecuteActionPacketDownstream: onExecuteCanvasActionPacketDownstream,
     onRecordActionPacketDecision: onRecordCanvasActionPacketDecision,
+    onResolveOntoCoreRefs,
     onUpdateBlock,
     onUpdateCanvas,
     onUpdateListItem,
@@ -1199,6 +1211,7 @@ export function ChannelCanvasSurface({
               onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
               onCreateGapListItem={handleCreateEvidenceGapListItem}
               onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
+              onResolveOntoCoreRefs={onResolveOntoCoreRefs}
             />
           ) : null}
           {activeCollaborationTab === 'versions' ? (

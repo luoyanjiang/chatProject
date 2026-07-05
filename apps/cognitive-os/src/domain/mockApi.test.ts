@@ -781,6 +781,101 @@ describe('cognitive os mock api', () => {
     expect(storage.read()).toContain('"noteFormat":"todo"');
   });
 
+  it('migrates table style meta from the body comment into the tableMetadata field when normalizing a v8 snapshot', () => {
+    const legacySnapshot = {
+      schemaVersion: 'cognitive-os.snapshot.v8',
+      channelCanvasBlocks: [
+        {
+          id: 'canvas-block-table',
+          body: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |\n<!-- cognitive-os-table-meta:{"tableWidth":760,"highlightedCells":{"1:0":"yellow"}} -->',
+          canvasId: 'canvas-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-05T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          noteFormat: 'table',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 1,
+          sourceRefs: [],
+          title: '表格',
+          updatedAt: '2026-07-05T09:00:00.000Z',
+        },
+        {
+          id: 'canvas-block-plain-table',
+          body: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
+          canvasId: 'canvas-legacy',
+          channelId: 'channel-sales',
+          createdAt: '2026-07-05T08:00:00.000Z',
+          createdBy: 'member-1',
+          kind: 'note',
+          noteFormat: 'table',
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          order: 2,
+          sourceRefs: [],
+          title: '普通表格',
+          updatedAt: '2026-07-05T09:00:00.000Z',
+        },
+      ],
+    };
+
+    const normalized = normalizeCognitiveOsSnapshot(legacySnapshot);
+
+    expect(normalized.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    const migratedTableBlock = normalized.channelCanvasBlocks.find((block) => block.id === 'canvas-block-table');
+    expect(migratedTableBlock?.body).toBe('| 列 1 | 列 2 |\n| --- | --- |\n|  |  |');
+    expect(migratedTableBlock?.body).not.toContain('cognitive-os-table-meta');
+    expect(migratedTableBlock?.tableMetadata).toEqual({
+      highlightedCells: { '1:0': 'yellow' },
+      tableWidth: 760,
+    });
+    const plainTableBlock = normalized.channelCanvasBlocks.find((block) => block.id === 'canvas-block-plain-table');
+    expect(plainTableBlock?.tableMetadata).toBeUndefined();
+
+    const renormalized = normalizeCognitiveOsSnapshot(normalized);
+    expect(renormalized).toEqual(normalized);
+  });
+
+  it('migrates v8 local storage snapshots in place to the current version instead of rebuilding demo data', async () => {
+    const storage = createMemorySnapshotStorage(
+      JSON.stringify({
+        schemaVersion: 'cognitive-os.snapshot.v8',
+        channelCanvasBlocks: [
+          {
+            id: 'canvas-block-user-table',
+            body: '| 名称 | 说明 |\n| --- | --- |\n| A | B |\n<!-- cognitive-os-table-meta:{"tableWidth":820} -->',
+            canvasId: 'canvas-user-data',
+            channelId: 'channel-sales',
+            createdAt: '2026-07-05T08:00:00.000Z',
+            createdBy: 'member-1',
+            kind: 'note',
+            noteFormat: 'table',
+            linkedIdeaIds: [],
+            linkedSignalIds: [],
+            order: 1,
+            sourceRefs: ['channel:channel-sales'],
+            title: '表格',
+            updatedAt: '2026-07-05T09:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    const api = createCognitiveOsMockApi(storage, {
+      now: () => '2026-07-06T02:00:00.000Z',
+    });
+
+    const loaded = await api.loadSnapshot();
+
+    expect(loaded.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    const migratedBlock = loaded.channelCanvasBlocks.find((block) => block.id === 'canvas-block-user-table');
+    expect(migratedBlock?.body).toBe('| 名称 | 说明 |\n| --- | --- |\n| A | B |');
+    expect(migratedBlock?.tableMetadata).toEqual({ tableWidth: 820 });
+    expect(storage.read()).toContain(`"schemaVersion":"${COGNITIVE_OS_SNAPSHOT_VERSION}"`);
+    expect(storage.read()).not.toContain('cognitive-os-table-meta');
+    expect(storage.read()).toContain('"tableMetadata":{"tableWidth":820}');
+  });
+
   it('rebuilds stale local storage snapshots after a demo data version bump', async () => {
     const storage = createMemorySnapshotStorage(
       JSON.stringify({

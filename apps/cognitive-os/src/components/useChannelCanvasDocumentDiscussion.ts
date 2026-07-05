@@ -30,12 +30,21 @@ import {
   createChannelCanvasManagedAgentActionBody,
   createChannelCanvasRoleAgentActionBody,
 } from './channelCanvasAgentActionModel';
+import {
+  CHANNEL_CANVAS_ONTOCORE_EMPTY_SUMMARY,
+  CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY,
+  collectChannelCanvasOntoCoreRids,
+  summarizeChannelCanvasOntoCoreResolveReceipt,
+} from './channelCanvasOntoCoreEntityModel';
 import type {
   ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
   ChannelCanvasBlockPatch,
   ChannelCanvasPatch,
   ChannelListItemPatch,
 } from './channelWorkArtifactTypes';
+import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 
 type UseChannelCanvasDocumentDiscussionOptions = {
   activeCanvas?: ChannelCanvas;
@@ -43,8 +52,17 @@ type UseChannelCanvasDocumentDiscussionOptions = {
   managedAgents: ManagedAgentDefinition[];
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
+  /**
+   * 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）。
+   * 缺省（如 mock 渲染上下文）时降级为意图占位回执，不阻塞确认流。
+   */
+  onExecuteActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   /** 行动包确认/拒绝后的审计回调（缺省时仅执行与持久化，不记审计）。 */
   onRecordActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
+  /** P5-3 OntoCore 只读解析器（复用 resolve 端点）；缺省即 OntoCore 未接入，query_ontocore 降级。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
@@ -67,7 +85,9 @@ export function useChannelCanvasDocumentDiscussion({
   managedAgents,
   onCreateBlock,
   onCreateListItem,
+  onExecuteActionPacketDownstream,
   onRecordActionPacketDecision,
+  onResolveOntoCoreRefs,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateListItem,
@@ -252,16 +272,57 @@ export function useChannelCanvasDocumentDiscussion({
     persistDocumentDiscussionState({ messages: nextMessages });
   };
 
-  /**
-   * 执行行动包中的单项动作，返回回执。复用既有执行逻辑：
-   * create_list_item 真正创建 List 项（产物带 `agent:` 来源标记），
-   * 其余动作沿用「只记录请求意图」的语义；执行失败（如无可用 List）不产生回执。
-   */
-  const executeDocumentDiscussionPacketAction = (
+  /** 收集当前文档上下文中的 OntoCore rid（用于 query_ontocore 只读解析）。 */
+  const collectDocumentDiscussionOntoCoreRids = (message: ChannelCanvasDocumentDiscussionMessage) => {
+    const candidateRefs = [
+      ...activeCanvasBlocks.flatMap((block) => block.sourceRefs),
+      ...(activeCanvas?.sourceRefs ?? []),
+      ...(message.authorAgentRef ? [message.authorAgentRef] : []),
+    ];
+    return collectChannelCanvasOntoCoreRids(candidateRefs);
+  };
+
+  /** query_ontocore 只读解析：命中→实体摘要回执，未接入/无引用→降级回执，全程不阻塞确认。 */
+  const executeDocumentDiscussionOntoCoreQuery = async (
     message: ChannelCanvasDocumentDiscussionMessage,
     action: ChannelCanvasDocumentDiscussionActionProposal,
     executedAt: string,
-  ): ChannelCanvasActionPacketReceipt | undefined => {
+  ): Promise<ChannelCanvasActionPacketReceipt> => {
+    const receiptId = `ontocore-${createUiTemporalIdPart()}`;
+    const rids = collectDocumentDiscussionOntoCoreRids(message);
+
+    if (!onResolveOntoCoreRefs) {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY };
+    }
+    if (rids.length === 0) {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_EMPTY_SUMMARY };
+    }
+
+    try {
+      const result = await onResolveOntoCoreRefs(rids);
+      return {
+        actionId: action.id,
+        executedAt,
+        receiptId,
+        summary: summarizeChannelCanvasOntoCoreResolveReceipt(result),
+      };
+    } catch {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY };
+    }
+  };
+
+  /**
+   * 执行行动包中的单项动作，返回回执（P5-5 三类意图动作接真实下游）：
+   * - create_list_item：真正创建 List 项（产物带 `agent:` 来源标记，作模板）；
+   * - handoff_deliveryhub / propose_opportunity：经 app 层执行器落 connector job / opportunity；
+   * - query_ontocore：只读解析实体摘要。
+   * 下游执行器缺省或执行失败时降级为意图占位回执（不阻塞确认）；create_list_item 无可用 List 时不产生回执。
+   */
+  const executeDocumentDiscussionPacketAction = async (
+    message: ChannelCanvasDocumentDiscussionMessage,
+    action: ChannelCanvasDocumentDiscussionActionProposal,
+    executedAt: string,
+  ): Promise<ChannelCanvasActionPacketReceipt | undefined> => {
     if (action.kind === 'create_list_item') {
       const targetList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
       const createdItemId = targetList ? onCreateListItem(targetList.id) : undefined;
@@ -285,6 +346,30 @@ export function useChannelCanvasDocumentDiscussion({
       };
     }
 
+    if (action.kind === 'query_ontocore') {
+      return executeDocumentDiscussionOntoCoreQuery(message, action, executedAt);
+    }
+
+    if (
+      (action.kind === 'handoff_deliveryhub' || action.kind === 'propose_opportunity') &&
+      onExecuteActionPacketDownstream &&
+      activeCanvas
+    ) {
+      const downstream = onExecuteActionPacketDownstream({
+        agentLabel: message.authorLabel,
+        agentRef: message.authorAgentRef,
+        canvasId: activeCanvas.id,
+        canvasTitle: formatChannelDocumentTitle(activeCanvas.title),
+        executedAt,
+        kind: action.kind,
+        messageId: message.id,
+        summary: message.text,
+      });
+      if (downstream) {
+        return { actionId: action.id, executedAt, ...downstream };
+      }
+    }
+
     return {
       actionId: action.id,
       executedAt,
@@ -294,7 +379,7 @@ export function useChannelCanvasDocumentDiscussion({
   };
 
   /** 确认执行行动包：只执行勾选项，状态与回执持久化到讨论消息，并记录审计。 */
-  const handleConfirmDocumentDiscussionActionPacket = (messageId: string, selectedActionIds: string[]) => {
+  const handleConfirmDocumentDiscussionActionPacket = async (messageId: string, selectedActionIds: string[]) => {
     if (!activeCanvas) {
       return;
     }
@@ -312,12 +397,14 @@ export function useChannelCanvasDocumentDiscussion({
 
     const selectedIdSet = new Set(selectedActionIds);
     const now = new Date().toISOString();
-    const receipts = proposals
-      .filter((action) => selectedIdSet.has(action.id))
-      .flatMap((action) => {
-        const receipt = executeDocumentDiscussionPacketAction(message, action, now);
-        return receipt ? [receipt] : [];
-      });
+    const selectedActions = proposals.filter((action) => selectedIdSet.has(action.id));
+    const receipts: ChannelCanvasActionPacketReceipt[] = [];
+    for (const action of selectedActions) {
+      const receipt = await executeDocumentDiscussionPacketAction(message, action, now);
+      if (receipt) {
+        receipts.push(receipt);
+      }
+    }
     const nextPacket = reduceChannelCanvasActionPacket(packet, {
       decidedAt: now,
       receipts,

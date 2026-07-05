@@ -5,8 +5,8 @@ import {
   type ProjectPriorityModelId,
   type ProjectPriorityProjectTypeLabel,
 } from './projectPriority';
-import type { ProjectInitiationSnapshot } from './projectChannelGovernance';
-import type { ChannelMessage } from './types';
+import { getProjectInitiationReviewSourceRefs, type ProjectInitiationSnapshot } from './projectChannelGovernance';
+import type { AuditEvent, ChannelMessage } from './types';
 import { getDefaultInputsForModel } from './projectPriorityCommitteeScoreModel';
 import { projectChannelIdByTitle } from './projectPriorityDisplayModel';
 import { getLeadingPollOption } from './projectPriorityMessageModel';
@@ -14,6 +14,8 @@ import { getLeadingPollOption } from './projectPriorityMessageModel';
 export interface ProjectInitiationReviewDiscussionSignal {
   leadingVoteOptionLabel?: string;
   messageId: string;
+  /** 当前用户在持久 poll 里已投的选项标签（用于「我的投票」展示，从 poll.voterIds 派生）。 */
+  myVoteOptionLabel?: string;
   totalVotes: number;
   voteOptions?: Array<{
     label: string;
@@ -385,6 +387,102 @@ export const buildProjectInitiationTask = (item: ProjectPriorityItem): ProjectIn
     proposedValue: '',
   };
 };
+
+export interface CastProjectInitiationReviewVoteInput {
+  message: ChannelMessage;
+  optionLabel: string;
+  voterId: string;
+}
+
+export interface CastProjectInitiationReviewVoteResult {
+  isCancelled: boolean;
+  message: ChannelMessage;
+  optionId: string;
+  optionLabel: string;
+}
+
+/**
+ * 立项评审投票落评审消息 poll（真值就是消息 poll 的 voterIds）。
+ * 一人一票：投新选项时把该 voterId 从其他选项移除、加到目标选项；
+ * 再次点自己已投的同一选项＝取消投票（把该 voterId 从目标选项移除）。
+ * 定位不到 poll / 目标选项 / voterId 为空时返回 undefined（调用方不落库）。
+ */
+export const castProjectInitiationReviewVote = ({
+  message,
+  optionLabel,
+  voterId,
+}: CastProjectInitiationReviewVoteInput): CastProjectInitiationReviewVoteResult | undefined => {
+  const normalizedVoterId = voterId.trim();
+
+  if (!normalizedVoterId || !message.poll) {
+    return undefined;
+  }
+
+  const targetOption = message.poll.options.find((option) => option.label === optionLabel);
+
+  if (!targetOption) {
+    return undefined;
+  }
+
+  const isCancelled = targetOption.voterIds.includes(normalizedVoterId);
+
+  return {
+    isCancelled,
+    message: {
+      ...message,
+      poll: {
+        ...message.poll,
+        options: message.poll.options.map((option) => ({
+          ...option,
+          voterIds:
+            option.id === targetOption.id && !isCancelled
+              ? Array.from(
+                  new Set([...option.voterIds.filter((candidate) => candidate !== normalizedVoterId), normalizedVoterId]),
+                )
+              : option.voterIds.filter((candidate) => candidate !== normalizedVoterId),
+        })),
+      },
+    },
+    optionId: targetOption.id,
+    optionLabel: targetOption.label,
+  };
+};
+
+export const buildProjectInitiationReviewVoteAuditEvent = ({
+  actorName,
+  isCancelled,
+  now,
+  optionLabel,
+  reviewMessageId,
+  snapshot,
+  voterId,
+}: {
+  actorName: string;
+  isCancelled: boolean;
+  now: string;
+  optionLabel: string;
+  reviewMessageId: string;
+  snapshot: ProjectInitiationSnapshot;
+  voterId: string;
+}): AuditEvent => ({
+  id: `audit-initiation-review-vote-${reviewMessageId}-${voterId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+  action: 'initiation_review.vote_cast',
+  actor: actorName,
+  targetId: reviewMessageId,
+  targetType: 'ChannelMessage',
+  summary: isCancelled
+    ? `${actorName} 取消了「${snapshot.projectTitle}」立项评审投票（${optionLabel}）`
+    : `${actorName} 在「${snapshot.projectTitle}」立项评审投票：${optionLabel}`,
+  createdAt: now,
+  channelId: snapshot.projectChannelId,
+  sourceRefs: getProjectInitiationReviewSourceRefs(snapshot),
+  metadata: {
+    isCancelled,
+    optionLabel,
+    snapshotId: snapshot.id,
+    voterId,
+  },
+});
 
 export const getProjectInitiationRevisionConfirmationLabel = (
   snapshot: ProjectInitiationSnapshot,
