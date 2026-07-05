@@ -250,6 +250,10 @@ interface ProjectPriorityWorkbenchProps {
   activeScenario?: ProjectManagementScenarioKey;
   showScenarioTabs?: boolean;
   onScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  // F3：与 activeScenario 同款「受控/非受控」写法，让选中的项目可从 App 提升，
+  // 从而跨越 ChannelsView（以 channel.id 为 key）的重挂而不丢失。
+  selectedProjectId?: string;
+  onSelectedProjectIdChange?: (projectId: string) => void;
 }
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
@@ -324,13 +328,19 @@ export function ProjectPriorityWorkbench({
   projectChannelListItems = [],
   projectChannelLists = [],
   onScenarioChange,
+  selectedProjectId: controlledSelectedProjectId,
+  onSelectedProjectIdChange,
   selectedModelId,
   showScenarioTabs = true,
   submittedInitiations = [],
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
-  const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
+  const [uncontrolledSelectedProjectId, setUncontrolledSelectedProjectId] = useState(
+    () => createDemoProjectPriorityItems(channelId)[0].id,
+  );
+  // F3：与 activeScenario 同款受控/非受控。App 可从外部提升该选择，使其跨越 ChannelsView 重挂存活。
+  const selectedProjectId = controlledSelectedProjectId ?? uncontrolledSelectedProjectId;
   // F2：项目跟进 / 项目总览 的详情是否被手动收起。默认收起（等价于旧的“未选中”态），
   // 一旦用户选中任意项目（selectProject）即展开，从而让选择在五个子视图之间自动带过来。
   const [isTrackingDetailDismissed, setIsTrackingDetailDismissed] = useState(true);
@@ -348,7 +358,9 @@ export function ProjectPriorityWorkbench({
   // F2：统一选择入口——所有“选中某个项目”的动作都走这里，写入统一的 selectedProjectId，
   // 并展开各子视图详情、清空总览兜底，从而在 优先级/立项/跟进/总览/矩阵 间共享同一选择。
   const selectProject = (projectId: string) => {
-    setSelectedProjectId(projectId);
+    // 同 activeScenario：受控时也同步维护非受控态，并把变化冒泡给 App（F3）。
+    setUncontrolledSelectedProjectId(projectId);
+    onSelectedProjectIdChange?.(projectId);
     setIsTrackingDetailDismissed(false);
     setIsOverviewDetailDismissed(false);
     setSelectedOverviewFallbackChannelId(undefined);

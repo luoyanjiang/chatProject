@@ -40,6 +40,7 @@ interface AppChannelsRouteProps {
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenProjectManagementPriority?: () => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
@@ -47,6 +48,7 @@ interface AppChannelsRouteProps {
   pendingThreadRootMessageId?: string;
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -71,6 +73,7 @@ export function AppChannelsRoute({
   onOpenChannelToolDraft,
   onOpenProjectManagementPriority,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onProjectPriorityModelChange,
   onUpsertProjectInitiationSnapshot,
   onThreadFocusSettled,
@@ -78,6 +81,7 @@ export function AppChannelsRoute({
   pendingThreadRootMessageId,
   projectInitiationSnapshots,
   projectManagementScenario,
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
   runtimeActions,
   signalHubActions,
@@ -702,9 +706,11 @@ export function AppChannelsRoute({
       projectChannelLists={snapshotState.channelLists}
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
+      projectManagementSelectedProjectId={projectManagementSelectedProjectId}
       projectPriorityModelId={projectPriorityModelId}
       projectPriorityRankedItems={projectPriorityRankedItems}
       onProjectManagementScenarioChange={onProjectManagementScenarioChange}
+      onProjectManagementSelectedProjectIdChange={onProjectManagementSelectedProjectIdChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}

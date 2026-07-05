@@ -619,6 +619,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onEnsureProjectRequirementList,
   onUpsertProjectInitiationSnapshot,
   onRemoveMember,
@@ -664,6 +665,7 @@ export function ChannelsView({
   projectChannelLists = [],
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
   projectPriorityRankedItems,
   workflowDrafts = [],
@@ -790,6 +792,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
@@ -850,6 +853,7 @@ export function ChannelsView({
   projectChannelLists?: ChannelList[];
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
   /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
   projectPriorityRankedItems?: RankedProjectPriorityItem[];
@@ -921,6 +925,9 @@ export function ChannelsView({
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const activeProjectManagementScenario = projectManagementScenario;
   const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
+  const activeProjectManagementSelectedProjectId = projectManagementSelectedProjectId;
+  const handleProjectManagementSelectedProjectIdChange =
+    onProjectManagementSelectedProjectIdChange ?? (() => undefined);
   const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
   const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
   const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
@@ -3304,6 +3311,10 @@ export function ChannelsView({
               channelName={channelDisplayName}
               showScenarioTabs={!isProjectGovernanceChannel}
               onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+              selectedProjectId={isProjectGovernanceChannel ? activeProjectManagementSelectedProjectId : undefined}
+              onSelectedProjectIdChange={
+                isProjectGovernanceChannel ? handleProjectManagementSelectedProjectIdChange : undefined
+              }
               onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
               onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
               onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}

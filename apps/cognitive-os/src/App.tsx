@@ -52,6 +52,11 @@ function App() {
     useState<ProjectPriorityModelId>('rice');
   const [selectedProjectManagementScenario, setSelectedProjectManagementScenario] =
     useState<ProjectManagementScenarioKey>('overview');
+  // F3：把 项目管理 工作台里选中的项目提升到 App。ChannelsView 以 channel.id 为 key，
+  // 进入项目频道会重挂工作台并清空其内部 useState；提升到重挂边界之外后选择得以存活。
+  const [selectedProjectManagementProjectId, setSelectedProjectManagementProjectId] = useState<string | undefined>(
+    undefined,
+  );
   const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
@@ -547,6 +552,8 @@ function App() {
             onProjectPriorityModelChange={setSelectedProjectPriorityModelId}
             projectManagementScenario={selectedProjectManagementScenario}
             onProjectManagementScenarioChange={setSelectedProjectManagementScenario}
+            projectManagementSelectedProjectId={selectedProjectManagementProjectId}
+            onProjectManagementSelectedProjectIdChange={setSelectedProjectManagementProjectId}
             onThreadFocusSettled={(rootMessageId) => {
               setPendingChannelThreadRootMessageId((current) =>
                 current === rootMessageId ? undefined : current,

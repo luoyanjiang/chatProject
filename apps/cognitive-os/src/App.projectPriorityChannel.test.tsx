@@ -2025,4 +2025,45 @@ describe('App project priority channel integration', () => {
     const trackingDetail = await screen.findByRole('complementary', { name: '项目跟进详情' });
     expect(within(trackingDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
   }, 20_000);
+
+  it('keeps the selected project after navigating into a project channel and back', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 进入某个项目频道（ChannelsView 以 channel.id 为 key，会卸载并重挂工作台）。
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    await screen.findByRole('region', { name: '自营收车 频道工作区' });
+
+    // 回到项目管理的优先级管理排名；跨越重挂后，之前选中的项目应仍被选中。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售'),
+    );
+  }, 30_000);
 });
