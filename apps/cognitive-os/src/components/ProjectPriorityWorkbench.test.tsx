@@ -699,6 +699,64 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
   });
 
+  it('assesses candidates on four dimensions and seeds a real initiation snapshot from a go candidate (feasibility scenario)', async () => {
+    const user = userEvent.setup();
+    const handleUpsertSubmittedInitiation = vi.fn();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        onUpsertSubmittedInitiation={handleUpsertSubmittedInitiation}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 可行性是战略拆解之后、立项之前的评估门。
+    await user.click(within(workbench).getByRole('tab', { name: '可行性' }));
+    const panel = within(workbench).getByRole('region', { name: '可行性评估工作台' });
+
+    // 每个候选都带四维评估（市场/技术/资源/风险）与 go/hold/no-go 建议。
+    const dimensionGroups = within(panel).getAllByRole('group', { name: /^四维评估：/ });
+    expect(dimensionGroups.length).toBeGreaterThan(0);
+    expect(within(dimensionGroups[0]).getByText('市场')).toBeTruthy();
+    expect(within(dimensionGroups[0]).getByText('风险')).toBeTruthy();
+    expect(within(panel).getAllByLabelText(/^建议：/).length).toBe(dimensionGroups.length);
+
+    // 点选候选 → 复用共享详情栏（F5），展开四个维度的评分与理由。
+    const candidateButtons = within(panel).getAllByRole('button', { name: /^选择可行性候选：/ });
+    await user.click(candidateButtons[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByRole('region', { name: '市场维度' })).toBeTruthy();
+    expect(within(rail).getByRole('region', { name: '风险维度' })).toBeTruthy();
+
+    // go 候选：一键「生成立项 BRD 草案」→ 走既有 onUpsertSubmittedInitiation 持久化通道，落成真实立项快照。
+    const generateButtons = within(panel).getAllByRole('button', { name: /^生成立项 BRD 草案：/ });
+    expect(generateButtons.length).toBeGreaterThan(0);
+    await user.click(generateButtons[0]);
+    expect(handleUpsertSubmittedInitiation).toHaveBeenCalledTimes(1);
+    const snapshot = handleUpsertSubmittedInitiation.mock.calls[0][0];
+    expect(snapshot.status).toBe('submitted');
+    expect(typeof snapshot.projectTitle).toBe('string');
+    expect(snapshot.projectTitle.length).toBeGreaterThan(0);
+    // BRD 证据引用带上可行性来源（桥接经既有 BRD/立项构建器）。
+    expect(snapshot.evidenceRefs.some((ref: string) => ref.startsWith('feasibility:'))).toBe(true);
+    // 二次点击不重复播种：按钮置灰并显示已生成状态。
+    expect((generateButtons[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(generateButtons[0].textContent).toContain('已生成立项 BRD 草案');
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实 onDraftProjectPriorityAnnouncement 下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

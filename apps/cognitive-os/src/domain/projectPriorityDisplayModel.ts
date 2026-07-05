@@ -82,6 +82,8 @@ export const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string
 };
 
 export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
+  // 可行性是立项前的评估门，与总览/优先级同属组合层视角，复用 portfolio 洞察。
+  feasibility: ['portfolio'],
   handoff: ['handoff'],
   intake: ['intake'],
   learning: ['learning'],

@@ -19,7 +19,9 @@ import {
   type RankedProjectPriorityItem,
 } from '../domain/projectPriority';
 import {
+  buildDefaultProjectBrdDocument,
   buildProjectOverview,
+  createProjectInitiationSnapshot,
   type ProjectChannelStage,
   type ProjectInitiationSnapshot,
   type ProjectOverviewInput,
@@ -27,6 +29,11 @@ import {
   type ProjectResourcePressure,
   type ProjectRiskLevel,
 } from '../domain/projectChannelGovernance';
+import {
+  buildInitiationBrdDraftFromFeasibility,
+  deriveFeasibilityAssessment,
+  type FeasibilitySubject,
+} from '../domain/feasibilityAssessmentModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
@@ -56,6 +63,9 @@ import type {
   ChannelList,
   ChannelListItem,
   ChannelMessage,
+  FeasibilityAssessment,
+  FeasibilityRecommendation,
+  FeasibilitySubjectKind,
   IdeaRecord,
   Opportunity,
   ProjectManagementTargetSystem,
@@ -405,6 +415,41 @@ const strategyBetStatusLabel: Record<StrategyBetStatus, string> = {
   proposed: '候选',
 };
 
+// 可行性评估门（F11 · 立项前）。数据来源（诚实记录）：候选沿用 S1 战略拆解同源的 demo——由固定
+// 战略语句派生的必赢战役（已承诺战役候选）+ sampleData 的 demo 想法（已验证想法候选），关联机会取
+// strategyDecompositionDemoOpportunities。后续切片可把候选替换为 props 注入的实时战役/想法/机会，
+// 而无需改动纯领域模型 feasibilityAssessmentModel。
+// go → 生成立项 BRD 草案：把四维评估经既有 buildInitiationBrdDraftFromFeasibility →
+// buildDefaultProjectBrdDocument → createProjectInitiationSnapshot 落成真实立项快照，并走与画布/优先级
+// 提交同一条持久化通道 onUpsertSubmittedInitiation（→ App 的 projectInitiationSnapshots → 立项审核池）。
+// 已知缺口（诚实记录）：候选尚未绑定各自的专属项目频道，故已承诺战役候选的快照 projectChannelId 落在
+// 当前项目管理频道；后续切片补齐候选 → 专属频道后即可去掉该兜底。
+const FEASIBILITY_DRAFT_ACTOR_ID = 'member-project-management-admin';
+
+const feasibilitySubjectKindLabel: Record<FeasibilitySubjectKind, string> = {
+  idea: '已验证想法',
+  strategy_bet: '已承诺战役',
+  opportunity: '机会',
+};
+
+const feasibilityRecommendationLabel: Record<FeasibilityRecommendation, string> = {
+  go: '建议立项',
+  hold: '暂缓',
+  no_go: '不建议',
+};
+
+const feasibilityDimensionOrder: Array<{ key: keyof FeasibilityAssessment['dimensions']; label: string }> = [
+  { key: 'market', label: '市场' },
+  { key: 'tech', label: '技术' },
+  { key: 'resource', label: '资源' },
+  { key: 'risk', label: '风险' },
+];
+
+interface FeasibilityCandidate {
+  subject: FeasibilitySubject;
+  assessment: FeasibilityAssessment;
+}
+
 interface ProjectDetailRailProps {
   ariaLabel: string;
   className: string;
@@ -534,6 +579,9 @@ export function ProjectPriorityWorkbench({
   const [strategyStatementDraft, setStrategyStatementDraft] = useState(STRATEGY_DECOMPOSITION_DEMO_STATEMENT);
   const [selectedStrategyBetId, setSelectedStrategyBetId] = useState<string | undefined>();
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
+  // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
+  const [selectedFeasibilityCandidateId, setSelectedFeasibilityCandidateId] = useState<string | undefined>();
+  const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -647,6 +695,61 @@ export function ProjectPriorityWorkbench({
   );
   const resolveStrategyBetStatus = (betId: string, derivedStatus: StrategyBetStatus): StrategyBetStatus =>
     strategyBetStatusOverrides[betId] ?? derivedStatus;
+  // 可行性候选（F11）：已承诺战役（来自战略拆解派生的必赢战役）+ 已验证想法（demo 想法），
+  // 每个候选经纯领域模型 deriveFeasibilityAssessment 折算成四维评估（可判定、可重放）。
+  const feasibilityCandidates = useMemo<FeasibilityCandidate[]>(() => {
+    const betCandidates = strategyBets.map<FeasibilityCandidate>((bet) => {
+      const subject: FeasibilitySubject = {
+        id: bet.id,
+        kind: 'strategy_bet',
+        title: bet.title,
+        summary: bet.objective,
+        channelId,
+      };
+
+      return {
+        subject,
+        assessment: deriveFeasibilityAssessment({
+          subject,
+          linkedOpportunities: bet.linkedOpportunityIds
+            .map((opportunityId) => strategyOpportunityById.get(opportunityId))
+            .filter((opportunity): opportunity is Opportunity => Boolean(opportunity)),
+          linkedIdeas: bet.linkedIdeaIds
+            .map((ideaId) => strategyIdeaById.get(ideaId))
+            .filter((idea): idea is IdeaRecord => Boolean(idea)),
+          now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+        }),
+      };
+    });
+
+    const ideaCandidates = strategyDecompositionDemoIdeas.map<FeasibilityCandidate>((idea) => {
+      const subject: FeasibilitySubject = {
+        id: idea.id,
+        kind: 'idea',
+        title: idea.title,
+        summary: idea.summary,
+        channelId: idea.sourceChannelId,
+      };
+
+      return {
+        subject,
+        assessment: deriveFeasibilityAssessment({
+          subject,
+          linkedOpportunities: strategyDecompositionDemoOpportunities.filter((opportunity) =>
+            opportunity.relatedIdeaIds.includes(idea.id),
+          ),
+          linkedIdeas: [idea],
+          now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+        }),
+      };
+    });
+
+    return [...betCandidates, ...ideaCandidates];
+  }, [channelId, strategyBets, strategyIdeaById, strategyOpportunityById]);
+  const selectedFeasibilityCandidate = useMemo(
+    () => feasibilityCandidates.find((candidate) => candidate.subject.id === selectedFeasibilityCandidateId),
+    [feasibilityCandidates, selectedFeasibilityCandidateId],
+  );
   const overviewItems = useMemo(
     () => {
       const rankedOverviewItems = rankedItems.map((entry) => ({
@@ -2070,6 +2173,53 @@ export function ProjectPriorityWorkbench({
     onOpenInitiationReviewDiscussion?.(snapshot);
   };
 
+  // 可行性 go → 生成立项 BRD 草案（F11 最高价值桥接）：把四维评估经既有构建器折成真实立项快照，
+  // 走与画布/优先级提交同一条持久化通道（onUpsertSubmittedInitiation），落进立项审核池。不新建平行管线。
+  const handleGenerateInitiationBrdDraftFromFeasibility = (candidate: FeasibilityCandidate) => {
+    if (candidate.assessment.recommendation !== 'go' || !onUpsertSubmittedInitiation) {
+      return;
+    }
+
+    const draftChannelId = candidate.subject.channelId ?? channelId;
+    const now = new Date().toISOString();
+    const draft = buildInitiationBrdDraftFromFeasibility({
+      assessment: candidate.assessment,
+      subject: candidate.subject,
+      channelId: draftChannelId,
+      actorId: FEASIBILITY_DRAFT_ACTOR_ID,
+      now,
+    });
+    const brd = buildDefaultProjectBrdDocument({
+      channelId: draft.channelId,
+      createdAt: draft.createdAt,
+      projectTitle: draft.projectTitle,
+      sectionContent: draft.sectionContent,
+      sourceRefs: draft.sourceRefs,
+    });
+    const snapshot = createProjectInitiationSnapshot({
+      brd,
+      committeeReviewerIds: ['member-project-management-admin', 'member-pmo', 'member-tech-lead'],
+      involvedDomainIds: [draft.channelId],
+      milestones: ['M1 方案与四维基线评审', 'M2 灰度验证', 'M3 效果复盘'],
+      now,
+      ownerId: FEASIBILITY_DRAFT_ACTOR_ID,
+      partnerIds: ['member-product', 'member-tech-lead'],
+      projectType: 'scale_growth',
+      resourceEstimate: `可行性综合评分 ${candidate.assessment.overallScore}，待委员会评审校准资源估算`,
+      submittedBy: FEASIBILITY_DRAFT_ACTOR_ID,
+    });
+
+    setLocalSubmittedInitiations((current) =>
+      current.some((item) => item.id === snapshot.id) ? current : [snapshot, ...current],
+    );
+    setSubmittedInitiationReviewStatusById((current) => ({
+      ...current,
+      [snapshot.id]: 'submitted',
+    }));
+    setFeasibilityBrdDraftStatusById((current) => ({ ...current, [candidate.subject.id]: snapshot.id }));
+    onUpsertSubmittedInitiation(snapshot);
+  };
+
   const handleSelectScenario = (scenario: ProjectManagementScenarioKey) => {
     setUncontrolledActiveScenario(scenario);
     onScenarioChange?.(scenario);
@@ -3393,9 +3543,172 @@ export function ProjectPriorityWorkbench({
     );
   };
 
+  const renderFeasibilityPanel = () => {
+    const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
+
+    return (
+      <section aria-label="可行性评估工作台" className="project-management-scenario-panel project-feasibility-gate">
+        <section aria-label="可行性说明" className="project-feasibility-intro">
+          <div className="project-strategy-input-heading">
+            <h3>这个候选值不值得立项？</h3>
+            <p>
+              对已验证想法 / 已承诺战役做市场·技术·资源·风险四维可行性评估，给出 go / hold / no-go
+              建议；对 go 候选可一键「生成立项 BRD 草案」，接入既有立项 → 评审 → 优先级链路。
+            </p>
+          </div>
+          <div aria-label="可行性摘要" className="project-feasibility-summary" role="group">
+            <span>候选 {feasibilityCandidates.length}</span>
+            <span className={goCount > 0 ? 'success' : undefined}>建议立项 {goCount}</span>
+          </div>
+        </section>
+
+        <div className="project-feasibility-body">
+          <section aria-label="候选评估" className="project-feasibility-candidates">
+            {feasibilityCandidates.length === 0 ? (
+              <p className="project-strategy-empty">暂无候选，先在战略拆解中拆出必赢战役或补齐已验证想法。</p>
+            ) : (
+              <div className="project-management-queue">
+                {feasibilityCandidates.map((candidate) => {
+                  const { assessment, subject } = candidate;
+                  const { recommendation } = assessment;
+                  const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
+
+                  return (
+                    <article
+                      className={
+                        subject.id === selectedFeasibilityCandidateId
+                          ? 'project-management-queue-row selected'
+                          : 'project-management-queue-row'
+                      }
+                      key={subject.id}
+                    >
+                      <button
+                        aria-label={`选择可行性候选：${subject.title}`}
+                        className="project-management-queue-row-main"
+                        onClick={() => setSelectedFeasibilityCandidateId(subject.id)}
+                        type="button"
+                      >
+                        <div className="project-intake-card-title">
+                          <span>{feasibilitySubjectKindLabel[subject.kind]}</span>
+                          <strong>{subject.title}</strong>
+                        </div>
+                        <small>{subject.summary}</small>
+                        <div
+                          aria-label={`四维评估：${subject.title}`}
+                          className="project-feasibility-dimensions"
+                          role="group"
+                        >
+                          {feasibilityDimensionOrder.map(({ key, label }) => {
+                            const dimension = assessment.dimensions[key];
+
+                            return (
+                              <span className="project-feasibility-dimension" key={key} title={dimension.rationale}>
+                                <em>{label}</em>
+                                <span aria-hidden="true" className="project-feasibility-dimension-bar">
+                                  <span style={{ width: `${dimension.score}%` }} />
+                                </span>
+                                <b>{dimension.score}</b>
+                              </span>
+                            );
+                          })}
+                        </div>
+                        <div className="project-strategy-bet-foot">
+                          <span>综合 {assessment.overallScore}</span>
+                          <span
+                            aria-label={`建议：${feasibilityRecommendationLabel[recommendation]}`}
+                            className={`project-feasibility-recommendation ${recommendation}`}
+                          >
+                            {feasibilityRecommendationLabel[recommendation]}
+                          </span>
+                        </div>
+                      </button>
+                      <div className="project-strategy-bet-actions">
+                        {recommendation === 'go' ? (
+                          <button
+                            aria-label={`生成立项 BRD 草案：${subject.title}`}
+                            className="primary-action compact"
+                            disabled={Boolean(draftedSnapshotId) || !onUpsertSubmittedInitiation}
+                            onClick={() => handleGenerateInitiationBrdDraftFromFeasibility(candidate)}
+                            type="button"
+                          >
+                            {draftedSnapshotId ? '已生成立项 BRD 草案' : '生成立项 BRD 草案'}
+                          </button>
+                        ) : (
+                          <span className="project-intake-tag warning">
+                            {recommendation === 'hold' ? '补齐证据后再评估' : '暂不建议立项'}
+                          </span>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {selectedFeasibilityCandidate ? (
+            <ProjectDetailRail
+              ariaLabel="可行性候选详情"
+              className="project-feasibility-detail"
+              closeAriaLabel="关闭可行性候选详情"
+              eyebrow={feasibilitySubjectKindLabel[selectedFeasibilityCandidate.subject.kind]}
+              onClose={() => setSelectedFeasibilityCandidateId(undefined)}
+              title={selectedFeasibilityCandidate.subject.title}
+            >
+              <div className="project-feasibility-detail-body">
+                <div className="project-strategy-detail-meta">
+                  <span>综合评分 {selectedFeasibilityCandidate.assessment.overallScore}</span>
+                  <span
+                    className={`project-feasibility-recommendation ${selectedFeasibilityCandidate.assessment.recommendation}`}
+                  >
+                    {feasibilityRecommendationLabel[selectedFeasibilityCandidate.assessment.recommendation]}
+                  </span>
+                </div>
+                {feasibilityDimensionOrder.map(({ key, label }) => {
+                  const dimension = selectedFeasibilityCandidate.assessment.dimensions[key];
+
+                  return (
+                    <section aria-label={`${label}维度`} key={key}>
+                      <h4>
+                        {label} · {dimension.score}
+                      </h4>
+                      <p>{dimension.rationale}</p>
+                      <div className="project-feasibility-signal-chips">
+                        {dimension.signals.map((signal) => (
+                          <span className="project-intake-tag" key={signal}>
+                            {signal}
+                          </span>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+                {selectedFeasibilityCandidate.assessment.recommendation === 'go' ? (
+                  <p className="project-strategy-detail-hint">
+                    用「生成立项 BRD 草案」把四维评估落成立项 BRD 并进入立项审核池；或用上方「在讨论区追问 AI」把取舍带入讨论区。
+                  </p>
+                ) : (
+                  <p className="project-strategy-detail-hint">
+                    当前建议为
+                    {feasibilityRecommendationLabel[selectedFeasibilityCandidate.assessment.recommendation]}
+                    ，先补齐证据/资源或降低风险后再评估立项。
+                  </p>
+                )}
+              </div>
+            </ProjectDetailRail>
+          ) : null}
+        </div>
+      </section>
+    );
+  };
+
   const renderScenarioPanel = () => {
     if (activeScenario === 'strategy') {
       return renderStrategyDecompositionPanel();
+    }
+
+    if (activeScenario === 'feasibility') {
+      return renderFeasibilityPanel();
     }
 
     if (!selectedItem) {
@@ -5754,8 +6067,13 @@ export function ProjectPriorityWorkbench({
       return { disabled: true, disabledReason: '暂无可追问的 AI 洞察。' };
     }
 
-    // 战略拆解与总览/优先级同属组合层视角，复用既有的优先级公告草稿下游（真实 handler，无伪造 AI）。
-    if (activeScenario === 'priority' || activeScenario === 'overview' || activeScenario === 'strategy') {
+    // 战略拆解/可行性与总览/优先级同属组合层视角，复用既有的优先级公告草稿下游（真实 handler，无伪造 AI）。
+    if (
+      activeScenario === 'priority' ||
+      activeScenario === 'overview' ||
+      activeScenario === 'strategy' ||
+      activeScenario === 'feasibility'
+    ) {
       if (!onDraftProjectPriorityAnnouncement || rankedItems.length === 0) {
         return { disabled: true, disabledReason: '暂无可发布的优先级排序，无法在讨论区追问 AI。' };
       }
