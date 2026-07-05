@@ -73,13 +73,11 @@ import {
 } from '../domain/projectManagementSavedViews';
 import { ProjectSavedViewBar } from './project-management/ProjectSavedViewBar';
 import {
-  activeLifecycleLabelByScenario,
   aiInsightStagesByScenario,
   insightToneLabel,
   projectChannelIdByTitle,
   projectInspectorSections,
   projectLifecycleStageLabelByStage,
-  projectLifecycleSteps,
   projectManagementCommitteeReceiptCheckNow,
   projectManagementLifecycleProjectionNow,
   projectResourcePressureLabelByLevel,
@@ -90,6 +88,15 @@ import {
   statusLabelByStatus,
   type ProjectInspectorSectionKey,
 } from '../domain/projectPriorityDisplayModel';
+import {
+  buildProjectLifecycleSpineFilterSummary,
+  countProjectLifecycleSpineStageProjects,
+  matchesProjectLifecycleSpineFilter,
+  projectLifecycleSpineStages,
+  resolveProjectLifecycleSpineNodeStates,
+  toggleProjectLifecycleSpineFilter,
+  type ProjectLifecycleSpineStageKey,
+} from '../domain/projectPrioritySpineFilterModel';
 import {
   formatCommitteeScore,
   formatEvaluationBreakdown,
@@ -346,6 +353,7 @@ export function ProjectPriorityWorkbench({
   const [syncedReviewVoteBySnapshotId, setSyncedReviewVoteBySnapshotId] = useState<Record<string, string>>({});
   const [priorityPublishHistory, setPriorityPublishHistory] = useState<ProjectPriorityPublishHistoryItem[]>([]);
   const [expandedPriorityPacketProjectId, setExpandedPriorityPacketProjectId] = useState<string | undefined>();
+  const [spineStageFilter, setSpineStageFilter] = useState<ProjectLifecycleSpineStageKey | undefined>();
   const [reviewDrawerState, dispatchReviewDrawer] = useReducer(
     reduceProjectPriorityReviewDrawer,
     initialProjectPriorityReviewDrawerState,
@@ -864,6 +872,26 @@ export function ProjectPriorityWorkbench({
         projects: projectManagementLifecycleFacts,
       }),
     [projectManagementLifecycleFacts],
+  );
+  const lifecycleStageByProjectKey = useMemo(() => {
+    const stageByKey = new Map<string, ProjectLifecycleStage>();
+
+    for (const project of projectManagementLifecycleProjection.projects) {
+      stageByKey.set(project.id, project.currentStage);
+      stageByKey.set(project.projectTitle, project.currentStage);
+      stageByKey.set(project.channelId, project.currentStage);
+    }
+
+    return stageByKey;
+  }, [projectManagementLifecycleProjection]);
+  const spineFilteredRankedItems = useMemo(
+    () =>
+      spineStageFilter
+        ? rankedItems.filter((entry) =>
+            matchesProjectLifecycleSpineFilter(spineStageFilter, lifecycleStageByProjectKey.get(entry.item.id)),
+          )
+        : rankedItems,
+    [lifecycleStageByProjectKey, rankedItems, spineStageFilter],
   );
   const projectManagementAgentQueue = useMemo(
     () =>
@@ -1880,24 +1908,37 @@ export function ProjectPriorityWorkbench({
       return null;
     }
 
-    const activeLifecycleLabel = activeLifecycleLabelByScenario[activeScenario];
+    const { stageCounts } = projectManagementLifecycleProjection;
+    const nodeStates = resolveProjectLifecycleSpineNodeStates(stageCounts);
+    const spineFilterSummary = buildProjectLifecycleSpineFilterSummary(spineStageFilter, stageCounts);
 
     return (
-      <nav aria-label="项目生命周期动线" className="project-lifecycle-spine">
-        {projectLifecycleSteps.map((step, index) => (
-          <button
-            aria-current={activeLifecycleLabel === step.label ? 'step' : undefined}
-            aria-label={`生命周期阶段：${step.label}`}
-            key={step.label}
-            onClick={() => handleSelectScenario(step.scenario)}
-            type="button"
-          >
-            <span>{index + 1}</span>
-            <strong>{step.label}</strong>
-            <small>{step.description}</small>
-          </button>
-        ))}
-      </nav>
+      <div className="project-lifecycle-spine-shell">
+        <nav aria-label="项目生命周期动线" className="project-lifecycle-spine">
+          {projectLifecycleSpineStages.map((stage) => (
+            <button
+              aria-label={`按生命周期阶段过滤：${stage.label}`}
+              aria-pressed={spineStageFilter === stage.key}
+              className={`spine-${nodeStates[stage.key]}`}
+              key={stage.key}
+              onClick={() => setSpineStageFilter((current) => toggleProjectLifecycleSpineFilter(current, stage.key))}
+              type="button"
+            >
+              <span>{countProjectLifecycleSpineStageProjects(stage.key, stageCounts)}</span>
+              <strong>{stage.label}</strong>
+              <small>{stage.description}</small>
+            </button>
+          ))}
+        </nav>
+        {spineFilterSummary ? (
+          <div className="project-lifecycle-spine-filter-bar" role="status">
+            <span>{spineFilterSummary}</span>
+            <button aria-label="清除生命周期阶段过滤" onClick={() => setSpineStageFilter(undefined)} type="button">
+              清除过滤
+            </button>
+          </div>
+        ) : null}
+      </div>
     );
   };
 
@@ -2164,7 +2205,14 @@ export function ProjectPriorityWorkbench({
       return projects;
     };
     const visibleOverviewItems = sortOverviewItemsForSavedView(
-      overviewItems.filter((project) => matchesOverviewSavedView(project, projectOverviewSavedViewFilter)),
+      overviewItems.filter(
+        (project) =>
+          matchesOverviewSavedView(project, projectOverviewSavedViewFilter) &&
+          matchesProjectLifecycleSpineFilter(
+            spineStageFilter,
+            lifecycleStageByProjectKey.get(project.projectChannelId) ?? lifecycleStageByProjectKey.get(project.title),
+          ),
+      ),
       projectOverviewSavedViewFilter,
     );
     const overviewSavedViews = buildProjectManagementSavedViews({
@@ -5310,7 +5358,12 @@ export function ProjectPriorityWorkbench({
                       </tr>
                     </thead>
                     <tbody>
-                      {rankedItems.map((entry) => {
+                      {spineFilteredRankedItems.length === 0 ? (
+                        <tr className="project-priority-empty-row">
+                          <td colSpan={8}>当前阶段没有匹配的项目，清除过滤后可查看全部排序。</td>
+                        </tr>
+                      ) : null}
+                      {spineFilteredRankedItems.map((entry) => {
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);

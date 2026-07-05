@@ -26279,9 +26279,14 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.project-lifecycle-spine-shell {
+  display: grid;
+  gap: 6px;
+}
+
 .project-lifecycle-spine {
   display: grid;
-  grid-template-columns: repeat(7, minmax(112px, 1fr));
+  grid-template-columns: repeat(8, minmax(104px, 1fr));
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 1px;
@@ -26293,7 +26298,7 @@ button:focus-visible {
   grid-template-rows: auto auto;
   column-gap: 7px;
   align-items: center;
-  min-width: 112px;
+  min-width: 104px;
   min-height: 44px;
   border: 1px solid #d7deea;
   border-radius: 7px;
@@ -26304,10 +26309,17 @@ button:focus-visible {
   text-align: left;
 }
 
-.project-lifecycle-spine button[aria-current='step'] {
+.project-lifecycle-spine button.spine-todo {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.project-lifecycle-spine button[aria-pressed='true'] {
   border-color: #0b5cad;
+  border-style: solid;
   background: #edf6ff;
   box-shadow: inset 0 -2px 0 #0b5cad;
+  opacity: 1;
 }
 
 .project-lifecycle-spine span {
@@ -26323,9 +26335,52 @@ button:focus-visible {
   font-weight: 900;
 }
 
-.project-lifecycle-spine button[aria-current='step'] span {
+.project-lifecycle-spine button.spine-done span {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.project-lifecycle-spine button.spine-now span {
   background: #0b5cad;
   color: #ffffff;
+}
+
+.project-lifecycle-spine button[aria-pressed='true'] span {
+  background: #0b5cad;
+  color: #ffffff;
+}
+
+.project-lifecycle-spine-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid #b6d7f2;
+  border-radius: 7px;
+  background: #edf6ff;
+  color: #0b5cad;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 8px;
+}
+
+.project-lifecycle-spine-filter-bar button {
+  border: 1px solid #0b5cad;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0b5cad;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.project-priority-empty-row td {
+  color: #647086;
+  font-size: 0.76rem;
+  padding: 14px 10px;
+  text-align: center;
 }
 
 .project-lifecycle-spine strong,

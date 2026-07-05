@@ -233,27 +233,80 @@ describe('ProjectPriorityWorkbench', () => {
     ).toBeTruthy();
   });
 
-  it('renders a compact project lifecycle spine that drives the governance scenarios', async () => {
+  it('keeps a single header lifecycle spine whose stages filter instead of navigating scenarios', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    expect(screen.getAllByRole('navigation', { name: '项目生命周期动线' })).toHaveLength(1);
+
     const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
-    for (const stage of ['领域讨论', 'BRD Canvas', '立项评审', '优先级排序', '项目跟进', '结项复盘']) {
-      expect(within(lifecycle).getByRole('button', { name: `生命周期阶段：${stage}` })).toBeTruthy();
+    for (const stage of ['讨论 · BRD', '申请立项', '评审 · 投票', '立项通过', '优先级发布', '跟进', '效果回收', '复盘']) {
+      expect(within(lifecycle).getByRole('button', { name: `按生命周期阶段过滤：${stage}` })).toBeTruthy();
     }
-    expect(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目总览' }).getAttribute('aria-current')).toBe(
-      'step',
-    );
 
-    await user.click(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目跟进' }));
+    const effectRecoveryNode = within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：效果回收' });
+    await user.click(effectRecoveryNode);
 
-    expect(within(workbench).getByRole('region', { name: '项目跟进看板' })).toBeTruthy();
-    expect(within(lifecycle).getByRole('button', { name: '生命周期阶段：项目跟进' }).getAttribute('aria-current')).toBe(
-      'step',
+    expect(effectRecoveryNode.getAttribute('aria-pressed')).toBe('true');
+    expect(within(workbench).getByRole('status')).toBeTruthy();
+    expect(within(workbench).getByText('过滤中：效果回收 · 1 个项目')).toBeTruthy();
+    expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
+
+    const portfolioTable = within(workbench).getByRole('table', { name: '项目组合表' });
+    expect(within(portfolioTable).getByRole('button', { name: '查看项目详情：自营收车' })).toBeTruthy();
+    expect(within(portfolioTable).queryByRole('button', { name: '查看项目详情：品类动效' })).toBeNull();
+
+    await user.click(within(workbench).getByRole('button', { name: '清除生命周期阶段过滤' }));
+
+    expect(effectRecoveryNode.getAttribute('aria-pressed')).toBe('false');
+    expect(within(workbench).queryByText('过滤中：效果回收 · 1 个项目')).toBeNull();
+    expect(
+      within(within(workbench).getByRole('table', { name: '项目组合表' })).getByRole('button', {
+        name: '查看项目详情：品类动效',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('filters the priority ranking table by clicked spine stage and toggles the filter off', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
+    const priorityReleaseNode = within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：优先级发布' });
+    await user.click(priorityReleaseNode);
+
+    const table = within(workbench).getByRole('table', { name: '项目优先级表' });
+    expect(priorityReleaseNode.getAttribute('aria-pressed')).toBe('true');
+    expect(within(workbench).getByText('过滤中：优先级发布 · 3 个项目')).toBeTruthy();
+    expect(within(table).getByRole('button', { name: '选择项目：品类动效' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: '选择项目：DCN' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: '选择项目：加盟商专项' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: '选择项目：自营收车' })).toBeNull();
+    expect(within(table).queryByRole('button', { name: '选择项目：门店销售' })).toBeNull();
+
+    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：效果回收' }));
+
+    expect(within(table).getByRole('button', { name: '选择项目：自营收车' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: '选择项目：品类动效' })).toBeNull();
+
+    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }));
+
+    expect(within(table).getByText('当前阶段没有匹配的项目，清除过滤后可查看全部排序。')).toBeTruthy();
+
+    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }));
+
+    expect(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }).getAttribute('aria-pressed')).toBe(
+      'false',
     );
-    expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+    expect(within(workbench).queryByRole('button', { name: '清除生命周期阶段过滤' })).toBeNull();
+    expect(within(table).getByRole('button', { name: '选择项目：自营收车' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: '选择项目：品类动效' })).toBeTruthy();
   });
 
   it('renders the P1 lifecycle and agent loop without flattening project details', () => {

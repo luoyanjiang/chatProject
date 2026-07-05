@@ -66,12 +66,6 @@ export const projectStatusDistributionPalette = ['#0b5cad', '#475569', '#d97706'
 
 export type ProjectInspectorSectionKey = 'overview' | 'score' | 'charter' | 'ai' | 'decision' | 'handoff';
 
-export type ProjectLifecycleStep = {
-  description: string;
-  label: string;
-  scenario: ProjectManagementScenarioKey;
-};
-
 export const projectInspectorSections: Array<{ key: ProjectInspectorSectionKey; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'score', label: '评分' },
@@ -95,25 +89,6 @@ export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, Pro
   overview: ['portfolio'],
   priority: ['portfolio'],
 };
-
-export const activeLifecycleLabelByScenario: Record<ProjectManagementScenarioKey, string> = {
-  decision: '立项评审',
-  handoff: '项目跟进',
-  intake: '立项评审',
-  learning: '结项复盘',
-  overview: '项目总览',
-  priority: '优先级排序',
-};
-
-export const projectLifecycleSteps: ProjectLifecycleStep[] = [
-  { description: '组织层扫描所有项目状态', label: '项目总览', scenario: 'overview' },
-  { description: '机会来自领域频道讨论', label: '领域讨论', scenario: 'overview' },
-  { description: 'BRD 在项目频道 Canvas 完成', label: 'BRD Canvas', scenario: 'intake' },
-  { description: '评委在讨论区评论和投票', label: '立项评审', scenario: 'intake' },
-  { description: '委员会校准参数并排序', label: '优先级排序', scenario: 'priority' },
-  { description: '跟踪需求、风险和效果', label: '项目跟进', scenario: 'handoff' },
-  { description: '结项后沉淀经验和假设', label: '结项复盘', scenario: 'learning' },
-];
 
 export const projectChannelIdByTitle: Record<string, string> = {
   C2C专项: 'channel-project-c2c',

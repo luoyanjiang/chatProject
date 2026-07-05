@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activeLifecycleLabelByScenario,
   projectChannelIdByTitle,
   projectInspectorSections,
-  projectLifecycleSteps,
+  projectLifecycleStageLabelByStage,
   projectResourcePressureLabelByLevel,
   projectStageLabelByStage,
   reviewLabelByStatus,
@@ -24,17 +23,10 @@ describe('projectPriorityDisplayModel', () => {
     expect(projectResourcePressureLabelByLevel.high).toBe('高压力');
   });
 
-  it('keeps lifecycle steps in overview → learning scenario order', () => {
-    expect(projectLifecycleSteps.map((step) => step.scenario)).toEqual([
-      'overview',
-      'overview',
-      'intake',
-      'intake',
-      'priority',
-      'handoff',
-      'learning',
-    ]);
-    expect(activeLifecycleLabelByScenario.priority).toBe('优先级排序');
+  it('maps lifecycle stages to chinese labels for the header spine', () => {
+    expect(projectLifecycleStageLabelByStage.prioritized).toBe('已发布优先级');
+    expect(projectLifecycleStageLabelByStage.retrospective).toBe('复盘中');
+    expect(projectLifecycleStageLabelByStage.rejected).toBe('立项退回');
   });
 
   it('exposes inspector sections and demo project channel routing map', () => {
