@@ -155,7 +155,7 @@ import {
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
 import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
-import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
@@ -591,6 +591,7 @@ export function ChannelsView({
   onRecordCanvasAgentDraftApplied,
   onRecordCanvasExported,
   onRecordCanvasRecent,
+  onResolveOntoCoreRefs,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
@@ -747,6 +748,8 @@ export function ChannelsView({
   /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
   onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时文档 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
@@ -3278,6 +3281,7 @@ export function ChannelsView({
             onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
             onRecordCanvasExported={onRecordCanvasExported}
             onRecordCanvasRecent={onRecordCanvasRecent}
+            onResolveOntoCoreRefs={onResolveOntoCoreRefs}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}

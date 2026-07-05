@@ -219,6 +219,11 @@ import {
   createKnowledgeIntegrationApiClient,
   type KnowledgeIntegrationQueryMode,
 } from './knowledgeIntegrationApiClient';
+import {
+  createOntoCoreClient,
+  extractOntoCoreRids,
+  type OntoCoreCallerIdentity,
+} from './ontocoreClient';
 import type { KnowledgeIntegrationApiAuth } from './knowledgePlatformIntakeSyncService';
 import {
   materializeAgentModelCredentials,
@@ -297,6 +302,12 @@ export interface CognitiveOsBackendServiceOptions {
   knowledgeIntegration?: {
     auth?: KnowledgeIntegrationApiAuth;
     baseUrl?: string;
+    fetchFn?: typeof fetch;
+  };
+  /** OntoCore 数据面出站（实体解析）；未配置 baseUrl 时优雅降级为 configured:false。 */
+  ontocore?: {
+    baseUrl?: string;
+    serviceToken?: string;
     fetchFn?: typeof fetch;
   };
   agentHub?: {
@@ -9946,6 +9957,71 @@ export function createCognitiveOsBackendService(
             502,
           );
         }
+      }
+
+      const ontoCoreResolveMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/ontocore\/resolve$/);
+      if (ontoCoreResolveMatch && request.method === 'POST') {
+        const workspaceId = ontoCoreResolveMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'OntoCore resolve payload is required.' }, 400);
+        }
+
+        const requestedRids = toSignalHubStringArray(body.rids);
+        const rids =
+          requestedRids.length > 0 ? requestedRids : extractOntoCoreRids(toSignalHubStringArray(body.sourceRefs));
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `ontocore-resolve:${workspaceId}:${compactResourceBatchId(rids.join(','))}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.query',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `ontocore-resolve:${workspaceId}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: rids.map((rid) => `ontocore:${rid}`),
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        // 转发终端用户身份，让 OntoCore 执行 per-user CBAC（marking dominance / org filtering），
+        // 而非 SignalHub 服务身份。
+        const requestIdentity = readEnterpriseRequestIdentity(request, body);
+        const roles = toSignalHubStringArray(body.roles);
+        const markingRids = toSignalHubStringArray(body.markingRids);
+        const organizationRids = toSignalHubStringArray(body.organizationRids);
+        const callerIdentity: OntoCoreCallerIdentity = {
+          ...(requestIdentity.actor ? { userId: requestIdentity.actor } : {}),
+          ...(roles.length > 0 ? { roles } : {}),
+          ...(markingRids.length > 0 ? { markingRids } : {}),
+          ...(organizationRids.length > 0 ? { organizationRids } : {}),
+        };
+
+        const client = createOntoCoreClient({
+          ...(options.ontocore?.baseUrl !== undefined ? { baseUrl: options.ontocore.baseUrl } : {}),
+          ...(options.ontocore?.serviceToken !== undefined ? { serviceToken: options.ontocore.serviceToken } : {}),
+          ...(options.ontocore?.fetchFn ? { fetchFn: options.ontocore.fetchFn } : {}),
+        });
+
+        // resolveRefs 自身对未配置 / 出错优雅降级（configured:false 或 error + 全 notFound），
+        // 因此恒返回 200，让前端据 configured/notFound 纯角标或降级卡，而非硬 503 阻塞渲染。
+        const result = await client.resolveRefs(rids, callerIdentity);
+        return jsonResponse(result);
       }
 
       const contextSignalCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/context\/signals$/);

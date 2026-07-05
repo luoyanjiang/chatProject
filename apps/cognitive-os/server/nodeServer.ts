@@ -300,6 +300,10 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     },
     baseUrl: knowledgeIntegrationBaseUrl,
   };
+  const ontocore = {
+    baseUrl: process.env.ONTOCORE_URL,
+    serviceToken: process.env.ONTOCORE_SERVICE_JWT,
+  };
   const projectManagementCallbackSharedSecret =
     options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
   const openAiDocumentAgent = {
@@ -355,6 +359,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     jiraConnector,
     knowledgeCallbackSharedSecret,
     knowledgeIntegration,
+    ontocore,
     openAiDocumentAgent,
     planeConnector,
     projectManagementCallbackSharedSecret,

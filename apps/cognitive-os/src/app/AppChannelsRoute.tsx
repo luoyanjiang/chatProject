@@ -18,7 +18,7 @@ import type {
   ChannelWorkflowStepDetail,
 } from '../domain/types';
 import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
-import { cognitiveOsApiMode, cognitiveOsCommandApi } from './appRuntime';
+import { cognitiveOsApiMode, cognitiveOsCommandApi, cognitiveOsResourceApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
@@ -618,6 +618,7 @@ export function AppChannelsRoute({
       onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
       onRecordCanvasExported={handleRecordChannelCanvasExported}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
+      onResolveOntoCoreRefs={cognitiveOsResourceApi?.resolveOntoCoreRefs}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasFavorite={handleToggleChannelCanvasFavorite}
       onToggleCanvasPin={handleToggleChannelCanvasPin}

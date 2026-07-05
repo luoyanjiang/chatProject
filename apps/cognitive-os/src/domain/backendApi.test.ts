@@ -3092,6 +3092,74 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('resolves ontocore refs through the resource api facade', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-ontocore',
+      fetchFn: async (input, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return jsonResponse({
+          items: [
+            {
+              rid: 'ri.ontology.main.object.account-42',
+              objectTypeRid: 'ri.ontology.main.object-type.account',
+              ontologyRid: 'ri.ontology.main.ontology.core',
+              primaryKey: 'account-42',
+              displayName: 'Acme 大客户',
+              summary: '战略客户，年度合同 200 万。',
+              keyProps: [{ label: '区域', value: '华东' }],
+              url: 'https://ontocore.example.com/objects/account-42',
+              asOf: '2026-07-05T00:00:00.000Z',
+              markings: ['pii'],
+            },
+          ],
+          notFound: [],
+          configured: true,
+        });
+      },
+    });
+
+    const result = await resourceApi.resolveOntoCoreRefs(['ri.ontology.main.object.account-42']);
+
+    expect(result.configured).toBe(true);
+    expect(result.items[0]).toMatchObject({
+      rid: 'ri.ontology.main.object.account-42',
+      displayName: 'Acme 大客户',
+    });
+    expect(requests).toEqual([
+      {
+        body: { rids: ['ri.ontology.main.object.account-42'] },
+        method: 'POST',
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-ontocore/ontocore/resolve',
+      },
+    ]);
+  });
+
+  it('surfaces ontocore degraded (unconfigured) results through the resource api facade', async () => {
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-ontocore',
+      fetchFn: async () =>
+        jsonResponse({
+          items: [],
+          notFound: ['ri.ontology.main.object.account-42'],
+          configured: false,
+        }),
+    });
+
+    const result = await resourceApi.resolveOntoCoreRefs(['ri.ontology.main.object.account-42']);
+
+    expect(result.configured).toBe(false);
+    expect(result.items).toEqual([]);
+    expect(result.notFound).toEqual(['ri.ontology.main.object.account-42']);
+  });
+
   it('queries SignalHub search answers through the resource api facade', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
