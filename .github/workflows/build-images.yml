@@ -24,26 +24,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-qemu-action@v3
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Prepare compose env file
-        working-directory: apps/cognitive-os/ops
-        run: touch ../.env.production
-
-      - name: Login to Harbor
+      # Registry push needs the Harbor robot credentials. When they are not
+      # configured we skip the build/push instead of hard-failing every merge,
+      # so a missing infra secret no longer turns main red on unrelated changes.
+      - name: Check Harbor credentials
+        id: creds
         env:
           ROBOT: ${{ secrets.HARBOR_ROBOT_USERNAME }}
           TOKEN: ${{ secrets.HARBOR_ROBOT_TOKEN }}
         run: |
-          if [ -z "$ROBOT" ] || [ -z "$TOKEN" ]; then
-            echo "HARBOR_ROBOT_USERNAME and HARBOR_ROBOT_TOKEN secrets are required."
-            exit 1
+          if [ -n "$ROBOT" ] && [ -n "$TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::HARBOR_ROBOT_USERNAME/HARBOR_ROBOT_TOKEN not set — skipping image build & push. Set both repository secrets to enable pushing to ${REGISTRY}."
           fi
+
+      - uses: docker/setup-qemu-action@v3
+        if: steps.creds.outputs.configured == 'true'
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.creds.outputs.configured == 'true'
+
+      - name: Prepare compose env file
+        if: steps.creds.outputs.configured == 'true'
+        working-directory: apps/cognitive-os/ops
+        run: touch ../.env.production
+
+      - name: Login to Harbor
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          ROBOT: ${{ secrets.HARBOR_ROBOT_USERNAME }}
+          TOKEN: ${{ secrets.HARBOR_ROBOT_TOKEN }}
+        run: |
           printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$ROBOT" --password-stdin
 
       - name: Build and push SignalHub images
+        if: steps.creds.outputs.configured == 'true'
         working-directory: apps/cognitive-os/ops
         run: |
           SHORT_TAG="${TAG::7}"
