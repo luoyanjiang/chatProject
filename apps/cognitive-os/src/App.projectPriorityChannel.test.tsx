@@ -1974,4 +1974,55 @@ describe('App project priority channel integration', () => {
     // 项目管理频道本身不是项目频道，不应展示回优先级管理入口（可见性按项目频道集合收敛）。
     expect(within(managementWorkspace).queryByRole('button', { name: /回到优先级管理排名/ })).toBeNull();
   }, 20_000);
+
+  it('carries the selected project across project management sub-views', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售，默认选中的是自营收车）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 切到「项目总览」：选择应随之带过来，详情展示门店销售。
+    await user.click(within(channelTree).getByRole('button', { name: '项目总览' }));
+    const overviewDetail = await screen.findByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByRole('heading', { name: '门店销售' })).toBeTruthy();
+
+    // 在总览里改选自营收车（已立项项目），选择应反向写回统一状态。
+    await user.click(within(workbench).getByRole('button', { name: '查看项目详情：自营收车' }));
+    await waitFor(() =>
+      expect(within(overviewDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy(),
+    );
+
+    // 回到「优先级管理」：详情面板保持自营收车（总览 → 优先级 带过来）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('自营收车'),
+    );
+
+    // 切到「项目跟进」：跟进详情应自动展示自营收车（选择带到跟进视图）。
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const trackingDetail = await screen.findByRole('complementary', { name: '项目跟进详情' });
+    expect(within(trackingDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+  }, 20_000);
 });

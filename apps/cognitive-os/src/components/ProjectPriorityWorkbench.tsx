@@ -331,7 +331,9 @@ export function ProjectPriorityWorkbench({
   const isProjectManagementChannel = channelId === 'channel-project-management';
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [selectedProjectId, setSelectedProjectId] = useState(() => createDemoProjectPriorityItems(channelId)[0].id);
-  const [selectedTrackingProjectId, setSelectedTrackingProjectId] = useState<string | undefined>();
+  // F2：项目跟进 / 项目总览 的详情是否被手动收起。默认收起（等价于旧的“未选中”态），
+  // 一旦用户选中任意项目（selectProject）即展开，从而让选择在五个子视图之间自动带过来。
+  const [isTrackingDetailDismissed, setIsTrackingDetailDismissed] = useState(true);
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
@@ -339,7 +341,18 @@ export function ProjectPriorityWorkbench({
     isProjectManagementChannel ? 'overview' : 'priority',
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
-  const [selectedOverviewProjectChannelId, setSelectedOverviewProjectChannelId] = useState<string | undefined>();
+  const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
+  // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
+  // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
+  const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
+  // F2：统一选择入口——所有“选中某个项目”的动作都走这里，写入统一的 selectedProjectId，
+  // 并展开各子视图详情、清空总览兜底，从而在 优先级/立项/跟进/总览/矩阵 间共享同一选择。
+  const selectProject = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    setIsTrackingDetailDismissed(false);
+    setIsOverviewDetailDismissed(false);
+    setSelectedOverviewFallbackChannelId(undefined);
+  };
   const [activeInspectorSection, setActiveInspectorSection] = useState<ProjectInspectorSectionKey>('overview');
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
@@ -621,13 +634,25 @@ export function ProjectPriorityWorkbench({
   const prioritySyncAttentionReceipts = visiblePrioritySyncReceipts.filter(
     (receipt) => receipt.tone === 'conflict' || receipt.tone === 'coordination' || receipt.tone === 'pending',
   );
-  const selectedOverviewProject = useMemo(
-    () => overviewItems.find((project) => project.projectChannelId === selectedOverviewProjectChannelId),
-    [overviewItems, selectedOverviewProjectChannelId],
-  );
+  // F2：统一选择——把 selectedProjectId 映射到项目总览所用的 channelId（与 overviewItems 的
+  // projectChannelId 采用同一口径），从而“选优先级项 → 总览自动定位到它的频道”。
+  const selectedProjectOverviewChannelId = useMemo(() => {
+    const item = priorityItems.find((entry) => entry.id === selectedProjectId);
+    return item ? projectChannelIdByTitle[item.title] ?? item.channelId : undefined;
+  }, [priorityItems, selectedProjectId]);
+  const selectedOverviewProject = useMemo(() => {
+    if (isOverviewDetailDismissed) {
+      return undefined;
+    }
+    // 兜底 channelId 优先（用于没有对应优先级项的总览条目）；否则用统一选择派生的频道。
+    const overviewChannelId = selectedOverviewFallbackChannelId ?? selectedProjectOverviewChannelId;
+    return overviewChannelId
+      ? overviewItems.find((project) => project.projectChannelId === overviewChannelId)
+      : undefined;
+  }, [isOverviewDetailDismissed, overviewItems, selectedOverviewFallbackChannelId, selectedProjectOverviewChannelId]);
   const selectedTrackingItem = useMemo(
-    () => projectTrackingItems.find((item) => item.id === selectedTrackingProjectId),
-    [projectTrackingItems, selectedTrackingProjectId],
+    () => (isTrackingDetailDismissed ? undefined : projectTrackingItems.find((item) => item.id === selectedProjectId)),
+    [isTrackingDetailDismissed, projectTrackingItems, selectedProjectId],
   );
   const selectedTrackingReviewContext = selectedTrackingItem
     ? buildProjectTrackingReviewContext(
@@ -1109,7 +1134,7 @@ export function ProjectPriorityWorkbench({
     };
 
     setItems((currentItems) => [nextProject, ...currentItems]);
-    setSelectedProjectId(projectId);
+    selectProject(projectId);
     setUncontrolledActiveScenario('intake');
     onScenarioChange?.('intake');
     setActiveInspectorSection('overview');
@@ -1195,8 +1220,7 @@ export function ProjectPriorityWorkbench({
 
       return [approvedItem, ...currentItems];
     });
-    setSelectedProjectId(approvedProjectId);
-    setSelectedTrackingProjectId(approvedProjectId);
+    selectProject(approvedProjectId);
     setUncontrolledActiveScenario('handoff');
     onScenarioChange?.('handoff');
   };
@@ -1236,7 +1260,7 @@ export function ProjectPriorityWorkbench({
 
   const handleOpenPriorityReviewDrawer = (entry: RankedProjectPriorityItem) => {
     dispatchReviewDrawer({ projectId: entry.item.id, type: 'open' });
-    setSelectedProjectId(entry.item.id);
+    selectProject(entry.item.id);
   };
 
   const handleClosePriorityReviewDrawer = () => {
@@ -1824,14 +1848,14 @@ export function ProjectPriorityWorkbench({
       const isSelectedInIntakeQueue = scenarioModel.intakeQueue.some((item) => item.id === selectedProjectId);
 
       if (!isSelectedInIntakeQueue && preferredIntakeItem) {
-        setSelectedProjectId(preferredIntakeItem.id);
+        selectProject(preferredIntakeItem.id);
       }
     }
   };
 
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
-    setSelectedProjectId(projectId);
+    selectProject(projectId);
   };
 
   const togglePriorityMeetingGroup = (groupKey: ProjectPriorityMeetingGroupKey) => {
@@ -2193,9 +2217,27 @@ export function ProjectPriorityWorkbench({
       const filter = overviewSavedViews.find((view) => view.id === viewId)?.filterKey ?? 'all';
       setProjectOverviewSavedViewFilter(filter);
 
+      // F2：选择本身仍统一保存在 selectedProjectId，这里仅在被筛掉时收起总览详情（不清空全局选择）。
       if (selectedOverviewProject && !matchesOverviewSavedView(selectedOverviewProject, filter)) {
-        setSelectedOverviewProjectChannelId(undefined);
+        setIsOverviewDetailDismissed(true);
       }
+    };
+    // F2：总览行 → 统一选择。命中优先级项则写入 selectedProjectId；否则（例如尚未通过评审的
+    // 立项快照，没有对应优先级项）优雅兜底，仅按 channelId 展示其总览详情，不影响其它视图选择。
+    const handleSelectOverviewProject = (project: ProjectOverviewInput) => {
+      const matchingPriorityItem = priorityItems.find(
+        (item) =>
+          (projectChannelIdByTitle[item.title] ?? item.channelId) === project.projectChannelId ||
+          item.title === project.title,
+      );
+
+      if (matchingPriorityItem) {
+        selectProject(matchingPriorityItem.id);
+        return;
+      }
+
+      setSelectedOverviewFallbackChannelId(project.projectChannelId);
+      setIsOverviewDetailDismissed(false);
     };
     const submittedReviewStatuses = allSubmittedInitiations.map((snapshot) =>
       getInitiationSnapshotReviewStatus(
@@ -2788,7 +2830,7 @@ export function ProjectPriorityWorkbench({
                       <button
                         aria-label={`查看项目详情：${project.title}`}
                         className="project-management-project-link"
-                        onClick={() => setSelectedOverviewProjectChannelId(project.projectChannelId)}
+                        onClick={() => handleSelectOverviewProject(project)}
                         type="button"
                       >
                         <strong>{project.title}</strong>
@@ -2867,7 +2909,7 @@ export function ProjectPriorityWorkbench({
                 <button
                   aria-label="关闭项目总览详情"
                   className="secondary-action compact"
-                  onClick={() => setSelectedOverviewProjectChannelId(undefined)}
+                  onClick={() => setIsOverviewDetailDismissed(true)}
                   type="button"
                 >
                   关闭详情
@@ -2922,7 +2964,7 @@ export function ProjectPriorityWorkbench({
                     <button
                       aria-label={`选择立项项目：${item.title}`}
                       className="project-management-queue-row-main"
-                      onClick={() => setSelectedProjectId(item.id)}
+                      onClick={() => selectProject(item.id)}
                       type="button"
                     >
                       <div className="project-intake-card-title">
@@ -3303,8 +3345,9 @@ export function ProjectPriorityWorkbench({
       const handleSelectProjectTrackingViewFilter = (nextFilter: ProjectTrackingViewFilter) => {
         setProjectTrackingViewFilter(nextFilter);
 
+        // F2：选择统一在 selectedProjectId，这里仅在被筛掉时收起跟进详情（不清空全局选择）。
         if (selectedTrackingItem && !matchesProjectTrackingFilter(selectedTrackingItem, nextFilter)) {
-          setSelectedTrackingProjectId(undefined);
+          setIsTrackingDetailDismissed(true);
         }
       };
       const resolveTrackingReviewContext = (item: ProjectTrackingItem) =>
@@ -3316,8 +3359,7 @@ export function ProjectPriorityWorkbench({
           allChannelMessages,
         );
       const handleOpenProjectTrackingItem = (item: ProjectTrackingItem) => {
-        setSelectedProjectId(item.id);
-        setSelectedTrackingProjectId(item.id);
+        selectProject(item.id);
       };
       const highRiskTrackingItem = projectTrackingItems.find((item) => item.riskStars >= 4);
       const needsEffectTrackingItem = projectTrackingItems.find((item) => !resolveRecordedTrackingEffectSummary(item));
@@ -4011,7 +4053,7 @@ export function ProjectPriorityWorkbench({
                       <button
                         aria-label="关闭项目跟进详情"
                         className="secondary-action compact"
-                        onClick={() => setSelectedTrackingProjectId(undefined)}
+                        onClick={() => setIsTrackingDetailDismissed(true)}
                         type="button"
                       >
                         关闭
@@ -4127,7 +4169,7 @@ export function ProjectPriorityWorkbench({
                               <button
                                 aria-label={`处理：${group.label}`}
                                 className="secondary-action compact"
-                                onClick={() => setSelectedTrackingProjectId(selectedTrackingItem.id)}
+                                onClick={() => selectProject(selectedTrackingItem.id)}
                                 type="button"
                               >
                                 处理
@@ -4471,7 +4513,7 @@ export function ProjectPriorityWorkbench({
                         <button
                           aria-label={`查看项目复盘：${item.title}`}
                           className="project-management-project-link"
-                          onClick={() => setSelectedProjectId(item.id)}
+                          onClick={() => selectProject(item.id)}
                           type="button"
                         >
                           <strong>{item.title}</strong>
@@ -5325,7 +5367,7 @@ export function ProjectPriorityWorkbench({
                               <td>
                                 <button
                                   aria-label={`选择项目：${entry.item.title}`}
-                                  onClick={() => setSelectedProjectId(entry.item.id)}
+                                  onClick={() => selectProject(entry.item.id)}
                                   type="button"
                                 >
                                   <strong>{entry.item.title}</strong>
@@ -5514,7 +5556,7 @@ export function ProjectPriorityWorkbench({
                             <button
                               aria-label={`讨论校准分歧：${entry.item.title}`}
                               className="secondary-action compact"
-                              onClick={() => setSelectedProjectId(entry.item.id)}
+                              onClick={() => selectProject(entry.item.id)}
                               type="button"
                             >
                               讨论校准
@@ -5606,7 +5648,7 @@ export function ProjectPriorityWorkbench({
                 </div>
                 <ProjectQuadrantChart
                   model={projectQuadrantChartModel}
-                  onSelectProject={setSelectedProjectId}
+                  onSelectProject={selectProject}
                   selectedProjectId={selectedItem.id}
                 />
               </section>
