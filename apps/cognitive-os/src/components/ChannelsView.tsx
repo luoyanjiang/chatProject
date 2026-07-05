@@ -109,6 +109,7 @@ import {
   buildProjectInitiationReviewReplyDraft,
   createProjectInitiationSnapshot,
   findProjectInitiationReviewMessage,
+  fixedProjectBrdSections,
   getProjectInitiationReviewSourceRefs,
   type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
@@ -141,13 +142,22 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import {
+  selectRetrospectiveLearningSignals,
+  type ProjectKnowledgeReturnPayload,
+} from '../domain/projectKnowledgeReturn';
+import { buildChannelDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContextSignals';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
-import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import { isProjectBrdCanvas, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
+import type {
+  ProjectManagementScenarioKey,
+  ProjectPriorityModelId,
+  RankedProjectPriorityItem,
+} from '../domain/projectPriority';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -559,6 +569,7 @@ export function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateBrdSectionBlockFromMessage,
   onCreateCanvasBlockFromDiscussion,
   onCreateCanvasBlockFromMessage,
   onCreateCanvasBlockFromThread,
@@ -615,6 +626,7 @@ export function ChannelsView({
   onOpenToolDraft,
   onOpenProjectChannel,
   onCreateProjectRetrospectiveDocument,
+  onPersistProjectKnowledgeReturn,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -651,6 +663,7 @@ export function ChannelsView({
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
   projectPriorityModelId,
+  projectPriorityRankedItems,
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -700,6 +713,11 @@ export function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateBrdSectionBlockFromMessage: (
+    message: ChannelMessage,
+    canvasId: string,
+    sectionKey: ProjectBrdSectionKey,
+  ) => void;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
   onCreateCanvasBlockFromMessage: (message: ChannelMessage, canvasId?: string) => void;
   onCreateCanvasBlockFromThread: (
@@ -778,6 +796,7 @@ export function ChannelsView({
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
+  onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -829,6 +848,8 @@ export function ChannelsView({
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
   projectPriorityModelId: ProjectPriorityModelId;
+  /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
+  projectPriorityRankedItems?: RankedProjectPriorityItem[];
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -920,6 +941,9 @@ export function ChannelsView({
   const [sharedPostTitle, setSharedPostTitle] = useState('');
   const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
+  const [documentInsertionBrdSectionKey, setDocumentInsertionBrdSectionKey] = useState<ProjectBrdSectionKey>(
+    fixedProjectBrdSections[0].key,
+  );
   const [documentInsertionThreadRootMessageId, setDocumentInsertionThreadRootMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [listInsertionThreadRootMessageId, setListInsertionThreadRootMessageId] = useState<string | undefined>();
@@ -1879,8 +1903,13 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage, onCreateProjectRetrospectiveDocument],
   );
   const handleDraftProjectKnowledgeProposal = useCallback(
-    (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectKnowledgeProposalDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectKnowledgeProposalFollowUp = useCallback(
     (draft: ProjectKnowledgeProposalFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
@@ -1895,16 +1924,26 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftProjectLearningArchive = useCallback(
-    (draft: ProjectLearningArchiveDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectLearningArchiveDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectLearningArchiveFollowUp = useCallback(
     (draft: ProjectLearningArchiveFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftOntoCoreReturnRequest = useCallback(
-    (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectOntoCoreReturnRequestDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
@@ -2223,9 +2262,25 @@ export function ChannelsView({
     externalDigest: externalScanDigest,
     externalSignals: externalScanDigest.signals,
     now: summary.updatedAt,
+    retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+      channelId: workspace.channel.id,
+    }),
     summary,
     workspace,
   });
+
+  // 回喂给文档 Agent 的业务上下文：从本频道的项目优先级排名（优先级 + 证据强度）与复盘学习回流同步组装；
+  // OntoCore 实体分组在草案请求组装期异步解析后再并入（见 useChannelCanvasAgentChat）。
+  const documentAgentBusinessContext = useMemo(
+    () =>
+      buildChannelDocumentAgentBusinessContext({
+        priorityRankedItems: projectPriorityRankedItems,
+        retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+          channelId: workspace.channel.id,
+        }).map((learning) => ({ title: learning.title, summary: learning.summary })),
+      }),
+    [knowledgeCandidates, projectPriorityRankedItems, workspace.channel.id],
+  );
 
   const handleSubmit = () => {
     if (!canSend) {
@@ -3273,6 +3328,7 @@ export function ChannelsView({
           </div>
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
+            businessContext={documentAgentBusinessContext}
             documentAgentApi={documentAgentApi}
             documentWidth={documentCanvasWidth}
             focusBlockId={pendingCanvasFocusBlockId}
@@ -3446,6 +3502,57 @@ export function ChannelsView({
                       );
                     })}
                   </div>
+                  {activeCanvases.some((canvas) => isProjectBrdCanvas(canvas)) && (
+                    <div className="channel-brd-section-writer">
+                      <p>或折叠进项目 BRD 的某个固定段落（内容会被立项抽取识别）。</p>
+                      <label className="channel-brd-section-writer-field">
+                        <span>BRD 段落</span>
+                        <select
+                          aria-label="选择 BRD 段落"
+                          onChange={(event) =>
+                            setDocumentInsertionBrdSectionKey(event.target.value as ProjectBrdSectionKey)
+                          }
+                          value={documentInsertionBrdSectionKey}
+                        >
+                          {fixedProjectBrdSections.map((section) => (
+                            <option key={section.key} value={section.key}>
+                              {section.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="channel-list-picker-options">
+                        {activeCanvases
+                          .filter((canvas) => isProjectBrdCanvas(canvas))
+                          .map((canvas) => {
+                            const canvasTitle = formatChannelDocumentTitle(canvas.title);
+                            const sectionTitle =
+                              fixedProjectBrdSections.find(
+                                (section) => section.key === documentInsertionBrdSectionKey,
+                              )?.title ?? '';
+
+                            return (
+                              <button
+                                aria-label={`写入 BRD 段落 ${sectionTitle}：${canvasTitle}`}
+                                key={`brd-${canvas.id}`}
+                                onClick={() => {
+                                  onCreateBrdSectionBlockFromMessage(
+                                    documentInsertionMessage,
+                                    canvas.id,
+                                    documentInsertionBrdSectionKey,
+                                  );
+                                  setDocumentInsertionMessageId(undefined);
+                                }}
+                                type="button"
+                              >
+                                <span>写入「{sectionTitle}」到 {canvasTitle}</span>
+                                <small>BRD</small>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                   <div className="slack-list-confirmation-actions">
                     <button
                       className="ghost-action compact-action"

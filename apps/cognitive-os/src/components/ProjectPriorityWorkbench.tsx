@@ -751,6 +751,7 @@ export function ProjectPriorityWorkbench({
         latestOntoCoreReturnConfirmationByTitle,
         latestLearningArchiveByTitle,
         latestLearningArchiveConfirmationByTitle,
+        trackingEffectSummaryByProjectId,
       ),
     [
       items,
@@ -765,6 +766,7 @@ export function ProjectPriorityWorkbench({
       latestRetrospectiveNoteByTitle,
       scenarioModel.outcomeLearning,
       selectedModel.shortLabel,
+      trackingEffectSummaryByProjectId,
     ],
   );
   const projectManagementLifecycleFacts = useMemo((): ProjectManagementLifecycleProjectFact[] => {

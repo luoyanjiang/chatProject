@@ -5,6 +5,8 @@ import {
   type ProjectPriorityItem,
 } from './projectPriority';
 import { projectChannelIdByTitle } from './projectPriorityDisplayModel';
+import { isPlaceholderProjectEffectSummary } from './projectPriorityTrackingModel';
+import type { ProjectKnowledgeReturnPayload } from './projectKnowledgeReturn';
 import type {
   ProjectEffectRecap,
   ProjectEffectRecapConfirmation,
@@ -50,12 +52,15 @@ export interface ProjectOntoCoreReturnRequestDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  /** 复盘知识回流的耐久载荷：除 draft 预填外，还落库到 knowledge_candidates（HOP5）。 */
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectKnowledgeProposalDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectKnowledgeProposalFollowUpDraft {
@@ -80,6 +85,7 @@ export interface ProjectLearningArchiveDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectLearningArchiveFollowUpDraft {
@@ -98,6 +104,63 @@ export interface ProjectRetrospectiveNoteDraft {
   sourceLabel: string;
   sourceRefs: string[];
 }
+
+// HOP4b robustness: the retrospective channel messages that feed the effect / knowledge / learning
+// recaps carry no stable project id — the extractors parse only the message title line, so the recap
+// objects are keyed purely by `projectTitle`. A verbatim `map.get(project.title)` therefore breaks
+// silently on a rename or a decorated/whitespace-variant title. We keep the exact lookup first (so
+// current fixtures are unchanged) and only then fall back to a normalized-title match and finally a
+// project-channel-id match, mirroring the decoration-stripping approach in
+// `resolveBrdSectionKeyForBlockTitle` (projectChannelGovernance.ts).
+const projectCorrelationLeadingDecorationPattern = /^[\s【[（(「『《：:·|\-—~〜"'“”‘’`]+/;
+const projectCorrelationTrailingDecorationPattern = /[\s】\]）)」』》：:·|\-—~〜。.、,，;；!！?？"'“”‘’`]+$/;
+
+const normalizeProjectCorrelationKey = (value: string): string => {
+  if (!value) {
+    return '';
+  }
+
+  return value
+    .trim()
+    .replace(projectCorrelationLeadingDecorationPattern, '')
+    .replace(projectCorrelationTrailingDecorationPattern, '')
+    .replace(/\s+/g, '')
+    .trim();
+};
+
+const resolveProjectChannelIdForCorrelationKey = (key: string): string | undefined =>
+  projectChannelIdByTitle[key] ?? projectChannelIdByTitle[normalizeProjectCorrelationKey(key)];
+
+const resolveRecapByProject = <T>(map: Map<string, T>, project: ProjectPriorityItem): T | undefined => {
+  const directMatch = map.get(project.title);
+  if (directMatch !== undefined) {
+    return directMatch;
+  }
+
+  if (map.size === 0) {
+    return undefined;
+  }
+
+  const normalizedTitle = normalizeProjectCorrelationKey(project.title);
+  if (normalizedTitle) {
+    for (const [key, value] of map) {
+      if (normalizeProjectCorrelationKey(key) === normalizedTitle) {
+        return value;
+      }
+    }
+  }
+
+  const projectChannelId = projectChannelIdByTitle[project.title] ?? project.channelId;
+  if (projectChannelId) {
+    for (const [key, value] of map) {
+      if (resolveProjectChannelIdForCorrelationKey(key) === projectChannelId) {
+        return value;
+      }
+    }
+  }
+
+  return undefined;
+};
 
 export const buildProjectRetrospectiveViewItems = (
   items: ProjectPriorityItem[],
@@ -118,6 +181,7 @@ export const buildProjectRetrospectiveViewItems = (
   ontocoreReturnConfirmationByTitle: Map<string, ProjectKnowledgeReturnConfirmation>,
   learningArchiveByTitle: Map<string, ProjectLearningArchiveRecap>,
   learningArchiveConfirmationByTitle: Map<string, ProjectLearningArchiveConfirmation>,
+  trackingEffectSummaryByProjectId: Record<string, string> = {},
 ): ProjectRetrospectiveViewItem[] =>
   outcomeLearning
     .map((learningItem): ProjectRetrospectiveViewItem | undefined => {
@@ -136,20 +200,31 @@ export const buildProjectRetrospectiveViewItems = (
         project.risks && project.risks.length > 0
           ? `需复核风险：${project.risks.slice(0, 2).join('、')}`
           : '风险记录较少，复盘时重点确认是否遗漏交付约束。';
-      const effectRecap = effectRecapByTitle.get(project.title);
-      const effectRecapConfirmation = effectRecapConfirmationByTitle.get(project.title);
-      const hasEffectRecap = Boolean(effectRecap?.summary);
-      const retrospectiveNote = retrospectiveNoteByTitle.get(project.title);
+      const messageEffectRecap = resolveRecapByProject(effectRecapByTitle, project);
+      // HOP4b: an effect summary the Owner recorded in 跟进 (keyed by the stable project id) fills the
+      // 复盘 effect recap when the project channel has not posted an effect recap message. The
+      // message-based recap always wins; the tracking summary is a pure fallback and never overrides it.
+      const trackingEffectSummary = trackingEffectSummaryByProjectId[project.id]?.trim();
+      const hasTrackingEffectSummary = Boolean(
+        trackingEffectSummary && !isPlaceholderProjectEffectSummary(trackingEffectSummary),
+      );
+      const effectRecapSummary =
+        messageEffectRecap?.summary ?? (hasTrackingEffectSummary ? trackingEffectSummary : undefined);
+      const effectRecapLink = messageEffectRecap?.link;
+      const effectRecapMessageId = messageEffectRecap?.messageId;
+      const effectRecapConfirmation = resolveRecapByProject(effectRecapConfirmationByTitle, project);
+      const hasEffectRecap = Boolean(effectRecapSummary);
+      const retrospectiveNote = resolveRecapByProject(retrospectiveNoteByTitle, project);
       const hasRetrospectiveNote = Boolean(retrospectiveNote?.summary);
-      const knowledgeProposal = knowledgeProposalByTitle.get(project.title);
+      const knowledgeProposal = resolveRecapByProject(knowledgeProposalByTitle, project);
       const hasKnowledgeProposal = Boolean(knowledgeProposal?.summary);
-      const knowledgeProposalConfirmation = knowledgeProposalConfirmationByTitle.get(project.title);
-      const ontocoreReturnRequest = ontocoreReturnRequestByTitle.get(project.title);
+      const knowledgeProposalConfirmation = resolveRecapByProject(knowledgeProposalConfirmationByTitle, project);
+      const ontocoreReturnRequest = resolveRecapByProject(ontocoreReturnRequestByTitle, project);
       const hasOntoCoreReturnRequest = Boolean(ontocoreReturnRequest?.summary);
-      const ontocoreReturnConfirmation = ontocoreReturnConfirmationByTitle.get(project.title);
-      const learningArchive = learningArchiveByTitle.get(project.title);
+      const ontocoreReturnConfirmation = resolveRecapByProject(ontocoreReturnConfirmationByTitle, project);
+      const learningArchive = resolveRecapByProject(learningArchiveByTitle, project);
       const hasLearningArchive = Boolean(learningArchive?.summary);
-      const learningArchiveConfirmation = learningArchiveConfirmationByTitle.get(project.title);
+      const learningArchiveConfirmation = resolveRecapByProject(learningArchiveConfirmationByTitle, project);
       let aiJudgement = hasLearningArchive
         ? '学习已归档'
         : hasOntoCoreReturnRequest
@@ -213,11 +288,11 @@ export const buildProjectRetrospectiveViewItems = (
 
       return {
         aiJudgement,
-        currentProjection: effectRecap?.summary ?? learningItem.currentProjection,
+        currentProjection: effectRecapSummary ?? learningItem.currentProjection,
         effectRecapConfirmation,
-        effectRecapLink: effectRecap?.link,
-        effectRecapMessageId: effectRecap?.messageId,
-        effectRecapSummary: effectRecap?.summary,
+        effectRecapLink,
+        effectRecapMessageId,
+        effectRecapSummary,
         expectedMetric: learningItem.expectedMetric,
         hypothesisSummary,
         id: learningItem.id,
@@ -237,7 +312,7 @@ export const buildProjectRetrospectiveViewItems = (
         retrospectiveNoteMessageId: retrospectiveNote?.messageId,
         retrospectiveNoteSummary: retrospectiveNote?.summary,
         retrospectiveDraft: `${learningItem.aiRetrospectiveDraft} ${
-          effectRecap ? '已收到最近效果回收，优先结合下方实证更新假设判断。' : riskSummary
+          hasEffectRecap ? '已收到最近效果回收，优先结合下方实证更新假设判断。' : riskSummary
         }`,
         title: learningItem.title,
       };
@@ -722,6 +797,14 @@ export const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveVie
     '下一步',
     '提交 OntoCore 候选知识，并同步项目频道 Owner 确认是否纳入后续策略和优先级模型校准。',
   ].join('\n'),
+  knowledgeReturn: {
+    kind: 'knowledge_proposal',
+    projectId: item.id,
+    sourceChannelId: item.project.channelId,
+    title: `${item.title} · 知识提案`,
+    summary: item.knowledgeProposalSummary ?? item.knowledgeProposal,
+    evidenceRefs: item.project.evidenceRefs,
+  },
   sourceLabel: `项目知识提案 · ${item.title}`,
   sourceRefs: Array.from(
     new Set([
@@ -810,6 +893,14 @@ export const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewIt
     '治理说明',
     'SignalHub 仅提交候选知识、证据引用和模型校准建议；正式入库、本体归属、权限和长期记忆由 OntoCore 审核确认。',
   ].join('\n'),
+  knowledgeReturn: {
+    kind: 'ontocore_return',
+    projectId: item.id,
+    sourceChannelId: item.project.channelId,
+    title: `${item.title} · OntoCore 回流`,
+    summary: item.ontocoreReturnRequestSummary ?? item.knowledgeProposalSummary ?? item.knowledgeProposal,
+    evidenceRefs: item.project.evidenceRefs,
+  },
   sourceLabel: `OntoCore 知识回流 · ${item.title}`,
   sourceRefs: Array.from(
     new Set([
@@ -940,6 +1031,18 @@ export const buildProjectLearningArchiveDraft = (item: ProjectRetrospectiveViewI
       '项目频道同步',
       '同步给项目频道，Owner 和成员可在后续项目立项、需求拆解和复盘时引用这次学习结果。',
     ].join('\n'),
+    knowledgeReturn: {
+      kind: 'learning_archive',
+      projectId: item.id,
+      sourceChannelId: item.project.channelId,
+      title: `${item.title} · 学习归档`,
+      summary:
+        item.learningArchiveSummary ??
+        item.ontocoreReturnRequestSummary ??
+        item.knowledgeProposalSummary ??
+        item.knowledgeProposal,
+      evidenceRefs: item.project.evidenceRefs,
+    },
     sourceLabel: `学习归档 · ${item.title}`,
     sourceRefs: Array.from(
       new Set([

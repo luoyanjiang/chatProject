@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../src/domain/auditExportFilters';
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
+  buildDocumentAgentBusinessContext,
+  type DocumentAgentBusinessContext,
+} from '../src/domain/documentAgentBusinessContext';
+import {
   authorizeEnterpriseAction,
   buildAuditEventFromEnterpriseDecision,
   type EnterpriseAuthorizationDecision,
@@ -410,6 +414,7 @@ const parseJsonBodyText = <T>(text: string): T | undefined => {
 };
 
 type DocumentAgentDraftRequestBody = {
+  businessContext?: DocumentAgentBusinessContext;
   collaborators?: Array<{
     focus?: unknown;
     label?: unknown;
@@ -428,6 +433,13 @@ type DocumentAgentDraftRequestBody = {
   roleLabel?: unknown;
   userPrompt?: unknown;
 };
+
+/**
+ * 归一化后的文档 Agent 请求体：除 `businessContext`（可选、为空即省略）外所有字段均已就绪。
+ * `businessContext` 缺省时提示词与历史版本逐字节一致。
+ */
+type NormalizedDocumentAgentDraftBody = Required<Omit<DocumentAgentDraftRequestBody, 'businessContext'>> &
+  Pick<DocumentAgentDraftRequestBody, 'businessContext'>;
 
 type OpenAiResponsesApiPayload = {
   output?: Array<{
@@ -479,7 +491,65 @@ const resolveOpenAiDocumentAgentModels = (configuredModel?: string) => {
   return Array.from(new Set(models));
 };
 
-const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>) => {
+const renderDocumentAgentBusinessContextSection = (businessContext: DocumentAgentBusinessContext): string[] => {
+  const sections: string[] = [];
+
+  const priorityRankings = businessContext.priorityRankings ?? [];
+  if (priorityRankings.length > 0) {
+    sections.push(
+      '优先级排名（RICE/委员会评分，rank 越小越靠前）：',
+      ...priorityRankings.map(
+        (entry) => `${entry.rank}. ${entry.title}（评分 ${entry.score}，状态 ${entry.status || '未知'}）`,
+      ),
+    );
+  }
+
+  const evidenceSignals = businessContext.evidenceSignals ?? [];
+  if (evidenceSignals.length > 0) {
+    sections.push(
+      '证据强度（项目/机会 → 证据条数）：',
+      ...evidenceSignals.map((entry) => `${entry.label}：${entry.evidenceCount} 条证据`),
+    );
+  }
+
+  const ontoCoreEntities = businessContext.ontoCoreEntities ?? [];
+  if (ontoCoreEntities.length > 0) {
+    sections.push(
+      'OntoCore 解析实体：',
+      ...ontoCoreEntities.map((entity) => {
+        const keyProps = entity.keyProps
+          .map((prop) => `${prop.label}=${prop.value}`)
+          .filter((prop) => prop.length > 1)
+          .join('、');
+        const summary = entity.summary ? `：${entity.summary}` : '';
+        const keyPropsSuffix = keyProps ? `（${keyProps}）` : '';
+        return `${entity.displayName}${summary}${keyPropsSuffix}`;
+      }),
+    );
+  }
+
+  const retrospectiveLearnings = businessContext.retrospectiveLearnings ?? [];
+  if (retrospectiveLearnings.length > 0) {
+    sections.push(
+      '复盘学习：',
+      ...retrospectiveLearnings.map((entry) =>
+        entry.summary ? `${entry.title}：${entry.summary}` : `${entry.title}`,
+      ),
+    );
+  }
+
+  if (sections.length === 0) {
+    return [];
+  }
+
+  return [
+    '业务上下文（请据此让草案贴合真实业务状态）：',
+    ...sections,
+    '请在生成草案时主动结合上述优先级、证据强度、OntoCore 实体与复盘学习，让结论与当前业务状态一致。',
+  ];
+};
+
+const buildDocumentAgentPrompt = (body: NormalizedDocumentAgentDraftBody) => {
   const contextLines = body.contextBlocks
     .slice(0, 8)
     .map((block, index) => {
@@ -499,7 +569,7 @@ const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>)
     )
     .join('\n');
 
-  return [
+  const lines = [
     '你是 SignalHub 文档内的角色 Agent，会像 Notion AI 一样先理解用户意图，再产生可直接写入文档的内容。',
     '请用简洁、可执行的中文输出一段安全 HTML 片段，只允许使用 p、strong、em、ul、ol、li、br、span、s 标签。',
     '不要输出 Markdown，不要输出完整 HTML 页面，不要解释你调用了模型。',
@@ -517,7 +587,17 @@ const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>)
     '',
     '当前文档上下文：',
     contextLines || '暂无上下文。',
-  ].join('\n');
+  ];
+
+  // 仅当携带业务上下文且渲染出内容时追加；缺省/为空时逐字节保持与历史提示词一致。
+  const businessContextLines = body.businessContext
+    ? renderDocumentAgentBusinessContextSection(body.businessContext)
+    : [];
+  if (businessContextLines.length > 0) {
+    lines.push('', ...businessContextLines);
+  }
+
+  return lines.join('\n');
 };
 
 const extractOpenAiResponsesText = (payload: OpenAiResponsesApiPayload) => {
@@ -560,7 +640,7 @@ const generateOpenAiDocumentAgentDraft = async ({
   body,
   options,
 }: {
-  body: Required<DocumentAgentDraftRequestBody>;
+  body: NormalizedDocumentAgentDraftBody;
   options: CognitiveOsBackendServiceOptions;
 }) => {
   const apiKey = options.openAiDocumentAgent?.apiKey?.trim();
@@ -23086,7 +23166,8 @@ export function createCognitiveOsBackendService(
                 title: normalizeDocumentAgentText(block.title, '无标题块'),
               }))
           : [];
-        const normalizedBody: Required<DocumentAgentDraftRequestBody> = {
+        const normalizedBody: NormalizedDocumentAgentDraftBody = {
+          businessContext: buildDocumentAgentBusinessContext(body?.businessContext),
           collaborators: normalizeDocumentAgentCollaborators(body?.collaborators),
           conversationMessages: normalizeDocumentAgentConversationMessages(body?.conversationMessages),
           contextBlocks,

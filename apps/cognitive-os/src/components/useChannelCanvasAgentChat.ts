@@ -2,8 +2,12 @@ import { useState } from 'react';
 import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
+  CognitiveOsOntoCoreResolveResult,
 } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
+import { mergeDocumentAgentBusinessContextOntoCore } from '../domain/documentAgentBusinessContextSignals';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
+import { collectChannelCanvasOntoCoreRids } from './channelCanvasOntoCoreEntityModel';
 import {
   channelCanvasDefaultDocumentAgentKey,
   channelCanvasRoleAgentProfiles,
@@ -32,9 +36,13 @@ type UseChannelCanvasAgentChatOptions = {
   activeCanvas?: ChannelCanvas;
   activeCanvasBlocks: ChannelCanvasBlock[];
   activeCanvasTitle: string;
+  /** 业务上下文回喂包（优先级/证据/OntoCore/复盘）；有值时随草案请求发给唯一真实 LLM，缺省即不发送。 */
+  businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onRecordAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 只读解析文档内 `ontocore:`/`ontology:` 引用；用于草案请求组装期并入 OntoCore 实体信号，未接入时省略该组。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   selectSingleBlock: (blockId?: string) => void;
 };
@@ -69,9 +77,11 @@ export function useChannelCanvasAgentChat({
   activeCanvas,
   activeCanvasBlocks,
   activeCanvasTitle,
+  businessContext,
   documentAgentApi,
   onCreateBlock,
   onRecordAgentDraftApplied,
+  onResolveOntoCoreRefs,
   onUpdateBlock,
   selectSingleBlock,
 }: UseChannelCanvasAgentChatOptions) {
@@ -119,6 +129,34 @@ export function useChannelCanvasAgentChat({
   };
 
   /**
+   * 请求组装期解析文档内 OntoCore 引用并并入业务上下文；未接入 / 无引用 / 未配置 / 解析失败一律
+   * 优雅降级，原样返回同步组装的业务上下文，绝不阻断草案生成。
+   */
+  const resolveRequestBusinessContext = async (): Promise<DocumentAgentBusinessContext | undefined> => {
+    if (!onResolveOntoCoreRefs) {
+      return businessContext;
+    }
+
+    const ontoCoreRids = collectChannelCanvasOntoCoreRids(
+      activeCanvasBlocks.flatMap((block) => block.sourceRefs),
+    );
+    if (ontoCoreRids.length === 0) {
+      return businessContext;
+    }
+
+    try {
+      const result = await onResolveOntoCoreRefs(ontoCoreRids);
+      if (!result.configured) {
+        return businessContext;
+      }
+      return mergeDocumentAgentBusinessContextOntoCore(businessContext, result.items);
+    } catch {
+      // OntoCore 解析失败：沿用不含 OntoCore 的业务上下文，不阻断草案生成。
+      return businessContext;
+    }
+  };
+
+  /**
    * 生成草案正文：本地规则同步产出；配置了后端 API 时走 ChatGPT（单次响应，无流式）。
    * 失败时抛错，由调用方决定预览与消息如何回退。
    */
@@ -139,7 +177,9 @@ export function useChannelCanvasAgentChat({
       };
     }
 
+    const requestBusinessContext = await resolveRequestBusinessContext();
     const request: CognitiveOsBackendDocumentAgentDraftRequest = {
+      ...(requestBusinessContext ? { businessContext: requestBusinessContext } : {}),
       collaborators: [
         { label: '你', type: 'user' },
         { focus: profile.focus, label: profile.label, type: 'agent' },

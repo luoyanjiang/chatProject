@@ -11,6 +11,7 @@ import type {
   ChannelTemplateKind,
 } from './types';
 import { buildChannelThreadSourceRefs } from './channelThreads';
+import { fixedProjectBrdSections, type ProjectBrdSectionKey } from './projectChannelGovernance';
 
 export interface MaterializeChannelWorkArtifactsInput {
   actorId: string;
@@ -94,6 +95,18 @@ export interface ChannelCanvasBlockCreationResult {
   auditEvent?: AuditEvent;
   block: ChannelCanvasBlock;
   created: boolean;
+}
+
+export interface BuildBrdSectionBlockFromSourceInput {
+  actorId: string;
+  body: string;
+  canvas: Pick<ChannelCanvas, 'channelId' | 'id' | 'sourceRefs'>;
+  existingBlocks: Array<Pick<ChannelCanvasBlock, 'canvasId' | 'order'>>;
+  linkedIdeaIds?: string[];
+  linkedSignalIds?: string[];
+  now: string;
+  sectionKey: ProjectBrdSectionKey;
+  sourceRef: string;
 }
 
 export interface CreateManualChannelListInput {
@@ -994,6 +1007,59 @@ export function createChannelCanvasBlockFromMessage({
     },
     block,
     created: true,
+  };
+}
+
+/**
+ * Content bridge: fold an insight / Idea candidate / message payload into a project BRD section.
+ *
+ * The returned block sets `title` to the exact fixed BRD section title so that
+ * `buildProjectBrdDocumentFromCanvas` is GUARANTEED to pick it up (no reliance on aliasing), keeps
+ * the source content as `body`, and carries the origin ref (e.g. `message:<id>` / `idea:<id>` /
+ * `insight:<id>`) plus a `brd-section:<key>` marker in `sourceRefs`.
+ */
+export function buildBrdSectionBlockFromSource({
+  actorId,
+  body,
+  canvas,
+  existingBlocks,
+  linkedIdeaIds = [],
+  linkedSignalIds = [],
+  now,
+  sectionKey,
+  sourceRef,
+}: BuildBrdSectionBlockFromSourceInput): ChannelCanvasBlock {
+  const section = fixedProjectBrdSections.find((candidate) => candidate.key === sectionKey);
+  if (!section) {
+    throw new Error(`Unknown BRD section key: ${sectionKey}`);
+  }
+
+  const order =
+    Math.max(0, ...existingBlocks.filter((block) => block.canvasId === canvas.id).map((block) => block.order)) + 1;
+  // The evidence section is literally about证据; every other bridged section is prose -> note.
+  const kind: ChannelCanvasBlock['kind'] = sectionKey === 'assumptionEvidence' ? 'evidence' : 'note';
+  const sourceRefs = uniqueStrings([
+    ...canvas.sourceRefs,
+    `channel:${canvas.channelId}`,
+    `canvas:${canvas.id}`,
+    `brd-section:${sectionKey}`,
+    sourceRef,
+  ]);
+
+  return {
+    id: `canvas-block-${canvas.id}-brd-${sectionKey}-${normalizeIdPart(sourceRef)}`,
+    body,
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind,
+    linkedIdeaIds: uniqueStrings(linkedIdeaIds),
+    linkedSignalIds: uniqueStrings(linkedSignalIds),
+    order,
+    sourceRefs,
+    title: section.title,
+    updatedAt: now,
   };
 }
 

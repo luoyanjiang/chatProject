@@ -22243,6 +22243,71 @@ describe('cognitive os backend service', () => {
     expect(JSON.stringify(openAiRequests[0].body)).toContain('验证假设');
   });
 
+  it('keeps the document agent prompt byte-identical without business context and appends it when present', async () => {
+    const openAiRequests: Array<{ body: { input?: string }; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (input, init) => {
+          openAiRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as { input?: string },
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ output_text: '<p>草案</p>' }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        model: 'gpt-test-document-agent',
+      },
+    });
+
+    const baseRequestBody = {
+      contextBlocks: [{ body: '明确待验证假设、目标用户和退出标准。', title: '验证假设' }],
+      documentTitle: 'Idea 验证文档',
+      roleFocus: '补充用户、场景、成功指标和决策口径',
+      roleLabel: '产品经理 Agent',
+      userPrompt: '补充预算委员会复述材料',
+    };
+
+    await service.handle(jsonRequest('/api/workspaces/ws-bc/agent-chatgpt/document-draft', baseRequestBody));
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-bc/agent-chatgpt/document-draft', {
+        ...baseRequestBody,
+        businessContext: {
+          priorityRankings: [{ title: '门店销售', rank: 1, score: 372.4, status: 'draft' }],
+          evidenceSignals: [{ label: '门店销售', evidenceCount: 5 }],
+          ontoCoreEntities: [
+            {
+              displayName: '门店销售工作台',
+              summary: '统一客户意向与库存匹配。',
+              keyProps: [{ label: '负责人', value: '门店运营' }],
+            },
+          ],
+          retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+        },
+      }),
+    );
+
+    expect(openAiRequests).toHaveLength(2);
+    const promptWithout = openAiRequests[0].body.input ?? '';
+    const promptWith = openAiRequests[1].body.input ?? '';
+
+    // 默认（无业务上下文）提示词不含业务上下文段。
+    expect(promptWithout).not.toContain('业务上下文');
+    // 携带业务上下文时严格在原提示词后追加，原文逐字节保持不变。
+    expect(promptWith.startsWith(promptWithout)).toBe(true);
+    expect(promptWith.length).toBeGreaterThan(promptWithout.length);
+    expect(promptWith).toContain('\n\n业务上下文（请据此让草案贴合真实业务状态）：');
+    expect(promptWith).toContain('1. 门店销售（评分 372.4，状态 draft）');
+    expect(promptWith).toContain('门店销售：5 条证据');
+    expect(promptWith).toContain('门店销售工作台：统一客户意向与库存匹配。（负责人=门店运营）');
+    expect(promptWith).toContain('复盘：门店试点：首次响应时长是关键杠杆。');
+    expect(promptWith).toContain('请在生成草案时主动结合上述优先级、证据强度、OntoCore 实体与复盘学习');
+  });
+
   it('proxies document role agent prompts to OpenAI-compatible Chat Completions endpoints', async () => {
     const chatCompletionRequests: Array<{ body: { messages?: Array<{ content?: string; role?: string }>; model?: string }; headers: Headers; url: string }> = [];
     const service = createCognitiveOsBackendService({

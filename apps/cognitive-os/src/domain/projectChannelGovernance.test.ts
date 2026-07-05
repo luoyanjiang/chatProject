@@ -11,6 +11,7 @@ import {
   defaultProjectRequirementFields,
   findProjectInitiationReviewMessage,
   fixedProjectBrdSections,
+  resolveBrdSectionKeyForBlockTitle,
   reviewProjectBrdReadiness,
   resolveTenantExecutionModeLabel,
 } from './projectChannelGovernance';
@@ -127,6 +128,79 @@ describe('projectChannelGovernance', () => {
       expect.arrayContaining(['evidence:data-analysis', 'evidence:user-research', 'evidence:market-research', 'evidence:competitor-research']),
     );
     expect(brd.updatedAt).toBe('2026-06-24T09:00:00.000Z');
+  });
+
+  it('resolves every fixed BRD section from its verbatim title', () => {
+    for (const section of fixedProjectBrdSections) {
+      expect(resolveBrdSectionKeyForBlockTitle(section.title)).toBe(section.key);
+    }
+  });
+
+  it('resolves BRD sections through whitespace, punctuation, and bracket decorations', () => {
+    expect(resolveBrdSectionKeyForBlockTitle('  市场机会  ')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('市场机会：')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('【市场机会】')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('市场机会 (必填)')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('市场机会（必填）')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('「完成标准」')).toBe('completionCriteria');
+    // section title "用户 / 客户问题" keeps its single internal spaces; extra spaces collapse to match.
+    expect(resolveBrdSectionKeyForBlockTitle('用户  /  客户问题')).toBe('userProblem');
+  });
+
+  it('resolves BRD sections through the explicit alias map', () => {
+    expect(resolveBrdSectionKeyForBlockTitle('用户问题')).toBe('userProblem');
+    expect(resolveBrdSectionKeyForBlockTitle('用户痛点')).toBe('userProblem');
+    expect(resolveBrdSectionKeyForBlockTitle('用户/客户问题')).toBe('userProblem');
+    expect(resolveBrdSectionKeyForBlockTitle('机会窗口')).toBe('marketOpportunity');
+    expect(resolveBrdSectionKeyForBlockTitle('核心假设')).toBe('assumptionEvidence');
+    expect(resolveBrdSectionKeyForBlockTitle('风险与依赖项')).toBe('risksDependencies');
+  });
+
+  it('returns null for empty or genuinely unrelated titles', () => {
+    expect(resolveBrdSectionKeyForBlockTitle('')).toBeNull();
+    expect(resolveBrdSectionKeyForBlockTitle('   ')).toBeNull();
+    expect(resolveBrdSectionKeyForBlockTitle('午餐地点讨论')).toBeNull();
+    expect(resolveBrdSectionKeyForBlockTitle('消息：随手记的一条内容')).toBeNull();
+  });
+
+  it('folds decorated and aliased block titles into the matching BRD section while dropping unrelated blocks', () => {
+    const brd = buildProjectBrdDocumentFromCanvas({
+      canvas: {
+        channelId: 'channel-project-owned-cars',
+        createdAt: '2026-06-24T08:00:00.000Z',
+        id: 'canvas-owned-cars-brd',
+        sourceRefs: ['channel:channel-project-owned-cars'],
+        updatedAt: '2026-06-24T09:00:00.000Z',
+      },
+      blocks: [
+        {
+          body: '门店销售反馈高价值车源响应慢。',
+          sourceRefs: ['message:owned-cars-1'],
+          title: '市场机会：', // trailing colon decoration
+        },
+        {
+          body: '目标用户在高价值车源分配上缺少及时响应。',
+          sourceRefs: ['idea:owned-cars-idea-1'],
+          title: '用户问题', // alias for "用户 / 客户问题"
+        },
+        {
+          body: '这条内容跟任何 BRD 段落都无关。',
+          sourceRefs: ['message:owned-cars-noise'],
+          title: '午餐地点讨论', // unrelated -> dropped
+        },
+      ],
+      projectTitle: '自营收车',
+    });
+
+    expect(brd.sections.find((section) => section.key === 'marketOpportunity')?.content).toContain(
+      '高价值车源响应慢',
+    );
+    expect(brd.sections.find((section) => section.key === 'userProblem')?.content).toContain(
+      '缺少及时响应',
+    );
+    // Unrelated block must not leak into any section.
+    expect(brd.sections.some((section) => section.content.includes('午餐地点讨论'))).toBe(false);
+    expect(brd.sections.some((section) => section.content.includes('跟任何 BRD 段落都无关'))).toBe(false);
   });
 
   it('builds a discussion composer draft for committee initiation review', () => {

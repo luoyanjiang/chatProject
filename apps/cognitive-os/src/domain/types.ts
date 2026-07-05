@@ -1077,6 +1077,12 @@ export interface ChannelDailyInsightCandidateIdea {
   feedbackPriority: 'low' | 'medium' | 'high';
 }
 
+export interface ChannelDailyInsightLearningSignal {
+  projectId: string;
+  title: string;
+  summary: string;
+}
+
 export interface ChannelDailyInsight {
   channelId: string;
   generatedAt: string;
@@ -1091,6 +1097,8 @@ export interface ChannelDailyInsight {
   changes: ChannelDailyInsightChange[];
   candidateIdeas: ChannelDailyInsightCandidateIdea[];
   recommendedActions: string[];
+  /** 仅当调用方提供复盘学习回流时填充；省略时输出与历史逐字节一致。 */
+  learningSignals?: ChannelDailyInsightLearningSignal[];
 }
 
 export type ExternalInformationSourceType = 'rss' | 'web' | 'newsletter' | 'report' | 'manual';
@@ -1889,6 +1897,8 @@ export interface IdeaResearchDossier {
 }
 
 export type KnowledgeReviewStatus = 'auto_synced_temporary' | 'pending_human_review' | 'approved' | 'rejected';
+export type KnowledgeCandidateOrigin = 'retrospective';
+export type ProjectKnowledgeReturnKind = 'knowledge_proposal' | 'learning_archive' | 'ontocore_return';
 
 export interface KnowledgeCandidate {
   id: string;
@@ -1901,6 +1911,12 @@ export interface KnowledgeCandidate {
   sensitivity: 'internal';
   reviewStatus: KnowledgeReviewStatus;
   targetZone: '临时区' | '候选区';
+  /** 复盘知识回流写入的候选带 origin='retrospective'，用于回流到每日洞察且不参与频道摘要/知识包聚合。 */
+  origin?: KnowledgeCandidateOrigin;
+  /** 复盘回流候选携带的来源项目 id（稳定 id 从项目 id 派生，不用标题）。 */
+  sourceProjectId?: string;
+  /** 复盘回流的类别：知识提案 / 学习归档 / OntoCore 回流。 */
+  returnKind?: ProjectKnowledgeReturnKind;
 }
 
 export type ContextSignalSeverity = 'info' | 'warning' | 'critical';
@@ -1991,6 +2007,9 @@ export interface AuditEvent {
     | 'action.rejected'
     | 'knowledge.approved'
     | 'knowledge.rejected'
+    | 'knowledge.candidate_proposed'
+    | 'knowledge.learning_archived'
+    | 'knowledge.ontocore_return_requested'
     | 'project.submitted_for_approval'
     | 'project.submission_blocked'
     | 'project.approved'

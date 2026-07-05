@@ -190,6 +190,60 @@ describe('channel daily insight', () => {
   });
 });
 
+describe('channel daily insight retrospective learnings', () => {
+  it('is byte-identical when retrospectiveLearnings is omitted versus an empty array', () => {
+    const omitted = buildChannelDailyInsight({
+      candidate,
+      now: '2026-05-21T09:00:00.000Z',
+      summary,
+      workspace,
+    });
+    const emptyArray = buildChannelDailyInsight({
+      candidate,
+      now: '2026-05-21T09:00:00.000Z',
+      retrospectiveLearnings: [],
+      summary,
+      workspace,
+    });
+
+    expect(emptyArray).toEqual(omitted);
+    expect('learningSignals' in omitted).toBe(false);
+    expect(Object.keys(omitted)).toEqual(Object.keys(emptyArray));
+  });
+
+  it('folds provided learnings into learningSignals and recommendedActions', () => {
+    const insight = buildChannelDailyInsight({
+      candidate,
+      now: '2026-05-21T09:00:00.000Z',
+      retrospectiveLearnings: [
+        {
+          projectId: 'project-owned-cars',
+          title: '自营收车 · 学习归档',
+          summary: '价格锚点先行能显著提升转化。',
+        },
+      ],
+      summary,
+      workspace,
+    });
+
+    expect(insight.learningSignals).toEqual([
+      {
+        projectId: 'project-owned-cars',
+        title: '自营收车 · 学习归档',
+        summary: '价格锚点先行能显著提升转化。',
+      },
+    ]);
+    expect(insight.recommendedActions.some((action) => action.includes('自营收车 · 学习归档'))).toBe(true);
+    // existing recommended actions are preserved alongside the learning-derived ones
+    expect(insight.recommendedActions).toEqual(
+      expect.arrayContaining([
+        '生成行业化 ROI 证明材料候选。',
+        '频道管理员确认后，进入 Idea 池并启动 AI 辅助调研论证。',
+      ]),
+    );
+  });
+});
+
 describe('idea candidate feedback', () => {
   it('turns reaction counts into labels, adjusted confidence, and priority', () => {
     const counts: IdeaCandidateFeedbackCounts = {
