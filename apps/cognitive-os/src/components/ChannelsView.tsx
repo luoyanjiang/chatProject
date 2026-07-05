@@ -142,6 +142,10 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import {
+  selectRetrospectiveLearningSignals,
+  type ProjectKnowledgeReturnPayload,
+} from '../domain/projectKnowledgeReturn';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
@@ -617,6 +621,7 @@ export function ChannelsView({
   onOpenToolDraft,
   onOpenProjectChannel,
   onCreateProjectRetrospectiveDocument,
+  onPersistProjectKnowledgeReturn,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -785,6 +790,7 @@ export function ChannelsView({
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onOpenProjectChannel?: (channelId: string) => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
+  onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -1889,8 +1895,13 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage, onCreateProjectRetrospectiveDocument],
   );
   const handleDraftProjectKnowledgeProposal = useCallback(
-    (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectKnowledgeProposalDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectKnowledgeProposalFollowUp = useCallback(
     (draft: ProjectKnowledgeProposalFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
@@ -1905,16 +1916,26 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftProjectLearningArchive = useCallback(
-    (draft: ProjectLearningArchiveDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectLearningArchiveDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectLearningArchiveFollowUp = useCallback(
     (draft: ProjectLearningArchiveFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftOntoCoreReturnRequest = useCallback(
-    (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectOntoCoreReturnRequestDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
@@ -2233,6 +2254,9 @@ export function ChannelsView({
     externalDigest: externalScanDigest,
     externalSignals: externalScanDigest.signals,
     now: summary.updatedAt,
+    retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+      channelId: workspace.channel.id,
+    }),
     summary,
     workspace,
   });

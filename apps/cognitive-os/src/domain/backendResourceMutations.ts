@@ -17,6 +17,7 @@ import type {
   ActionItem,
   AuditEvent,
   ChannelMessage,
+  KnowledgeCandidate,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
@@ -719,6 +720,39 @@ export async function persistProjectInitiationReviewVoteResources(
       createPatchResourceStep<ChannelMessage>(`patch-review-vote-poll-${message.id}`, 'channel_messages', message.id, {
         poll: message.poll,
       }),
+      createAuditEventStep(auditEvent),
+    ],
+  });
+}
+
+/**
+ * 复盘知识回流落库（HOP5：复盘 → 知识/AI）：把复盘回流的 knowledge_candidate upsert 进
+ * `knowledge_candidates`，并双写 audit_events。走 batch，享 P5-2 离线捕获跨刷新持久化；
+ * mock 模式无 resourceApi 时由调用方本地 setState 承担、backend 落库优雅跳过。
+ */
+export async function persistProjectKnowledgeReturnResources(
+  api: BackendResourceMutationApi,
+  {
+    auditEvent,
+    candidate,
+  }: {
+    auditEvent: AuditEvent;
+    candidate: KnowledgeCandidate;
+  },
+  options: BackendResourceMutationOptions = {},
+) {
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-knowledge-return-${candidate.id}`,
+    idempotencyKey: `resource-batch:knowledge-return:${candidate.id}`,
+    operation: '记录复盘知识回流候选',
+    startedAt: options.startedAt,
+    steps: [
+      createUpsertResourceStep(
+        `upsert-knowledge-candidate-${candidate.id}`,
+        'knowledge_candidates',
+        candidate,
+        candidate.id,
+      ),
       createAuditEventStep(auditEvent),
     ],
   });

@@ -1,6 +1,7 @@
 import type {
   ChannelDailyInsight,
   ChannelDailyInsightExternalSignal,
+  ChannelDailyInsightLearningSignal,
   ChannelIdeaCandidate,
   ChannelSummarySnapshot,
   ChannelWorkspace,
@@ -279,6 +280,7 @@ export function buildChannelDailyInsight({
   externalDigest,
   externalSignals = [],
   now = new Date(0).toISOString(),
+  retrospectiveLearnings = [],
   summary,
   workspace,
 }: {
@@ -286,15 +288,21 @@ export function buildChannelDailyInsight({
   externalDigest?: ExternalInformationScanDigest;
   externalSignals?: ChannelDailyInsightExternalSignal[];
   now?: string;
+  retrospectiveLearnings?: ChannelDailyInsightLearningSignal[];
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
 }): ChannelDailyInsight {
   const aiMessageCount = workspace.messages.filter((message) => message.authorKind === 'ai').length;
   const feedbackSummary = summarizeIdeaCandidateFeedback(undefined, candidate.confidence);
+  const hasLearnings = retrospectiveLearnings.length > 0;
+  const learningActions = retrospectiveLearnings.map(
+    (learning) => `复盘学习回流：${learning.title} — ${learning.summary}`,
+  );
   const recommendedActions = [
     ...workspace.relatedDiffs.map((diff) => diff.suggestedAction),
     candidate.nextAction,
     ...(externalDigest?.recommendedActions ?? []),
+    ...learningActions,
   ].filter((action, index, actions) => action.length > 0 && actions.indexOf(action) === index);
 
   return {
@@ -330,5 +338,6 @@ export function buildChannelDailyInsight({
       },
     ],
     recommendedActions,
+    ...(hasLearnings ? { learningSignals: retrospectiveLearnings.map((learning) => ({ ...learning })) } : {}),
   };
 }

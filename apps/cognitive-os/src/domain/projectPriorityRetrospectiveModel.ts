@@ -5,6 +5,7 @@ import {
   type ProjectPriorityItem,
 } from './projectPriority';
 import { projectChannelIdByTitle } from './projectPriorityDisplayModel';
+import type { ProjectKnowledgeReturnPayload } from './projectKnowledgeReturn';
 import type {
   ProjectEffectRecap,
   ProjectEffectRecapConfirmation,
@@ -50,12 +51,15 @@ export interface ProjectOntoCoreReturnRequestDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  /** 复盘知识回流的耐久载荷：除 draft 预填外，还落库到 knowledge_candidates（HOP5）。 */
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectKnowledgeProposalDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectKnowledgeProposalFollowUpDraft {
@@ -80,6 +84,7 @@ export interface ProjectLearningArchiveDraft {
   body: string;
   sourceLabel: string;
   sourceRefs: string[];
+  knowledgeReturn?: ProjectKnowledgeReturnPayload;
 }
 
 export interface ProjectLearningArchiveFollowUpDraft {
@@ -722,6 +727,14 @@ export const buildProjectKnowledgeProposalDraft = (item: ProjectRetrospectiveVie
     '下一步',
     '提交 OntoCore 候选知识，并同步项目频道 Owner 确认是否纳入后续策略和优先级模型校准。',
   ].join('\n'),
+  knowledgeReturn: {
+    kind: 'knowledge_proposal',
+    projectId: item.id,
+    sourceChannelId: item.project.channelId,
+    title: `${item.title} · 知识提案`,
+    summary: item.knowledgeProposalSummary ?? item.knowledgeProposal,
+    evidenceRefs: item.project.evidenceRefs,
+  },
   sourceLabel: `项目知识提案 · ${item.title}`,
   sourceRefs: Array.from(
     new Set([
@@ -810,6 +823,14 @@ export const buildOntoCoreReturnRequestDraft = (item: ProjectRetrospectiveViewIt
     '治理说明',
     'SignalHub 仅提交候选知识、证据引用和模型校准建议；正式入库、本体归属、权限和长期记忆由 OntoCore 审核确认。',
   ].join('\n'),
+  knowledgeReturn: {
+    kind: 'ontocore_return',
+    projectId: item.id,
+    sourceChannelId: item.project.channelId,
+    title: `${item.title} · OntoCore 回流`,
+    summary: item.ontocoreReturnRequestSummary ?? item.knowledgeProposalSummary ?? item.knowledgeProposal,
+    evidenceRefs: item.project.evidenceRefs,
+  },
   sourceLabel: `OntoCore 知识回流 · ${item.title}`,
   sourceRefs: Array.from(
     new Set([
@@ -940,6 +961,18 @@ export const buildProjectLearningArchiveDraft = (item: ProjectRetrospectiveViewI
       '项目频道同步',
       '同步给项目频道，Owner 和成员可在后续项目立项、需求拆解和复盘时引用这次学习结果。',
     ].join('\n'),
+    knowledgeReturn: {
+      kind: 'learning_archive',
+      projectId: item.id,
+      sourceChannelId: item.project.channelId,
+      title: `${item.title} · 学习归档`,
+      summary:
+        item.learningArchiveSummary ??
+        item.ontocoreReturnRequestSummary ??
+        item.knowledgeProposalSummary ??
+        item.knowledgeProposal,
+      evidenceRefs: item.project.evidenceRefs,
+    },
     sourceLabel: `学习归档 · ${item.title}`,
     sourceRefs: Array.from(
       new Set([

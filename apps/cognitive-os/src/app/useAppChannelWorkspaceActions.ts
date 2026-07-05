@@ -10,6 +10,7 @@ import { createChannelMessageSendActions } from './appChannelMessageSendActions'
 import { createChannelParticipantActions } from './appChannelParticipantActions';
 import { createChannelWorkflowCommandActions } from './appChannelWorkflowCommandActions';
 import { createProjectInitiationReviewVoteActions } from './appProjectInitiationReviewVoteActions';
+import { createProjectKnowledgeReturnActions } from './appProjectKnowledgeReturnActions';
 import { createIdeaDiscussionActions } from './appIdeaDiscussionActions';
 import { createSignalHubSearchResultActions } from './appSignalHubSearchResultActions';
 import {
@@ -342,6 +343,13 @@ export function useAppChannelWorkspaceActions({
     setChannelMessageRows,
   });
 
+  const projectKnowledgeReturnActions = createProjectKnowledgeReturnActions({
+    addAuditEvent,
+    channelActor,
+    persistBackendResourceMutation,
+    setKnowledgeCandidates,
+  });
+
   const channelContentReviewActions = createChannelContentReviewActions({
     addAuditEvent,
     applyWorkflowEffects,
@@ -386,5 +394,6 @@ export function useAppChannelWorkspaceActions({
     ...channelExternalInsightActions,
     ...channelContentReviewActions,
     ...projectInitiationReviewVoteActions,
+    ...projectKnowledgeReturnActions,
   };
 }
