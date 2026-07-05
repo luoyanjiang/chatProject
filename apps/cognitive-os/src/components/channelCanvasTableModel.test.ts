@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatChannelCanvasTableBody,
+  formatLegacyChannelCanvasTableBodyWithMetadata,
   isChannelCanvasTableBlock,
   normalizeChannelCanvasTableRange,
   parseChannelCanvasTableBody,
@@ -24,8 +25,18 @@ describe('channel canvas table model', () => {
     ]);
   });
 
-  it('formats tables and persists sanitized metadata', () => {
-    const body = formatChannelCanvasTableBody(
+  it('formats tables into clean markdown bodies without hiding style meta comments', () => {
+    const body = formatChannelCanvasTableBody([
+      ['名称', '说明'],
+      ['A|B', '第一行\n第二行'],
+    ]);
+
+    expect(body).toBe('| 名称 | 说明 |\n| --- | --- |\n| A｜B | 第一行<br>第二行 |');
+    expect(body).not.toContain('cognitive-os-table-meta');
+  });
+
+  it('serializes sanitized metadata into the legacy body comment only for migration fixtures', () => {
+    const body = formatLegacyChannelCanvasTableBodyWithMetadata(
       [
         ['名称', '说明'],
         ['A|B', '第一行\n第二行'],

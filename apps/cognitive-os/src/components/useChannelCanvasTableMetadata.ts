@@ -10,11 +10,11 @@ import {
 
 export function useChannelCanvasTableMetadata({
   initialMetadata,
-  onUpdateBody,
+  onCommit,
   tableRows,
 }: {
   initialMetadata: ChannelCanvasTableMetadata;
-  onUpdateBody: (body: string) => void;
+  onCommit: (body: string, tableMetadata: ChannelCanvasTableMetadata) => void;
   tableRows: string[][];
 }) {
   const [verticalAlign, setVerticalAlign] = useState<ChannelCanvasTableVerticalAlign>(
@@ -59,7 +59,7 @@ export function useChannelCanvasTableMetadata({
   const persistTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata>) => {
     const nextMetadata = getPersistableTableMetadata(overrides);
     applyTableMetadataState(nextMetadata);
-    onUpdateBody(formatChannelCanvasTableBody(tableRows, nextMetadata));
+    onCommit(formatChannelCanvasTableBody(tableRows), nextMetadata);
   };
 
   return {

@@ -34,7 +34,15 @@ export type ChannelCanvasPatch = Partial<
 export type ChannelCanvasBlockPatch = Partial<
   Pick<
     ChannelCanvasBlock,
-    'body' | 'kind' | 'linkedIdeaIds' | 'linkedSignalIds' | 'noteFormat' | 'order' | 'sourceRefs' | 'title'
+    | 'body'
+    | 'kind'
+    | 'linkedIdeaIds'
+    | 'linkedSignalIds'
+    | 'noteFormat'
+    | 'order'
+    | 'sourceRefs'
+    | 'tableMetadata'
+    | 'title'
   >
 >;
 /** AI 草案经人工确认写入文档块后，用于记录审计的载荷。 */

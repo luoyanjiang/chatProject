@@ -4484,14 +4484,14 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{ body?: string; tableMetadata?: { tableWidth?: number }; title?: string }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"tableWidth":760'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            block.tableMetadata?.tableWidth === 760,
         ),
       ).toBe(true);
     });
@@ -5552,14 +5552,18 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{
+          body?: string;
+          tableMetadata?: { mergedCells?: Record<string, { columnSpan: number; rowSpan: number }> };
+          title?: string;
+        }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"columnSpan":2'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            Object.values(block.tableMetadata?.mergedCells ?? {}).some((span) => span.columnSpan === 2),
         ),
       ).toBe(true);
     });
@@ -5613,16 +5617,24 @@ describe('App channel collaboration suite', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvasBlocks?: Array<{
+          body?: string;
+          tableMetadata?: {
+            hasLeftHeaderColumn?: boolean;
+            highlightedCells?: Record<string, string>;
+            verticalAlign?: string;
+          };
+          title?: string;
+        }>;
       };
       expect(
         saved.channelCanvasBlocks?.some(
           (block) =>
             block.title === '表格' &&
-            block.body?.includes('cognitive-os-table-meta') &&
-            block.body.includes('"verticalAlign":"middle"') &&
-            block.body.includes('"hasLeftHeaderColumn":true') &&
-            block.body.includes('"highlightedCells":{"1:0":"yellow"}'),
+            !block.body?.includes('cognitive-os-table-meta') &&
+            block.tableMetadata?.verticalAlign === 'middle' &&
+            block.tableMetadata?.hasLeftHeaderColumn === true &&
+            block.tableMetadata?.highlightedCells?.['1:0'] === 'yellow',
         ),
       ).toBe(true);
     });

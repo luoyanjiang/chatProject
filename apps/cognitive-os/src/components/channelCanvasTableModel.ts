@@ -1,9 +1,17 @@
-import type { ChannelCanvasBlock } from '../domain/types';
+import type {
+  ChannelCanvasBlock,
+  ChannelCanvasTableHighlightColor,
+  ChannelCanvasTableMergedCell,
+  ChannelCanvasTableMetadata,
+  ChannelCanvasTableVerticalAlign,
+} from '../domain/types';
 
-export type ChannelCanvasTableMergedCell = {
-  columnSpan: number;
-  rowSpan: number;
-};
+export type {
+  ChannelCanvasTableHighlightColor,
+  ChannelCanvasTableMergedCell,
+  ChannelCanvasTableMetadata,
+  ChannelCanvasTableVerticalAlign,
+} from '../domain/types';
 
 export const channelCanvasTableHighlightColors = [
   'blue',
@@ -15,25 +23,16 @@ export const channelCanvasTableHighlightColors = [
   'red',
   'teal',
   'yellow',
-] as const;
-
-export type ChannelCanvasTableHighlightColor = (typeof channelCanvasTableHighlightColors)[number];
-
-export type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
-
-export type ChannelCanvasTableMetadata = {
-  columnWidths?: Record<number, number>;
-  hasLeftHeaderColumn?: boolean;
-  highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
-  mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
-  rowHeights?: Record<number, number>;
-  tableWidth?: number;
-  verticalAlign?: ChannelCanvasTableVerticalAlign;
-};
+] as const satisfies readonly ChannelCanvasTableHighlightColor[];
 
 const channelCanvasTableMetadataPattern = /<!--\s*cognitive-os-table-meta:(.*?)\s*-->/s;
 
-const stripChannelCanvasTableMetadata = (body: string) => body.replace(channelCanvasTableMetadataPattern, '').trimEnd();
+/**
+ * @deprecated 迁移专用：剥离 body 尾部的 `cognitive-os-table-meta` 注释。运行时样式读写走
+ * 结构化 `block.tableMetadata` 字段，此函数只服务 v8→v9 迁移与旧 body 的兼容渲染回退。
+ */
+export const stripChannelCanvasTableMetadata = (body: string) =>
+  body.replace(channelCanvasTableMetadataPattern, '').trimEnd();
 
 const sanitizeChannelCanvasTableSizeRecord = (value: unknown) => {
   const sizeRecord: Record<number, number> = {};
@@ -132,6 +131,10 @@ const hasChannelCanvasTableMetadata = (metadata: ChannelCanvasTableMetadata) =>
       (metadata.verticalAlign && metadata.verticalAlign !== 'top'),
   );
 
+/**
+ * @deprecated 迁移专用：从 body 尾注释抠出并 sanitize 表格样式 meta。运行时读路径改用
+ * 结构化 `block.tableMetadata` 字段，此函数只服务 v8→v9 迁移与旧 body 的兼容渲染回退。
+ */
 export const parseChannelCanvasTableMetadata = (body: string): ChannelCanvasTableMetadata => {
   const metadataMatch = body.match(channelCanvasTableMetadataPattern);
   if (!metadataMatch) {
@@ -168,7 +171,11 @@ export const parseChannelCanvasTableBody = (body: string) => {
   return normalizedRows.length > 1 ? normalizedRows : [...normalizedRows, Array.from({ length: columnCount }, () => '')];
 };
 
-export const formatChannelCanvasTableBody = (rows: string[][], metadata?: ChannelCanvasTableMetadata) => {
+/**
+ * 把二维表格数据格式化为纯 GFM markdown 正文（不含任何样式注释）。
+ * 样式元数据走结构化 `block.tableMetadata` 字段，不再拼进 body。
+ */
+export const formatChannelCanvasTableBody = (rows: string[][]) => {
   const columnCount = Math.max(2, ...rows.map((row) => row.length));
   const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
     Array.from({ length: columnCount }, (_, index) =>
@@ -182,7 +189,18 @@ export const formatChannelCanvasTableBody = (rows: string[][], metadata?: Channe
     ...bodyRows.map((row) => `| ${row.join(' | ')} |`),
   ];
 
-  const tableBody = tableRows.join('\n');
+  return tableRows.join('\n');
+};
+
+/**
+ * @deprecated 迁移专用：把样式 meta 拼进 body 尾注释，仅用于构造 v8 及更早的旧快照 / 迁移测试夹具。
+ * 运行时写路径改用结构化 `block.tableMetadata` 字段，禁止再往 body 藏样式注释。
+ */
+export const formatLegacyChannelCanvasTableBodyWithMetadata = (
+  rows: string[][],
+  metadata?: ChannelCanvasTableMetadata,
+) => {
+  const tableBody = formatChannelCanvasTableBody(rows);
   const normalizedMetadata = normalizeChannelCanvasTableMetadata(metadata);
   if (!hasChannelCanvasTableMetadata(normalizedMetadata)) {
     return tableBody;

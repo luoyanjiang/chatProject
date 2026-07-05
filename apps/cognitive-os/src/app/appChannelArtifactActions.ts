@@ -682,6 +682,7 @@ export function createChannelArtifactActions({
       ...('noteFormat' in patch ? { noteFormat: patch.noteFormat } : {}),
       ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
       ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+      ...('tableMetadata' in patch ? { tableMetadata: patch.tableMetadata } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       updatedAt: now,
     };
@@ -701,6 +702,7 @@ export function createChannelArtifactActions({
           ...('noteFormat' in patch ? { noteFormat: patch.noteFormat } : {}),
           ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
           ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+          ...('tableMetadata' in patch ? { tableMetadata: patch.tableMetadata } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           updatedAt: now,
         };

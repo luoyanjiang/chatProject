@@ -77,10 +77,11 @@ export function ChannelCanvasTableBlockEditor({
   blockTitle: string;
   onDeleteBlock?: (blockId: string) => void;
   onSelect?: () => void;
-  onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body'>>) => void;
+  onUpdateBlock: (blockId: string, patch: Partial<Pick<ChannelCanvasBlock, 'body' | 'tableMetadata'>>) => void;
 }) {
   const tableRows = parseChannelCanvasTableBody(block.body);
-  const initialTableMetadata = parseChannelCanvasTableMetadata(block.body);
+  // 结构化字段优先；旧 body 注释（未迁移 / 版本恢复的块）仅作兼容回退，编辑后即写回结构化字段。
+  const initialTableMetadata = block.tableMetadata ?? parseChannelCanvasTableMetadata(block.body);
   const [activeTableCell, setActiveTableCell] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [selectedTableRange, setSelectedTableRange] = useState<ChannelCanvasTableSelectionRange | undefined>();
   const [tableClipboard, setTableClipboard] = useState<ChannelCanvasTableClipboard | undefined>();
@@ -120,7 +121,7 @@ export function ChannelCanvasTableBlockEditor({
     verticalAlign,
   } = useChannelCanvasTableMetadata({
     initialMetadata: initialTableMetadata,
-    onUpdateBody: (body) => onUpdateBlock(block.id, { body }),
+    onCommit: (body, tableMetadata) => onUpdateBlock(block.id, { body, tableMetadata }),
     tableRows,
   });
   const {
@@ -138,21 +139,20 @@ export function ChannelCanvasTableBlockEditor({
     setTableWidth,
     onCommitColumnWidths: (columnWidths) => {
       onUpdateBlock(block.id, {
-        body: formatChannelCanvasTableBody(
-          tableRows,
-          getPersistableTableMetadata({ columnWidths }),
-        ),
+        body: formatChannelCanvasTableBody(tableRows),
+        tableMetadata: getPersistableTableMetadata({ columnWidths }),
       });
     },
     onCommitRowHeights: (rowHeights) => {
       onUpdateBlock(block.id, {
-        body: formatChannelCanvasTableBody(tableRows, getPersistableTableMetadata({ rowHeights })),
+        body: formatChannelCanvasTableBody(tableRows),
+        tableMetadata: getPersistableTableMetadata({ rowHeights }),
       });
     },
     onCommitTableWidth: (nextTableWidth) => {
       const nextMetadata = getPersistableTableMetadata({ tableWidth: nextTableWidth });
       setTableWidth(nextMetadata.tableWidth);
-      onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
+      onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows), tableMetadata: nextMetadata });
     },
   });
   const resizeTableTextarea = (element: HTMLTextAreaElement | null) => {
@@ -216,7 +216,10 @@ export function ChannelCanvasTableBlockEditor({
     resizeTableTextarea(element ?? null);
     const nextRows = tableRows.map((row) => [...row]);
     nextRows[rowIndex][columnIndex] = value;
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, getPersistableTableMetadata()) });
+    onUpdateBlock(block.id, {
+      body: formatChannelCanvasTableBody(nextRows),
+      tableMetadata: getPersistableTableMetadata(),
+    });
   };
   const focusTableCellInput = (cell: ChannelCanvasTableCellPosition) => {
     const targetInput = tableInputRefs.current[cell.rowIndex]?.[cell.columnIndex];
@@ -478,7 +481,7 @@ export function ChannelCanvasTableBlockEditor({
     applyTableMetadataState(nextMetadata);
     setPendingTableFocus(nextFocus);
     selectTableCell(nextFocus);
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, nextMetadata) });
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows), tableMetadata: nextMetadata });
   };
   const getSelectedTableCell = () => activeTableCell;
   const getNormalizedSelectedRange = () => {

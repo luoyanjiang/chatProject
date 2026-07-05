@@ -19,7 +19,11 @@
 ## Tasks
 
 ### P5-1 · 表格样式 meta 迁出 body HTML 注释
-- [ ] `ChannelCanvasBlock` 加结构化 `tableMetadata?` 字段（types.ts，与 `noteFormat` 同层）；快照 v8→v9 一次性迁移（对 table note 块 `parseChannelCanvasTableMetadata(body)` 抽出→写字段→body 剥注释），`COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS` 加 v8；读写点（`channelCanvasTableModel.ts` parse/format/strip、`useChannelCanvasTableMetadata`、`channelCanvasTableOperations`）改读字段；旧正则函数收敛为迁移专用 @deprecated。沿用 1.6/1.7 迁移范式。TDD + 全量测试。
+- [x] `ChannelCanvasBlock` 加结构化 `tableMetadata?` 字段（types.ts，与 `noteFormat` 同层）；快照 v8→v9 一次性迁移（对 table note 块 `parseChannelCanvasTableMetadata(body)` 抽出→写字段→body 剥注释），`COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS` 加 v8；读写点（`channelCanvasTableModel.ts` parse/format/strip、`useChannelCanvasTableMetadata`、`channelCanvasTableOperations`）改读字段；旧正则函数收敛为迁移专用 @deprecated。沿用 1.6/1.7 迁移范式。TDD + 全量测试。
+  - 结构化字段 `ChannelCanvasBlock.tableMetadata?: ChannelCanvasTableMetadata`（`src/domain/types.ts`，与 `noteFormat` 同层，类型上移至 types.ts 并从 `channelCanvasTableModel.ts` 再导出）；`ChannelCanvasBlockPatch` 加 `tableMetadata`，块更新 handler（`appChannelArtifactActions.ts`）透传该字段。
+  - 迁移模块 `src/domain/channelCanvasTableMetadataMigration.ts::migrateChannelCanvasBlockTableMetadata`（幂等），链式挂在 `normalizeCognitiveOsSnapshot` + `hydrateSnapshotWithBackendResources` 的 `stampChannelCanvasBlockNoteFormat` 之后；快照 v8→v9，`COGNITIVE_OS_MIGRATABLE_SNAPSHOT_VERSIONS` 加 v8。
+  - 读路径（`ChannelCanvasTableBlockEditor`）优先读 `block.tableMetadata`，旧 body 注释仅作兼容回退；写路径改经 `useChannelCanvasTableMetadata` 的 `onCommit(cleanBody, tableMetadata)` 落结构化字段，`formatChannelCanvasTableBody` 只产出纯 markdown；旧正则 `parseChannelCanvasTableMetadata` / `stripChannelCanvasTableMetadata` / `formatLegacyChannelCanvasTableBodyWithMetadata` 标 `@deprecated` 仅供迁移。
+  - 后端无需改：`channel_canvas_blocks` 走通用 `resource_rows.row_data jsonb`，`tableMetadata` 自动往返。
 
 ### P5-2 · 离线待同步队列持久化跨刷新
 - [ ] `useAppOfflineSync` 队列元素从闭包 `run` 改存「序列化 batch input（`BackendResourceMutationStep` 去 run）+ RunOptions（纯数据）」→ localStorage 持久化；`persistBackendResourceMutation`（appWorkflowRuntimeActions.ts）回传可序列化 batch input 而非裸闭包；重连按序用 `runBackendResourceMutationBatch`/`api.runResourceMutationBatch` 重建执行（后写胜出 + 审计 `workspace.offline_mutations_replayed`）；跨刷新恢复：启动时读 localStorage 待同步队列，联网即重放。**不改 85 处调用点**（描述符层已齐备，改造集中在 offline sync + persist 回传）。TDD + 全量测试。
