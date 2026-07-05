@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CognitiveOsBackendDocumentAgentDraftResponse } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 
@@ -39,6 +40,7 @@ const createBlock = (patch: Partial<ChannelCanvasBlock>): ChannelCanvasBlock => 
 
 const renderAgentChatHook = (options?: {
   blocks?: ChannelCanvasBlock[];
+  businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: { generateDocumentAgentDraft: (request: unknown) => Promise<CognitiveOsBackendDocumentAgentDraftResponse> };
 }) => {
   const onCreateBlock = vi.fn().mockReturnValue('block-created');
@@ -50,6 +52,7 @@ const renderAgentChatHook = (options?: {
       activeCanvas: canvas,
       activeCanvasBlocks: options?.blocks ?? [createBlock({})],
       activeCanvasTitle: canvas.title,
+      businessContext: options?.businessContext,
       documentAgentApi: options?.documentAgentApi as never,
       onCreateBlock,
       onRecordAgentDraftApplied,
@@ -350,6 +353,61 @@ describe('useChannelCanvasAgentChat preview flow', () => {
     });
 
     expect(harness.result.current.agentChat?.messages.length).toBe(previousMessageCount + 2);
+  });
+
+  it('forwards the business context pack to the backend document draft request when provided', async () => {
+    const businessContext: DocumentAgentBusinessContext = {
+      retrospectiveLearnings: [{ title: '复盘：门店试点', summary: '首次响应时长是关键杠杆。' }],
+    };
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({ businessContext, documentAgentApi: { generateDocumentAgentDraft } });
+
+    act(() => {
+      harness.result.current.handleInviteAgentToDocumentDiscussion('product_manager');
+    });
+    act(() => {
+      harness.result.current.handleChangeAgentChatPrompt('补充预算委员会复述材料');
+    });
+    await act(async () => {
+      await harness.result.current.handleGenerateAgentDocumentContent();
+    });
+
+    expect(generateDocumentAgentDraft).toHaveBeenCalledTimes(1);
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [
+      { businessContext?: DocumentAgentBusinessContext },
+    ];
+    expect(request.businessContext).toEqual(businessContext);
+  });
+
+  it('omits the business context field from the request when none is available', async () => {
+    const generateDocumentAgentDraft = vi.fn(() =>
+      Promise.resolve<CognitiveOsBackendDocumentAgentDraftResponse>({
+        content: '<p>草案</p>',
+        model: 'gpt-5.2',
+        provider: 'openai',
+      }),
+    );
+    const harness = renderAgentChatHook({ documentAgentApi: { generateDocumentAgentDraft } });
+
+    act(() => {
+      harness.result.current.handleInviteAgentToDocumentDiscussion('product_manager');
+    });
+    act(() => {
+      harness.result.current.handleChangeAgentChatPrompt('补充预算委员会复述材料');
+    });
+    await act(async () => {
+      await harness.result.current.handleGenerateAgentDocumentContent();
+    });
+
+    expect(generateDocumentAgentDraft).toHaveBeenCalledTimes(1);
+    const [request] = generateDocumentAgentDraft.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect('businessContext' in request).toBe(false);
   });
 
   it('clears the pending preview and reports the error when the backend draft fails', async () => {

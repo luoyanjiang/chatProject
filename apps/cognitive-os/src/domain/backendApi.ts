@@ -24,6 +24,7 @@ import type {
   SignalHubSearchAnswerReadModelResponse,
 } from './signalHubSearchAnswerReadModel';
 import type { ChannelNotificationLevel, UserChannelPreference } from './workspaceNavigation';
+import type { DocumentAgentBusinessContext } from './documentAgentBusinessContext';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
   WorkflowGenerationCandidate,
@@ -266,6 +267,11 @@ export interface CognitiveOsBackendAgentRuntimeRunResponse {
 }
 
 export interface CognitiveOsBackendDocumentAgentDraftRequest {
+  /**
+   * 业务上下文回喂包（优先级排名 / 证据强度 / OntoCore 实体 / 复盘学习）。
+   * 为空时省略，服务端提示词与不带业务上下文时逐字节一致。
+   */
+  businessContext?: DocumentAgentBusinessContext;
   collaborators?: Array<{
     focus?: string;
     label: string;

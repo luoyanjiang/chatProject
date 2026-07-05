@@ -3,6 +3,7 @@ import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
 } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import type { ChannelCanvas, ChannelCanvasBlock } from '../domain/types';
 import {
   channelCanvasDefaultDocumentAgentKey,
@@ -32,6 +33,8 @@ type UseChannelCanvasAgentChatOptions = {
   activeCanvas?: ChannelCanvas;
   activeCanvasBlocks: ChannelCanvasBlock[];
   activeCanvasTitle: string;
+  /** 业务上下文回喂包（优先级/证据/OntoCore/复盘）；有值时随草案请求发给唯一真实 LLM，缺省即不发送。 */
+  businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onRecordAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
@@ -69,6 +72,7 @@ export function useChannelCanvasAgentChat({
   activeCanvas,
   activeCanvasBlocks,
   activeCanvasTitle,
+  businessContext,
   documentAgentApi,
   onCreateBlock,
   onRecordAgentDraftApplied,
@@ -140,6 +144,7 @@ export function useChannelCanvasAgentChat({
     }
 
     const request: CognitiveOsBackendDocumentAgentDraftRequest = {
+      ...(businessContext ? { businessContext } : {}),
       collaborators: [
         { label: '你', type: 'user' },
         { focus: profile.focus, label: profile.label, type: 'agent' },

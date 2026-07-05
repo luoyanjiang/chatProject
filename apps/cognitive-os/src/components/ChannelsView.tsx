@@ -146,6 +146,7 @@ import {
   selectRetrospectiveLearningSignals,
   type ProjectKnowledgeReturnPayload,
 } from '../domain/projectKnowledgeReturn';
+import { buildDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
@@ -2261,6 +2262,18 @@ export function ChannelsView({
     workspace,
   });
 
+  // 回喂给文档 Agent 的业务上下文：当前从本频道的复盘学习回流组装（其余三组信号见路线图，
+  // 需分别把 ProjectPriorityItem[] 和画布级 OntoCore 解析结果上提到本层后接入）。
+  const documentAgentBusinessContext = useMemo(
+    () =>
+      buildDocumentAgentBusinessContext({
+        retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+          channelId: workspace.channel.id,
+        }).map((learning) => ({ title: learning.title, summary: learning.summary })),
+      }),
+    [knowledgeCandidates, workspace.channel.id],
+  );
+
   const handleSubmit = () => {
     if (!canSend) {
       return;
@@ -3307,6 +3320,7 @@ export function ChannelsView({
           </div>
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
+            businessContext={documentAgentBusinessContext}
             documentAgentApi={documentAgentApi}
             documentWidth={documentCanvasWidth}
             focusBlockId={pendingCanvasFocusBlockId}

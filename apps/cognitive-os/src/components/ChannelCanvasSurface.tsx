@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
 import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import {
   buildChannelCanvasBacklinks,
   type ChannelCanvasBacklink,
@@ -185,6 +186,7 @@ const getInitialCanvasFocusStatus = (focusBlockId?: string) => {
 };
 
 export function ChannelCanvasSurface({
+  businessContext,
   documentAgentApi,
   documentWidth = defaultChannelCanvasDocumentWidthKey,
   focusBlockId,
@@ -218,6 +220,8 @@ export function ChannelCanvasSurface({
   onUpdateList,
   onUpdateListItem,
 }: {
+  /** 业务上下文回喂包（优先级/证据/OntoCore/复盘）；透传给文档 Agent 请求，缺省即不回喂。 */
+  businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   /** 文档内容列宽度（标准 820 / 超宽 1120），缺省标准宽。 */
   documentWidth?: ChannelCanvasDocumentWidthKey;
@@ -885,6 +889,7 @@ export function ChannelCanvasSurface({
     activeCanvas,
     activeCanvasBlocks,
     activeCanvasTitle,
+    businessContext,
     documentAgentApi,
     onCreateBlock,
     onRecordAgentDraftApplied: onRecordCanvasAgentDraftApplied,
