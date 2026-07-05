@@ -28458,6 +28458,62 @@ button:focus-visible {
   line-height: 1.45;
 }
 
+.project-management-overview-rank-cell {
+  white-space: nowrap;
+}
+
+.project-management-overview-rank-link {
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 8px;
+}
+
+.project-management-overview-rank-link:hover,
+.project-management-overview-rank-link:focus-visible {
+  border-color: #93c5fd;
+  background: #dbeafe;
+}
+
+.project-management-overview-rank-empty {
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.project-management-overview-priority-rank {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  background: #eff6ff;
+  padding: 8px;
+}
+
+.project-management-overview-priority-rank > div:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-management-overview-priority-rank strong {
+  color: #1d4ed8;
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+.project-management-overview-priority-rank small {
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
 .project-management-overview-source {
   border: 1px solid #dbeafe;
   border-radius: 7px;

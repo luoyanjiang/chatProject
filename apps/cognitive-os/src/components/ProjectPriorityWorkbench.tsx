@@ -481,6 +481,18 @@ export function ProjectPriorityWorkbench({
     [allSubmittedInitiations, rankedItems, submittedInitiationReviewSignals, submittedInitiationReviewStatusById],
   );
   const projectOverview = useMemo(() => buildProjectOverview(overviewItems), [overviewItems]);
+  // F9：优先级管理是「排序」的唯一真相来源。这里从与优先级视图完全相同的 rankedItems 派生
+  // 「频道 → 权威 rank」映射（不另行计算排序），供项目总览交叉引用其规范优先级排名。
+  const priorityRankByChannelId = useMemo(() => {
+    const rankByChannelId: Record<string, number> = {};
+    for (const entry of rankedItems) {
+      const channelId = resolveProjectChannelId(entry.item);
+      if (channelId && !(channelId in rankByChannelId)) {
+        rankByChannelId[channelId] = entry.rank;
+      }
+    }
+    return rankByChannelId;
+  }, [rankedItems]);
   const projectTrackingItems = useMemo(
     () => {
       const rankedTrackingItems = rankedItems
@@ -2251,6 +2263,12 @@ export function ProjectPriorityWorkbench({
       setSelectedOverviewFallbackChannelId(project.projectChannelId);
       setIsOverviewDetailDismissed(false);
     };
+    // F9：从总览交叉跳转到优先级管理（排序的唯一真相来源）。先做统一选择，再复用既有场景切换，
+    // 使优先级视图定位到同一项目，避免「两个视图各说各的 top 项目」。
+    const handleViewOverviewRankInPriority = (project: ProjectOverviewInput) => {
+      handleSelectOverviewProject(project);
+      handleSelectScenario('priority');
+    };
     const submittedReviewStatuses = allSubmittedInitiations.map((snapshot) =>
       getInitiationSnapshotReviewStatus(
         snapshot,
@@ -2809,7 +2827,7 @@ export function ProjectPriorityWorkbench({
         <section aria-label="项目组合表" className="project-management-overview-table-section">
           <div>
             <h3>S级项目进展 / 项目组合表</h3>
-            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。</span>
+            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。排序以「优先级管理」为准。</span>
           </div>
           <ProjectSavedViewBar
             activeViewId={
@@ -2828,6 +2846,7 @@ export function ProjectPriorityWorkbench({
               <thead>
                 <tr>
                   <th>项目</th>
+                  <th>优先级</th>
                   <th>阶段</th>
                   <th>进度</th>
                   <th>风险等级</th>
@@ -2836,7 +2855,11 @@ export function ProjectPriorityWorkbench({
                 </tr>
               </thead>
               <tbody>
-                {visibleOverviewItems.map((project) => (
+                {visibleOverviewItems.map((project) => {
+                  // F9：交叉引用优先级管理的权威排名（同一 rankProjectPriorityItems 结果）。
+                  const priorityRank = priorityRankByChannelId[project.projectChannelId];
+
+                  return (
                   <tr key={project.projectChannelId}>
                     <td>
                       <button
@@ -2848,6 +2871,23 @@ export function ProjectPriorityWorkbench({
                         <strong>{project.title}</strong>
                         {project.grade === 'S' ? <span>S级</span> : null}
                       </button>
+                    </td>
+                    <td className="project-management-overview-rank-cell">
+                      {typeof priorityRank === 'number' ? (
+                        <button
+                          aria-label={`在优先级管理查看排序：${project.title}`}
+                          className="project-management-overview-rank-link"
+                          onClick={() => handleViewOverviewRankInPriority(project)}
+                          title="优先级管理是排序的唯一真相来源，点击查看完整排序。"
+                          type="button"
+                        >
+                          #{priorityRank}
+                        </button>
+                      ) : (
+                        <span className="project-management-overview-rank-empty" title="尚未进入优先级排序">
+                          —
+                        </span>
+                      )}
                     </td>
                     <td>{projectStageLabelByStage[project.stage]}</td>
                     <td>
@@ -2871,7 +2911,8 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {selectedOverviewProject ? (
@@ -2882,6 +2923,23 @@ export function ProjectPriorityWorkbench({
                   </span>
                   <h3>{selectedOverviewProject.title}</h3>
                 </div>
+                {typeof priorityRankByChannelId[selectedOverviewProject.projectChannelId] === 'number' ? (
+                  <section aria-label="总览优先级排名" className="project-management-overview-priority-rank">
+                    <div>
+                      <span>优先级排名</span>
+                      <strong>#{priorityRankByChannelId[selectedOverviewProject.projectChannelId]}</strong>
+                    </div>
+                    <small>排序以优先级管理为准，此处仅交叉引用其权威排名。</small>
+                    <button
+                      aria-label="在优先级管理查看排序"
+                      className="secondary-action compact"
+                      onClick={() => handleViewOverviewRankInPriority(selectedOverviewProject)}
+                      type="button"
+                    >
+                      在优先级管理查看排序
+                    </button>
+                  </section>
+                ) : null}
                 {selectedOverviewInitiationSnapshot && selectedOverviewInitiationStatus ? (
                   <section aria-label="总览立项来源" className="project-management-overview-source">
                     <h4>立项来源</h4>

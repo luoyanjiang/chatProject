@@ -253,6 +253,50 @@ describe('App project priority channel integration', () => {
     expect(within(canvasSurface).getByRole('group', { name: '文档块：核心假设证据' })).toBeTruthy();
   });
 
+  it('surfaces the canonical priority rank in 项目总览 and cross-links to 优先级管理 (F9)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(projectManagementWorkspace).findByRole('region', {
+      name: '项目优先级工作台',
+    });
+    const portfolioTable = within(workbench).getByRole('table', { name: '项目组合表' });
+
+    // F9：总览行携带来自 rankProjectPriorityItems 的权威优先级排名（与优先级视图同源）。
+    expect(within(portfolioTable).getByText('#1')).toBeTruthy();
+    const ownedCarRankLink = within(portfolioTable).getByRole('button', {
+      name: '在优先级管理查看排序：自营收车',
+    });
+    expect(ownedCarRankLink.textContent).toMatch(/^#\d+$/);
+
+    // 打开总览详情，确认详情也交叉引用同一权威排名并提供跳转优先级管理的入口。
+    await user.click(within(portfolioTable).getByRole('button', { name: '查看项目详情：自营收车' }));
+    const overviewDetail = within(workbench).getByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByText(ownedCarRankLink.textContent as string)).toBeTruthy();
+
+    // 交叉链接复用既有场景切换，切到优先级管理（排序真相来源）。
+    await user.click(within(overviewDetail).getByRole('button', { name: '在优先级管理查看排序' }));
+    expect(await within(workbench).findByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    expect(within(workbench).queryByRole('table', { name: '项目组合表' })).toBeNull();
+  }, 15_000);
+
   it('opens project channels with a pinned default BRD Canvas document', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:30:00.000Z');
