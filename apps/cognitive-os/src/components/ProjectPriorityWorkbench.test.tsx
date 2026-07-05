@@ -366,6 +366,44 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(tracking).queryByRole('complementary', { name: '项目跟进详情' })).toBeNull();
   });
 
+  it('renders overview, tracking, and retrospective detail rails through one shared wrapper (F5)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 项目总览：点选一行 → 详情栏走共享骨架，关闭件统一为“关闭详情”。
+    await user.click(within(workbench).getByRole('tab', { name: '项目总览' }));
+    await user.click(
+      within(within(workbench).getByRole('table', { name: '项目组合表' })).getByRole('button', {
+        name: '查看项目详情：自营收车',
+      }),
+    );
+    const overviewDetail = within(workbench).getByRole('complementary', { name: '项目总览详情' });
+    expect(overviewDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(overviewDetail.className).toContain('project-detail-rail');
+    expect(within(overviewDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+    const overviewClose = within(overviewDetail).getByRole('button', { name: '关闭项目总览详情' });
+    expect(overviewClose.textContent).toBe('关闭详情');
+
+    // 项目跟进：同一手势 → 同一详情骨架 + 同一“关闭详情”关闭件。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    await user.click(within(workbench).getByRole('button', { name: '查看项目跟进：自营收车' }));
+    const trackingDetail = within(workbench).getByRole('complementary', { name: '项目跟进详情' });
+    expect(trackingDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(trackingDetail.className).toContain('project-detail-rail');
+    const trackingClose = within(trackingDetail).getByRole('button', { name: '关闭项目跟进详情' });
+    expect(trackingClose.textContent).toBe('关闭详情');
+
+    // 项目复盘：常驻详情也走同一骨架（内容天然不同、外观成为一个系统）。
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+    const retrospectiveDetail = within(workbench).getByRole('complementary', { name: '项目复盘详情' });
+    expect(retrospectiveDetail.getAttribute('data-testid')).toBe('project-detail-rail');
+    expect(retrospectiveDetail.className).toContain('project-detail-rail');
+    expect(within(retrospectiveDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+  });
+
   it('connects project tracking to each project channel execution surface without flattening details', async () => {
     const user = userEvent.setup();
     const handleOpenProjectChannel = vi.fn();

@@ -306,6 +306,70 @@ type BusinessPlanExtraBlock = {
   value: string;
 };
 
+interface ProjectDetailRailProps {
+  ariaLabel: string;
+  className: string;
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  channelHandle?: string;
+  headerActions?: ReactNode;
+  onClose?: () => void;
+  closeAriaLabel?: string;
+  children: ReactNode;
+}
+
+// F5：统一“点选一行 → 右侧详情栏”的呈现骨架。各子视图（项目总览 / 项目跟进 / 项目复盘）
+// 的详情内容天然不同，但容器、标题头（眉标 + 标题 + 频道 handle）与「关闭详情」关闭件
+// 应当保持一致，避免同一手势在不同视图里得到外观各异的详情、破坏跨视图的肌肉记忆。
+function ProjectDetailRail({
+  ariaLabel,
+  className,
+  eyebrow,
+  title,
+  channelHandle,
+  headerActions,
+  onClose,
+  closeAriaLabel,
+  children,
+}: ProjectDetailRailProps) {
+  const hasActions = Boolean(headerActions) || Boolean(onClose);
+
+  return (
+    <aside aria-label={ariaLabel} className={`project-detail-rail ${className}`} data-testid="project-detail-rail">
+      <header className="project-detail-rail-heading">
+        <div className="project-detail-rail-heading-main">
+          {eyebrow != null ? <span className="project-detail-rail-eyebrow">{eyebrow}</span> : null}
+          <h3>{title}</h3>
+          {channelHandle ? (
+            <small
+              className="project-priority-channel-handle project-detail-rail-handle"
+              title={`项目频道：# ${channelHandle}`}
+            >
+              {`# ${channelHandle}`}
+            </small>
+          ) : null}
+        </div>
+        {hasActions ? (
+          <div className="project-detail-rail-heading-actions">
+            {headerActions}
+            {onClose ? (
+              <button
+                aria-label={closeAriaLabel}
+                className="project-detail-rail-close secondary-action compact"
+                onClick={onClose}
+                type="button"
+              >
+                关闭详情
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+      {children}
+    </aside>
+  );
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -2916,13 +2980,30 @@ export function ProjectPriorityWorkbench({
               </tbody>
             </table>
             {selectedOverviewProject ? (
-              <aside aria-label="项目总览详情" className="project-management-overview-detail">
-                <div>
-                  <span>
-                    {selectedOverviewProject.grade}级 · {projectStageLabelByStage[selectedOverviewProject.stage]}
-                  </span>
-                  <h3>{selectedOverviewProject.title}</h3>
-                </div>
+              <ProjectDetailRail
+                ariaLabel="项目总览详情"
+                channelHandle={resolveProjectChannelHandle({
+                  channelId: selectedOverviewProject.projectChannelId,
+                  title: selectedOverviewProject.title,
+                })}
+                className="project-management-overview-detail"
+                closeAriaLabel="关闭项目总览详情"
+                eyebrow={`${selectedOverviewProject.grade}级 · ${projectStageLabelByStage[selectedOverviewProject.stage]}`}
+                headerActions={
+                  <button
+                    aria-label={`从项目详情打开项目频道：${selectedOverviewProject.title}`}
+                    className="primary-action compact"
+                    onClick={() =>
+                      handleOpenProjectChannel(selectedOverviewProject.title, selectedOverviewProject.projectChannelId)
+                    }
+                    type="button"
+                  >
+                    打开项目频道
+                  </button>
+                }
+                onClose={() => setIsOverviewDetailDismissed(true)}
+                title={selectedOverviewProject.title}
+              >
                 {typeof priorityRankByChannelId[selectedOverviewProject.projectChannelId] === 'number' ? (
                   <section aria-label="总览优先级排名" className="project-management-overview-priority-rank">
                     <div>
@@ -2968,23 +3049,7 @@ export function ProjectPriorityWorkbench({
                     ))}
                   </div>
                 </section>
-                <button
-                  aria-label={`从项目详情打开项目频道：${selectedOverviewProject.title}`}
-                  className="primary-action compact"
-                  onClick={() => handleOpenProjectChannel(selectedOverviewProject.title, selectedOverviewProject.projectChannelId)}
-                  type="button"
-                >
-                  打开项目频道
-                </button>
-                <button
-                  aria-label="关闭项目总览详情"
-                  className="secondary-action compact"
-                  onClick={() => setIsOverviewDetailDismissed(true)}
-                  type="button"
-                >
-                  关闭详情
-                </button>
-              </aside>
+              </ProjectDetailRail>
             ) : null}
           </div>
         </section>
@@ -4098,13 +4163,18 @@ export function ProjectPriorityWorkbench({
                 )}
               </section>
               {selectedTrackingItem ? (
-                <aside aria-label="项目跟进详情" className="project-tracking-detail">
-                  <div className="project-tracking-detail-heading">
-                    <div>
-                      <span>{selectedTrackingItem.owner}</span>
-                      <h3>{selectedTrackingItem.title}</h3>
-                    </div>
-                    <div>
+                <ProjectDetailRail
+                  ariaLabel="项目跟进详情"
+                  channelHandle={resolveProjectChannelHandle({
+                    channelId: selectedTrackingItem.channelId,
+                    id: selectedTrackingItem.id,
+                    title: selectedTrackingItem.title,
+                  })}
+                  className="project-tracking-detail"
+                  closeAriaLabel="关闭项目跟进详情"
+                  eyebrow={selectedTrackingItem.owner}
+                  headerActions={
+                    <>
                       <button
                         aria-label={`打开项目频道：${selectedTrackingItem.title}`}
                         className="secondary-action compact"
@@ -4120,16 +4190,11 @@ export function ProjectPriorityWorkbench({
                       >
                         生成跟进同步
                       </button>
-                      <button
-                        aria-label="关闭项目跟进详情"
-                        className="secondary-action compact"
-                        onClick={() => setIsTrackingDetailDismissed(true)}
-                        type="button"
-                      >
-                        关闭
-                      </button>
-                    </div>
-                  </div>
+                    </>
+                  }
+                  onClose={() => setIsTrackingDetailDismissed(true)}
+                  title={selectedTrackingItem.title}
+                >
                   {selectedTrackingNextAction ? (
                     <section aria-label="项目跟进下一步" className="project-tracking-next-action">
                       <article>
@@ -4454,7 +4519,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     ) : null}
                   </section>
-                </aside>
+                </ProjectDetailRail>
               ) : null}
             </div>
           ) : (
@@ -4601,13 +4666,17 @@ export function ProjectPriorityWorkbench({
             </table>
           </section>
           {selectedRetrospectiveItem ? (
-            <aside aria-label="项目复盘详情" className="project-retrospective-detail">
-              <div className="project-tracking-detail-heading">
-                <div>
-                  <span>{selectedRetrospectiveItem.project.owner}</span>
-                  <h3>{selectedRetrospectiveItem.title}</h3>
-                </div>
-                <div>
+            <ProjectDetailRail
+              ariaLabel="项目复盘详情"
+              channelHandle={resolveProjectChannelHandle({
+                channelId: selectedRetrospectiveItem.project.channelId,
+                id: selectedRetrospectiveItem.id,
+                title: selectedRetrospectiveItem.title,
+              })}
+              className="project-retrospective-detail"
+              eyebrow={selectedRetrospectiveItem.project.owner}
+              headerActions={
+                <>
                   <button
                     aria-label={`打开项目频道：${selectedRetrospectiveItem.title}`}
                     className="secondary-action compact"
@@ -4659,8 +4728,10 @@ export function ProjectPriorityWorkbench({
                       ) : null}
                     </>
                   )}
-                </div>
-              </div>
+                </>
+              }
+              title={selectedRetrospectiveItem.title}
+            >
               <section aria-label="复盘下一步" className="project-retrospective-next-action">
                 <article>
                   <span>当前动作</span>
@@ -5092,7 +5163,7 @@ export function ProjectPriorityWorkbench({
                 <h4>下一轮模型校准</h4>
                 <p>{selectedRetrospectiveItem.modelCalibration}</p>
               </section>
-            </aside>
+            </ProjectDetailRail>
           ) : null}
         </div>
       </section>
