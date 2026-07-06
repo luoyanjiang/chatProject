@@ -270,9 +270,6 @@ export function ChannelHeaderPanel({
           <ChevronDown size={13} aria-hidden="true" />
         </button>
         <Badge tone="accent">{workspace.channel.type}</Badge>
-        <p className="channel-header-topic" title={workspace.channel.summary}>
-          {workspace.channel.summary}
-        </p>
         {onOpenProjectManagementPriority ? (
           <button
             aria-label={`从 ${channelDisplayName} 回到优先级管理排名`}
