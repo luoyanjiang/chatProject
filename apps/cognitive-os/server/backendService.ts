@@ -3552,7 +3552,10 @@ const loadKnowledgePlatformCallbackSnapshot = async (
     auditEvents,
     channelMembers,
     channelMessages,
-    channels,
+    // 种子频道只在内存 store,持久化 repository 里没有;直接用 repository 的 channels 会漏掉种子频道,
+    // 导致 ontologyChangeTaskCreated 回调按 channelId 找不到发起频道 → 不建频道卡片。
+    // 改为 repository ∪ store(repository 优先),既保留运行时新建频道,也覆盖种子频道。
+    channels: [...channels, ...(snapshot.channels ?? []).filter((seed) => !channels.some((c) => c.id === seed.id))],
     knowledgeInteractionRecords,
     opportunities,
     signals,
