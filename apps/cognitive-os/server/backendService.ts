@@ -20371,6 +20371,10 @@ export function createCognitiveOsBackendService(
                 }
               : updatedSnapshot;
 
+          // 回写内存 store(与普通消息 handler 一致),否则本体变更卡片只落 repository、
+          // 而频道消息读取走内存 store → 卡片不可见。responseSnapshot 已含卡片消息。
+          await store.putSnapshot(workspaceId, responseSnapshot);
+
           return jsonResponse({
             snapshot: responseSnapshot,
             auditEvent: result.auditEvent,
