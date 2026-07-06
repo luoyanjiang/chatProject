@@ -803,6 +803,51 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
   });
 
+  it('layers a health dashboard over the live tracking list with shared detail rail and F6 AI-assist (monitoring scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 执行监控排在项目跟进之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
+    const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
+
+    // 健康摘要：on_track / at_risk / blocked 计数 + 需关注信号。
+    const summary = within(panel).getByRole('group', { name: '执行监控摘要' });
+    expect(within(summary).getByText(/按节奏/)).toBeTruthy();
+    expect(within(summary).getByText(/需关注/)).toBeTruthy();
+
+    // 每个在执行项目一行健康卡（同源于项目跟进的实时 projectTrackingItems，非 demo）。
+    const healthCards = within(panel).getAllByRole('button', { name: /^查看执行监控：/ });
+    expect(healthCards.length).toBeGreaterThanOrEqual(1);
+    // 至少有一张卡显示健康徽标（按节奏 / 偏离风险 / 受阻之一）。
+    expect(within(panel).getAllByText(/按节奏|偏离风险|受阻/).length).toBeGreaterThan(0);
+
+    // 点选一行 → 复用共享详情栏（F5），呈现进度偏差与告警。
+    await user.click(healthCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/目标 60%/)).toBeTruthy();
+    expect(within(rail).getByRole('region', { name: '项目告警' })).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

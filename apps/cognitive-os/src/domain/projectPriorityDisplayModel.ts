@@ -87,6 +87,8 @@ export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, Pro
   handoff: ['handoff'],
   intake: ['intake'],
   learning: ['learning'],
+  // 执行监控叠在项目跟进之上（同源于跟进快照的健康/告警视角），复用 handoff 阶段洞察。
+  monitoring: ['handoff'],
   overview: ['portfolio'],
   priority: ['portfolio'],
   // 路线图是战略拆解与可行性之间的排期视角，同属组合层，复用 portfolio 洞察。

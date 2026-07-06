@@ -26938,6 +26938,126 @@ button:focus-visible {
   margin-top: 4px;
 }
 
+/* 执行监控（叠在项目跟进之上的健康度视角）：复用卡片/队列/详情栏视觉语言，仅补齐健康徽标与告警样式。 */
+.project-execution-monitor {
+  align-content: start;
+}
+
+.project-execution-monitor-intro {
+  display: grid;
+  gap: 8px;
+}
+
+.project-execution-monitor-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-execution-monitor-summary span {
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-execution-monitor-summary span.on_track {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.project-execution-monitor-summary span.at_risk,
+.project-execution-monitor-summary span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-execution-monitor-summary span.blocked {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.project-execution-monitor-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.project-execution-monitor-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.project-execution-monitor-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: #475569;
+}
+
+.project-execution-health-badge {
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 850;
+  padding: 2px 8px;
+}
+
+.project-execution-health-badge.on_track {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.project-execution-health-badge.at_risk {
+  background: #fef3c7;
+  color: #a16207;
+}
+
+.project-execution-health-badge.blocked {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.project-execution-monitor-alerts {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  color: #b45309;
+  font-size: 0.72rem;
+}
+
+.project-execution-monitor-clear {
+  margin: 6px 0 0;
+  color: #15803d;
+  font-size: 0.72rem;
+}
+
+.project-execution-monitor-detail {
+  flex: 0 0 300px;
+  max-width: 300px;
+}
+
+.project-execution-monitor-detail-body {
+  display: grid;
+  gap: 10px;
+}
+
+.project-execution-monitor-detail-body h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+
 .project-strategy-empty {
   margin: 0;
   color: #64748b;

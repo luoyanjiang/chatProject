@@ -59,6 +59,7 @@ import {
   summarizeStrategyCoverage,
 } from '../domain/strategyDecompositionModel';
 import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
+import { deriveExecutionMonitor, summarizeExecutionMonitor } from '../domain/executionMonitorModel';
 import { ideas as demoIdeaRecords } from '../domain/sampleData';
 import type {
   ChannelList,
@@ -69,6 +70,8 @@ import type {
   FeasibilitySubjectKind,
   IdeaRecord,
   Opportunity,
+  ProjectExecutionHealth,
+  ProjectExecutionHealthStatus,
   ProjectManagementTargetSystem,
   StrategyBetStatus,
 } from '../domain/types';
@@ -446,6 +449,12 @@ const feasibilityDimensionOrder: Array<{ key: keyof FeasibilityAssessment['dimen
   { key: 'risk', label: '风险' },
 ];
 
+const executionHealthStatusLabel: Record<ProjectExecutionHealthStatus, string> = {
+  on_track: '按节奏',
+  at_risk: '偏离风险',
+  blocked: '受阻',
+};
+
 interface FeasibilityCandidate {
   subject: FeasibilitySubject;
   assessment: FeasibilityAssessment;
@@ -554,6 +563,7 @@ export function ProjectPriorityWorkbench({
   // F2：项目跟进 / 项目总览 的详情是否被手动收起。默认收起（等价于旧的“未选中”态），
   // 一旦用户选中任意项目（selectProject）即展开，从而让选择在五个子视图之间自动带过来。
   const [isTrackingDetailDismissed, setIsTrackingDetailDismissed] = useState(true);
+  const [isMonitoringDetailDismissed, setIsMonitoringDetailDismissed] = useState(true);
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
@@ -1027,6 +1037,20 @@ export function ProjectPriorityWorkbench({
         allChannelMessages,
       )
     : undefined;
+  // 执行监控（F13）：在「项目跟进」派生的同一批 projectTrackingItems（真实工作台数据，非 demo）之上，
+  // 经纯领域模型 deriveExecutionMonitor 折算出健康度 / 进度偏差 / 告警。与战略层不同，这里的输入是实时跟进快照。
+  const executionHealthList = useMemo(
+    () => deriveExecutionMonitor({ trackingItems: projectTrackingItems, now: projectManagementLifecycleProjectionNow }),
+    [projectTrackingItems],
+  );
+  const executionMonitorSummary = useMemo(() => summarizeExecutionMonitor(executionHealthList), [executionHealthList]);
+  const selectedExecutionHealth = useMemo(
+    () =>
+      isMonitoringDetailDismissed
+        ? undefined
+        : executionHealthList.find((health) => health.projectId === selectedProjectId),
+    [executionHealthList, isMonitoringDetailDismissed, selectedProjectId],
+  );
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
     : projectInspectorSections;
@@ -3872,6 +3896,152 @@ export function ProjectPriorityWorkbench({
     );
   };
 
+  const handleOpenExecutionHealthItem = (health: ProjectExecutionHealth) => {
+    // F2：统一选择入口——写入统一的 selectedProjectId，让选择在各子视图之间自动带过来。
+    selectProject(health.projectId);
+    setIsMonitoringDetailDismissed(false);
+  };
+
+  const renderExecutionMonitoringPanel = () => {
+    const selectedMonitorTrackingItem = selectedExecutionHealth
+      ? projectTrackingItems.find((item) => item.id === selectedExecutionHealth.projectId)
+      : undefined;
+
+    return (
+      <section aria-label="执行监控工作台" className="project-management-scenario-panel project-execution-monitor">
+        <section aria-label="执行监控说明" className="project-execution-monitor-intro">
+          <div className="project-strategy-input-heading">
+            <h3>在执行的项目健康吗、偏没偏离目标？</h3>
+            <p>
+              在「项目跟进」已跟踪的项目之上叠一层健康度监控：按逾期、缺 Owner/PRD、风险星级与进度偏差判定
+              on_track / at_risk / blocked，并汇总需要关注的告警。数据来自项目跟进的实时快照。
+            </p>
+          </div>
+          <div aria-label="执行监控摘要" className="project-execution-monitor-summary" role="group">
+            <span>在执行 {executionMonitorSummary.total}</span>
+            <span className="on_track">按节奏 {executionMonitorSummary.onTrack}</span>
+            <span className={executionMonitorSummary.atRisk > 0 ? 'at_risk' : undefined}>
+              偏离风险 {executionMonitorSummary.atRisk}
+            </span>
+            <span className={executionMonitorSummary.blocked > 0 ? 'blocked' : undefined}>
+              受阻 {executionMonitorSummary.blocked}
+            </span>
+            <span className={executionMonitorSummary.atRiskOrBlockedCount > 0 ? 'warning' : undefined}>
+              需关注 {executionMonitorSummary.atRiskOrBlockedCount}
+            </span>
+          </div>
+        </section>
+
+        <div className="project-execution-monitor-body">
+          <section aria-label="项目健康列表" className="project-execution-monitor-list">
+            {executionHealthList.length === 0 ? (
+              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+            ) : (
+              <div className="project-management-queue">
+                {executionHealthList.map((health) => (
+                  <article
+                    className={
+                      health.projectId === selectedExecutionHealth?.projectId
+                        ? 'project-management-queue-row selected'
+                        : 'project-management-queue-row'
+                    }
+                    key={health.projectId}
+                  >
+                    <button
+                      aria-label={`查看执行监控：${health.title}`}
+                      className="project-management-queue-row-main"
+                      onClick={() => handleOpenExecutionHealthItem(health)}
+                      type="button"
+                    >
+                      <div className="project-intake-card-title">
+                        <span>{health.owner}</span>
+                        <strong>{health.title}</strong>
+                      </div>
+                      <div className="project-execution-monitor-row-meta">
+                        <span
+                          aria-label={`健康状态：${executionHealthStatusLabel[health.healthStatus]}`}
+                          className={`project-execution-health-badge ${health.healthStatus}`}
+                        >
+                          {executionHealthStatusLabel[health.healthStatus]}
+                        </span>
+                        <span>{health.progressVsTargetLabel}</span>
+                        <span>风险 {health.riskLevel}★</span>
+                      </div>
+                      {health.alerts.length > 0 ? (
+                        <ul className="project-execution-monitor-alerts">
+                          {health.alerts.map((alert) => (
+                            <li key={alert}>{alert}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="project-execution-monitor-clear">暂无告警，按节奏推进。</p>
+                      )}
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {selectedExecutionHealth ? (
+            <ProjectDetailRail
+              ariaLabel="执行监控详情"
+              channelHandle={
+                selectedMonitorTrackingItem
+                  ? resolveProjectChannelHandle({
+                      channelId: selectedMonitorTrackingItem.channelId,
+                      id: selectedMonitorTrackingItem.id,
+                      title: selectedMonitorTrackingItem.title,
+                    })
+                  : undefined
+              }
+              className="project-execution-monitor-detail"
+              closeAriaLabel="关闭执行监控详情"
+              eyebrow={selectedExecutionHealth.owner}
+              onClose={() => setIsMonitoringDetailDismissed(true)}
+              title={selectedExecutionHealth.title}
+            >
+              <div className="project-execution-monitor-detail-body">
+                <div className="project-strategy-detail-meta">
+                  <span className={`project-execution-health-badge ${selectedExecutionHealth.healthStatus}`}>
+                    {executionHealthStatusLabel[selectedExecutionHealth.healthStatus]}
+                  </span>
+                  <span>{selectedExecutionHealth.progressVsTargetLabel}</span>
+                  <span>风险 {selectedExecutionHealth.riskLevel}★</span>
+                </div>
+                <section aria-label="项目告警">
+                  <h4>告警（{selectedExecutionHealth.alerts.length}）</h4>
+                  {selectedExecutionHealth.alerts.length > 0 ? (
+                    <ul className="project-execution-monitor-alerts">
+                      {selectedExecutionHealth.alerts.map((alert) => (
+                        <li key={alert}>{alert}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>暂无告警，进度、风险与需求缺口均在健康区间。</p>
+                  )}
+                </section>
+                <section aria-label="执行信号">
+                  <h4>执行信号</h4>
+                  <div className="project-feasibility-signal-chips">
+                    {selectedExecutionHealth.signals.map((signal) => (
+                      <span className="project-intake-tag" key={signal}>
+                        {signal}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+                <p className="project-strategy-detail-hint">
+                  用上方「在讨论区追问 AI」把该项目的健康与偏差带回项目频道跟进（复用项目跟进同步草稿，不伪造 AI）。
+                </p>
+              </div>
+            </ProjectDetailRail>
+          ) : null}
+        </div>
+      </section>
+    );
+  };
+
   const renderScenarioPanel = () => {
     if (activeScenario === 'strategy') {
       return renderStrategyDecompositionPanel();
@@ -3883,6 +4053,10 @@ export function ProjectPriorityWorkbench({
 
     if (activeScenario === 'feasibility') {
       return renderFeasibilityPanel();
+    }
+
+    if (activeScenario === 'monitoring') {
+      return renderExecutionMonitoringPanel();
     }
 
     if (!selectedItem) {
@@ -6276,6 +6450,29 @@ export function ProjectPriorityWorkbench({
               trackingItemForAssist.effectSummary,
               trackingItemForAssist.effectLink,
               selectedTrackingItem?.id === trackingItemForAssist.id ? selectedTrackingReviewContext : undefined,
+            ),
+          ),
+      };
+    }
+
+    // 执行监控叠在项目跟进之上，复用其真实的项目跟进同步草稿下游（同源 handler，无伪造 AI）。
+    if (activeScenario === 'monitoring') {
+      const trackingItemForAssist =
+        projectTrackingItems.find((item) => item.id === selectedProjectId) ?? projectTrackingItems[0];
+
+      if (!onDraftProjectTrackingSync || !trackingItemForAssist) {
+        return { disabled: true, disabledReason: '暂无可监控的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectTrackingSync(
+            buildProjectTrackingSyncDraft(
+              trackingItemForAssist,
+              trackingItemForAssist.effectSummary,
+              trackingItemForAssist.effectLink,
+              undefined,
             ),
           ),
       };
