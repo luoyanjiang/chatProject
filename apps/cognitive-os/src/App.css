@@ -26843,6 +26843,152 @@ button:focus-visible {
   font-size: 0.72rem;
 }
 
+/* #4 战役卡片紧凑化：从单列长条改为响应式多列平铺，提升横向空间利用率。
+   min(100%, 260px) 保证详情栏展开、主区变窄时优雅回退到单列。 */
+.project-strategy-bets .project-management-queue,
+.project-feasibility-candidates .project-management-queue {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+}
+
+/* 路线图（S3）：此前整屏无样式，季度泳道堆成一列列全宽长条。这里补齐与战略/可行性一致的卡片语言，
+   并把季度泳道横向铺开（窄屏可横向滚动），泳道内战役卡按列紧凑堆叠。 */
+.project-roadmap {
+  align-content: start;
+}
+
+.project-roadmap-intro {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px 12px;
+}
+
+.project-roadmap-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-roadmap-summary span {
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-roadmap-summary span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-roadmap-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.project-roadmap-lanes {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(180px, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.project-roadmap-lane {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px;
+}
+
+.project-roadmap-lane-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.project-roadmap-lane-heading strong {
+  font-size: 0.82rem;
+}
+
+.project-roadmap-lane-heading span {
+  color: #647086;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.project-roadmap-lane-empty {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.project-roadmap-dependency {
+  margin: 2px 0 0;
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.project-roadmap-dependency.muted {
+  color: #94a3b8;
+}
+
+.project-roadmap-detail {
+  flex: 0 0 300px;
+  max-width: 300px;
+}
+
+.project-roadmap-detail-body {
+  display: grid;
+  gap: 10px;
+}
+
+.project-roadmap-detail-rationale {
+  margin: 0;
+  color: #334155;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.project-roadmap-detail-body h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+
+.project-roadmap-detail-body ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.project-roadmap-detail-body li {
+  font-size: 0.76rem;
+}
+
+.project-roadmap-detail-body li small {
+  display: block;
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
 /* 可行性评估门（F11） */
 .project-feasibility-gate {
   align-content: start;
