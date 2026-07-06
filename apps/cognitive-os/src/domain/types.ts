@@ -1817,6 +1817,30 @@ export interface ExecutionMonitorSummary {
   atRiskOrBlockedCount: number;
 }
 
+// 数据分析（Data Analysis）：回答「数据说明了什么？」。读取执行监控健康度（E1）、项目跟进效果与进度偏差，
+// 折算出可判定、可执行的洞察——效果归因、偏差趋势与组合级信号，作为迭代（E3）与复盘将要处理的原料。
+// 纯函数、可判定，无 LLM 调用；headline / detail / signalStrength 全部由输入字段模板化派生，不编造任何结论。
+export type ProjectDataInsightCategory = 'effect' | 'deviation' | 'risk' | 'trend';
+
+export interface ProjectDataInsight {
+  id: string;
+  projectId: string;
+  title: string;
+  category: ProjectDataInsightCategory;
+  headline: string;
+  detail: string;
+  signalStrength: number;
+}
+
+export interface DataAnalysisSummary {
+  total: number;
+  projectCount: number;
+  countByCategory: Record<ProjectDataInsightCategory, number>;
+  averageProgressPercent: number;
+  topDeviation?: ProjectDataInsight;
+  attentionInsightCount: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
