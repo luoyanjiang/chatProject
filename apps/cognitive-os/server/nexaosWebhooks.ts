@@ -417,7 +417,11 @@ async function handleOntocoreCallback(request: Request, config: NexaosWebhookCon
     .join('\n\n');
   await createJiraIssue(config, { summary: jiraSummary, description: jiraDescription });
 
-  return jsonResponse({ received: true });
+  // Slack/Jira 外发后返回 null 透传,让主 handler(backendService)把本体变更任务
+  // 渲染成频道内 ai_insight 卡片(含 Review in OntoCore 链接)。此前误返回 received:true
+  // 截断了请求,与本文件顶部注释的既定意图("return null so the request continues")矛盾,
+  // 导致回调被 200 接收却不进频道消息流。
+  return null;
 }
 
 /**
