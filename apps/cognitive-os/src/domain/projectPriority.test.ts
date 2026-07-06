@@ -11,6 +11,7 @@ import {
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   reviewProjectPriorityItem,
+  shouldShowProjectLifecycleSpineForScenario,
   updateProjectPriorityItem,
   type ProjectManagementScenarioGroupKey,
   type ProjectPriorityItem,
@@ -224,6 +225,21 @@ describe('project management scenario grouping', () => {
       'execution',
       'retrospective',
     ]);
+  });
+
+  it('hides the project lifecycle spine on strategy scenarios and shows it elsewhere', () => {
+    // 战略层三页（战略拆解/路线图/可行性）谈的是「战略→战役→可行性」，还没有具体项目，
+    // 「讨论·BRD / 申请立项 …」这条项目生命周期动线在这里没有对象，属于噪音，应被 gate 掉。
+    for (const tab of projectManagementScenarioTabs) {
+      expect(shouldShowProjectLifecycleSpineForScenario(tab.key)).toBe(tab.group !== 'strategy');
+    }
+
+    expect(shouldShowProjectLifecycleSpineForScenario('strategy')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('roadmap')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('feasibility')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('overview')).toBe(true);
+    expect(shouldShowProjectLifecycleSpineForScenario('handoff')).toBe(true);
+    expect(shouldShowProjectLifecycleSpineForScenario('learning')).toBe(true);
   });
 
   it('groups the scenario tabs into ordered sections that preserve within-group order', () => {

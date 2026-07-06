@@ -214,6 +214,17 @@ export function groupProjectManagementScenarioTabs(): GroupedProjectManagementSc
   }));
 }
 
+/**
+ * 项目生命周期动线（讨论·BRD → 申请立项 → … 8 段）描述的是「一个具体项目从想法走到复盘」的推进态。
+ * 战略层三页（战略拆解 / 路线图 / 可行性）谈的还是「战略 → 必赢战役 → 可行性判断」，此时尚无具体项目，
+ * 这条 spine 在这里没有对应对象，只是噪音——因此仅在非战略组的场景（组合 / 执行 / 复盘）展示。
+ * 未知的 scenario 键按「展示」处理，避免因新增场景漏配而误藏动线。
+ */
+export function shouldShowProjectLifecycleSpineForScenario(scenario: ProjectManagementScenarioKey): boolean {
+  const tab = projectManagementScenarioTabs.find((candidate) => candidate.key === scenario);
+  return tab?.group !== 'strategy';
+}
+
 export interface ProjectManagementSummary {
   total: number;
   readyForReview: number;

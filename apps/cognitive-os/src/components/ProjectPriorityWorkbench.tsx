@@ -8,6 +8,7 @@ import {
   projectManagementScenarioTabs,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
+  shouldShowProjectLifecycleSpineForScenario,
   updateProjectPriorityItem,
   type ProjectInitiationBriefSection,
   type ProjectInitiationBriefSectionKey,
@@ -2505,7 +2506,9 @@ export function ProjectPriorityWorkbench({
   };
 
   const renderProjectLifecycleSpine = () => {
-    if (!isProjectManagementChannel) {
+    // 战略层三页（战略拆解/路线图/可行性）此时还没有具体项目，项目生命周期动线在这里没有对象，
+    // 属于噪音——只在非战略场景（组合/执行/复盘）展示。
+    if (!isProjectManagementChannel || !shouldShowProjectLifecycleSpineForScenario(activeScenario)) {
       return null;
     }
 

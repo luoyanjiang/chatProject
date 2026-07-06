@@ -309,6 +309,26 @@ describe('ProjectPriorityWorkbench', () => {
     ).toBeTruthy();
   });
 
+  it('hides the project lifecycle spine on strategy scenarios but keeps it on portfolio/execution', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    // 默认落在「项目总览」（组合组）→ 生命周期动线在场。
+    expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
+
+    // 战略层三页尚无具体项目，动线属噪音 → 应被 gate 掉。
+    for (const strategyTab of ['战略拆解', '路线图', '可行性']) {
+      await user.click(within(workbench).getByRole('tab', { name: strategyTab }));
+      expect(within(workbench).queryByRole('navigation', { name: '项目生命周期动线' })).toBeNull();
+    }
+
+    // 回到执行组（项目跟进）→ 动线恢复。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
+  });
+
   it('filters the priority ranking table by clicked spine stage and toggles the filter off', async () => {
     const user = userEvent.setup();
 
