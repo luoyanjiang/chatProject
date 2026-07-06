@@ -58,6 +58,7 @@ import {
   deriveStrategyBets,
   summarizeStrategyCoverage,
 } from '../domain/strategyDecompositionModel';
+import { projectSnapshotOpportunitiesForStrategy } from '../domain/strategyDecompositionSelectors';
 import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
 import { deriveExecutionMonitor, summarizeExecutionMonitor } from '../domain/executionMonitorModel';
 import { deriveDataAnalysis, summarizeDataAnalysis } from '../domain/dataAnalysisModel';
@@ -240,6 +241,10 @@ import {
   type ProjectPriorityAnnouncementDraft,
   type ProjectPriorityPublishHistoryItem,
 } from '../domain/projectPrioritySyncModel';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
+import type { ScenarioAdviceInput } from '../domain/scenarioAdvice';
+import { useProjectScenarioAdvice, type ScenarioAdviceState } from './useProjectScenarioAdvice';
 
 export type { ProjectInitiationReviewDiscussionSignal } from '../domain/projectPriorityInitiationReviewModel';
 export type {
@@ -280,6 +285,17 @@ interface ProjectPriorityWorkbenchProps {
   onUpsertSubmittedInitiation?: (snapshot: ProjectInitiationSnapshot) => void;
   projectChannelListItems?: ChannelListItem[];
   projectChannelLists?: ChannelList[];
+  /**
+   * 战略层实时机会（由 App 快照 opportunityRows 经 AppChannelsRoute → ChannelsView 注入）。
+   * 战略拆解 / 覆盖摘要 / 可行性 / 路线图 均以此为数据源；为空数组（或未注入）时回退到 demo 机会集，
+   * 保留 demo 故事与既有测试 / 截图。
+   */
+  strategyLiveOpportunities?: Opportunity[];
+  /**
+   * 战略层实时想法（由 App 快照 ideaRows 经 AppChannelsRoute → ChannelsView 注入）。
+   * 为空数组（或未注入）时回退到 demo 想法集（sampleData ideas），保留 demo 故事与既有测试 / 截图。
+   */
+  strategyLiveIdeas?: IdeaRecord[];
   selectedModelId: ProjectPriorityModelId;
   submittedInitiations?: ProjectInitiationSnapshot[];
   activeScenario?: ProjectManagementScenarioKey;
@@ -289,6 +305,13 @@ interface ProjectPriorityWorkbenchProps {
   // 从而跨越 ChannelsView（以 channel.id 为 key）的重挂而不丢失。
   selectedProjectId?: string;
   onSelectedProjectIdChange?: (projectId: string) => void;
+  /**
+   * 战略层「AI 建议」命令 API（复用文档 Agent 的同一后端命令客户端 generateScenarioAdvice）。
+   * 缺省 / 未配置真实模型时，各场景的「AI 建议」优雅回退到本地规则建议（诚实标注「原型模式」）。
+   */
+  scenarioAdviceApi?: Pick<CognitiveOsBackendCommandApi, 'generateScenarioAdvice'>;
+  /** G3 业务上下文回喂包（优先级/证据/OntoCore/复盘）；有值时随「AI 建议」请求发给真实模型。 */
+  businessContext?: DocumentAgentBusinessContext;
 }
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
@@ -340,11 +363,12 @@ type BusinessPlanExtraBlock = {
   value: string;
 };
 
-// F10 数据来源（诚实记录）：战略拆解需要「自底向上」的机会/想法作为关联对象。工作台目前只通过
-// createDemoProjectPriorityItems 播种「自顶向下」的项目项，真实的 Opportunity / IdeaRecord 尚未从 App 层
-// （AppChannelsRoute → ChannelsView → 工作台 props）串接进来。因此当前用「与既有 demo 项目主题同源」的演示
-// 机会集，配合 sampleData 的 demo 想法（ideas）作为数据源；后续切片可把这两者替换为 props 注入的实时机会/
-// 想法，而无需改动纯领域模型 strategyDecompositionModel。
+// F10 数据来源（诚实记录）：战略拆解需要「自底向上」的机会/想法作为关联对象。真实的 Opportunity /
+// IdeaRecord 现已从 App 层（useAppSnapshotState.opportunityRows / ideaRows → AppChannelsRoute →
+// ChannelsView → 工作台 strategyLiveOpportunities / strategyLiveIdeas props）串接进来，作为战略层的首选数据源。
+// 下面这组「与既有 demo 项目主题同源」的演示机会集 + sampleData 的 demo 想法（ideas）保留为 FALLBACK：
+// 仅当注入的实时数组为空（或未注入，如既有单测 / 截图直接渲染工作台）时才启用，以保留 demo 故事与既有测试。
+// 领域模型 strategyDecompositionModel 不变——这是数据源 / prop 串接改动，非模型改动。
 const STRATEGY_DECOMPOSITION_DEMO_NOW = '2026-07-05T00:00:00.000Z';
 const STRATEGY_DECOMPOSITION_DEMO_PERIOD = '2026 Q3';
 const STRATEGY_DECOMPOSITION_DEMO_STATEMENT =
@@ -425,10 +449,10 @@ const strategyBetStatusLabel: Record<StrategyBetStatus, string> = {
   proposed: '候选',
 };
 
-// 可行性评估门（F11 · 立项前）。数据来源（诚实记录）：候选沿用 S1 战略拆解同源的 demo——由固定
-// 战略语句派生的必赢战役（已承诺战役候选）+ sampleData 的 demo 想法（已验证想法候选），关联机会取
-// strategyDecompositionDemoOpportunities。后续切片可把候选替换为 props 注入的实时战役/想法/机会，
-// 而无需改动纯领域模型 feasibilityAssessmentModel。
+// 可行性评估门（F11 · 立项前）。数据来源（诚实记录）：候选与 S1 战略拆解同源——由固定战略语句派生的
+// 必赢战役（已承诺战役候选）+ effectiveStrategyIdeas 的想法（已验证想法候选），关联机会取
+// effectiveStrategyOpportunities（实时机会 / 想法优先，空时回退 demo），因此注入实时数据后候选自动继承。
+// 无需改动纯领域模型 feasibilityAssessmentModel。
 // go → 生成立项 BRD 草案：把四维评估经既有 buildInitiationBrdDraftFromFeasibility →
 // buildDefaultProjectBrdDocument → createProjectInitiationSnapshot 落成真实立项快照，并走与画布/优先级
 // 提交同一条持久化通道 onUpsertSubmittedInitiation（→ App 的 projectInitiationSnapshots → 立项审核池）。
@@ -544,6 +568,70 @@ function ProjectDetailRail({
   );
 }
 
+/**
+ * 战略层「AI 建议」的共用展示件（战略拆解 / 可行性 / 迭代 三场景一致，放在各自 ProjectDetailRail 内）。
+ * 附加在确定性结论之上的咨询层：确定性模型输出仍是主内容，这里只展示补充建议 + 诚实的来源标签
+ * （真实模型 vs 原型模式本地规则）。未请求时只显示按钮，保留缺省行为。
+ */
+function ScenarioAdvicePanel({
+  onDismiss,
+  onRequest,
+  state,
+  testId,
+}: {
+  onDismiss: () => void;
+  onRequest: () => void;
+  state?: ScenarioAdviceState;
+  testId: string;
+}) {
+  const status = state?.status;
+  const buttonLabel = status === 'generating' ? '生成中…' : status === 'ready' ? '重新生成 AI 建议' : '获取 AI 建议';
+  const adviceLines =
+    status === 'ready' && state?.advice ? state.advice.split('\n').filter((line) => line.trim().length > 0) : [];
+
+  return (
+    <section aria-label="AI 建议" className="project-scenario-advice" data-testid={testId}>
+      <div className="project-scenario-advice-head">
+        <span className="project-scenario-advice-eyebrow">AI 建议</span>
+        <button
+          className="secondary-action compact"
+          disabled={status === 'generating'}
+          onClick={onRequest}
+          type="button"
+        >
+          {buttonLabel}
+        </button>
+        {status === 'ready' ? (
+          <button className="secondary-action compact" onClick={onDismiss} type="button">
+            收起
+          </button>
+        ) : null}
+      </div>
+      {status === 'generating' ? (
+        <p className="project-scenario-advice-status">正在基于确定性结论生成补充建议…</p>
+      ) : null}
+      {status === 'ready' && state ? (
+        <div className="project-scenario-advice-body">
+          <p
+            className={`project-scenario-advice-source ${state.source === 'model' ? 'is-model' : 'is-local'}`}
+            data-source={state.source}
+          >
+            {state.sourceLabel}
+          </p>
+          {adviceLines.map((line, index) => (
+            <p className="project-scenario-advice-line" key={`${testId}-advice-line-${index}`}>
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      <p className="project-scenario-advice-hint">
+        AI 建议是对上方确定性结论的补充咨询层，主内容仍以模型结论为准。
+      </p>
+    </section>
+  );
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -566,14 +654,23 @@ export function ProjectPriorityWorkbench({
   onUpsertSubmittedInitiation,
   projectChannelListItems = [],
   projectChannelLists = [],
+  strategyLiveOpportunities = [],
+  strategyLiveIdeas = [],
   onScenarioChange,
   selectedProjectId: controlledSelectedProjectId,
   onSelectedProjectIdChange,
   selectedModelId,
   showScenarioTabs = true,
   submittedInitiations = [],
+  scenarioAdviceApi,
+  businessContext,
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
+  // 战略层「AI 建议」：三场景（战略拆解 / 可行性 / 迭代）共用的按场景状态机。
+  // 未注入 scenarioAdviceApi / 未配置真实模型时优雅回退到本地规则建议（诚实标注「原型模式」）。
+  const { adviceByScenario, dismissScenarioAdvice, requestScenarioAdvice } = useProjectScenarioAdvice({
+    scenarioAdviceApi,
+  });
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [uncontrolledSelectedProjectId, setUncontrolledSelectedProjectId] = useState(
     () => createDemoProjectPriorityItems(channelId)[0].id,
@@ -695,6 +792,25 @@ export function ProjectPriorityWorkbench({
     [priorityItems, selectedModelId],
   );
   // 战略拆解派生（全部来自纯领域模型 strategyDecompositionModel，可判定、可重放）。
+  // 数据源（诚实记录）：优先用 App 快照注入的实时机会 / 想法（strategyLiveOpportunities /
+  // strategyLiveIdeas，源自 useAppSnapshotState 的 opportunityRows / ideaRows），使战略层反映真实工作区数据。
+  // 兜底：任一实时数组为空（或未注入，如既有单测 / 截图直接渲染工作台时）即回退到对应的 demo 集
+  // （strategyDecompositionDemoOpportunities / strategyDecompositionDemoIdeas），保留 demo 故事与既有测试。
+  // 两侧独立兜底：不因某一侧为空而丢弃另一侧的实时数据。
+  // 机会经 projectSnapshotOpportunitiesForStrategy 归一化：App 快照的实时机会 businessImpact 走 0–1 区间，
+  // 而战略 / 可行性模型按 0–100 解读，故先把 0–1 放大到 0–100（demo 机会已是 0–100，原样透传），
+  // 使实时机会能被领域模型正确消费——这是数据形状适配，非领域模型改动。
+  const effectiveStrategyOpportunities = useMemo(
+    () =>
+      projectSnapshotOpportunitiesForStrategy(
+        strategyLiveOpportunities.length > 0 ? strategyLiveOpportunities : strategyDecompositionDemoOpportunities,
+      ),
+    [strategyLiveOpportunities],
+  );
+  const effectiveStrategyIdeas = useMemo(
+    () => (strategyLiveIdeas.length > 0 ? strategyLiveIdeas : strategyDecompositionDemoIdeas),
+    [strategyLiveIdeas],
+  );
   const strategyStatement = useMemo(
     () =>
       createStrategyStatement({
@@ -708,23 +824,23 @@ export function ProjectPriorityWorkbench({
     () =>
       deriveStrategyBets({
         strategy: strategyStatement,
-        opportunities: strategyDecompositionDemoOpportunities,
-        ideas: strategyDecompositionDemoIdeas,
+        opportunities: effectiveStrategyOpportunities,
+        ideas: effectiveStrategyIdeas,
         now: STRATEGY_DECOMPOSITION_DEMO_NOW,
       }),
-    [strategyStatement],
+    [strategyStatement, effectiveStrategyOpportunities, effectiveStrategyIdeas],
   );
   const strategyCoverage = useMemo(
-    () => summarizeStrategyCoverage(strategyBets, strategyDecompositionDemoOpportunities),
-    [strategyBets],
+    () => summarizeStrategyCoverage(strategyBets, effectiveStrategyOpportunities),
+    [strategyBets, effectiveStrategyOpportunities],
   );
   const strategyOpportunityById = useMemo(
-    () => new Map(strategyDecompositionDemoOpportunities.map((opportunity) => [opportunity.id, opportunity])),
-    [],
+    () => new Map(effectiveStrategyOpportunities.map((opportunity) => [opportunity.id, opportunity])),
+    [effectiveStrategyOpportunities],
   );
   const strategyIdeaById = useMemo(
-    () => new Map(strategyDecompositionDemoIdeas.map((idea) => [idea.id, idea])),
-    [],
+    () => new Map(effectiveStrategyIdeas.map((idea) => [idea.id, idea])),
+    [effectiveStrategyIdeas],
   );
   const selectedStrategyBet = useMemo(
     () => strategyBets.find((bet) => bet.id === selectedStrategyBetId),
@@ -733,10 +849,9 @@ export function ProjectPriorityWorkbench({
   const resolveStrategyBetStatus = (betId: string, derivedStatus: StrategyBetStatus): StrategyBetStatus =>
     strategyBetStatusOverrides[betId] ?? derivedStatus;
   // 路线图排期（F12）：把 S1 战略拆解派生的同一批必赢战役经纯领域模型 deriveRoadmap 排进季度泳道并推导依赖。
-  // 数据来源（诚实记录）：战役沿用 S1/S2 同源的 demo（由固定战略语句 + strategyDecompositionDemoOpportunities /
-  // sampleData 想法派生），因此路线图排的正是战略拆解页展示的那批战役；后续切片可把战役替换为 props 注入的
-  // 实时战役，而无需改动纯领域模型 strategyRoadmapModel。committed/parked 是战略页的本地覆盖，路线图按派生
-  // 快照（对齐分 / 覆盖 / 状态）确定排期，保持可判定、可重放。
+  // 数据来源（诚实记录）：战役由固定战略语句 + effectiveStrategyOpportunities / effectiveStrategyIdeas 派生
+  //（实时机会 / 想法优先，空时回退 demo），因此路线图排的正是战略拆解页展示的那批战役——注入实时数据后自动继承。
+  // committed/parked 是战略页的本地覆盖，路线图按派生快照（对齐分 / 覆盖 / 状态）确定排期，保持可判定、可重放。
   const roadmapItems = useMemo(
     () => deriveRoadmap({ bets: strategyBets, now: STRATEGY_DECOMPOSITION_DEMO_NOW }),
     [strategyBets],
@@ -787,7 +902,7 @@ export function ProjectPriorityWorkbench({
       };
     });
 
-    const ideaCandidates = strategyDecompositionDemoIdeas.map<FeasibilityCandidate>((idea) => {
+    const ideaCandidates = effectiveStrategyIdeas.map<FeasibilityCandidate>((idea) => {
       const subject: FeasibilitySubject = {
         id: idea.id,
         kind: 'idea',
@@ -800,7 +915,7 @@ export function ProjectPriorityWorkbench({
         subject,
         assessment: deriveFeasibilityAssessment({
           subject,
-          linkedOpportunities: strategyDecompositionDemoOpportunities.filter((opportunity) =>
+          linkedOpportunities: effectiveStrategyOpportunities.filter((opportunity) =>
             opportunity.relatedIdeaIds.includes(idea.id),
           ),
           linkedIdeas: [idea],
@@ -810,7 +925,7 @@ export function ProjectPriorityWorkbench({
     });
 
     return [...betCandidates, ...ideaCandidates];
-  }, [channelId, strategyBets, strategyIdeaById, strategyOpportunityById]);
+  }, [channelId, effectiveStrategyIdeas, effectiveStrategyOpportunities, strategyBets, strategyIdeaById, strategyOpportunityById]);
   const selectedFeasibilityCandidate = useMemo(
     () => feasibilityCandidates.find((candidate) => candidate.subject.id === selectedFeasibilityCandidateId),
     [feasibilityCandidates, selectedFeasibilityCandidateId],
@@ -3483,6 +3598,19 @@ export function ProjectPriorityWorkbench({
           .map((ideaId) => strategyIdeaById.get(ideaId))
           .filter((idea): idea is IdeaRecord => Boolean(idea))
       : [];
+    // 「AI 建议」输入：把战略拆解的确定性结论（必赢战役 + 覆盖摘要）序列化为有界建议输入。
+    const strategyAdviceInput: ScenarioAdviceInput | undefined = selectedStrategyBet
+      ? {
+          contextSummary: `战略「${strategyStatement.statement}」拆成 ${strategyBets.length} 支必赢战役；机会覆盖 ${strategyCoverage.coveredCount}/${strategyCoverage.totalOpportunities}（${coveragePercent}%），孤儿机会 ${strategyCoverage.orphanCount} 条。当前聚焦：${selectedStrategyBet.title}。`,
+          items: strategyBets.map((bet) => ({
+            detail: bet.objective,
+            metrics: [...bet.successMetrics, `对齐分 ${bet.alignmentScore}`],
+            title: bet.title,
+          })),
+          scenario: 'strategy',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="战略拆解工作台" className="project-management-scenario-panel project-strategy-decomposition">
@@ -3655,6 +3783,12 @@ export function ProjectPriorityWorkbench({
                 <p className="project-strategy-detail-hint">
                   用上方「在讨论区追问 AI」把该战役的机会取舍带入讨论区评审。
                 </p>
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('strategy')}
+                  onRequest={() => strategyAdviceInput && requestScenarioAdvice(strategyAdviceInput)}
+                  state={adviceByScenario.strategy}
+                  testId="scenario-advice-strategy"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
@@ -3804,6 +3938,19 @@ export function ProjectPriorityWorkbench({
 
   const renderFeasibilityPanel = () => {
     const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
+    // 「AI 建议」输入：把四维可行性评分 + go/hold/no-go 结论序列化为有界建议输入。
+    const feasibilityAdviceInput: ScenarioAdviceInput | undefined = selectedFeasibilityCandidate
+      ? {
+          contextSummary: `${feasibilityCandidates.length} 个候选，${goCount} 个建议立项。当前聚焦：${selectedFeasibilityCandidate.subject.title}。`,
+          items: feasibilityCandidates.map(({ assessment, subject }) => ({
+            detail: `${feasibilityRecommendationLabel[assessment.recommendation]}，综合评分 ${assessment.overallScore}`,
+            metrics: feasibilityDimensionOrder.map(({ key, label }) => `${label} ${assessment.dimensions[key].score}`),
+            title: subject.title,
+          })),
+          scenario: 'feasibility',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="可行性评估工作台" className="project-management-scenario-panel project-feasibility-gate">
@@ -3953,6 +4100,12 @@ export function ProjectPriorityWorkbench({
                     ，先补齐证据/资源或降低风险后再评估立项。
                   </p>
                 )}
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('feasibility')}
+                  onRequest={() => feasibilityAdviceInput && requestScenarioAdvice(feasibilityAdviceInput)}
+                  state={adviceByScenario.feasibility}
+                  testId="scenario-advice-feasibility"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
@@ -4312,6 +4465,19 @@ export function ProjectPriorityWorkbench({
     const selectedProposalLoopClose = selectedIterationProposal
       ? resolveIterationLoopClose(selectedIterationProposal)
       : undefined;
+    // 「AI 建议」输入：把迭代提案（数据分析 + 执行健康折算）序列化为有界建议输入。
+    const iterationAdviceInput: ScenarioAdviceInput | undefined = selectedIterationProposal
+      ? {
+          contextSummary: `${iterationSummary.total} 条迭代提案，其中 ${iterationSummary.actionableCount} 条可执行。当前聚焦：${selectedIterationProposal.title}。`,
+          items: iterationProposals.map((proposal) => ({
+            detail: proposal.rationale,
+            metrics: [`优先级 ${proposal.priority}`, proposal.targetHint],
+            title: proposal.title,
+          })),
+          scenario: 'iteration',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="迭代工作台" className="project-management-scenario-panel project-iteration">
@@ -4450,6 +4616,12 @@ export function ProjectPriorityWorkbench({
                 <p className="project-strategy-detail-hint">
                   「{selectedProposalLoopClose.label}」把该提案接回既有机制反哺更早阶段；或用上方「在讨论区追问 AI」把读数带回项目频道（复用项目跟进同步草稿，不伪造 AI）。
                 </p>
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('iteration')}
+                  onRequest={() => iterationAdviceInput && requestScenarioAdvice(iterationAdviceInput)}
+                  state={adviceByScenario.iteration}
+                  testId="scenario-advice-iteration"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
@@ -6977,6 +7149,11 @@ export function ProjectPriorityWorkbench({
           <span>已批准 {scenarioModel.summary.approved}</span>
           <span>{scenarioModel.summary.resourcePressureLabel}</span>
         </div>
+        {/*
+          飞轮阶段分组（战略/组合/执行/复盘）只落在主导航侧栏。此处是紧凑的 role="tablist" 等宽网格
+          （repeat(5, 1fr) 中 11 个标签自动折行），阶段边界 3/3/4/1 与 5 列网格并不对齐；且在 tablist 中
+          插入非 tab 的分组小标题属于可访问性反模式。因此按任务约定保留扁平标签，不在此分组。
+        */}
         {showScenarioTabs ? (
           <div aria-label="项目管理场景" className="project-management-scenario-tabs" role="tablist">
             {projectManagementScenarioTabs.map((scenario) => (

@@ -46,6 +46,7 @@ import {
   governanceApprovalDecisionPath,
   personalAgentDraftPath,
   personalAgentDraftSubmissionPath,
+  scenarioAdvicePath,
   workflowOutboxRetryPath,
 } from './backendApiPaths';
 import { readJson, writeJson } from './backendHttp';
@@ -85,6 +86,7 @@ import type {
   CognitiveOsBackendContextSignalResponse,
   CognitiveOsBackendContextSnapshotResponse,
   CognitiveOsBackendDocumentAgentDraftResponse,
+  CognitiveOsBackendScenarioAdviceResponse,
   CognitiveOsBackendGovernanceApprovalDecisionResponse,
   CognitiveOsBackendPersonalAgentDraftResponse,
   CognitiveOsBackendPersonalAgentDraftSubmissionResponse,
@@ -182,6 +184,13 @@ export function createCognitiveOsBackendCommandApi(
     generateDocumentAgentDraft: async (request) =>
       readJson<CognitiveOsBackendDocumentAgentDraftResponse>(
         await fetchFn(documentAgentDraftPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ),
+    generateScenarioAdvice: async (request) =>
+      readJson<CognitiveOsBackendScenarioAdviceResponse>(
+        await fetchFn(scenarioAdvicePath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(request),
         }),

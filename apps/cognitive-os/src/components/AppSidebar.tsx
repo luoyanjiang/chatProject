@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Bell,
@@ -41,7 +41,11 @@ import {
 } from '../domain/channelNavigation';
 import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type { SidebarDirectMessageEntry } from '../domain/directMessageConversations';
-import type { ProjectManagementScenarioKey } from '../domain/projectPriority';
+import {
+  projectManagementScenarioGroups,
+  type ProjectManagementScenarioGroupKey,
+  type ProjectManagementScenarioKey,
+} from '../domain/projectPriority';
 import type { PrimaryWorkspaceKey } from '../domain/workspaceNavigation';
 
 export type SidebarInboxQuickFilter = 'all' | 'threads' | 'reminders';
@@ -86,6 +90,15 @@ const channelTreeGroupOrder: CollapsibleChannelNavigationGroupKey[] = [
 ];
 
 const railMoreMenuWidth = 280;
+
+/** 项目管理场景节点的飞轮阶段标签（战略/组合/执行/复盘），用于侧栏分组小标题。 */
+const projectManagementScenarioGroupLabelByKey = projectManagementScenarioGroups.reduce(
+  (labels, group) => {
+    labels[group.key] = group.label;
+    return labels;
+  },
+  {} as Record<ProjectManagementScenarioGroupKey, string>,
+);
 
 function ChannelNavigationTreeNode({
   depth = 0,
@@ -728,16 +741,31 @@ export function AppSidebar({
                         </div>
                         {isExpanded && (
                           <div className="channel-tree-children">
-                            {nodes.map((node) => (
-                              <ChannelNavigationTreeNode
-                                key={node.id}
-                                node={node}
-                                selectedChannelId={selectedChannelId}
-                                selectedProjectManagementScenario={selectedProjectManagementScenario}
-                                onChannelSelect={onChannelSelect}
-                                onOpenSidebarMenu={setSidebarMenu}
-                              />
-                            ))}
+                            {nodes.map((node, index) => {
+                              // 项目管理场景节点携带飞轮阶段分组：在每个阶段的首个节点前插入一个轻量小标题，
+                              // 纯视觉分组，不改变节点点击/选中行为；其他分组的节点没有该字段，不受影响。
+                              const scenarioGroup = node.projectManagementScenarioGroup;
+                              const previousScenarioGroup = nodes[index - 1]?.projectManagementScenarioGroup;
+                              const shouldRenderSectionLabel =
+                                Boolean(scenarioGroup) && scenarioGroup !== previousScenarioGroup;
+
+                              return (
+                                <Fragment key={node.id}>
+                                  {shouldRenderSectionLabel && scenarioGroup && (
+                                    <div className="channel-tree-scenario-section-label">
+                                      {projectManagementScenarioGroupLabelByKey[scenarioGroup]}
+                                    </div>
+                                  )}
+                                  <ChannelNavigationTreeNode
+                                    node={node}
+                                    selectedChannelId={selectedChannelId}
+                                    selectedProjectManagementScenario={selectedProjectManagementScenario}
+                                    onChannelSelect={onChannelSelect}
+                                    onOpenSidebarMenu={setSidebarMenu}
+                                  />
+                                </Fragment>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

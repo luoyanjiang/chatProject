@@ -197,9 +197,11 @@ import type {
   ExternalInformationScanDigest,
   ExternalInformationSource,
   ExternalScannerJob,
+  IdeaRecord,
   KnowledgeCandidate,
   LearningLoopReview,
   ManagedAgentDefinition,
+  Opportunity,
   Signal,
 } from '../domain/types';
 
@@ -668,6 +670,8 @@ export function ChannelsView({
   projectManagementSelectedProjectId,
   projectPriorityModelId,
   projectPriorityRankedItems,
+  strategyLiveOpportunities = [],
+  strategyLiveIdeas = [],
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -680,7 +684,7 @@ export function ChannelsView({
   activeToolDraft?: ChannelToolDraftKey;
   allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
-  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft' | 'generateScenarioAdvice'>;
   /** 文档区离线提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
   documentOfflineSync?: {
     onRetrySync?: () => void;
@@ -857,6 +861,10 @@ export function ChannelsView({
   projectPriorityModelId: ProjectPriorityModelId;
   /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
   projectPriorityRankedItems?: RankedProjectPriorityItem[];
+  /** App 快照实时机会（opportunityRows）；透传给工作台战略层，为空时回退 demo。 */
+  strategyLiveOpportunities?: Opportunity[];
+  /** App 快照实时想法（ideaRows）；透传给工作台战略层，为空时回退 demo。 */
+  strategyLiveIdeas?: IdeaRecord[];
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -3335,7 +3343,11 @@ export function ChannelsView({
               projectChannelLists={projectChannelLists}
               submittedInitiations={projectInitiationSnapshots}
               selectedModelId={projectPriorityModelId}
+              strategyLiveOpportunities={strategyLiveOpportunities}
+              strategyLiveIdeas={strategyLiveIdeas}
               allChannelMessages={allChannelMessages}
+              scenarioAdviceApi={documentAgentApi}
+              businessContext={documentAgentBusinessContext}
             />
           </Suspense>
         ) : activeTab === 'governance' ? (

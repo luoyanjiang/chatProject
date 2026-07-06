@@ -163,25 +163,56 @@ export type ProjectManagementScenarioKey =
   | 'iteration'
   | 'learning';
 
+export type ProjectManagementScenarioGroupKey = 'strategy' | 'portfolio' | 'execution' | 'retrospective';
+
 export interface ProjectManagementScenarioTab {
   key: ProjectManagementScenarioKey;
   label: string;
   description: string;
+  group: ProjectManagementScenarioGroupKey;
+}
+
+export interface ProjectManagementScenarioGroup {
+  key: ProjectManagementScenarioGroupKey;
+  label: string;
+}
+
+export interface GroupedProjectManagementScenarioTabs extends ProjectManagementScenarioGroup {
+  tabs: ProjectManagementScenarioTab[];
 }
 
 export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
-  { key: 'strategy', label: '战略拆解', description: '把战略拆成必赢战役并关联机会' },
-  { key: 'roadmap', label: '路线图', description: '把战役排进季度泳道并理清依赖' },
-  { key: 'feasibility', label: '可行性', description: '四维评估候选并决定是否立项' },
-  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
-  { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断' },
-  { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池' },
-  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写' },
-  { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警' },
-  { key: 'analysis', label: '数据分析', description: '从执行数据读出效果、偏差与趋势' },
-  { key: 'iteration', label: '迭代', description: '从数据提炼下一步动作，反哺战略与复盘' },
-  { key: 'learning', label: '复盘管理', description: '沉淀结果和假设' },
+  { key: 'strategy', label: '战略拆解', description: '把战略拆成必赢战役并关联机会', group: 'strategy' },
+  { key: 'roadmap', label: '路线图', description: '把战役排进季度泳道并理清依赖', group: 'strategy' },
+  { key: 'feasibility', label: '可行性', description: '四维评估候选并决定是否立项', group: 'strategy' },
+  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险', group: 'portfolio' },
+  { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断', group: 'portfolio' },
+  { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池', group: 'portfolio' },
+  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写', group: 'execution' },
+  { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警', group: 'execution' },
+  { key: 'analysis', label: '数据分析', description: '从执行数据读出效果、偏差与趋势', group: 'execution' },
+  { key: 'iteration', label: '迭代', description: '从数据提炼下一步动作，反哺战略与复盘', group: 'execution' },
+  { key: 'learning', label: '复盘管理', description: '沉淀结果和假设', group: 'retrospective' },
 ];
+
+// 飞轮四阶段的顺序与展示标签集中在此，供侧栏分组小标题和选择器复用。
+export const projectManagementScenarioGroups: ProjectManagementScenarioGroup[] = [
+  { key: 'strategy', label: '战略' },
+  { key: 'portfolio', label: '组合' },
+  { key: 'execution', label: '执行' },
+  { key: 'retrospective', label: '复盘' },
+];
+
+/**
+ * 把扁平且已按漏斗排序的场景标签，按四个飞轮阶段分组。
+ * 组顺序取自 projectManagementScenarioGroups；组内保持原有标签顺序（仅加分组边界，不重排）。
+ */
+export function groupProjectManagementScenarioTabs(): GroupedProjectManagementScenarioTabs[] {
+  return projectManagementScenarioGroups.map((group) => ({
+    ...group,
+    tabs: projectManagementScenarioTabs.filter((tab) => tab.group === group.key),
+  }));
+}
 
 export interface ProjectManagementSummary {
   total: number;

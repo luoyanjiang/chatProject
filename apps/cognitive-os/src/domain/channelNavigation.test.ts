@@ -212,5 +212,18 @@ describe('channel navigation grouping', () => {
       'iteration',
       'learning',
     ]);
+    expect(tree.project.map((node) => node.projectManagementScenarioGroup)).toEqual([
+      'strategy',
+      'strategy',
+      'strategy',
+      'portfolio',
+      'portfolio',
+      'portfolio',
+      'execution',
+      'execution',
+      'execution',
+      'execution',
+      'retrospective',
+    ]);
   });
 });

@@ -99,6 +99,11 @@ export const documentAgentDraftPath = (baseUrl: string, workspaceId: string) =>
     workspaceId,
   )}/agent-chatgpt/document-draft`;
 
+export const scenarioAdvicePath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-chatgpt/scenario-advice`;
+
 export const contextSignalPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/context/signals`;
 

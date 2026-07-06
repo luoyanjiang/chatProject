@@ -22515,6 +22515,187 @@ describe('cognitive os backend service', () => {
     expect(payload.error).toBe('OPENAI_API_KEY is required for ChatGPT document agent generation.');
   });
 
+  it('proxies strategy scenario advice prompts to OpenAI Responses API', async () => {
+    const openAiRequests: Array<{ body: { input?: string; model?: string }; headers: Headers; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (input, init) => {
+          openAiRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as { input?: string; model?: string },
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ output_text: '建议一：优先补齐门店销售战役的机会覆盖。' }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        model: 'gpt-test-scenario-advice',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-advice/agent-chatgpt/scenario-advice', {
+        scenario: 'strategy',
+        contextSummary: '把季度战略拆成 3 支必赢战役，机会覆盖率 60%。',
+        items: [
+          { title: '门店销售战役', detail: '关联 3 条机会、2 个想法', metrics: ['机会覆盖率', '关键结果达成率'] },
+          { title: '履约效率战役', detail: '关联 2 条机会', metrics: ['履约时长'] },
+        ],
+      }),
+    );
+    const payload = await readJson<{ advice: string; model: string; provider: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      advice: '建议一：优先补齐门店销售战役的机会覆盖。',
+      model: 'gpt-test-scenario-advice',
+      provider: 'openai',
+    });
+    expect(openAiRequests).toHaveLength(1);
+    expect(openAiRequests[0].url).toBe('https://api.openai.test/v1/responses');
+    expect(openAiRequests[0].headers.get('authorization')).toBe('Bearer test-openai-key');
+    expect(openAiRequests[0].body.model).toBe('gpt-test-scenario-advice');
+    const prompt = openAiRequests[0].body.input ?? '';
+    expect(prompt).toContain('场景：战略拆解');
+    expect(prompt).toContain('场景说明：把季度战略拆成 3 支必赢战役，机会覆盖率 60%。');
+    expect(prompt).toContain('既有确定性结论（模型已算出，作为主内容）：');
+    expect(prompt).toContain('1. 门店销售战役：关联 3 条机会、2 个想法（指标：机会覆盖率、关键结果达成率）');
+    expect(prompt).toContain('2. 履约效率战役：关联 2 条机会（指标：履约时长）');
+  });
+
+  it('proxies scenario advice through OpenAI-compatible Chat Completions endpoints', async () => {
+    const chatRequests: Array<{ body: { messages?: Array<{ content?: string; role?: string }>; model?: string }; headers: Headers; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'fallback-openai-key',
+        chatCompletionsUrl: 'https://llm-agent-api.test/chat/completions?api_key=test-agent-key',
+        fetchFn: async (input, init) => {
+          chatRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as {
+              messages?: Array<{ content?: string; role?: string }>;
+              model?: string;
+            },
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ choices: [{ message: { content: '建议：控风险后再立项。' } }] }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        model: 'qwen3.6-plus',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-advice/agent-chatgpt/scenario-advice', {
+        scenario: 'feasibility',
+        contextSummary: '2 个候选，1 个建议立项。',
+        items: [{ title: '门店销售工作台', detail: '综合评分 72，建议立项', metrics: ['市场 70', '风险 65'] }],
+      }),
+    );
+    const payload = await readJson<{ advice: string; model: string; provider: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      advice: '建议：控风险后再立项。',
+      model: 'qwen3.6-plus',
+      provider: 'openai-compatible-chat',
+    });
+    expect(chatRequests).toHaveLength(1);
+    expect(chatRequests[0].url).toBe('https://llm-agent-api.test/chat/completions?api_key=test-agent-key');
+    expect(chatRequests[0].headers.get('authorization')).toBeNull();
+    expect(chatRequests[0].body.model).toBe('qwen3.6-plus');
+    expect(chatRequests[0].body.messages?.[0]).toMatchObject({ role: 'user' });
+    expect(chatRequests[0].body.messages?.[0]?.content).toContain('场景：可行性评估');
+    expect(chatRequests[0].body.messages?.[0]?.content).toContain('1. 门店销售工作台：综合评分 72，建议立项（指标：市场 70、风险 65）');
+  });
+
+  it('bounds scenario advice items and appends business context when present', async () => {
+    const openAiRequests: Array<{ body: { input?: string } }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (_input, init) => {
+          openAiRequests.push({ body: JSON.parse(String(init?.body ?? '{}')) as { input?: string } });
+
+          return new Response(JSON.stringify({ output_text: '建议' }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        model: 'gpt-test-scenario-advice',
+      },
+    });
+
+    const items = Array.from({ length: 12 }, (_, index) => ({
+      title: `迭代提案 ${index + 1}`,
+      detail: 'x'.repeat(1000),
+      metrics: ['优先级'],
+    }));
+
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-advice/agent-chatgpt/scenario-advice', {
+        scenario: 'iteration',
+        contextSummary: '3 条可执行迭代提案。',
+        items,
+        businessContext: {
+          priorityRankings: [{ title: '门店销售', rank: 1, score: 372.4, status: 'draft' }],
+        },
+      }),
+    );
+
+    const prompt = openAiRequests[0].body.input ?? '';
+    expect(prompt).toContain('场景：迭代');
+    // items 上界 8 条：第 8 条在、第 9 条不在。
+    expect(prompt).toContain('8. 迭代提案 8');
+    expect(prompt).not.toContain('9. 迭代提案 9');
+    // detail 截断到 400：出现 400 个连续 x，但不出现 401 个。
+    expect(prompt).toContain('x'.repeat(400));
+    expect(prompt).not.toContain('x'.repeat(401));
+    // 复用文档 Agent 的业务上下文渲染器（G3 回喂）。
+    expect(prompt).toContain('业务上下文（请据此让草案贴合真实业务状态）：');
+    expect(prompt).toContain('1. 门店销售（评分 372.4，状态 draft）');
+  });
+
+  it('returns a graceful 503 for scenario advice when OpenAI is not configured', async () => {
+    const service = createCognitiveOsBackendService({ now: () => '2026-05-21T15:00:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-advice/agent-chatgpt/scenario-advice', {
+        scenario: 'feasibility',
+        contextSummary: '2 个候选，1 个建议立项。',
+        items: [{ title: '门店销售工作台', detail: '综合评分 72，建议立项', metrics: ['市场 70', '风险 65'] }],
+      }),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(503);
+    expect(payload.error).toBe('OPENAI_API_KEY is required for scenario advice generation.');
+  });
+
+  it('rejects scenario advice requests with an unknown scenario', async () => {
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: { apiKey: 'test-openai-key' },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-advice/agent-chatgpt/scenario-advice', {
+        scenario: 'unknown',
+        items: [],
+      }),
+    );
+
+    expect(response.status).toBe(400);
+  });
+
   it('persists agent runtime tasks through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
