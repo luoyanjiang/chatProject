@@ -27537,6 +27537,142 @@ button:focus-visible {
   line-height: 1.35;
 }
 
+/* #5 项目总览：顶部「组合健康」一句话答案 + 条件触发的「需关注」清单，取代扁平并列的三块指标 + 一堆看板。 */
+.project-management-overview-health {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #d7deea;
+  border-left: 3px solid #16a34a;
+  border-radius: 8px;
+  background: #f6fbf7;
+  padding: 10px 14px;
+}
+
+.project-management-overview-health.tone-warning {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+
+.project-management-overview-health.tone-critical {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+
+.project-management-overview-health-headline {
+  margin: 0;
+  color: #172033;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.project-management-overview-health-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.project-management-overview-health-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.project-management-overview-health-metrics dt {
+  color: #647086;
+  font-size: 0.74rem;
+}
+
+.project-management-overview-health-metrics dd {
+  margin: 0;
+  color: #172033;
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+.project-management-overview-health-metrics > div.is-attention dd {
+  color: #b45309;
+}
+
+.project-management-overview-attention {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-overview-attention-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-management-overview-attention-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #94a3b8;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 12px;
+}
+
+.project-management-overview-attention-list li.tone-warning {
+  border-left-color: #d97706;
+}
+
+.project-management-overview-attention-list li.tone-critical {
+  border-left-color: #dc2626;
+}
+
+.project-management-overview-attention-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-management-overview-attention-body strong {
+  color: #172033;
+  font-size: 0.84rem;
+}
+
+.project-management-overview-attention-body span {
+  color: #334155;
+  font-size: 0.76rem;
+}
+
+.project-management-overview-attention-body small {
+  color: #647086;
+  font-size: 0.72rem;
+}
+
+.project-management-overview-attention-empty {
+  margin: 0;
+  border: 1px dashed #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+  padding: 10px 12px;
+  color: #5b6578;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+/* 治理工具抽屉复用折叠组基础样式；展开后内部看板恢复纵向间距。
+   总览面板是 grid，用 order 把这个抽屉排到最后（健康→需关注→图表→组合表→工具抽屉），
+   而不实际搬动 DOM，从而不影响可访问性查询顺序。 */
+.project-management-overview-governance {
+  order: 2;
+}
+
+.project-management-overview-governance .project-priority-collapsible-group-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 .project-management-overview-action-radar {
   display: grid;
   gap: 8px;

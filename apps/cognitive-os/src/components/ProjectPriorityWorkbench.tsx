@@ -694,6 +694,9 @@ export function ProjectPriorityWorkbench({
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
   const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
+  // #5：项目总览默认只答「组合健康 + 现在该关注谁」；PMO 雷达 / 治理节奏 / 会前议程等一大批治理看板
+  // 收进这个默认折叠、按需展开的「治理与运营工具」抽屉，避免把整屏铺平成一堆并列长条。
+  const [isOverviewGovernanceExpanded, setIsOverviewGovernanceExpanded] = useState(false);
   // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
   // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
   const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
@@ -2737,6 +2740,18 @@ export function ProjectPriorityWorkbench({
     const distributionLabel = `项目状态分布：${distributionSegments
       .map((segment) => `${segment.label} ${segment.count} 个项目`)
       .join('，')}`;
+    // #5「现在该关注谁」：直接用生命周期投影的全量注意队列（立项被退回 / 高风险 / 缺效果证据 /
+    // 知识待回流），按 critical→warning→info 已排好序。空队列即组合健康，给一句安心话，而不是空看板。
+    const overviewAttentionItems = projectManagementLifecycleProjection.attentionQueue;
+    const overviewChannelByProjectId = new Map(
+      projectManagementLifecycleProjection.projects.map((project) => [project.id, project.channelId]),
+    );
+    // #5「组合健康」一句话答案：把在管项目、需关注数、S 级、资源压力压成一条摘要，替代原先并列的三块指标卡。
+    const overviewHealthTone = overviewAttentionItems.some((item) => item.tone === 'critical')
+      ? 'critical'
+      : overviewAttentionItems.length > 0
+        ? 'warning'
+        : 'healthy';
     const renderOverviewRiskStars = (project: ProjectOverviewInput) => {
       const starCount = resolveOverviewRiskStars(project);
 
@@ -3137,29 +3152,83 @@ export function ProjectPriorityWorkbench({
         <div className="project-priority-section-heading">
           <div>
             <h3>项目总览</h3>
-            <p>集中查看已立项项目状态、S级项目进展、风险警示和资源压力；项目细节回到各自项目频道处理。</p>
+            <p>一屏先答两个问题：组合健康吗、现在该关注谁；治理看板收进下方按需展开的工具抽屉。</p>
           </div>
         </div>
-        <div className="project-management-overview-grid">
-          <article>
-            <span>已立项项目</span>
-            <strong>{projectOverview.projectCount}</strong>
-            <small>包含立项池、优先级排序和执行中的项目。</small>
-          </article>
-          <article>
-            <span>风险警示</span>
-            <strong>{projectOverview.riskCount}</strong>
-            <small>由 AI 结合材料质量、评审状态和风险字段辅助识别。</small>
-          </article>
-          <article>
-            <span>资源压力</span>
-            <strong>{projectOverview.resourcePressure.high}</strong>
-            <small>
-              高 {projectOverview.resourcePressure.high} · 中 {projectOverview.resourcePressure.medium} · 低{' '}
-              {projectOverview.resourcePressure.low}
-            </small>
-          </article>
-        </div>
+        <section
+          aria-label="组合健康"
+          className={`project-management-overview-health tone-${overviewHealthTone}`}
+        >
+          <p className="project-management-overview-health-headline">
+            {overviewHealthTone === 'healthy'
+              ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
+              : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
+          </p>
+          <dl className="project-management-overview-health-metrics">
+            <div>
+              <dt>在管项目</dt>
+              <dd>{projectOverview.projectCount}</dd>
+            </div>
+            <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
+              <dt>需关注</dt>
+              <dd>{overviewAttentionItems.length}</dd>
+            </div>
+            <div>
+              <dt>风险警示</dt>
+              <dd>{projectOverview.riskCount}</dd>
+            </div>
+            <div>
+              <dt>资源高压</dt>
+              <dd>{projectOverview.resourcePressure.high}</dd>
+            </div>
+          </dl>
+        </section>
+        <section aria-label="需关注" className="project-management-overview-attention">
+          {overviewAttentionItems.length > 0 ? (
+            <ul className="project-management-overview-attention-list">
+              {overviewAttentionItems.map((item) => {
+                const channelId = overviewChannelByProjectId.get(item.projectId);
+
+                return (
+                  <li className={`tone-${item.tone}`} key={`${item.projectId}-${item.reasonCode}`}>
+                    <div className="project-management-overview-attention-body">
+                      <strong>{item.projectTitle}</strong>
+                      <span>{item.reason}</span>
+                      <small>{item.nextAction}</small>
+                    </div>
+                    {channelId ? (
+                      <button
+                        aria-label={`从需关注打开项目频道：${item.projectTitle}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
+                        type="button"
+                      >
+                        打开
+                      </button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="project-management-overview-attention-empty">
+              当前组合健康，无需要 PMO 立即处理的生命周期异常；可直接浏览下方项目组合表。
+            </p>
+          )}
+        </section>
+        <section className="project-priority-collapsible-group project-management-overview-governance">
+          <button
+            aria-expanded={isOverviewGovernanceExpanded}
+            aria-label="治理与运营工具"
+            onClick={() => setIsOverviewGovernanceExpanded((current) => !current)}
+            type="button"
+          >
+            <span aria-hidden="true">{isOverviewGovernanceExpanded ? '▾' : '▸'}</span>
+            <strong>治理与运营工具</strong>
+            <small>PMO 行动雷达、治理节奏、会前议程、动作包与自动化等例会工具，按需展开。</small>
+          </button>
+          {isOverviewGovernanceExpanded ? (
+            <div className="project-priority-collapsible-group-body">
         <section aria-label="PMO 总览行动雷达" className="project-management-overview-action-radar">
           <div className="project-management-overview-action-radar-heading">
             <div>
@@ -3358,6 +3427,9 @@ export function ProjectPriorityWorkbench({
           preview={projectManagementAutomationPreview}
           rules={projectManagementAutomationRules}
         />
+            </div>
+          ) : null}
+        </section>
         <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">
           <div>
             <h3>项目状态分布</h3>

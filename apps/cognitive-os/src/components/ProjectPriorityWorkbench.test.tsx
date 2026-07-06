@@ -12,6 +12,15 @@ afterEach(() => {
   cleanup();
 });
 
+// #5：项目总览默认只展示「组合健康 + 需关注 + 组合表」，PMO 雷达 / 治理节奏 / 会前议程 / P1 / P2 /
+// 自动化等治理看板收进默认折叠、按需展开的「治理与运营工具」抽屉。查询这些看板前先展开它。
+const expandOverviewGovernance = async (
+  user: ReturnType<typeof userEvent.setup>,
+  workbench: HTMLElement,
+): Promise<void> => {
+  await user.click(within(workbench).getByRole('button', { name: '治理与运营工具' }));
+};
+
 const createSubmittedInitiationSnapshot = (
   overrides: Partial<ProjectInitiationSnapshot> = {},
 ): ProjectInitiationSnapshot => ({
@@ -369,10 +378,12 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).getByRole('button', { name: '选择项目：品类动效' })).toBeTruthy();
   });
 
-  it('renders the P1 lifecycle and agent loop without flattening project details', () => {
+  it('renders the P1 lifecycle and agent loop without flattening project details', async () => {
+    const user = userEvent.setup();
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await expandOverviewGovernance(user, workbench);
     const p1Loop = within(workbench).getByRole('region', { name: '项目 P1 闭环' });
 
     expect(within(p1Loop).getByRole('heading', { name: '项目 P1 闭环', level: 3 })).toBeTruthy();
@@ -385,10 +396,12 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(p1Loop).queryByRole('table')).toBeNull();
   });
 
-  it('renders the P2 governed operations handoff without flattening project details', () => {
+  it('renders the P2 governed operations handoff without flattening project details', async () => {
+    const user = userEvent.setup();
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await expandOverviewGovernance(user, workbench);
     const p2Handoff = within(workbench).getByRole('region', { name: '项目 P2 运营交接' });
 
     expect(within(p2Handoff).getByRole('heading', { name: '项目 P2 运营交接', level: 3 })).toBeTruthy();
@@ -2175,6 +2188,36 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(inspector).getByDisplayValue(firstProjectName)).toBeTruthy();
   });
 
+  it('answers portfolio health and attention up top, keeping governance tools collapsed until expanded (#5)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const overview = screen.getByRole('region', { name: '项目组合总览' });
+
+    // 一句话「组合健康」答案条 + 指标。
+    const health = within(overview).getByRole('region', { name: '组合健康' });
+    expect(within(health).getByText('在管项目')).toBeTruthy();
+    expect(within(health).getByText('需关注')).toBeTruthy();
+
+    // 「需关注」区始终在场（条件触发：有异常则列清单，否则给一句安心话）。
+    expect(within(overview).getByRole('region', { name: '需关注' })).toBeTruthy();
+
+    // 默认可直接浏览项目组合表。
+    expect(within(overview).getByRole('table', { name: '项目组合表' })).toBeTruthy();
+
+    // 治理看板默认收进折叠抽屉，不铺平在首屏。
+    expect(within(overview).queryByRole('region', { name: 'PMO 总览行动雷达' })).toBeNull();
+    expect(within(overview).queryByRole('region', { name: '项目 P1 闭环' })).toBeNull();
+    expect(within(overview).queryByRole('region', { name: '项目 P2 运营交接' })).toBeNull();
+
+    // 展开后治理看板恢复可达，功能未丢。
+    await user.click(within(overview).getByRole('button', { name: '治理与运营工具' }));
+    expect(within(overview).getByRole('region', { name: 'PMO 总览行动雷达' })).toBeTruthy();
+    expect(within(overview).getByRole('region', { name: '项目 P1 闭环' })).toBeTruthy();
+    expect(within(overview).getByRole('region', { name: '委员会处置闭环证据' })).toBeTruthy();
+  });
+
   it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
     const user = userEvent.setup();
 
@@ -2331,6 +2374,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const radar = within(overview).getByRole('region', { name: 'PMO 总览行动雷达' });
 
     for (const group of ['风险与资源', '立项评审', '优先级决策', '交付跟进', '复盘学习']) {
@@ -2375,6 +2419,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const cadence = within(overview).getByRole('region', { name: '项目治理节奏中心' });
 
     expect(within(cadence).getByText('20 项')).toBeTruthy();
@@ -2394,6 +2439,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const meeting = within(overview).getByRole('region', { name: '项目委员会会议模式' });
 
     expect(within(meeting).getByText('20 项议程')).toBeTruthy();
@@ -2412,6 +2458,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const followThrough = within(overview).getByRole('region', { name: '委员会会后动作追踪' });
 
     expect(within(followThrough).getByText('20 项动作')).toBeTruthy();
@@ -2430,6 +2477,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const receiptBoard = within(overview).getByRole('region', { name: '委员会动作回执看板' });
 
     expect(within(receiptBoard).getByText('20 项回执')).toBeTruthy();
@@ -2448,6 +2496,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const escalationPlan = within(overview).getByRole('region', { name: '委员会升级处置计划' });
 
     expect(within(escalationPlan).getByText('20 项处置')).toBeTruthy();
@@ -2466,6 +2515,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    await expandOverviewGovernance(user, workbench);
     const closureEvidence = within(overview).getByRole('region', { name: '委员会处置闭环证据' });
 
     expect(within(closureEvidence).getByText('20 项证据')).toBeTruthy();
