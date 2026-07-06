@@ -4012,4 +4012,100 @@ describe('ProjectPriorityWorkbench', () => {
     expect(onDraftProjectKnowledgeReturnFollowUp.mock.calls[0]?.[0].body).toContain('补充证据 · 1 票');
     expect(onDraftProjectKnowledgeReturnFollowUp.mock.calls[0]?.[0].body).toContain('需要补充');
   });
+
+  it('layers a real-model AI 建议 over the strategy detail rail without touching the 追问 entry (strategy scenario)', async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ scenario: string; contextSummary: string; items: unknown[] }> = [];
+    const generateScenarioAdvice = vi.fn(async (request: { scenario: string; contextSummary: string; items: unknown[] }) => {
+      requests.push(request);
+      return { advice: '模型建议：优先补齐覆盖率最低的战役。', model: 'gpt-strategy-test', provider: 'openai' as const };
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        scenarioAdviceApi={{ generateScenarioAdvice }}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+    const bets = within(panel).getByRole('region', { name: '必赢战役' });
+    await user.click(within(bets).getAllByRole('button', { name: /^选择必赢战役：/ })[0]);
+
+    const rail = within(panel).getByTestId('project-detail-rail');
+    const advice = within(rail).getByTestId('scenario-advice-strategy');
+    // 缺省（未请求）时只有按钮、无建议正文，保留缺省行为。
+    expect(within(advice).queryByText(/已由真实模型生成|原型模式/)).toBeNull();
+
+    await user.click(within(advice).getByRole('button', { name: '获取 AI 建议' }));
+
+    // 真实模型返回 → 诚实标注为真实来源，展示模型建议正文。
+    expect(await within(advice).findByText('已由真实模型生成（gpt-strategy-test）')).toBeTruthy();
+    expect(within(advice).getByText('模型建议：优先补齐覆盖率最低的战役。')).toBeTruthy();
+
+    // 请求体：场景 + 场景说明 + 由确定性战役派生的 items（主内容仍是确定性模型）。
+    expect(generateScenarioAdvice).toHaveBeenCalledTimes(1);
+    expect(requests[0].scenario).toBe('strategy');
+    expect(requests[0].contextSummary).toContain('必赢战役');
+    expect(requests[0].items.length).toBeGreaterThanOrEqual(3);
+
+    // 未移除既有「在讨论区追问 AI」入口。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    expect(within(insights).getByRole('button', { name: '在讨论区追问 AI' })).toBeTruthy();
+  });
+
+  it('falls back to honestly-labeled local-rule AI 建议 when no advice API is configured (feasibility scenario)', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '可行性' }));
+    const panel = within(workbench).getByRole('region', { name: '可行性评估工作台' });
+    await user.click(within(panel).getAllByRole('button', { name: /^选择可行性候选：/ })[0]);
+
+    const rail = within(panel).getByTestId('project-detail-rail');
+    const advice = within(rail).getByTestId('scenario-advice-feasibility');
+    await user.click(within(advice).getByRole('button', { name: '获取 AI 建议' }));
+
+    // 未接入真实模型 → 本地规则建议，诚实标注「原型模式：本地规则生成」，绝不冒充真实 AI。
+    expect(await within(advice).findByText('原型模式：本地规则生成')).toBeTruthy();
+    expect(within(advice).queryByText(/已由真实模型生成/)).toBeNull();
+  });
+
+  it('layers a local-rule AI 建议 fallback over the iteration detail rail when the model call fails (iteration scenario)', async () => {
+    const user = userEvent.setup();
+    // 模拟服务端 503（未配置真实模型）：命令 API 抛错，hook 优雅回退到本地规则建议。
+    const generateScenarioAdvice = vi.fn(async () => {
+      throw new Error('OPENAI_API_KEY is required for scenario advice generation.');
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        scenarioAdviceApi={{ generateScenarioAdvice }}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '迭代' }));
+    const panel = within(workbench).getByRole('region', { name: '迭代工作台' });
+    await user.click(within(panel).getAllByRole('button', { name: /^查看迭代提案：/ })[0]);
+
+    const rail = within(panel).getByTestId('project-detail-rail');
+    const advice = within(rail).getByTestId('scenario-advice-iteration');
+    await user.click(within(advice).getByRole('button', { name: '获取 AI 建议' }));
+
+    expect(generateScenarioAdvice).toHaveBeenCalledTimes(1);
+    expect(await within(advice).findByText('原型模式：本地规则生成')).toBeTruthy();
+    expect(within(advice).queryByText(/已由真实模型生成/)).toBeNull();
+  });
 });

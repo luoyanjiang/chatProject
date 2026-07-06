@@ -684,7 +684,7 @@ export function ChannelsView({
   activeToolDraft?: ChannelToolDraftKey;
   allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
-  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft' | 'generateScenarioAdvice'>;
   /** 文档区离线提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
   documentOfflineSync?: {
     onRetrySync?: () => void;
@@ -3346,6 +3346,8 @@ export function ChannelsView({
               strategyLiveOpportunities={strategyLiveOpportunities}
               strategyLiveIdeas={strategyLiveIdeas}
               allChannelMessages={allChannelMessages}
+              scenarioAdviceApi={documentAgentApi}
+              businessContext={documentAgentBusinessContext}
             />
           </Suspense>
         ) : activeTab === 'governance' ? (

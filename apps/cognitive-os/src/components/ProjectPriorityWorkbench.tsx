@@ -241,6 +241,10 @@ import {
   type ProjectPriorityAnnouncementDraft,
   type ProjectPriorityPublishHistoryItem,
 } from '../domain/projectPrioritySyncModel';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
+import type { ScenarioAdviceInput } from '../domain/scenarioAdvice';
+import { useProjectScenarioAdvice, type ScenarioAdviceState } from './useProjectScenarioAdvice';
 
 export type { ProjectInitiationReviewDiscussionSignal } from '../domain/projectPriorityInitiationReviewModel';
 export type {
@@ -301,6 +305,13 @@ interface ProjectPriorityWorkbenchProps {
   // 从而跨越 ChannelsView（以 channel.id 为 key）的重挂而不丢失。
   selectedProjectId?: string;
   onSelectedProjectIdChange?: (projectId: string) => void;
+  /**
+   * 战略层「AI 建议」命令 API（复用文档 Agent 的同一后端命令客户端 generateScenarioAdvice）。
+   * 缺省 / 未配置真实模型时，各场景的「AI 建议」优雅回退到本地规则建议（诚实标注「原型模式」）。
+   */
+  scenarioAdviceApi?: Pick<CognitiveOsBackendCommandApi, 'generateScenarioAdvice'>;
+  /** G3 业务上下文回喂包（优先级/证据/OntoCore/复盘）；有值时随「AI 建议」请求发给真实模型。 */
+  businessContext?: DocumentAgentBusinessContext;
 }
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
@@ -557,6 +568,70 @@ function ProjectDetailRail({
   );
 }
 
+/**
+ * 战略层「AI 建议」的共用展示件（战略拆解 / 可行性 / 迭代 三场景一致，放在各自 ProjectDetailRail 内）。
+ * 附加在确定性结论之上的咨询层：确定性模型输出仍是主内容，这里只展示补充建议 + 诚实的来源标签
+ * （真实模型 vs 原型模式本地规则）。未请求时只显示按钮，保留缺省行为。
+ */
+function ScenarioAdvicePanel({
+  onDismiss,
+  onRequest,
+  state,
+  testId,
+}: {
+  onDismiss: () => void;
+  onRequest: () => void;
+  state?: ScenarioAdviceState;
+  testId: string;
+}) {
+  const status = state?.status;
+  const buttonLabel = status === 'generating' ? '生成中…' : status === 'ready' ? '重新生成 AI 建议' : '获取 AI 建议';
+  const adviceLines =
+    status === 'ready' && state?.advice ? state.advice.split('\n').filter((line) => line.trim().length > 0) : [];
+
+  return (
+    <section aria-label="AI 建议" className="project-scenario-advice" data-testid={testId}>
+      <div className="project-scenario-advice-head">
+        <span className="project-scenario-advice-eyebrow">AI 建议</span>
+        <button
+          className="secondary-action compact"
+          disabled={status === 'generating'}
+          onClick={onRequest}
+          type="button"
+        >
+          {buttonLabel}
+        </button>
+        {status === 'ready' ? (
+          <button className="secondary-action compact" onClick={onDismiss} type="button">
+            收起
+          </button>
+        ) : null}
+      </div>
+      {status === 'generating' ? (
+        <p className="project-scenario-advice-status">正在基于确定性结论生成补充建议…</p>
+      ) : null}
+      {status === 'ready' && state ? (
+        <div className="project-scenario-advice-body">
+          <p
+            className={`project-scenario-advice-source ${state.source === 'model' ? 'is-model' : 'is-local'}`}
+            data-source={state.source}
+          >
+            {state.sourceLabel}
+          </p>
+          {adviceLines.map((line, index) => (
+            <p className="project-scenario-advice-line" key={`${testId}-advice-line-${index}`}>
+              {line}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      <p className="project-scenario-advice-hint">
+        AI 建议是对上方确定性结论的补充咨询层，主内容仍以模型结论为准。
+      </p>
+    </section>
+  );
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -587,8 +662,15 @@ export function ProjectPriorityWorkbench({
   selectedModelId,
   showScenarioTabs = true,
   submittedInitiations = [],
+  scenarioAdviceApi,
+  businessContext,
 }: ProjectPriorityWorkbenchProps) {
   const isProjectManagementChannel = channelId === 'channel-project-management';
+  // 战略层「AI 建议」：三场景（战略拆解 / 可行性 / 迭代）共用的按场景状态机。
+  // 未注入 scenarioAdviceApi / 未配置真实模型时优雅回退到本地规则建议（诚实标注「原型模式」）。
+  const { adviceByScenario, dismissScenarioAdvice, requestScenarioAdvice } = useProjectScenarioAdvice({
+    scenarioAdviceApi,
+  });
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
   const [uncontrolledSelectedProjectId, setUncontrolledSelectedProjectId] = useState(
     () => createDemoProjectPriorityItems(channelId)[0].id,
@@ -3516,6 +3598,19 @@ export function ProjectPriorityWorkbench({
           .map((ideaId) => strategyIdeaById.get(ideaId))
           .filter((idea): idea is IdeaRecord => Boolean(idea))
       : [];
+    // 「AI 建议」输入：把战略拆解的确定性结论（必赢战役 + 覆盖摘要）序列化为有界建议输入。
+    const strategyAdviceInput: ScenarioAdviceInput | undefined = selectedStrategyBet
+      ? {
+          contextSummary: `战略「${strategyStatement.statement}」拆成 ${strategyBets.length} 支必赢战役；机会覆盖 ${strategyCoverage.coveredCount}/${strategyCoverage.totalOpportunities}（${coveragePercent}%），孤儿机会 ${strategyCoverage.orphanCount} 条。当前聚焦：${selectedStrategyBet.title}。`,
+          items: strategyBets.map((bet) => ({
+            detail: bet.objective,
+            metrics: [...bet.successMetrics, `对齐分 ${bet.alignmentScore}`],
+            title: bet.title,
+          })),
+          scenario: 'strategy',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="战略拆解工作台" className="project-management-scenario-panel project-strategy-decomposition">
@@ -3688,6 +3783,12 @@ export function ProjectPriorityWorkbench({
                 <p className="project-strategy-detail-hint">
                   用上方「在讨论区追问 AI」把该战役的机会取舍带入讨论区评审。
                 </p>
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('strategy')}
+                  onRequest={() => strategyAdviceInput && requestScenarioAdvice(strategyAdviceInput)}
+                  state={adviceByScenario.strategy}
+                  testId="scenario-advice-strategy"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
@@ -3837,6 +3938,19 @@ export function ProjectPriorityWorkbench({
 
   const renderFeasibilityPanel = () => {
     const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
+    // 「AI 建议」输入：把四维可行性评分 + go/hold/no-go 结论序列化为有界建议输入。
+    const feasibilityAdviceInput: ScenarioAdviceInput | undefined = selectedFeasibilityCandidate
+      ? {
+          contextSummary: `${feasibilityCandidates.length} 个候选，${goCount} 个建议立项。当前聚焦：${selectedFeasibilityCandidate.subject.title}。`,
+          items: feasibilityCandidates.map(({ assessment, subject }) => ({
+            detail: `${feasibilityRecommendationLabel[assessment.recommendation]}，综合评分 ${assessment.overallScore}`,
+            metrics: feasibilityDimensionOrder.map(({ key, label }) => `${label} ${assessment.dimensions[key].score}`),
+            title: subject.title,
+          })),
+          scenario: 'feasibility',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="可行性评估工作台" className="project-management-scenario-panel project-feasibility-gate">
@@ -3986,6 +4100,12 @@ export function ProjectPriorityWorkbench({
                     ，先补齐证据/资源或降低风险后再评估立项。
                   </p>
                 )}
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('feasibility')}
+                  onRequest={() => feasibilityAdviceInput && requestScenarioAdvice(feasibilityAdviceInput)}
+                  state={adviceByScenario.feasibility}
+                  testId="scenario-advice-feasibility"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
@@ -4345,6 +4465,19 @@ export function ProjectPriorityWorkbench({
     const selectedProposalLoopClose = selectedIterationProposal
       ? resolveIterationLoopClose(selectedIterationProposal)
       : undefined;
+    // 「AI 建议」输入：把迭代提案（数据分析 + 执行健康折算）序列化为有界建议输入。
+    const iterationAdviceInput: ScenarioAdviceInput | undefined = selectedIterationProposal
+      ? {
+          contextSummary: `${iterationSummary.total} 条迭代提案，其中 ${iterationSummary.actionableCount} 条可执行。当前聚焦：${selectedIterationProposal.title}。`,
+          items: iterationProposals.map((proposal) => ({
+            detail: proposal.rationale,
+            metrics: [`优先级 ${proposal.priority}`, proposal.targetHint],
+            title: proposal.title,
+          })),
+          scenario: 'iteration',
+          ...(businessContext ? { businessContext } : {}),
+        }
+      : undefined;
 
     return (
       <section aria-label="迭代工作台" className="project-management-scenario-panel project-iteration">
@@ -4483,6 +4616,12 @@ export function ProjectPriorityWorkbench({
                 <p className="project-strategy-detail-hint">
                   「{selectedProposalLoopClose.label}」把该提案接回既有机制反哺更早阶段；或用上方「在讨论区追问 AI」把读数带回项目频道（复用项目跟进同步草稿，不伪造 AI）。
                 </p>
+                <ScenarioAdvicePanel
+                  onDismiss={() => dismissScenarioAdvice('iteration')}
+                  onRequest={() => iterationAdviceInput && requestScenarioAdvice(iterationAdviceInput)}
+                  state={adviceByScenario.iteration}
+                  testId="scenario-advice-iteration"
+                />
               </div>
             </ProjectDetailRail>
           ) : null}
