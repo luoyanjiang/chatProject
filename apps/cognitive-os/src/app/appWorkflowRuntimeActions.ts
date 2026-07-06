@@ -147,7 +147,10 @@ export function createWorkflowRuntimeActions({
           resourceTable: options.resourceTable,
         });
 
-        addAuditEvent(auditEvent, { openPanel: true });
+        // 后端写入失败以「非阻断徽标/toast」方式浮现（用户点开才进抽屉），不再对每条
+        // 失败强制弹开 AI 事件面板——避免未部署/半部署后端时失败审计刷屏并反复自动弹窗。
+        // 真实后端已配置时失败仍会浮现（toast + triggerCount），只是不抢占。
+        addAuditEvent(auditEvent);
         void api.appendAuditEvent(auditEvent).catch(() => undefined);
       });
   };
