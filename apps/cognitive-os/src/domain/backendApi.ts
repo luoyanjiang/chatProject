@@ -297,6 +297,28 @@ export interface CognitiveOsBackendDocumentAgentDraftResponse {
   provider: 'openai';
 }
 
+/**
+ * 战略层「AI 建议」请求：把某场景（战略拆解 / 可行性 / 迭代）「可判定模型」已算出的结论
+ * （items，有界）+ 场景说明 + 可选业务上下文回喂给复用既有 OpenAI 基座的场景建议服务端。
+ * 未配置 API key / chatCompletionsUrl 时服务端返回 503，客户端据此优雅回退到本地规则建议。
+ */
+export interface CognitiveOsBackendScenarioAdviceRequest {
+  businessContext?: DocumentAgentBusinessContext;
+  contextSummary: string;
+  items: Array<{
+    detail?: string;
+    metrics?: string[];
+    title: string;
+  }>;
+  scenario: 'strategy' | 'feasibility' | 'iteration';
+}
+
+export interface CognitiveOsBackendScenarioAdviceResponse {
+  advice: string;
+  model: string;
+  provider: 'openai' | 'openai-compatible-chat';
+}
+
 export interface SignalHubLocalContractReceipt {
   id: string;
   idempotencyKey?: string;
@@ -870,6 +892,9 @@ export interface CognitiveOsBackendCommandApi {
   generateDocumentAgentDraft: (
     request: CognitiveOsBackendDocumentAgentDraftRequest,
   ) => Promise<CognitiveOsBackendDocumentAgentDraftResponse>;
+  generateScenarioAdvice: (
+    request: CognitiveOsBackendScenarioAdviceRequest,
+  ) => Promise<CognitiveOsBackendScenarioAdviceResponse>;
   submitContextSignal: (
     input: CognitiveOsBackendContextSignalRequest,
   ) => Promise<CognitiveOsBackendContextSignalResponse>;
