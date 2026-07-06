@@ -699,6 +699,52 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
   });
 
+  it('sequences 必赢战役 into quarter lanes with dependencies, shared detail rail, and F6 AI-assist (roadmap scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectPriorityAnnouncement = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 路线图排在战略拆解之后、可行性之前（漏斗顺序）。
+    await user.click(within(workbench).getByRole('tab', { name: '路线图' }));
+    const panel = within(workbench).getByRole('region', { name: '路线图工作台' });
+
+    // 季度/周期泳道：每期一条泳道，同源于战略拆解派生的必赢战役。
+    const lanes = within(panel).getByRole('region', { name: '季度泳道' });
+    expect(within(lanes).getByText('本季度')).toBeTruthy();
+    expect(within(lanes).getByText('下季度')).toBeTruthy();
+    expect(within(lanes).getByText('后续')).toBeTruthy();
+    const betCards = within(lanes).getAllByRole('button', { name: /^选择路线图战役：/ });
+    expect(betCards.length).toBeGreaterThanOrEqual(3);
+
+    // 排期健康信号：每期计数 + 依赖边总数。
+    const summary = within(panel).getByRole('group', { name: '路线图排期摘要' });
+    expect(within(summary).getByText(/依赖/)).toBeTruthy();
+    // 至少有一张卡片显示依赖指示（低对齐战役依赖更靠前的地基战役）。
+    expect(within(lanes).getAllByText(/^依赖：/).length).toBeGreaterThan(0);
+
+    // 点选一支战役 → 复用共享详情栏（F5）。
+    await user.click(betCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/排序依据/)).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实 onDraftProjectPriorityAnnouncement 下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+  });
+
   it('assesses candidates on four dimensions and seeds a real initiation snapshot from a go candidate (feasibility scenario)', async () => {
     const user = userEvent.setup();
     const handleUpsertSubmittedInitiation = vi.fn();

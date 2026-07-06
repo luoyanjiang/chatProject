@@ -58,6 +58,7 @@ import {
   deriveStrategyBets,
   summarizeStrategyCoverage,
 } from '../domain/strategyDecompositionModel';
+import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
 import { ideas as demoIdeaRecords } from '../domain/sampleData';
 import type {
   ChannelList,
@@ -579,6 +580,8 @@ export function ProjectPriorityWorkbench({
   const [strategyStatementDraft, setStrategyStatementDraft] = useState(STRATEGY_DECOMPOSITION_DEMO_STATEMENT);
   const [selectedStrategyBetId, setSelectedStrategyBetId] = useState<string | undefined>();
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
+  // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
+  const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
   const [selectedFeasibilityCandidateId, setSelectedFeasibilityCandidateId] = useState<string | undefined>();
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
@@ -695,6 +698,34 @@ export function ProjectPriorityWorkbench({
   );
   const resolveStrategyBetStatus = (betId: string, derivedStatus: StrategyBetStatus): StrategyBetStatus =>
     strategyBetStatusOverrides[betId] ?? derivedStatus;
+  // 路线图排期（F12）：把 S1 战略拆解派生的同一批必赢战役经纯领域模型 deriveRoadmap 排进季度泳道并推导依赖。
+  // 数据来源（诚实记录）：战役沿用 S1/S2 同源的 demo（由固定战略语句 + strategyDecompositionDemoOpportunities /
+  // sampleData 想法派生），因此路线图排的正是战略拆解页展示的那批战役；后续切片可把战役替换为 props 注入的
+  // 实时战役，而无需改动纯领域模型 strategyRoadmapModel。committed/parked 是战略页的本地覆盖，路线图按派生
+  // 快照（对齐分 / 覆盖 / 状态）确定排期，保持可判定、可重放。
+  const roadmapItems = useMemo(
+    () => deriveRoadmap({ bets: strategyBets, now: STRATEGY_DECOMPOSITION_DEMO_NOW }),
+    [strategyBets],
+  );
+  const roadmapSummary = useMemo(() => summarizeRoadmap(roadmapItems), [roadmapItems]);
+  const roadmapItemByBetId = useMemo(
+    () => new Map(roadmapItems.map((item) => [item.betId, item])),
+    [roadmapItems],
+  );
+  const strategyBetById = useMemo(() => new Map(strategyBets.map((bet) => [bet.id, bet])), [strategyBets]);
+  const roadmapLanes = useMemo(
+    () =>
+      roadmapSummary.periods.map((entry) => ({
+        period: entry.period,
+        count: entry.count,
+        items: roadmapItems.filter((item) => item.period === entry.period),
+      })),
+    [roadmapItems, roadmapSummary],
+  );
+  const selectedRoadmapItem = useMemo(
+    () => roadmapItems.find((item) => item.betId === selectedRoadmapBetId),
+    [roadmapItems, selectedRoadmapBetId],
+  );
   // 可行性候选（F11）：已承诺战役（来自战略拆解派生的必赢战役）+ 已验证想法（demo 想法），
   // 每个候选经纯领域模型 deriveFeasibilityAssessment 折算成四维评估（可判定、可重放）。
   const feasibilityCandidates = useMemo<FeasibilityCandidate[]>(() => {
@@ -3543,6 +3574,145 @@ export function ProjectPriorityWorkbench({
     );
   };
 
+  const renderRoadmapPanel = () => {
+    const selectedBet = selectedRoadmapItem ? strategyBetById.get(selectedRoadmapItem.betId) : undefined;
+    const selectedStatus = selectedBet ? resolveStrategyBetStatus(selectedBet.id, selectedBet.status) : undefined;
+    const selectedDependencies = selectedRoadmapItem
+      ? selectedRoadmapItem.dependencyBetIds
+          .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId))
+          .filter((item): item is (typeof roadmapItems)[number] => Boolean(item))
+      : [];
+
+    return (
+      <section aria-label="路线图工作台" className="project-management-scenario-panel project-roadmap">
+        <section aria-label="路线图说明" className="project-roadmap-intro">
+          <div className="project-strategy-input-heading">
+            <h3>这些战役怎么排期、依赖是什么？</h3>
+            <p>
+              把战略拆解派生的必赢战役按战略对齐与依赖排进 {roadmapSummary.periods.length}{' '}
+              个周期泳道：对齐更高、更地基的战役排进更早的周期，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+            </p>
+          </div>
+          <div aria-label="路线图排期摘要" className="project-roadmap-summary" role="group">
+            {roadmapSummary.periods.map((entry) => (
+              <span key={entry.period}>
+                {entry.period} {entry.count}
+              </span>
+            ))}
+            <span className={roadmapSummary.totalDependencyEdges > 0 ? 'warning' : undefined}>
+              依赖 {roadmapSummary.totalDependencyEdges} 条
+            </span>
+          </div>
+        </section>
+
+        <div className="project-roadmap-body">
+          <section aria-label="季度泳道" className="project-roadmap-lanes">
+            {roadmapItems.length === 0 ? (
+              <p className="project-strategy-empty">先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。</p>
+            ) : (
+              roadmapLanes.map((lane) => (
+                <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
+                  <header className="project-roadmap-lane-heading">
+                    <strong>{lane.period}</strong>
+                    <span>{lane.count} 支战役</span>
+                  </header>
+                  {lane.items.length === 0 ? (
+                    <p className="project-roadmap-lane-empty">本周期暂无战役</p>
+                  ) : (
+                    <div className="project-management-queue">
+                      {lane.items.map((item) => {
+                        const bet = strategyBetById.get(item.betId);
+                        const status = bet ? resolveStrategyBetStatus(bet.id, bet.status) : 'proposed';
+                        const dependencyTitles = item.dependencyBetIds
+                          .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
+                          .filter((title): title is string => Boolean(title));
+
+                        return (
+                          <article
+                            className={
+                              item.betId === selectedRoadmapBetId
+                                ? 'project-management-queue-row selected'
+                                : 'project-management-queue-row'
+                            }
+                            key={item.id}
+                          >
+                            <button
+                              aria-label={`选择路线图战役：${item.betTitle}`}
+                              className="project-management-queue-row-main"
+                              onClick={() => setSelectedRoadmapBetId(item.betId)}
+                              type="button"
+                            >
+                              <div className="project-intake-card-title">
+                                <span>{`泳道位 ${item.laneOrder + 1}`}</span>
+                                <strong>{item.betTitle}</strong>
+                              </div>
+                              <div className="project-strategy-bet-foot">
+                                <span>对齐 {bet?.alignmentScore ?? 0}</span>
+                                <span>关联机会 {bet?.linkedOpportunityIds.length ?? 0}</span>
+                                <span className={`project-strategy-status ${status}`}>
+                                  {strategyBetStatusLabel[status]}
+                                </span>
+                              </div>
+                              {dependencyTitles.length > 0 ? (
+                                <p className="project-roadmap-dependency">依赖：{dependencyTitles.join('、')}</p>
+                              ) : (
+                                <p className="project-roadmap-dependency muted">地基级战役，可最先启动</p>
+                              )}
+                            </button>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              ))
+            )}
+          </section>
+
+          {selectedRoadmapItem && selectedBet && selectedStatus ? (
+            <ProjectDetailRail
+              ariaLabel="路线图战役详情"
+              className="project-roadmap-detail"
+              closeAriaLabel="关闭路线图战役详情"
+              eyebrow={`${selectedRoadmapItem.period} · 泳道位 ${selectedRoadmapItem.laneOrder + 1}`}
+              onClose={() => setSelectedRoadmapBetId(undefined)}
+              title={selectedRoadmapItem.betTitle}
+            >
+              <div className="project-roadmap-detail-body">
+                <div className="project-strategy-detail-meta">
+                  <span>对齐分 {selectedBet.alignmentScore}</span>
+                  <span>关联机会 {selectedBet.linkedOpportunityIds.length}</span>
+                  <span className={`project-strategy-status ${selectedStatus}`}>
+                    {strategyBetStatusLabel[selectedStatus]}
+                  </span>
+                </div>
+                <p className="project-roadmap-detail-rationale">{selectedRoadmapItem.rationale}</p>
+                <section aria-label="依赖战役">
+                  <h4>依赖战役（{selectedDependencies.length}）</h4>
+                  {selectedDependencies.length > 0 ? (
+                    <ul>
+                      {selectedDependencies.map((dependency) => (
+                        <li key={dependency.id}>
+                          <strong>{dependency.betTitle}</strong>
+                          <small>{dependency.period}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>无前置依赖，属地基级战役，可最先启动。</p>
+                  )}
+                </section>
+                <p className="project-strategy-detail-hint">
+                  用上方「在讨论区追问 AI」把该战役的排期与依赖取舍带入讨论区评审。
+                </p>
+              </div>
+            </ProjectDetailRail>
+          ) : null}
+        </div>
+      </section>
+    );
+  };
+
   const renderFeasibilityPanel = () => {
     const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
 
@@ -3705,6 +3875,10 @@ export function ProjectPriorityWorkbench({
   const renderScenarioPanel = () => {
     if (activeScenario === 'strategy') {
       return renderStrategyDecompositionPanel();
+    }
+
+    if (activeScenario === 'roadmap') {
+      return renderRoadmapPanel();
     }
 
     if (activeScenario === 'feasibility') {
@@ -6067,11 +6241,12 @@ export function ProjectPriorityWorkbench({
       return { disabled: true, disabledReason: '暂无可追问的 AI 洞察。' };
     }
 
-    // 战略拆解/可行性与总览/优先级同属组合层视角，复用既有的优先级公告草稿下游（真实 handler，无伪造 AI）。
+    // 战略拆解/路线图/可行性与总览/优先级同属组合层视角，复用既有的优先级公告草稿下游（真实 handler，无伪造 AI）。
     if (
       activeScenario === 'priority' ||
       activeScenario === 'overview' ||
       activeScenario === 'strategy' ||
+      activeScenario === 'roadmap' ||
       activeScenario === 'feasibility'
     ) {
       if (!onDraftProjectPriorityAnnouncement || rankedItems.length === 0) {

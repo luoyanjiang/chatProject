@@ -89,6 +89,8 @@ export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, Pro
   learning: ['learning'],
   overview: ['portfolio'],
   priority: ['portfolio'],
+  // 路线图是战略拆解与可行性之间的排期视角，同属组合层，复用 portfolio 洞察。
+  roadmap: ['portfolio'],
   // 战略拆解是组合层视角，复用 portfolio 洞察（与总览/优先级同源）。
   strategy: ['portfolio'],
 };
