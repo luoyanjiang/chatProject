@@ -7010,6 +7010,11 @@ export function ProjectPriorityWorkbench({
           <span>已批准 {scenarioModel.summary.approved}</span>
           <span>{scenarioModel.summary.resourcePressureLabel}</span>
         </div>
+        {/*
+          飞轮阶段分组（战略/组合/执行/复盘）只落在主导航侧栏。此处是紧凑的 role="tablist" 等宽网格
+          （repeat(5, 1fr) 中 11 个标签自动折行），阶段边界 3/3/4/1 与 5 列网格并不对齐；且在 tablist 中
+          插入非 tab 的分组小标题属于可访问性反模式。因此按任务约定保留扁平标签，不在此分组。
+        */}
         {showScenarioTabs ? (
           <div aria-label="项目管理场景" className="project-management-scenario-tabs" role="tablist">
             {projectManagementScenarioTabs.map((scenario) => (

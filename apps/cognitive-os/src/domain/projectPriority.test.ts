@@ -5,10 +5,14 @@ import {
   buildProjectManagementScenarioModel,
   createDemoProjectPriorityItems,
   deriveProjectPriorityMatrixPoints,
+  groupProjectManagementScenarioTabs,
+  projectManagementScenarioGroups,
+  projectManagementScenarioTabs,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   reviewProjectPriorityItem,
   updateProjectPriorityItem,
+  type ProjectManagementScenarioGroupKey,
   type ProjectPriorityItem,
 } from './projectPriority';
 
@@ -184,5 +188,61 @@ describe('project priority model', () => {
     expect(brief.markdown).toContain('## 市场机会');
     expect(brief.markdown).toContain('## 用户调研');
     expect(brief.markdown).toContain('## 当前数据分析');
+  });
+});
+
+describe('project management scenario grouping', () => {
+  it('exposes the four flywheel phases in order with their labels', () => {
+    expect(projectManagementScenarioGroups.map((group) => group.key)).toEqual([
+      'strategy',
+      'portfolio',
+      'execution',
+      'retrospective',
+    ]);
+    expect(projectManagementScenarioGroups.map((group) => group.label)).toEqual(['战略', '组合', '执行', '复盘']);
+  });
+
+  it('assigns every scenario tab to exactly one known group', () => {
+    const groupKeys = new Set<ProjectManagementScenarioGroupKey>(
+      projectManagementScenarioGroups.map((group) => group.key),
+    );
+
+    for (const tab of projectManagementScenarioTabs) {
+      expect(groupKeys.has(tab.group)).toBe(true);
+    }
+
+    expect(projectManagementScenarioTabs.map((tab) => tab.group)).toEqual([
+      'strategy',
+      'strategy',
+      'strategy',
+      'portfolio',
+      'portfolio',
+      'portfolio',
+      'execution',
+      'execution',
+      'execution',
+      'execution',
+      'retrospective',
+    ]);
+  });
+
+  it('groups the scenario tabs into ordered sections that preserve within-group order', () => {
+    const grouped = groupProjectManagementScenarioTabs();
+
+    expect(grouped.map((group) => group.key)).toEqual(['strategy', 'portfolio', 'execution', 'retrospective']);
+    expect(grouped.map((group) => group.label)).toEqual(['战略', '组合', '执行', '复盘']);
+    expect(grouped.map((group) => group.tabs.map((tab) => tab.key))).toEqual([
+      ['strategy', 'roadmap', 'feasibility'],
+      ['overview', 'priority', 'intake'],
+      ['handoff', 'monitoring', 'analysis', 'iteration'],
+      ['learning'],
+    ]);
+
+    // Every one of the 11 scenarios is covered exactly once, and the flattened order
+    // equals the original flat tab order (grouping adds boundaries, it does not reorder).
+    const flattenedKeys = grouped.flatMap((group) => group.tabs.map((tab) => tab.key));
+    expect(flattenedKeys).toEqual(projectManagementScenarioTabs.map((tab) => tab.key));
+    expect(new Set(flattenedKeys).size).toBe(projectManagementScenarioTabs.length);
+    expect(flattenedKeys).toHaveLength(11);
   });
 });

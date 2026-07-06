@@ -1,5 +1,9 @@
 import type { Channel, ChannelThread } from './types';
-import { projectManagementScenarioTabs, type ProjectManagementScenarioKey } from './projectPriority';
+import {
+  projectManagementScenarioTabs,
+  type ProjectManagementScenarioGroupKey,
+  type ProjectManagementScenarioKey,
+} from './projectPriority';
 
 export type ChannelNavigationGroupKey = 'domain' | 'project' | 'department' | 'personal' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
@@ -18,6 +22,7 @@ export interface ChannelNavigationNode {
   channelId?: string;
   children?: ChannelNavigationNode[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementScenarioGroup?: ProjectManagementScenarioGroupKey;
   unreadBadgeCount?: number;
 }
 
@@ -313,6 +318,7 @@ export function buildChannelNavigationTree(
         channelId: projectManagementChannelId,
         label: scenario.label,
         projectManagementScenario: scenario.key,
+        projectManagementScenarioGroup: scenario.group,
       }))
     : buildOrderedNodes([projectManagementChannelId], 'project');
 

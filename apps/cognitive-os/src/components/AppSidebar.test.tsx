@@ -112,6 +112,78 @@ describe('AppSidebar', () => {
     });
   });
 
+  it('在项目频道场景节点前渲染战略/组合/执行/复盘分组小标题且不改变点击行为', async () => {
+    const onChannelSelect = vi.fn();
+
+    render(
+      <AppSidebar
+        activePrimaryWorkspace="channels"
+        aiEventCount={0}
+        channelNavigationGroup="project"
+        channelNavigationTree={{
+          department: [],
+          domain: [],
+          project: [
+            {
+              channelId: 'channel-project-management',
+              id: 'nav-channel-project-management-strategy',
+              label: '战略拆解',
+              projectManagementScenario: 'strategy',
+              projectManagementScenarioGroup: 'strategy',
+            },
+            {
+              channelId: 'channel-project-management',
+              id: 'nav-channel-project-management-overview',
+              label: '项目总览',
+              projectManagementScenario: 'overview',
+              projectManagementScenarioGroup: 'portfolio',
+            },
+            {
+              channelId: 'channel-project-management',
+              id: 'nav-channel-project-management-handoff',
+              label: '项目跟进',
+              projectManagementScenario: 'handoff',
+              projectManagementScenarioGroup: 'execution',
+            },
+            {
+              channelId: 'channel-project-management',
+              id: 'nav-channel-project-management-learning',
+              label: '复盘管理',
+              projectManagementScenario: 'learning',
+              projectManagementScenarioGroup: 'retrospective',
+            },
+          ],
+          personal: [],
+        }}
+        channelTreeExpansion={{ department: true, domain: true, personal: true, project: true }}
+        directMessageEntries={[]}
+        isCollapsed={false}
+        selectedChannelId="channel-project-management"
+        {...noopHandlers}
+        onChannelSelect={onChannelSelect}
+      />,
+    );
+
+    const channelTree = screen.getByRole('navigation', { name: '频道树状导航' });
+
+    for (const label of ['战略', '组合', '执行', '复盘']) {
+      expect(within(channelTree).getByText(label)).toBeTruthy();
+    }
+
+    // The 战略 section header sits before its scenario leaf, which sits before the 组合 header.
+    const strategyHeader = within(channelTree).getByText('战略');
+    const strategyLeaf = within(channelTree).getByRole('button', { name: '战略拆解' });
+    const portfolioHeader = within(channelTree).getByText('组合');
+    expect(strategyHeader.compareDocumentPosition(strategyLeaf) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(strategyLeaf.compareDocumentPosition(portfolioHeader) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+
+    // Grouping is purely visual: clicking a scenario still selects it exactly as before.
+    await userEvent.click(within(channelTree).getByRole('button', { name: '项目总览' }));
+    expect(onChannelSelect).toHaveBeenCalledWith('channel-project-management', {
+      projectManagementScenario: 'overview',
+    });
+  });
+
   it('渲染快捷区、私信 Agent ✦ 徽标与工具区', async () => {
     const onOpenInbox = vi.fn();
     const onOpenAiEvents = vi.fn();

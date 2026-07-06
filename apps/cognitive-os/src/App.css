@@ -383,6 +383,20 @@
   border-left-style: dashed;
 }
 
+/* 项目管理场景的飞轮阶段小标题（战略/组合/执行/复盘）——轻量、静音、与树内其他分组标签一致。 */
+.channel-tree-scenario-section-label {
+  margin: 7px 0 1px;
+  padding: 2px 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 720;
+  letter-spacing: 0.06em;
+}
+
+.channel-tree-children > .channel-tree-scenario-section-label:first-child {
+  margin-top: 0;
+}
+
 .channel-tree-leaf {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -24959,6 +24973,10 @@ button:focus-visible {
 .channel-tree-children.nested {
   margin-left: 8px;
   border-left-color: rgba(255, 255, 255, 0.14);
+}
+
+.channel-tree-scenario-section-label {
+  color: rgba(255, 255, 255, 0.58);
 }
 
 .channel-tree-more-button {
