@@ -1791,6 +1791,32 @@ export interface RoadmapSummary {
   totalDependencyEdges: number;
 }
 
+// 执行监控（Execution Monitoring）：在「项目跟进」已跟踪的项目之上再叠一层健康度视角，
+// 回答「在执行的项目健康吗、偏没偏离目标？」。纯函数、可判定，无 LLM 调用；健康度 / 偏差 / 告警 / 信号
+// 全部由 ProjectTrackingItem 的既有字段（完成度、逾期/缺 Owner/缺 PRD 数、风险星级等）模板化派生，不编造事实。
+export type ProjectExecutionHealthStatus = 'on_track' | 'at_risk' | 'blocked';
+
+export interface ProjectExecutionHealth {
+  projectId: string;
+  title: string;
+  owner: string;
+  healthStatus: ProjectExecutionHealthStatus;
+  progressPercent: number;
+  progressVsTargetLabel: string;
+  riskLevel: number;
+  alerts: string[];
+  signals: string[];
+  nextCheckpoint: string;
+}
+
+export interface ExecutionMonitorSummary {
+  total: number;
+  onTrack: number;
+  atRisk: number;
+  blocked: number;
+  atRiskOrBlockedCount: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
