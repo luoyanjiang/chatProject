@@ -82,11 +82,17 @@ export const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string
 };
 
 export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
+  // 可行性是立项前的评估门，与总览/优先级同属组合层视角，复用 portfolio 洞察。
+  feasibility: ['portfolio'],
   handoff: ['handoff'],
   intake: ['intake'],
   learning: ['learning'],
   overview: ['portfolio'],
   priority: ['portfolio'],
+  // 路线图是战略拆解与可行性之间的排期视角，同属组合层，复用 portfolio 洞察。
+  roadmap: ['portfolio'],
+  // 战略拆解是组合层视角，复用 portfolio 洞察（与总览/优先级同源）。
+  strategy: ['portfolio'],
 };
 
 export const projectChannelIdByTitle: Record<string, string> = {

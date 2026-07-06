@@ -1719,6 +1719,78 @@ export interface IdeaRecord {
   productType: '产品功能型' | '服务交付型' | '运营实验型' | 'AI Agent/自动化型';
 }
 
+// 战略拆解（top-down）：一句公司战略 / 季度 OKR 被拆成 3–6 个必赢战役（StrategyBet），
+// 每个战役再联动既有的自底向上机会 / 想法（Opportunity / IdeaRecord），形成 top-down meets bottom-up。
+export interface StrategyStatement {
+  id: string;
+  period: string;
+  statement: string;
+  createdAt: string;
+}
+
+export type StrategyBetStatus = 'proposed' | 'committed' | 'parked';
+
+export interface StrategyBet {
+  id: string;
+  strategyId: string;
+  title: string;
+  objective: string;
+  successMetrics: string[];
+  linkedOpportunityIds: string[];
+  linkedIdeaIds: string[];
+  alignmentScore: number;
+  status: StrategyBetStatus;
+}
+
+// 可行性评估（Feasibility Gate）：对一个候选（已验证想法 / 已承诺战役 / 机会）做四维可判定评估
+// （市场 / 技术 / 资源 / 风险），并给出 go / no_go / hold 立项建议。纯函数、可判定，无 LLM 调用；
+// 每个维度的评分/文案全部由输入（关联机会的业务影响、想法的证据强度/风险等）模板化派生，不编造事实。
+export type FeasibilitySubjectKind = 'idea' | 'strategy_bet' | 'opportunity';
+
+export type FeasibilityRecommendation = 'go' | 'no_go' | 'hold';
+
+export interface FeasibilityDimension {
+  score: number;
+  rationale: string;
+  signals: string[];
+}
+
+export interface FeasibilityAssessment {
+  id: string;
+  subjectId: string;
+  subjectKind: FeasibilitySubjectKind;
+  dimensions: {
+    market: FeasibilityDimension;
+    tech: FeasibilityDimension;
+    resource: FeasibilityDimension;
+    risk: FeasibilityDimension;
+  };
+  overallScore: number;
+  recommendation: FeasibilityRecommendation;
+  createdAt: string;
+}
+
+// 战略路线图（Roadmap · 排期）：把 S1 派生的必赢战役（StrategyBet）排进有序的季度/周期泳道，
+// 并按可判定规则推导依赖边。纯函数、可判定，无 LLM 调用；rationale 全部由输入模板化派生，不编造事实。
+// period 是一个有界周期标签（默认 '本季度' / '下季度' / '后续'，也可传入 Q 标签等自定义有界周期）。
+export type RoadmapPeriod = string;
+
+export interface RoadmapItem {
+  id: string;
+  betId: string;
+  betTitle: string;
+  period: RoadmapPeriod;
+  laneOrder: number;
+  dependencyBetIds: string[];
+  rationale: string;
+}
+
+export interface RoadmapSummary {
+  periods: Array<{ period: RoadmapPeriod; count: number }>;
+  totalItems: number;
+  totalDependencyEdges: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';

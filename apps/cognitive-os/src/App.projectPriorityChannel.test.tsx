@@ -389,6 +389,44 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('BRD：brd-channel-project-owned-cars v1');
   }, 10_000);
 
+  it('seeds a real initiation snapshot into 立项管理 from a go feasibility candidate', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T09:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    // 可行性场景：四维评估 → 对 go 候选一键「生成立项 BRD 草案」。
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '可行性' }));
+
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const feasibilityPanel = within(workbench).getByRole('region', { name: '可行性评估工作台' });
+    const generateButtons = within(feasibilityPanel).getAllByRole('button', { name: /^生成立项 BRD 草案：/ });
+    expect(generateButtons.length).toBeGreaterThan(0);
+    const candidateTitle = (generateButtons[0].getAttribute('aria-label') ?? '').replace('生成立项 BRD 草案：', '');
+    await user.click(generateButtons[0]);
+
+    // 走既有立项持久化通道后，草案作为提交快照出现在立项管理的项目频道提交快照里。
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    const intakeWorkbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const submittedSnapshots = await within(intakeWorkbench).findByRole('region', { name: '项目频道提交快照' });
+    expect(within(submittedSnapshots).getByText(candidateTitle)).toBeTruthy();
+  }, 15_000);
+
   it('creates the project requirement List in the project channel after initiation approval', async () => {
     const user = userEvent.setup();
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T09:30:00.000Z');
