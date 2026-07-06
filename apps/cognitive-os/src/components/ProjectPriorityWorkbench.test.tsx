@@ -848,6 +848,49 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
   });
 
+  it('reads insights from the live execution data with a portfolio summary, cards and F6 AI-assist (analysis scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 数据分析排在执行监控之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '数据分析' }));
+    const panel = within(workbench).getByRole('region', { name: '数据分析工作台' });
+
+    // 组合摘要：分类计数 + 组合平均进度 + 需关注计数（数据整体说明了什么）。
+    const summary = within(panel).getByRole('group', { name: '数据分析摘要' });
+    expect(within(summary).getByText(/组合均值/)).toBeTruthy();
+    expect(within(summary).getByText(/需关注/)).toBeTruthy();
+
+    // 每条洞察一张卡片（同源于项目跟进 + 执行健康的实时数据，非 demo），带分类徽标与信号强度。
+    const insightCards = within(panel).getAllByRole('button', { name: /^查看数据洞察：/ });
+    expect(insightCards.length).toBeGreaterThanOrEqual(1);
+    expect(within(panel).getAllByText(/效果|偏差|风险|趋势/).length).toBeGreaterThan(0);
+
+    // 点选一条洞察 → 复用共享详情栏（F5）。
+    await user.click(insightCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/信号强度/)).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 

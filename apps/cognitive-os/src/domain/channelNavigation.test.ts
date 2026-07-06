@@ -182,9 +182,11 @@ describe('channel navigation grouping', () => {
       '立项管理',
       '项目跟进',
       '执行监控',
+      '数据分析',
       '复盘管理',
     ]);
     expect(tree.project.map((node) => node.channelId)).toEqual([
+      'channel-project-management',
       'channel-project-management',
       'channel-project-management',
       'channel-project-management',
@@ -204,6 +206,7 @@ describe('channel navigation grouping', () => {
       'intake',
       'handoff',
       'monitoring',
+      'analysis',
       'learning',
     ]);
   });

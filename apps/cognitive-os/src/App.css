@@ -27058,6 +27058,132 @@ button:focus-visible {
   font-size: 0.8rem;
 }
 
+/* 数据分析（读执行数据、产出效果/偏差/风险/趋势读数）：复用卡片/队列/详情栏视觉语言，补齐分类徽标与信号强度条。 */
+.project-data-analysis {
+  align-content: start;
+}
+
+.project-data-analysis-intro {
+  display: grid;
+  gap: 8px;
+}
+
+.project-data-analysis-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-data-analysis-summary span {
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-data-analysis-summary span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-data-analysis-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.project-data-analysis-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.project-data-insight-badge {
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 850;
+  padding: 2px 8px;
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.project-data-insight-badge.effect {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.project-data-insight-badge.deviation {
+  background: #fef3c7;
+  color: #a16207;
+}
+
+.project-data-insight-badge.risk {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.project-data-insight-badge.trend {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.project-data-insight-headline {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: #334155;
+}
+
+.project-data-insight-strength {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.7rem;
+  color: #475569;
+}
+
+.project-data-insight-strength i {
+  flex: 1 1 auto;
+  height: 6px;
+  min-width: 60px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.project-data-insight-strength b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #6366f1;
+}
+
+.project-data-insight-strength em {
+  font-style: normal;
+  font-weight: 800;
+  color: #334155;
+}
+
+.project-data-analysis-detail {
+  flex: 0 0 300px;
+  max-width: 300px;
+}
+
+.project-data-analysis-detail-body {
+  display: grid;
+  gap: 10px;
+}
+
+.project-data-analysis-detail-body h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+
 .project-strategy-empty {
   margin: 0;
   color: #64748b;

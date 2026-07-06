@@ -159,6 +159,7 @@ export type ProjectManagementScenarioKey =
   | 'intake'
   | 'handoff'
   | 'monitoring'
+  | 'analysis'
   | 'learning';
 
 export interface ProjectManagementScenarioTab {
@@ -176,6 +177,7 @@ export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
   { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池' },
   { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写' },
   { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警' },
+  { key: 'analysis', label: '数据分析', description: '从执行数据读出效果、偏差与趋势' },
   { key: 'learning', label: '复盘管理', description: '沉淀结果和假设' },
 ];
 
