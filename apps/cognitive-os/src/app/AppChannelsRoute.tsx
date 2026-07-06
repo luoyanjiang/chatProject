@@ -709,6 +709,8 @@ export function AppChannelsRoute({
       projectManagementSelectedProjectId={projectManagementSelectedProjectId}
       projectPriorityModelId={projectPriorityModelId}
       projectPriorityRankedItems={projectPriorityRankedItems}
+      strategyLiveOpportunities={snapshotState.opportunityRows}
+      strategyLiveIdeas={snapshotState.ideaRows}
       onProjectManagementScenarioChange={onProjectManagementScenarioChange}
       onProjectManagementSelectedProjectIdChange={onProjectManagementSelectedProjectIdChange}
       workflowDrafts={workflowDrafts}

@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
-import type { ChannelList, ChannelListItem, ChannelMessage } from '../domain/types';
+import type { ChannelList, ChannelListItem, ChannelMessage, IdeaRecord, Opportunity } from '../domain/types';
 import { ProjectPriorityWorkbench } from './ProjectPriorityWorkbench';
 
 afterEach(() => {
@@ -119,6 +119,44 @@ const createProjectRequirementItems = (listId = 'list-channel-project-owned-cars
     updatedAt: '2026-06-24T10:00:00.000Z',
   },
 ];
+
+// 战略层实时数据（strategyLiveOpportunities / strategyLiveIdeas）测试夹具：构造与 demo 主题不同的
+// 「实时」机会 / 想法，以证明战略层拆解、覆盖摘要、可行性、路线图确实来自注入的实时数据而非 demo 常量。
+const makeLiveOpportunity = (
+  overrides: Partial<Opportunity> & Pick<Opportunity, 'id' | 'title' | 'summary' | 'businessImpact'>,
+): Opportunity => ({
+  status: 'triaged',
+  channelIds: ['channel-project-management'],
+  signalIds: [],
+  sourceRefs: [],
+  evidenceRefs: [],
+  ontologyRefs: [],
+  relatedIdeaIds: [],
+  hypothesisIds: [],
+  knowledgeInteractionIds: [],
+  heatScore: 70,
+  evidenceStrength: 0.7,
+  knowledgeSupport: 0.7,
+  riskLevel: 'L1',
+  createdAt: '2026-07-05T00:00:00.000Z',
+  updatedAt: '2026-07-05T00:00:00.000Z',
+  ...overrides,
+});
+
+const makeLiveIdea = (
+  overrides: Partial<IdeaRecord> & Pick<IdeaRecord, 'id' | 'title' | 'summary'>,
+): IdeaRecord => ({
+  status: 'Validated',
+  sourceChannelId: 'channel-project-management',
+  relatedTopicIds: [],
+  evidence: [],
+  assumptions: [],
+  successMetrics: [],
+  risks: [],
+  knowledgeLinks: [],
+  productType: '产品功能型',
+  ...overrides,
+});
 
 describe('ProjectPriorityWorkbench', () => {
   it('renders the priority table, labeled matrix, and detail inspector', () => {
@@ -697,6 +735,78 @@ describe('ProjectPriorityWorkbench', () => {
     expect(assist.hasAttribute('disabled')).toBe(false);
     await user.click(assist);
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+  });
+
+  it('derives 必赢战役 from LIVE injected opportunities/ideas, not the demo seed (strategy scenario)', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        strategyLiveOpportunities={[
+          makeLiveOpportunity({
+            id: 'live-opp-owned-car',
+            title: '自营收车履约实时提速机会',
+            summary: '实时监控自营收车线索响应，按车源价值分级履约',
+            businessImpact: 84,
+          }),
+          makeLiveOpportunity({
+            id: 'live-opp-store-sales',
+            title: '门店销售转化实时提升机会',
+            summary: '门店销售实时跟进，统一转化动作',
+            businessImpact: 76,
+          }),
+        ]}
+        strategyLiveIdeas={[
+          makeLiveIdea({
+            id: 'live-idea-data-network',
+            title: '数据协同网络实时口径想法',
+            summary: '统一数据协同事件口径支撑复盘取数',
+          }),
+        ]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+
+    // 覆盖摘要机会总数 = 注入的实时机会数（2），而非 demo 的 6，证明数据源已切到实时。
+    const coverage = within(panel).getByRole('group', { name: '战略覆盖摘要' });
+    expect(within(coverage).getByText('机会 2')).toBeTruthy();
+
+    // 实时机会 / 想法的标题以关联标签渲染到必赢战役上（证明它们真的驱动了拆解）。
+    expect(within(panel).getByText(/自营收车履约实时提速机会/)).toBeTruthy();
+    expect(within(panel).getByText(/门店销售转化实时提升机会/)).toBeTruthy();
+    expect(within(panel).getByText(/数据协同网络实时口径想法/)).toBeTruthy();
+
+    // demo 机会不再出现（未与实时数据混用）。
+    expect(within(panel).queryByText(/自营收车高价值车源履约机会/)).toBeNull();
+  });
+
+  it('falls back to the demo opportunity/idea seed when LIVE arrays are empty (strategy scenario)', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        selectedModelId="rice"
+        strategyLiveOpportunities={[]}
+        strategyLiveIdeas={[]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+
+    // 空实时数组 → 回退到 demo 机会集（6 条），保留 demo 故事与既有截图 / 测试。
+    const coverage = within(panel).getByRole('group', { name: '战略覆盖摘要' });
+    expect(within(coverage).getByText('机会 6')).toBeTruthy();
+    expect(within(panel).getByText(/自营收车高价值车源履约机会/)).toBeTruthy();
   });
 
   it('sequences 必赢战役 into quarter lanes with dependencies, shared detail rail, and F6 AI-assist (roadmap scenario)', async () => {
