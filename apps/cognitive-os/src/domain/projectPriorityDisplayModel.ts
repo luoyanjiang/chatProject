@@ -84,6 +84,8 @@ export const insightToneLabel: Record<ProjectManagementAiInsight['tone'], string
 export const aiInsightStagesByScenario: Record<ProjectManagementScenarioKey, ProjectManagementAiInsight['stage'][]> = {
   // 数据分析读执行数据、产出效果/偏差/趋势洞察，是执行监控与复盘之间的读数视角，复用 handoff 阶段洞察。
   analysis: ['handoff'],
+  // 迭代从数据分析洞察提炼下一步动作、反哺更早阶段，是执行数据到复盘/战略之间的读数视角，复用 handoff 阶段洞察。
+  iteration: ['handoff'],
   // 可行性是立项前的评估门，与总览/优先级同属组合层视角，复用 portfolio 洞察。
   feasibility: ['portfolio'],
   handoff: ['handoff'],

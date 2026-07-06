@@ -61,6 +61,7 @@ import {
 import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
 import { deriveExecutionMonitor, summarizeExecutionMonitor } from '../domain/executionMonitorModel';
 import { deriveDataAnalysis, summarizeDataAnalysis } from '../domain/dataAnalysisModel';
+import { deriveIterationProposals, summarizeIterations } from '../domain/iterationModel';
 import { ideas as demoIdeaRecords } from '../domain/sampleData';
 import type {
   ChannelList,
@@ -70,6 +71,8 @@ import type {
   FeasibilityRecommendation,
   FeasibilitySubjectKind,
   IdeaRecord,
+  IterationProposal,
+  IterationProposalKind,
   Opportunity,
   ProjectDataInsight,
   ProjectDataInsightCategory,
@@ -465,6 +468,13 @@ const dataInsightCategoryLabel: Record<ProjectDataInsightCategory, string> = {
   trend: '趋势',
 };
 
+const iterationKindLabel: Record<IterationProposalKind, string> = {
+  adjust_bet: '调整战役',
+  spawn_idea: '复制打法',
+  escalate_risk: '升级风险',
+  archive_learning: '归档复盘',
+};
+
 interface FeasibilityCandidate {
   subject: FeasibilitySubject;
   assessment: FeasibilityAssessment;
@@ -576,6 +586,8 @@ export function ProjectPriorityWorkbench({
   const [isMonitoringDetailDismissed, setIsMonitoringDetailDismissed] = useState(true);
   const [isAnalysisDetailDismissed, setIsAnalysisDetailDismissed] = useState(true);
   const [selectedDataInsightId, setSelectedDataInsightId] = useState<string | undefined>(undefined);
+  const [isIterationDetailDismissed, setIsIterationDetailDismissed] = useState(true);
+  const [selectedIterationProposalId, setSelectedIterationProposalId] = useState<string | undefined>(undefined);
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
@@ -1084,6 +1096,25 @@ export function ProjectPriorityWorkbench({
         ? undefined
         : dataAnalysisInsights.find((insight) => insight.id === selectedDataInsightId),
     [dataAnalysisInsights, isAnalysisDetailDismissed, selectedDataInsightId],
+  );
+  // 迭代（E3 · 闭环）：读同一批实时执行健康 + 数据分析洞察（真实工作台数据，非 demo），经纯领域模型
+  // deriveIterationProposals 折算出「反哺飞轮更早阶段」的迭代提案，回答「下一步怎么调？」。
+  const iterationProposals = useMemo(
+    () =>
+      deriveIterationProposals({
+        insights: dataAnalysisInsights,
+        executionHealth: executionHealthList,
+        now: projectManagementLifecycleProjectionNow,
+      }),
+    [dataAnalysisInsights, executionHealthList],
+  );
+  const iterationSummary = useMemo(() => summarizeIterations(iterationProposals), [iterationProposals]);
+  const selectedIterationProposal = useMemo(
+    () =>
+      isIterationDetailDismissed
+        ? undefined
+        : iterationProposals.find((proposal) => proposal.id === selectedIterationProposalId),
+    [iterationProposals, isIterationDetailDismissed, selectedIterationProposalId],
   );
   const visibleProjectInspectorSections = isProjectManagementChannel
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
@@ -4203,6 +4234,230 @@ export function ProjectPriorityWorkbench({
     );
   };
 
+  const handleOpenIterationProposal = (proposal: IterationProposal) => {
+    // F2：统一选择入口——写入统一的 selectedProjectId，让选择在各子视图之间自动带过来。
+    selectProject(proposal.sourceProjectId);
+    setSelectedIterationProposalId(proposal.id);
+    setIsIterationDetailDismissed(false);
+  };
+
+  // 闭环动作（loop-close）：把每条迭代提案接回一个既有的真实机制，反哺飞轮更早阶段——
+  // adjust_bet 回到战略拆解（与 F9 交叉跳转同款 handleSelectScenario / 受控 onScenarioChange）；
+  // spawn_idea 反哺立项管理、archive_learning 去复盘管理（同样是既有场景切换）；
+  // escalate_risk 复用项目跟进同步草稿的真实 onDraftProjectTrackingSync 下游。全程无伪造 AI、无空动作。
+  const resolveIterationLoopClose = (
+    proposal: IterationProposal,
+  ): { disabled: boolean; disabledReason?: string; label: string; run?: () => void } => {
+    if (proposal.kind === 'adjust_bet') {
+      return {
+        disabled: false,
+        label: '回到战略拆解',
+        run: () => {
+          selectProject(proposal.sourceProjectId);
+          handleSelectScenario('strategy');
+        },
+      };
+    }
+
+    if (proposal.kind === 'spawn_idea') {
+      return {
+        disabled: false,
+        label: '反哺立项',
+        run: () => {
+          selectProject(proposal.sourceProjectId);
+          handleSelectScenario('intake');
+        },
+      };
+    }
+
+    if (proposal.kind === 'archive_learning') {
+      return {
+        disabled: false,
+        label: '去复盘归档',
+        run: () => {
+          selectProject(proposal.sourceProjectId);
+          handleSelectScenario('learning');
+        },
+      };
+    }
+
+    // escalate_risk：回到项目跟进升级风险 → 复用真实的项目跟进同步草稿下游（同源 handler，无伪造 AI）。
+    const trackingItemForEscalation = projectTrackingItems.find((item) => item.id === proposal.sourceProjectId);
+
+    if (!onDraftProjectTrackingSync || !trackingItemForEscalation) {
+      return { disabled: true, disabledReason: '暂无可同步的项目跟进项，无法回到项目跟进升级风险。', label: '回到项目跟进' };
+    }
+
+    return {
+      disabled: false,
+      label: '回到项目跟进',
+      run: () => {
+        selectProject(proposal.sourceProjectId);
+        onDraftProjectTrackingSync(
+          buildProjectTrackingSyncDraft(
+            trackingItemForEscalation,
+            trackingItemForEscalation.effectSummary,
+            trackingItemForEscalation.effectLink,
+            undefined,
+          ),
+        );
+      },
+    };
+  };
+
+  const renderIterationPanel = () => {
+    const selectedProposalTrackingItem = selectedIterationProposal
+      ? projectTrackingItems.find((item) => item.id === selectedIterationProposal.sourceProjectId)
+      : undefined;
+    const selectedProposalLoopClose = selectedIterationProposal
+      ? resolveIterationLoopClose(selectedIterationProposal)
+      : undefined;
+
+    return (
+      <section aria-label="迭代工作台" className="project-management-scenario-panel project-iteration">
+        <section aria-label="迭代说明" className="project-iteration-intro">
+          <div className="project-strategy-input-heading">
+            <h3>下一步怎么调？</h3>
+            <p>
+              读同一批数据分析洞察（效果 / 偏差 / 风险 / 趋势）与执行健康，折算出可判定的迭代提案——
+              调整战役、复制打法 / 新 Idea、升级风险、归档复盘，每条都反哺飞轮更早阶段，闭合下一轮。
+              全部由执行数据模板化派生，不伪造结论。数据来自项目跟进的实时快照。
+            </p>
+          </div>
+          <div aria-label="迭代摘要" className="project-iteration-summary" role="group">
+            <span>提案 {iterationSummary.total}</span>
+            <span className="adjust_bet">调整战役 {iterationSummary.countByKind.adjust_bet}</span>
+            <span className="escalate_risk">升级风险 {iterationSummary.countByKind.escalate_risk}</span>
+            <span className="spawn_idea">复制打法 {iterationSummary.countByKind.spawn_idea}</span>
+            <span className="archive_learning">归档复盘 {iterationSummary.countByKind.archive_learning}</span>
+            <span className={iterationSummary.actionableCount > 0 ? 'warning' : undefined}>
+              可执行 {iterationSummary.actionableCount}
+            </span>
+          </div>
+        </section>
+
+        <div className="project-iteration-body">
+          <section aria-label="迭代提案列表" className="project-iteration-list">
+            {iterationProposals.length === 0 ? (
+              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+            ) : (
+              <div className="project-management-queue">
+                {iterationProposals.map((proposal) => {
+                  const loopClose = resolveIterationLoopClose(proposal);
+
+                  return (
+                    <article
+                      className={
+                        proposal.id === selectedIterationProposal?.id
+                          ? 'project-management-queue-row selected'
+                          : 'project-management-queue-row'
+                      }
+                      key={proposal.id}
+                    >
+                      <button
+                        aria-label={`查看迭代提案：${proposal.title}`}
+                        className="project-management-queue-row-main"
+                        onClick={() => handleOpenIterationProposal(proposal)}
+                        type="button"
+                      >
+                        <div className="project-intake-card-title">
+                          <span className={`project-iteration-badge ${proposal.kind}`}>
+                            {iterationKindLabel[proposal.kind]}
+                          </span>
+                          <strong>{proposal.title}</strong>
+                        </div>
+                        <p className="project-iteration-rationale">{proposal.rationale}</p>
+                        <div className="project-iteration-meta">
+                          <span className="project-iteration-target">{proposal.targetHint}</span>
+                          <span
+                            className="project-data-insight-strength"
+                            aria-label={`优先级 ${proposal.priority}`}
+                          >
+                            <span>优先级</span>
+                            <i>
+                              <b style={{ width: `${proposal.priority}%` }} />
+                            </i>
+                            <em>{proposal.priority}</em>
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        aria-label={`${loopClose.label}：${proposal.title}`}
+                        className="secondary-action compact"
+                        disabled={loopClose.disabled}
+                        onClick={loopClose.run}
+                        title={loopClose.disabledReason}
+                        type="button"
+                      >
+                        {loopClose.label}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {selectedIterationProposal && selectedProposalLoopClose ? (
+            <ProjectDetailRail
+              ariaLabel="迭代提案详情"
+              channelHandle={
+                selectedProposalTrackingItem
+                  ? resolveProjectChannelHandle({
+                      channelId: selectedProposalTrackingItem.channelId,
+                      id: selectedProposalTrackingItem.id,
+                      title: selectedProposalTrackingItem.title,
+                    })
+                  : undefined
+              }
+              className="project-iteration-detail"
+              closeAriaLabel="关闭迭代提案详情"
+              eyebrow={iterationKindLabel[selectedIterationProposal.kind]}
+              onClose={() => setIsIterationDetailDismissed(true)}
+              title={selectedIterationProposal.title}
+            >
+              <div className="project-iteration-detail-body">
+                <div className="project-strategy-detail-meta">
+                  <span className={`project-iteration-badge ${selectedIterationProposal.kind}`}>
+                    {iterationKindLabel[selectedIterationProposal.kind]}
+                  </span>
+                  <span>{selectedIterationProposal.targetHint}</span>
+                </div>
+                <div
+                  className="project-data-insight-strength"
+                  aria-label={`优先级 ${selectedIterationProposal.priority}`}
+                >
+                  <span>优先级</span>
+                  <i>
+                    <b style={{ width: `${selectedIterationProposal.priority}%` }} />
+                  </i>
+                  <em>{selectedIterationProposal.priority}</em>
+                </div>
+                <section aria-label="迭代理由">
+                  <h4>为什么这么调</h4>
+                  <p>{selectedIterationProposal.rationale}</p>
+                </section>
+                <button
+                  aria-label={`${selectedProposalLoopClose.label}：${selectedIterationProposal.title}`}
+                  className="primary-action compact"
+                  disabled={selectedProposalLoopClose.disabled}
+                  onClick={selectedProposalLoopClose.run}
+                  title={selectedProposalLoopClose.disabledReason}
+                  type="button"
+                >
+                  {selectedProposalLoopClose.label}
+                </button>
+                <p className="project-strategy-detail-hint">
+                  「{selectedProposalLoopClose.label}」把该提案接回既有机制反哺更早阶段；或用上方「在讨论区追问 AI」把读数带回项目频道（复用项目跟进同步草稿，不伪造 AI）。
+                </p>
+              </div>
+            </ProjectDetailRail>
+          ) : null}
+        </div>
+      </section>
+    );
+  };
+
   const renderScenarioPanel = () => {
     if (activeScenario === 'strategy') {
       return renderStrategyDecompositionPanel();
@@ -4222,6 +4477,10 @@ export function ProjectPriorityWorkbench({
 
     if (activeScenario === 'analysis') {
       return renderDataAnalysisPanel();
+    }
+
+    if (activeScenario === 'iteration') {
+      return renderIterationPanel();
     }
 
     if (!selectedItem) {
@@ -6650,6 +6909,29 @@ export function ProjectPriorityWorkbench({
 
       if (!onDraftProjectTrackingSync || !trackingItemForAssist) {
         return { disabled: true, disabledReason: '暂无可分析的项目，无法在讨论区追问 AI。' };
+      }
+
+      return {
+        disabled: false,
+        run: () =>
+          onDraftProjectTrackingSync(
+            buildProjectTrackingSyncDraft(
+              trackingItemForAssist,
+              trackingItemForAssist.effectSummary,
+              trackingItemForAssist.effectLink,
+              undefined,
+            ),
+          ),
+      };
+    }
+
+    // 迭代从数据分析洞察提炼下一步动作，复用同源的项目跟进同步草稿下游（无伪造 AI）。
+    if (activeScenario === 'iteration') {
+      const trackingItemForAssist =
+        projectTrackingItems.find((item) => item.id === selectedProjectId) ?? projectTrackingItems[0];
+
+      if (!onDraftProjectTrackingSync || !trackingItemForAssist) {
+        return { disabled: true, disabledReason: '暂无可迭代的项目，无法在讨论区追问 AI。' };
       }
 
       return {
