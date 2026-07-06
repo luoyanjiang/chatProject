@@ -429,6 +429,20 @@ export function ChannelWorkspaceTabs({
           <span>文件夹</span>
         </button>
         <button
+          aria-label="工作流"
+          className={activeToolDraft === 'workflow' ? 'channel-tab active' : 'channel-tab'}
+          onClick={() => {
+            onSelectTab('discussion');
+            onOpenToolDraft?.('workflow');
+            closeAllMenus();
+          }}
+          title="打开频道工作流程构建器。"
+          type="button"
+        >
+          <Workflow size={16} aria-hidden="true" />
+          <span>工作流</span>
+        </button>
+        <button
           aria-expanded={isAddToolMenuOpen}
           aria-haspopup="menu"
           aria-label="添加工具"
