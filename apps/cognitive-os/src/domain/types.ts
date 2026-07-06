@@ -1841,6 +1841,29 @@ export interface DataAnalysisSummary {
   attentionInsightCount: number;
 }
 
+// 迭代（Iteration · 闭环）：回答「下一步怎么调？」。读数据分析洞察（E2）与执行健康（E1），
+// 折算出可判定的迭代提案——每条都反哺飞轮更早的阶段：调整战役（回到战略拆解）、复制打法 / 新 Idea
+// （反哺立项）、升级风险（回到项目跟进）、归档复盘（反哺复盘 / 知识）。纯函数、可判定，无 LLM 调用；
+// title / rationale / targetHint / priority 全部由来源洞察与健康严重度模板化派生，不编造任何结论。
+export type IterationProposalKind = 'adjust_bet' | 'spawn_idea' | 'escalate_risk' | 'archive_learning';
+
+export interface IterationProposal {
+  id: string;
+  sourceProjectId: string;
+  sourceTitle: string;
+  kind: IterationProposalKind;
+  title: string;
+  rationale: string;
+  targetHint: string;
+  priority: number;
+}
+
+export interface IterationSummary {
+  total: number;
+  countByKind: Record<IterationProposalKind, number>;
+  actionableCount: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
