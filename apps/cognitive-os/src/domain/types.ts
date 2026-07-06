@@ -1791,6 +1791,79 @@ export interface RoadmapSummary {
   totalDependencyEdges: number;
 }
 
+// 执行监控（Execution Monitoring）：在「项目跟进」已跟踪的项目之上再叠一层健康度视角，
+// 回答「在执行的项目健康吗、偏没偏离目标？」。纯函数、可判定，无 LLM 调用；健康度 / 偏差 / 告警 / 信号
+// 全部由 ProjectTrackingItem 的既有字段（完成度、逾期/缺 Owner/缺 PRD 数、风险星级等）模板化派生，不编造事实。
+export type ProjectExecutionHealthStatus = 'on_track' | 'at_risk' | 'blocked';
+
+export interface ProjectExecutionHealth {
+  projectId: string;
+  title: string;
+  owner: string;
+  healthStatus: ProjectExecutionHealthStatus;
+  progressPercent: number;
+  progressVsTargetLabel: string;
+  riskLevel: number;
+  alerts: string[];
+  signals: string[];
+  nextCheckpoint: string;
+}
+
+export interface ExecutionMonitorSummary {
+  total: number;
+  onTrack: number;
+  atRisk: number;
+  blocked: number;
+  atRiskOrBlockedCount: number;
+}
+
+// 数据分析（Data Analysis）：回答「数据说明了什么？」。读取执行监控健康度（E1）、项目跟进效果与进度偏差，
+// 折算出可判定、可执行的洞察——效果归因、偏差趋势与组合级信号，作为迭代（E3）与复盘将要处理的原料。
+// 纯函数、可判定，无 LLM 调用；headline / detail / signalStrength 全部由输入字段模板化派生，不编造任何结论。
+export type ProjectDataInsightCategory = 'effect' | 'deviation' | 'risk' | 'trend';
+
+export interface ProjectDataInsight {
+  id: string;
+  projectId: string;
+  title: string;
+  category: ProjectDataInsightCategory;
+  headline: string;
+  detail: string;
+  signalStrength: number;
+}
+
+export interface DataAnalysisSummary {
+  total: number;
+  projectCount: number;
+  countByCategory: Record<ProjectDataInsightCategory, number>;
+  averageProgressPercent: number;
+  topDeviation?: ProjectDataInsight;
+  attentionInsightCount: number;
+}
+
+// 迭代（Iteration · 闭环）：回答「下一步怎么调？」。读数据分析洞察（E2）与执行健康（E1），
+// 折算出可判定的迭代提案——每条都反哺飞轮更早的阶段：调整战役（回到战略拆解）、复制打法 / 新 Idea
+// （反哺立项）、升级风险（回到项目跟进）、归档复盘（反哺复盘 / 知识）。纯函数、可判定，无 LLM 调用；
+// title / rationale / targetHint / priority 全部由来源洞察与健康严重度模板化派生，不编造任何结论。
+export type IterationProposalKind = 'adjust_bet' | 'spawn_idea' | 'escalate_risk' | 'archive_learning';
+
+export interface IterationProposal {
+  id: string;
+  sourceProjectId: string;
+  sourceTitle: string;
+  kind: IterationProposalKind;
+  title: string;
+  rationale: string;
+  targetHint: string;
+  priority: number;
+}
+
+export interface IterationSummary {
+  total: number;
+  countByKind: Record<IterationProposalKind, number>;
+  actionableCount: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';

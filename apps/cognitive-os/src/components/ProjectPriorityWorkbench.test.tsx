@@ -803,6 +803,156 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
   });
 
+  it('layers a health dashboard over the live tracking list with shared detail rail and F6 AI-assist (monitoring scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 执行监控排在项目跟进之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
+    const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
+
+    // 健康摘要：on_track / at_risk / blocked 计数 + 需关注信号。
+    const summary = within(panel).getByRole('group', { name: '执行监控摘要' });
+    expect(within(summary).getByText(/按节奏/)).toBeTruthy();
+    expect(within(summary).getByText(/需关注/)).toBeTruthy();
+
+    // 每个在执行项目一行健康卡（同源于项目跟进的实时 projectTrackingItems，非 demo）。
+    const healthCards = within(panel).getAllByRole('button', { name: /^查看执行监控：/ });
+    expect(healthCards.length).toBeGreaterThanOrEqual(1);
+    // 至少有一张卡显示健康徽标（按节奏 / 偏离风险 / 受阻之一）。
+    expect(within(panel).getAllByText(/按节奏|偏离风险|受阻/).length).toBeGreaterThan(0);
+
+    // 点选一行 → 复用共享详情栏（F5），呈现进度偏差与告警。
+    await user.click(healthCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/目标 60%/)).toBeTruthy();
+    expect(within(rail).getByRole('region', { name: '项目告警' })).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
+  });
+
+  it('reads insights from the live execution data with a portfolio summary, cards and F6 AI-assist (analysis scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 数据分析排在执行监控之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '数据分析' }));
+    const panel = within(workbench).getByRole('region', { name: '数据分析工作台' });
+
+    // 组合摘要：分类计数 + 组合平均进度 + 需关注计数（数据整体说明了什么）。
+    const summary = within(panel).getByRole('group', { name: '数据分析摘要' });
+    expect(within(summary).getByText(/组合均值/)).toBeTruthy();
+    expect(within(summary).getByText(/需关注/)).toBeTruthy();
+
+    // 每条洞察一张卡片（同源于项目跟进 + 执行健康的实时数据，非 demo），带分类徽标与信号强度。
+    const insightCards = within(panel).getAllByRole('button', { name: /^查看数据洞察：/ });
+    expect(insightCards.length).toBeGreaterThanOrEqual(1);
+    expect(within(panel).getAllByText(/效果|偏差|风险|趋势/).length).toBeGreaterThan(0);
+
+    // 点选一条洞察 → 复用共享详情栏（F5）。
+    await user.click(insightCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByText(/信号强度/)).toBeTruthy();
+
+    // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
+  });
+
+  it('turns live insights into loop-closing iteration proposals with a scenario-switch action and F6 AI-assist (iteration scenario)', async () => {
+    const user = userEvent.setup();
+    const handleDraftProjectTrackingSync = vi.fn();
+    const handleScenarioChange = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
+        onScenarioChange={handleScenarioChange}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 迭代排在数据分析之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '迭代' }));
+    const panel = within(workbench).getByRole('region', { name: '迭代工作台' });
+
+    // 迭代摘要：按类型计数（调整战役 / 升级风险 / 复制打法 / 归档复盘）+ 可执行计数。
+    const summary = within(panel).getByRole('group', { name: '迭代摘要' });
+    expect(within(summary).getByText(/调整战役/)).toBeTruthy();
+    expect(within(summary).getByText(/可执行/)).toBeTruthy();
+
+    // 每条提案一张卡片（同源于数据分析洞察 + 执行健康的实时数据，非 demo），带类型徽标与理由。
+    const list = within(panel).getByRole('region', { name: '迭代提案列表' });
+    const proposalCards = within(list).getAllByRole('button', { name: /^查看迭代提案：/ });
+    expect(proposalCards.length).toBeGreaterThanOrEqual(1);
+    expect(within(list).getAllByText(/调整战役|升级风险|复制打法|归档复盘/).length).toBeGreaterThan(0);
+
+    // 闭环动作：每张卡都带一个接回既有机制的动作按钮（反哺更早阶段）。
+    const loopCloseButtons = within(list).getAllByRole('button', {
+      name: /^(回到战略拆解|反哺立项|去复盘归档|回到项目跟进)：/,
+    });
+    expect(loopCloseButtons.length).toBe(proposalCards.length);
+
+    // 点选一条提案 → 复用共享详情栏（F5），呈现理由与优先级。
+    await user.click(proposalCards[0]);
+    const rail = within(panel).getByTestId('project-detail-rail');
+    expect(within(rail).getByRole('region', { name: '迭代理由' })).toBeTruthy();
+    expect(within(rail).getByText(/优先级/)).toBeTruthy();
+
+    // 闭环动作走的是与 F9 交叉跳转同款的 handleSelectScenario / 受控 onScenarioChange，真实切换场景（无空动作、无伪造 AI）。
+    await user.click(within(list).getAllByRole('button', {
+      name: /^(回到战略拆解|反哺立项|去复盘归档|回到项目跟进)：/,
+    })[0]);
+    expect(handleScenarioChange).toHaveBeenCalled();
+    const switchedScenarios = handleScenarioChange.mock.calls.map((call) => call[0]);
+    expect(switchedScenarios.some((scenario) => ['strategy', 'intake', 'learning'].includes(scenario))).toBe(true);
+
+    // 回到迭代场景，验证 F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    await user.click(within(workbench).getByRole('tab', { name: '迭代' }));
+    const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
+    expect(assist.hasAttribute('disabled')).toBe(false);
+    await user.click(assist);
+    expect(handleDraftProjectTrackingSync).toHaveBeenCalledTimes(1);
+    expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
+  });
+
   it('summarizes selected project tracking health with compact operational context', async () => {
     const user = userEvent.setup();
 
