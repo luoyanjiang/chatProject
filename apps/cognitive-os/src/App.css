@@ -27216,6 +27216,66 @@ button:focus-visible {
   gap: 8px;
 }
 
+/* ⑦⑧⑩ 执行监控视图切换：列表 ↔ 表格（同一份健康数据两种视图）。 */
+.project-execution-monitor-viewswitch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  background: #eef2f7;
+  padding: 2px;
+}
+
+.project-execution-monitor-viewswitch button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 0.76rem;
+  color: #5b6578;
+  cursor: pointer;
+}
+
+.project-execution-monitor-viewswitch button.active {
+  background: #ffffff;
+  color: #0b5cad;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.project-execution-monitor-table-scroll {
+  overflow-x: auto;
+}
+
+.project-execution-monitor-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 560px;
+  font-size: 0.78rem;
+}
+
+.project-execution-monitor-table th {
+  text-align: left;
+  border-bottom: 1px solid #d7deea;
+  padding: 6px 10px;
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.project-execution-monitor-table td {
+  border-bottom: 1px solid #eef2f7;
+  padding: 6px 10px;
+  color: #334155;
+  vertical-align: middle;
+}
+
+.project-execution-monitor-table tr.selected td {
+  background: #edf6ff;
+}
+
 .project-execution-monitor-summary {
   display: flex;
   flex-wrap: wrap;

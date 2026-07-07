@@ -1046,6 +1046,37 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
   });
 
+  it('switches the execution monitor between list and table views of the same data (⑦⑧⑩)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
+    const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
+
+    // 默认列表视图：有健康卡按钮、无表格。
+    expect(within(panel).queryByRole('table', { name: '执行监控表' })).toBeNull();
+    expect(within(panel).getAllByRole('button', { name: /^查看执行监控：/ }).length).toBeGreaterThan(0);
+
+    // 切到表格视图：同一批数据以表格呈现。
+    const viewswitch = within(panel).getByRole('tablist', { name: '执行监控视图' });
+    await user.click(within(viewswitch).getByRole('tab', { name: '表格' }));
+    const table = within(panel).getByRole('table', { name: '执行监控表' });
+    for (const column of ['项目', '负责人', '健康', '进度对目标', '风险', '告警']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+
+    // 表格里仍能点项目打开同一份共享详情栏（F5）。
+    await user.click(within(table).getAllByRole('button', { name: /^查看执行监控：/ })[0]);
+    expect(within(panel).getByRole('complementary', { name: '执行监控详情' })).toBeTruthy();
+
+    // 切回列表：表格消失，卡片回来。
+    await user.click(within(viewswitch).getByRole('tab', { name: '列表' }));
+    expect(within(panel).queryByRole('table', { name: '执行监控表' })).toBeNull();
+    expect(within(panel).getAllByRole('button', { name: /^查看执行监控：/ }).length).toBeGreaterThan(0);
+  });
+
   it('reads insights from the live execution data with a portfolio summary, cards and F6 AI-assist (analysis scenario)', async () => {
     const user = userEvent.setup();
     const handleDraftProjectTrackingSync = vi.fn();

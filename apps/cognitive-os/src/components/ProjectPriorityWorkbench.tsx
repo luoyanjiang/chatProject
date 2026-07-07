@@ -697,6 +697,8 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
+  // ⑦⑧⑩：执行监控视图模式（Linear「同一份数据多视图」）——列表(分诊) ↔ 表格(批量扫描)，本地记住选择。
+  const [executionMonitorView, setExecutionMonitorView] = useState<'list' | 'table'>('list');
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -4327,12 +4329,69 @@ export function ProjectPriorityWorkbench({
               需关注 {executionMonitorSummary.atRiskOrBlockedCount}
             </span>
           </div>
+          <div aria-label="执行监控视图" className="project-execution-monitor-viewswitch" role="tablist">
+            {(['list', 'table'] as const).map((mode) => (
+              <button
+                aria-selected={executionMonitorView === mode}
+                className={executionMonitorView === mode ? 'active' : undefined}
+                key={mode}
+                onClick={() => setExecutionMonitorView(mode)}
+                role="tab"
+                type="button"
+              >
+                {mode === 'list' ? '列表' : '表格'}
+              </button>
+            ))}
+          </div>
         </section>
 
         <div className="project-execution-monitor-body">
           <section aria-label="项目健康列表" className="project-execution-monitor-list">
             {executionHealthList.length === 0 ? (
               <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+            ) : executionMonitorView === 'table' ? (
+              <div className="project-execution-monitor-table-scroll">
+                <table aria-label="执行监控表" className="project-execution-monitor-table">
+                  <thead>
+                    <tr>
+                      <th>项目</th>
+                      <th>负责人</th>
+                      <th>健康</th>
+                      <th>进度对目标</th>
+                      <th>风险</th>
+                      <th>告警</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {executionHealthList.map((health) => (
+                      <tr
+                        className={health.projectId === selectedExecutionHealth?.projectId ? 'selected' : undefined}
+                        key={health.projectId}
+                      >
+                        <td>
+                          <button
+                            aria-label={`查看执行监控：${health.title}`}
+                            className="project-management-project-link"
+                            onClick={() => handleOpenExecutionHealthItem(health)}
+                            type="button"
+                          >
+                            {health.title}
+                          </button>
+                        </td>
+                        <td>{health.owner}</td>
+                        <td>
+                          <span className={`project-execution-health-badge ${health.healthStatus}`}>
+                            {executionHealthStatusLabel[health.healthStatus]}
+                          </span>
+                        </td>
+                        <td>{health.progressVsTargetLabel}</td>
+                        <td>{health.riskLevel}★</td>
+                        <td>{health.alerts.length > 0 ? `${health.alerts.length} 项` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="project-management-queue">
                 {executionHealthList.map((health) => (
