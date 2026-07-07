@@ -634,6 +634,34 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(listTable).queryByRole('row', { name: /DCN/ })).toBeNull();
   });
 
+  it('switches project tracking between the dense table and a triage card list of the same data (⑦⑧⑩)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+
+    // 默认表格视图：密表在，列头齐全。
+    expect(within(tracking).getByRole('table', { name: '项目跟进项目表' })).toBeTruthy();
+
+    // 切到列表视图：同一批数据以分诊卡呈现，表格消失。
+    const viewswitch = within(tracking).getByRole('tablist', { name: '项目跟进视图' });
+    await user.click(within(viewswitch).getByRole('tab', { name: '列表' }));
+    expect(within(tracking).queryByRole('table', { name: '项目跟进项目表' })).toBeNull();
+    const trackingCards = within(tracking).getAllByRole('button', { name: /^查看项目跟进：/ });
+    expect(trackingCards.length).toBeGreaterThan(0);
+
+    // 卡片里仍能点项目打开同一份共享详情栏（F5）。
+    await user.click(trackingCards[0]);
+    expect(within(tracking).getByRole('complementary', { name: '项目跟进详情' })).toBeTruthy();
+
+    // 切回表格：密表回来。
+    await user.click(within(viewswitch).getByRole('tab', { name: '表格' }));
+    expect(within(tracking).getByRole('table', { name: '项目跟进项目表' })).toBeTruthy();
+  });
+
   it('surfaces tenant execution-system configuration before drilling into project tracking', async () => {
     const user = userEvent.setup();
 
@@ -1126,6 +1154,40 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(viewswitch).getByRole('tab', { name: '列表' }));
     expect(within(panel).queryByRole('table', { name: '执行监控表' })).toBeNull();
     expect(within(panel).getAllByRole('button', { name: /^查看执行监控：/ }).length).toBeGreaterThan(0);
+  });
+
+  it('switches the iteration scenario between list and table views of the same proposals (⑦⑧⑩)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '迭代' }));
+    const panel = within(workbench).getByRole('region', { name: '迭代工作台' });
+
+    // 默认列表视图：有提案卡按钮、无表格。
+    expect(within(panel).queryByRole('table', { name: '迭代提案表' })).toBeNull();
+    expect(within(panel).getAllByRole('button', { name: /^查看迭代提案：/ }).length).toBeGreaterThan(0);
+
+    // 切到表格视图：同一批提案以表格呈现，列头齐全。
+    const viewswitch = within(panel).getByRole('tablist', { name: '迭代视图' });
+    await user.click(within(viewswitch).getByRole('tab', { name: '表格' }));
+    const table = within(panel).getByRole('table', { name: '迭代提案表' });
+    for (const column of ['类型', '提案', '理由', '目标', '优先级', '闭环']) {
+      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
+    }
+
+    // 表格里仍能点提案打开同一份共享详情栏（F5），闭环动作按钮也在。
+    expect(within(table).getAllByRole('button', {
+      name: /^(回到战略拆解|反哺立项|去复盘归档|回到项目跟进)：/,
+    }).length).toBeGreaterThan(0);
+    await user.click(within(table).getAllByRole('button', { name: /^查看迭代提案：/ })[0]);
+    expect(within(panel).getByTestId('project-detail-rail')).toBeTruthy();
+
+    // 切回列表：表格消失，卡片回来。
+    await user.click(within(viewswitch).getByRole('tab', { name: '列表' }));
+    expect(within(panel).queryByRole('table', { name: '迭代提案表' })).toBeNull();
+    expect(within(panel).getAllByRole('button', { name: /^查看迭代提案：/ }).length).toBeGreaterThan(0);
   });
 
   it('reads insights from the live execution data with a portfolio summary, cards and F6 AI-assist (analysis scenario)', async () => {

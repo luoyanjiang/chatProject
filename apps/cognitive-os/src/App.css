@@ -30019,6 +30019,23 @@ button.project-management-overview-health-dimension.actionable:hover {
   white-space: nowrap;
 }
 
+.project-tracking-view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.project-tracking-view-controls .project-tracking-view-filters {
+  flex: 1 1 auto;
+}
+
+.project-tracking-view-controls .project-execution-monitor-viewswitch {
+  flex: 0 0 auto;
+}
+
 .project-tracking-view-filters {
   display: flex;
   flex-wrap: wrap;

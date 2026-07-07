@@ -710,6 +710,10 @@ export function ProjectPriorityWorkbench({
     useState<ProjectOverviewSavedViewFilter>('all');
   // ⑦⑧⑩：执行监控视图模式（Linear「同一份数据多视图」）——列表(分诊) ↔ 表格(批量扫描)，本地记住选择。
   const [executionMonitorView, setExecutionMonitorView] = useState<'list' | 'table'>('list');
+  // ⑩：迭代提案同一份数据的列表(分诊，默认) ↔ 表格(批量扫描)视图，与执行监控同款开关。
+  const [iterationView, setIterationView] = useState<'list' | 'table'>('list');
+  // ⑦：项目跟进同一份数据的表格(批量扫描，默认——保留既有密表) ↔ 列表(窄屏分诊卡)视图。
+  const [projectTrackingView, setProjectTrackingView] = useState<'list' | 'table'>('table');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
@@ -4830,12 +4834,84 @@ export function ProjectPriorityWorkbench({
               可执行 {iterationSummary.actionableCount}
             </span>
           </div>
+          <div aria-label="迭代视图" className="project-execution-monitor-viewswitch" role="tablist">
+            {(['list', 'table'] as const).map((mode) => (
+              <button
+                aria-selected={iterationView === mode}
+                className={iterationView === mode ? 'active' : undefined}
+                key={mode}
+                onClick={() => setIterationView(mode)}
+                role="tab"
+                type="button"
+              >
+                {mode === 'list' ? '列表' : '表格'}
+              </button>
+            ))}
+          </div>
         </section>
 
         <div className="project-iteration-body">
           <section aria-label="迭代提案列表" className="project-iteration-list">
             {iterationProposals.length === 0 ? (
               <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+            ) : iterationView === 'table' ? (
+              <div className="project-execution-monitor-table-scroll">
+                <table aria-label="迭代提案表" className="project-execution-monitor-table">
+                  <thead>
+                    <tr>
+                      <th>类型</th>
+                      <th>提案</th>
+                      <th>理由</th>
+                      <th>目标</th>
+                      <th>优先级</th>
+                      <th>闭环</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {iterationProposals.map((proposal) => {
+                      const loopClose = resolveIterationLoopClose(proposal);
+
+                      return (
+                        <tr
+                          className={proposal.id === selectedIterationProposal?.id ? 'selected' : undefined}
+                          key={proposal.id}
+                        >
+                          <td>
+                            <span className={`project-iteration-badge ${proposal.kind}`}>
+                              {iterationKindLabel[proposal.kind]}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              aria-label={`查看迭代提案：${proposal.title}`}
+                              className="project-management-project-link"
+                              onClick={() => handleOpenIterationProposal(proposal)}
+                              type="button"
+                            >
+                              {proposal.title}
+                            </button>
+                          </td>
+                          <td>{proposal.rationale}</td>
+                          <td>{proposal.targetHint}</td>
+                          <td>{proposal.priority}</td>
+                          <td>
+                            <button
+                              aria-label={`${loopClose.label}：${proposal.title}`}
+                              className="secondary-action compact"
+                              disabled={loopClose.disabled}
+                              onClick={loopClose.run}
+                              title={loopClose.disabledReason}
+                              type="button"
+                            >
+                              {loopClose.label}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="project-management-queue">
                 {iterationProposals.map((proposal) => {
@@ -5817,19 +5893,35 @@ export function ProjectPriorityWorkbench({
               <small>项目跟进列表会继续显示真实执行来源，避免把租户默认配置误当成项目事实。</small>
             </article>
           </section>
-          <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
-            {trackingFilterOptions.map((filter) => (
-              <button
-                aria-label={`筛选项目跟进：${filter.label}，${filter.count} 项`}
-                aria-pressed={projectTrackingViewFilter === filter.key}
-                key={filter.key}
-                onClick={() => handleSelectProjectTrackingViewFilter(filter.key)}
-                type="button"
-              >
-                <span>{filter.label}</span>
-                <strong>{filter.count}</strong>
-              </button>
-            ))}
+          <div className="project-tracking-view-controls">
+            <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
+              {trackingFilterOptions.map((filter) => (
+                <button
+                  aria-label={`筛选项目跟进：${filter.label}，${filter.count} 项`}
+                  aria-pressed={projectTrackingViewFilter === filter.key}
+                  key={filter.key}
+                  onClick={() => handleSelectProjectTrackingViewFilter(filter.key)}
+                  type="button"
+                >
+                  <span>{filter.label}</span>
+                  <strong>{filter.count}</strong>
+                </button>
+              ))}
+            </div>
+            <div aria-label="项目跟进视图" className="project-execution-monitor-viewswitch" role="tablist">
+              {(['table', 'list'] as const).map((mode) => (
+                <button
+                  aria-selected={projectTrackingView === mode}
+                  className={projectTrackingView === mode ? 'active' : undefined}
+                  key={mode}
+                  onClick={() => setProjectTrackingView(mode)}
+                  role="tab"
+                  type="button"
+                >
+                  {mode === 'list' ? '列表' : '表格'}
+                </button>
+              ))}
+            </div>
           </div>
           <section aria-label="资源压力热力图" className="project-tracking-resource-heatmap">
             <div className="project-tracking-resource-heatmap-heading">
@@ -6008,7 +6100,60 @@ export function ProjectPriorityWorkbench({
           {projectTrackingItems.length > 0 ? (
             <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
               <section aria-label="项目跟进列表" className="project-tracking-table-section">
-                {filteredProjectTrackingItems.length > 0 ? (
+                {filteredProjectTrackingItems.length === 0 ? (
+                  <div className="project-tracking-empty" role="status">
+                    当前筛选下暂无项目。
+                  </div>
+                ) : projectTrackingView === 'list' ? (
+                  <div className="project-management-queue">
+                    {filteredProjectTrackingItems.map((trackingItem) => {
+                      const effectSummary = resolveRecordedTrackingEffectSummary(trackingItem);
+                      const isSelected = selectedTrackingItem?.id === trackingItem.id;
+
+                      return (
+                        <article
+                          className={
+                            isSelected ? 'project-management-queue-row selected' : 'project-management-queue-row'
+                          }
+                          key={trackingItem.id}
+                        >
+                          <button
+                            aria-label={`查看项目跟进：${trackingItem.title}`}
+                            className="project-management-queue-row-main"
+                            onClick={() => handleOpenProjectTrackingItem(trackingItem)}
+                            type="button"
+                          >
+                            <div className="project-intake-card-title">
+                              <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
+                              <strong>{trackingItem.title}</strong>
+                            </div>
+                            <div className="project-execution-monitor-row-meta">
+                              <span>
+                                需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
+                              </span>
+                              <span
+                                aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
+                                className={`project-risk-stars level-${trackingItem.riskStars}`}
+                              >
+                                {Array.from({ length: 5 }).map((_, index) => (
+                                  <span
+                                    aria-hidden="true"
+                                    className={index < trackingItem.riskStars ? 'active' : undefined}
+                                    key={index}
+                                  >
+                                    ★
+                                  </span>
+                                ))}
+                              </span>
+                              <span>{effectSummary ? '效果已填写' : '效果待填写'}</span>
+                            </div>
+                            <p className="project-iteration-rationale">{trackingItem.launchSummary}</p>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
                   <table aria-label="项目跟进项目表">
                     <thead>
                       <tr>
@@ -6083,10 +6228,6 @@ export function ProjectPriorityWorkbench({
                       })}
                     </tbody>
                   </table>
-                ) : (
-                  <div className="project-tracking-empty" role="status">
-                    当前筛选下暂无项目。
-                  </div>
                 )}
               </section>
               {selectedTrackingItem ? (
