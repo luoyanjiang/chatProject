@@ -31311,6 +31311,144 @@ button.project-management-overview-health-dimension.actionable:hover {
   background: #f5faff;
 }
 
+.project-retrospective-guided-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fbfdff;
+}
+
+.project-retrospective-guided-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-retrospective-guided-flow-progress {
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.project-retrospective-confidence {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.project-retrospective-confidence.high {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.project-retrospective-confidence.medium {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.project-retrospective-confidence.low {
+  color: #9f1239;
+  background: #ffe4e6;
+}
+
+.project-retrospective-phase-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-retrospective-phase {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border-left: 2px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.project-retrospective-phase-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.project-retrospective-phase-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.project-retrospective-phase-body strong {
+  color: #1e293b;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.project-retrospective-phase-body span {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.project-retrospective-phase.done {
+  border-left-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.project-retrospective-phase.done .project-retrospective-phase-index {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.project-retrospective-phase.active {
+  border-left-color: #0b5cad;
+  background: #eff6ff;
+}
+
+.project-retrospective-phase.active .project-retrospective-phase-index {
+  background: #0b5cad;
+  color: #ffffff;
+}
+
+.project-retrospective-phase.blocked {
+  border-left-color: #e11d48;
+  background: #fff1f2;
+}
+
+.project-retrospective-phase.blocked .project-retrospective-phase-index {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.project-retrospective-confidence-reason {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
 .project-retrospective-next-action article {
   display: grid;
   gap: 3px;

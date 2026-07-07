@@ -258,6 +258,10 @@ import {
   type ProjectPriorityAnnouncementDraft,
   type ProjectPriorityPublishHistoryItem,
 } from '../domain/projectPrioritySyncModel';
+import {
+  buildProjectRetrospectiveGuidedFlow,
+  projectRetrospectiveConfidenceBandLabel,
+} from '../domain/projectRetrospectiveGuidedFlowModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import {
@@ -6921,6 +6925,51 @@ export function ProjectPriorityWorkbench({
                   })()}
                   </article>
                 </section>
+                {(() => {
+                  // R2-5：Parabol 式分阶段引导复盘 + Tability 式信心分——都从既有确定性状态派生，不伪造进度/自评。
+                  const guidedFlow = buildProjectRetrospectiveGuidedFlow({
+                    effectRecapConfirmationStatusLabel: selectedRetrospectiveItem.effectRecapConfirmation?.statusLabel,
+                    effectRecapSummary: selectedRetrospectiveItem.effectRecapSummary,
+                    knowledgeProposalConfirmationStatusLabel:
+                      selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel,
+                    knowledgeProposalSummary: selectedRetrospectiveItem.knowledgeProposalSummary,
+                    learningArchiveConfirmationStatusLabel:
+                      selectedRetrospectiveItem.learningArchiveConfirmation?.statusLabel,
+                  });
+                  const bandLabel = projectRetrospectiveConfidenceBandLabel(guidedFlow.confidenceBand);
+
+                  return (
+                    <section aria-label="复盘引导流程" className="project-retrospective-guided-flow">
+                      <div className="project-retrospective-guided-flow-head">
+                        <span className="project-retrospective-guided-flow-progress">
+                          引导复盘 · {guidedFlow.completedPhaseCount}/{guidedFlow.totalPhaseCount} 阶段
+                        </span>
+                        <span
+                          aria-label={`复盘信心分 ${guidedFlow.confidenceScore}，${bandLabel}`}
+                          className={`project-retrospective-confidence ${guidedFlow.confidenceBand}`}
+                        >
+                          信心分 {guidedFlow.confidenceScore} · {bandLabel}
+                        </span>
+                      </div>
+                      <ol className="project-retrospective-phase-stepper">
+                        {guidedFlow.phases.map((phase, index) => (
+                          <li className={`project-retrospective-phase ${phase.status}`} key={phase.key}>
+                            <span className="project-retrospective-phase-index" aria-hidden="true">
+                              {phase.status === 'done' ? '✓' : index + 1}
+                            </span>
+                            <div className="project-retrospective-phase-body">
+                              <strong>{phase.label}</strong>
+                              <span>{phase.detail}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="project-retrospective-confidence-reason">
+                        信心分据复盘完成度派生（非人工/AI 自评）：{guidedFlow.confidenceReason}
+                      </p>
+                    </section>
+                  );
+                })()}
                 {selectedRetrospectiveAcceptanceQueue ? (
                   <ProjectRetrospectiveAcceptanceQueueBoard
                     onExecuteItem={() => handleExecuteRetrospectiveNextAction(selectedRetrospectiveItem)}

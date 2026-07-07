@@ -535,6 +535,28 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(retrospectiveDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
   });
 
+  it('guides the retrospective through ordered phases with a derived confidence score (Parabol/Tability)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
+    const detail = within(workbench).getByRole('complementary', { name: '项目复盘详情' });
+
+    // 引导流程：四个有序阶段（收集读数 → 复盘沉淀 → 确认回流 → 归档闭环），Parabol 式分阶段。
+    const flow = within(detail).getByRole('region', { name: '复盘引导流程' });
+    const phases = within(flow).getAllByRole('listitem');
+    expect(phases).toHaveLength(4);
+    for (const label of ['收集读数', '复盘沉淀', '确认回流', '归档闭环']) {
+      expect(within(flow).getByText(label)).toBeTruthy();
+    }
+
+    // 信心分：Tability 式置信读数，且诚实标注「据完成度派生」，绝不冒充人工/AI 自评。
+    expect(within(flow).getByLabelText(/^复盘信心分 \d+/)).toBeTruthy();
+    expect(within(flow).getByText(/信心分据复盘完成度派生（非人工\/AI 自评）/)).toBeTruthy();
+  });
+
   it('connects project tracking to each project channel execution surface without flattening details', async () => {
     const user = userEvent.setup();
     const handleOpenProjectChannel = vi.fn();
