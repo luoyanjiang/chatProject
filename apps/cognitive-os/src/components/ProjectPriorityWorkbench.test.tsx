@@ -371,6 +371,33 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
   });
 
+  it('toggles the priority table between 排名 and Focus views over the same projects (④⑤⑧)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+
+    const sortSwitch = within(workbench).getByRole('tablist', { name: '优先级排序视图' });
+    // 默认「排名」（委员会权威名次）。
+    expect(within(sortSwitch).getByRole('tab', { name: /^排名/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(sortSwitch).getByRole('tab', { name: /^Focus/ }).getAttribute('aria-selected')).toBe('false');
+
+    const table = within(workbench).getByRole('table', { name: '项目优先级表' });
+    const projectNames = () =>
+      within(table)
+        .getAllByRole('button', { name: /^选择项目：/ })
+        .map((button) => button.getAttribute('aria-label'));
+    const rankNames = projectNames();
+    expect(rankNames.length).toBeGreaterThan(1);
+
+    // 切到 Focus：同一批项目仍在（只重排呈现顺序），toggle 状态切换。
+    await user.click(within(sortSwitch).getByRole('tab', { name: /^Focus/ }));
+    expect(within(sortSwitch).getByRole('tab', { name: /^Focus/ }).getAttribute('aria-selected')).toBe('true');
+    expect(new Set(projectNames())).toEqual(new Set(rankNames));
+  });
+
   it('filters the priority ranking table by clicked spine stage and toggles the filter off', async () => {
     const user = userEvent.setup();
 

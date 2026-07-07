@@ -6,6 +6,7 @@ import {
   createDemoProjectPriorityItems,
   defaultProjectPriorityWeights,
   getProjectPriorityModel,
+  orderProjectPriorityEntriesForFocus,
   projectManagementScenarioTabs,
   projectPriorityModels,
   rankProjectPriorityItems,
@@ -709,6 +710,8 @@ export function ProjectPriorityWorkbench({
     useState<ProjectOverviewSavedViewFilter>('all');
   // ⑦⑧⑩：执行监控视图模式（Linear「同一份数据多视图」）——列表(分诊) ↔ 表格(批量扫描)，本地记住选择。
   const [executionMonitorView, setExecutionMonitorView] = useState<'list' | 'table'>('list');
+  // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
+  const [priorityFocusView, setPriorityFocusView] = useState(false);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -1532,6 +1535,11 @@ export function ProjectPriorityWorkbench({
           )
         : rankedItems,
     [lifecycleStageByProjectKey, rankedItems, spineStageFilter],
+  );
+  // ④⑤⑧ Focus 视图：只重排呈现顺序（就绪优先），每行仍显示其权威名次 rank（F9）。
+  const displayedRankedItems = useMemo(
+    () => (priorityFocusView ? orderProjectPriorityEntriesForFocus(spineFilteredRankedItems) : spineFilteredRankedItems),
+    [priorityFocusView, spineFilteredRankedItems],
   );
   const projectManagementAgentQueue = useMemo(
     () =>
@@ -7603,6 +7611,20 @@ export function ProjectPriorityWorkbench({
                     </div>
                   ) : null}
                 </div>
+                <div aria-label="优先级排序视图" className="project-priority-sort-switch" role="tablist">
+                  {([false, true] as const).map((focus) => (
+                    <button
+                      aria-selected={priorityFocusView === focus}
+                      className={priorityFocusView === focus ? 'active' : undefined}
+                      key={String(focus)}
+                      onClick={() => setPriorityFocusView(focus)}
+                      role="tab"
+                      type="button"
+                    >
+                      {focus ? 'Focus · 现在最该动手' : '排名 · 委员会名次'}
+                    </button>
+                  ))}
+                </div>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
@@ -7618,12 +7640,12 @@ export function ProjectPriorityWorkbench({
                       </tr>
                     </thead>
                     <tbody>
-                      {spineFilteredRankedItems.length === 0 ? (
+                      {displayedRankedItems.length === 0 ? (
                         <tr className="project-priority-empty-row">
                           <td colSpan={8}>当前阶段没有匹配的项目，清除过滤后可查看全部排序。</td>
                         </tr>
                       ) : null}
-                      {spineFilteredRankedItems.map((entry) => {
+                      {displayedRankedItems.map((entry) => {
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);

@@ -1011,6 +1011,29 @@ export function rankProjectPriorityItems(
     }));
 }
 
+// ④⑤⑧「Focus」排序（对标 Linear 的「what to work on first」）：把已排好名次的条目按「现在最该动手」
+// 重排——评审就绪(ready) 的浮到最前，其次 needs_review，最后 blocked；同一就绪度内保持权威名次顺序。
+// 关键：只重排「呈现顺序」，每个条目的 rank（优先级管理是排序的唯一真相，F9）原样保留、不被改写。
+const focusReadinessOrder: Record<ProjectPriorityReviewStatus, number> = {
+  ready: 0,
+  needs_review: 1,
+  blocked: 2,
+};
+
+export function orderProjectPriorityEntriesForFocus(
+  entries: RankedProjectPriorityItem[],
+): RankedProjectPriorityItem[] {
+  return [...entries].sort((first, second) => {
+    const readinessDelta = focusReadinessOrder[first.review.status] - focusReadinessOrder[second.review.status];
+
+    if (readinessDelta !== 0) {
+      return readinessDelta;
+    }
+
+    return first.rank - second.rank;
+  });
+}
+
 export function deriveProjectPriorityMatrixPoints(
   items: ProjectPriorityItem[],
   modelId?: ProjectPriorityModelId,

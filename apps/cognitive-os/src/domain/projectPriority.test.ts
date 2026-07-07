@@ -9,6 +9,7 @@ import {
   deriveProjectPriorityMatrixPoints,
   getProjectPriorityModel,
   groupProjectManagementScenarioTabs,
+  orderProjectPriorityEntriesForFocus,
   projectManagementScenarioGroups,
   projectManagementScenarioTabs,
   projectPriorityModels,
@@ -193,6 +194,37 @@ describe('project priority model', () => {
     expect(brief.markdown).toContain('## 市场机会');
     expect(brief.markdown).toContain('## 用户调研');
     expect(brief.markdown).toContain('## 当前数据分析');
+  });
+});
+
+describe('Focus ordering (④⑤⑧)', () => {
+  const readinessOrder = { ready: 0, needs_review: 1, blocked: 2 } as const;
+
+  it('floats review-ready entries first while preserving each entry authoritative rank', () => {
+    const ranked = rankProjectPriorityItems(createDemoProjectPriorityItems('channel-sales'));
+    const focus = orderProjectPriorityEntriesForFocus(ranked);
+
+    // 同一批条目，数量不变，rank 集合（权威名次）原样保留、不被 Focus 改写。
+    expect(focus.length).toBe(ranked.length);
+    expect(new Set(focus.map((entry) => entry.rank))).toEqual(new Set(ranked.map((entry) => entry.rank)));
+
+    // 就绪度非递减：ready → needs_review → blocked。
+    for (let index = 1; index < focus.length; index += 1) {
+      expect(readinessOrder[focus[index].review.status]).toBeGreaterThanOrEqual(
+        readinessOrder[focus[index - 1].review.status],
+      );
+    }
+
+    // 同一就绪度内保持权威名次升序（不打乱委员会排序）。
+    const readyRanks = focus.filter((entry) => entry.review.status === 'ready').map((entry) => entry.rank);
+    expect(readyRanks).toEqual([...readyRanks].sort((first, second) => first - second));
+  });
+
+  it('does not mutate the input array', () => {
+    const ranked = rankProjectPriorityItems(createDemoProjectPriorityItems('channel-sales'));
+    const before = ranked.map((entry) => entry.item.id);
+    orderProjectPriorityEntriesForFocus(ranked);
+    expect(ranked.map((entry) => entry.item.id)).toEqual(before);
   });
 });
 

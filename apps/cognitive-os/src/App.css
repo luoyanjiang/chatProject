@@ -33313,6 +33313,35 @@ button.project-management-overview-health-dimension.actionable:hover {
   margin-bottom: 10px;
 }
 
+/* ④⑤⑧ 优先级排序视图切换：排名（委员会名次）↔ Focus（现在最该动手）。 */
+.project-priority-sort-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 10px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  background: #eef2f7;
+  padding: 2px;
+}
+
+.project-priority-sort-switch button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 0.74rem;
+  color: #5b6578;
+  cursor: pointer;
+}
+
+.project-priority-sort-switch button.active {
+  background: #ffffff;
+  color: #0b5cad;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
 /* ⑤ 评分框架切换 + 加权评分权重编辑（就近在优先级场景内）。 */
 .project-priority-framework-bar {
   display: flex;
