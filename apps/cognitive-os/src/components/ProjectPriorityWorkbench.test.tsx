@@ -204,6 +204,39 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(screen.getByRole('complementary', { name: '项目优先级详情' })).getByDisplayValue('C2C专项')).toBeTruthy();
   });
 
+  it('switches scoring framework in place and edits weighted weights (⑤)', async () => {
+    const user = userEvent.setup();
+    const handleModelChange = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-sales"
+        channelName="销售增长项目"
+        onSelectedModelIdChange={handleModelChange}
+        selectedModelId="weighted"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+
+    // 就近的评分框架切换器，含新增的 ICE 与加权评分两个框架。
+    const select = within(workbench).getByRole('combobox', { name: '选择评分框架' }) as HTMLSelectElement;
+    expect(select.value).toBe('weighted');
+    expect(within(select).getByRole('option', { name: 'ICE' })).toBeTruthy();
+    expect(within(select).getByRole('option', { name: '加权评分' })).toBeTruthy();
+
+    // 切换框架回调给 App（与频道治理面板共用同一状态）。
+    await user.selectOptions(select, 'ice');
+    expect(handleModelChange).toHaveBeenCalledWith('ice');
+
+    // 加权模型下出现可编辑权重，缺省等权；改权重后输入值更新，不崩溃。
+    const bvWeight = within(workbench).getByRole('spinbutton', { name: '权重：Business value' }) as HTMLInputElement;
+    expect(bvWeight.value).toBe('1');
+    await user.clear(bvWeight);
+    await user.type(bvWeight, '3');
+    expect(bvWeight.value).toBe('3');
+  });
+
   it('uses the channel-selected model values and recalculates after edits', async () => {
     const user = userEvent.setup();
 

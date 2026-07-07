@@ -4,12 +4,15 @@ import {
   buildProjectManagementScenarioModel,
   calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
+  defaultProjectPriorityWeights,
   getProjectPriorityModel,
   projectManagementScenarioTabs,
+  projectPriorityModels,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   shouldShowProjectLifecycleSpineForScenario,
   updateProjectPriorityItem,
+  WEIGHTED_MODEL_VALUE_DRIVERS,
   type ProjectInitiationBriefSection,
   type ProjectInitiationBriefSectionKey,
   type ProjectManagementScenarioKey,
@@ -17,6 +20,7 @@ import {
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
+  type ProjectPriorityWeights,
   type RankedProjectPriorityItem,
 } from '../domain/projectPriority';
 import {
@@ -298,6 +302,8 @@ interface ProjectPriorityWorkbenchProps {
    */
   strategyLiveIdeas?: IdeaRecord[];
   selectedModelId: ProjectPriorityModelId;
+  /** ⑤：就近在「优先级管理」场景切换评分框架时回调（与频道治理面板共用 App 的同一状态）。 */
+  onSelectedModelIdChange?: (modelId: ProjectPriorityModelId) => void;
   submittedInitiations?: ProjectInitiationSnapshot[];
   activeScenario?: ProjectManagementScenarioKey;
   showScenarioTabs?: boolean;
@@ -661,6 +667,7 @@ export function ProjectPriorityWorkbench({
   selectedProjectId: controlledSelectedProjectId,
   onSelectedProjectIdChange,
   selectedModelId,
+  onSelectedModelIdChange,
   showScenarioTabs = true,
   submittedInitiations = [],
   scenarioAdviceApi,
@@ -689,6 +696,11 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
+  // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
+  // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
+  const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
+    defaultProjectPriorityWeights('weighted'),
+  );
   const [uncontrolledActiveScenario, setUncontrolledActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
@@ -786,7 +798,13 @@ export function ProjectPriorityWorkbench({
     submittedInitiationReviewSignals,
     submittedInitiationReviewStatusById,
   ]);
-  const rankedItems = useMemo(() => rankProjectPriorityItems(priorityItems, selectedModelId), [priorityItems, selectedModelId]);
+  // ⑤：权重只对加权模型生效（其它框架忽略）；进入这一个 rankedItems，让排名表、矩阵、总览/跟进的
+  // 排名交叉引用（F9 口径）全都用同一份加权结果，保持一致。
+  const activePriorityWeights = selectedModelId === 'weighted' ? priorityWeights : undefined;
+  const rankedItems = useMemo(
+    () => rankProjectPriorityItems(priorityItems, selectedModelId, activePriorityWeights),
+    [priorityItems, selectedModelId, activePriorityWeights],
+  );
   const projectQuadrantChartModel = useMemo(
     () => buildProjectQuadrantChartModel(rankedItems, selectedModelId),
     [rankedItems, selectedModelId],
@@ -7296,6 +7314,60 @@ export function ProjectPriorityWorkbench({
                   >
                     发布排序
                   </button>
+                </div>
+                <div className="project-priority-framework-bar" aria-label="评分框架">
+                  <label className="project-priority-framework-select">
+                    <span>评分框架</span>
+                    <select
+                      aria-label="选择评分框架"
+                      disabled={!onSelectedModelIdChange}
+                      onChange={(event) =>
+                        onSelectedModelIdChange?.(event.currentTarget.value as ProjectPriorityModelId)
+                      }
+                      value={selectedModelId}
+                    >
+                      {projectPriorityModels.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.label}
+                        </option>
+                      ))}
+                    </select>
+                    <small>{getProjectPriorityModel(selectedModelId).formulaLabel}</small>
+                  </label>
+                  {selectedModelId === 'weighted' ? (
+                    <div className="project-priority-weight-editor" aria-label="加权评分权重">
+                      {WEIGHTED_MODEL_VALUE_DRIVERS.map((key) => {
+                        const field = getProjectPriorityModel('weighted').fields.find((candidate) => candidate.key === key);
+
+                        return (
+                          <label className="project-priority-weight-field" key={key}>
+                            <span>{field?.label ?? key}</span>
+                            <input
+                              aria-label={`权重：${field?.label ?? key}`}
+                              min={0}
+                              onChange={(event) => {
+                                const next = Number(event.currentTarget.value);
+                                setPriorityWeights((current) => ({
+                                  ...current,
+                                  [key]: Number.isFinite(next) && next >= 0 ? next : 0,
+                                }));
+                              }}
+                              step={0.5}
+                              type="number"
+                              value={priorityWeights[key] ?? 1}
+                            />
+                          </label>
+                        );
+                      })}
+                      <button
+                        className="secondary-action compact"
+                        onClick={() => setPriorityWeights(defaultProjectPriorityWeights('weighted'))}
+                        type="button"
+                      >
+                        重置权重
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">

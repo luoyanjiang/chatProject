@@ -32971,6 +32971,74 @@ button:focus-visible {
   margin-bottom: 10px;
 }
 
+/* ⑤ 评分框架切换 + 加权评分权重编辑（就近在优先级场景内）。 */
+.project-priority-framework-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px 12px;
+}
+
+.project-priority-framework-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.project-priority-framework-select > span {
+  font-weight: 700;
+  color: #334155;
+}
+
+.project-priority-framework-select select {
+  border: 1px solid #cdd6e4;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.project-priority-framework-select small {
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+.project-priority-weight-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-left: 10px;
+  border-left: 1px solid #d7deea;
+}
+
+.project-priority-weight-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: #5b6578;
+}
+
+.project-priority-weight-field input {
+  width: 52px;
+  border: 1px solid #cdd6e4;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .project-priority-section-heading h3,
 .project-priority-inspector-section h3 {
   margin: 0 0 4px;
