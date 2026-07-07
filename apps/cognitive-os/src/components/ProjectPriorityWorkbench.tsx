@@ -39,6 +39,12 @@ import {
   deriveFeasibilityAssessment,
   type FeasibilitySubject,
 } from '../domain/feasibilityAssessmentModel';
+import {
+  feasibilityGateStatusLabel,
+  resolveFeasibilityGateStatus,
+  summarizeFeasibilityGate,
+  type FeasibilityGateDecision,
+} from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
@@ -741,6 +747,8 @@ export function ProjectPriorityWorkbench({
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
   const [selectedFeasibilityCandidateId, setSelectedFeasibilityCandidateId] = useState<string | undefined>();
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
+  // P2-③：显式 stage-gate——评审人对每个候选记录的人工闸门决策（通过门/暂缓/否决），独立于 AI 建议。
+  const [feasibilityGateDecisions, setFeasibilityGateDecisions] = useState<Record<string, FeasibilityGateDecision>>({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -2488,6 +2496,8 @@ export function ProjectPriorityWorkbench({
       [snapshot.id]: 'submitted',
     }));
     setFeasibilityBrdDraftStatusById((current) => ({ ...current, [candidate.subject.id]: snapshot.id }));
+    // P2-③：生成立项 BRD 即等于评审人在门上放行，把该候选的人工闸门决策标记为「已通过门」。
+    setFeasibilityGateDecisions((current) => ({ ...current, [candidate.subject.id]: 'approved' }));
     onUpsertSubmittedInitiation(snapshot);
   };
 
@@ -4156,6 +4166,13 @@ export function ProjectPriorityWorkbench({
 
   const renderFeasibilityPanel = () => {
     const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
+    // P2-③：人工闸门决策汇总（独立于 AI 建议），供门摘要与每候选状态使用。
+    const feasibilityGateSummary = summarizeFeasibilityGate(
+      feasibilityCandidates.map((candidate) => ({
+        candidateId: candidate.subject.id,
+        decision: feasibilityGateDecisions[candidate.subject.id],
+      })),
+    );
     // 「AI 建议」输入：把四维可行性评分 + go/hold/no-go 结论序列化为有界建议输入。
     const feasibilityAdviceInput: ScenarioAdviceInput | undefined = selectedFeasibilityCandidate
       ? {
@@ -4183,6 +4200,12 @@ export function ProjectPriorityWorkbench({
           <div aria-label="可行性摘要" className="project-feasibility-summary" role="group">
             <span>候选 {feasibilityCandidates.length}</span>
             <span className={goCount > 0 ? 'success' : undefined}>建议立项 {goCount}</span>
+            <span className={feasibilityGateSummary.approved > 0 ? 'success' : undefined}>
+              已过门 {feasibilityGateSummary.approved}
+            </span>
+            <span className={feasibilityGateSummary.pending > 0 ? 'warning' : undefined}>
+              待过门 {feasibilityGateSummary.pending}
+            </span>
           </div>
         </section>
 
@@ -4196,6 +4219,7 @@ export function ProjectPriorityWorkbench({
                   const { assessment, subject } = candidate;
                   const { recommendation } = assessment;
                   const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
+                  const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
 
                   return (
                     <article
@@ -4262,6 +4286,25 @@ export function ProjectPriorityWorkbench({
                             {recommendation === 'hold' ? '补齐证据后再评估' : '暂不建议立项'}
                           </span>
                         )}
+                      </div>
+                      <div aria-label={`可行性闸门：${subject.title}`} className="project-feasibility-gate-decision">
+                        <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
+                          门：{feasibilityGateStatusLabel[gateStatus]}
+                        </span>
+                        {(['approved', 'held', 'rejected'] as const).map((decision) => (
+                          <button
+                            aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
+                            aria-pressed={gateStatus === decision}
+                            className="secondary-action compact"
+                            key={decision}
+                            onClick={() =>
+                              setFeasibilityGateDecisions((current) => ({ ...current, [subject.id]: decision }))
+                            }
+                            type="button"
+                          >
+                            {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
+                          </button>
+                        ))}
                       </div>
                     </article>
                   );

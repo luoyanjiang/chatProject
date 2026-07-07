@@ -27163,6 +27163,46 @@ button:focus-visible {
   padding: 2px 8px;
 }
 
+/* P2-③ 可行性显式 stage-gate：人工闸门决策行 + 状态徽标。 */
+.project-feasibility-gate-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  border-top: 1px dashed #eef2f7;
+}
+
+.project-feasibility-gate-status {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: #eef2f7;
+  color: #64748b;
+}
+
+.project-feasibility-gate-status.gate-approved {
+  background: #e3f3ea;
+  color: #15803d;
+}
+
+.project-feasibility-gate-status.gate-held {
+  background: #f9efdd;
+  color: #a16207;
+}
+
+.project-feasibility-gate-status.gate-rejected {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
+.project-feasibility-gate-decision button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  color: #0b5cad;
+  font-weight: 700;
+}
+
 .project-feasibility-recommendation.go {
   background: #dcfce7;
   color: #15803d;

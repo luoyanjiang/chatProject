@@ -943,6 +943,30 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(panel).getAllByText('排期风险').length).toBeGreaterThan(0);
   });
 
+  it('records an explicit human stage-gate decision on feasibility candidates (P2-③)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '可行性' }));
+    const panel = within(workbench).getByRole('region', { name: '可行性评估工作台' });
+
+    // 门摘要：初始无人过门。
+    const summary = within(panel).getByRole('group', { name: '可行性摘要' });
+    expect(within(summary).getByText('已过门 0')).toBeTruthy();
+
+    // 每个候选都有独立于 AI 建议的人工闸门决策（通过门/暂缓/否决）。
+    const approveButtons = within(panel).getAllByRole('button', { name: /^已通过门：/ });
+    expect(approveButtons.length).toBeGreaterThan(0);
+    expect(approveButtons[0].getAttribute('aria-pressed')).toBe('false');
+
+    // 拍板通过门 → 该候选门状态置为已通过门，门摘要计数 +1。
+    await user.click(approveButtons[0]);
+    expect(approveButtons[0].getAttribute('aria-pressed')).toBe('true');
+    expect(within(summary).getByText('已过门 1')).toBeTruthy();
+  });
+
   it('assesses candidates on four dimensions and seeds a real initiation snapshot from a go candidate (feasibility scenario)', async () => {
     const user = userEvent.setup();
     const handleUpsertSubmittedInitiation = vi.fn();
