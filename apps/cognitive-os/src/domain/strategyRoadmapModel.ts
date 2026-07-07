@@ -1,4 +1,11 @@
-import type { RoadmapItem, RoadmapPeriod, RoadmapSummary, StrategyBet, StrategyBetStatus } from './types';
+import type {
+  RoadmapItem,
+  RoadmapPeriod,
+  RoadmapScheduleStatus,
+  RoadmapSummary,
+  StrategyBet,
+  StrategyBetStatus,
+} from './types';
 
 // 战略路线图模型（纯函数、可判定，无 LLM 调用）：把 S1 的 deriveStrategyBets 派生出的必赢战役
 // 排进有序的季度/周期泳道，并按一条清晰、可判定的规则推导依赖边，回答「这些战役怎么排期、依赖是什么？」。
@@ -20,6 +27,11 @@ export interface DeriveRoadmapInput {
   bets: StrategyBet[];
   now: string;
   periods?: readonly RoadmapPeriod[];
+  /**
+   * ②：人工改期覆盖（betId → 目标周期）。有覆盖的战役直接落到目标周期；未覆盖的战役保持自动前载排布
+   * （不重排以填补空位——「拖走一张卡，其它卡不动」）。指向非法周期串的覆盖一律忽略、回退自动。
+   */
+  periodOverrides?: Record<string, RoadmapPeriod>;
 }
 
 const statusWeight: Record<StrategyBetStatus, number> = {
@@ -81,7 +93,11 @@ const buildRationale = (
   return `${basis}；属地基级战役，排入${period}可最先启动。`;
 };
 
-export function deriveRoadmap({ bets, periods = DEFAULT_ROADMAP_PERIODS }: DeriveRoadmapInput): RoadmapItem[] {
+export function deriveRoadmap({
+  bets,
+  periods = DEFAULT_ROADMAP_PERIODS,
+  periodOverrides,
+}: DeriveRoadmapInput): RoadmapItem[] {
   if (bets.length === 0) {
     return [];
   }
@@ -90,25 +106,47 @@ export function deriveRoadmap({ bets, periods = DEFAULT_ROADMAP_PERIODS }: Deriv
   const ordered = [...bets].sort(compareOrder);
   const sizes = buildPeriodSizes(ordered.length, periodCount);
 
-  // 每支战役的排序序号 → 周期序号（前载分块）+ 周期内 laneOrder。
-  const periodIndexByOrder: number[] = [];
-  const laneOrderByOrder: number[] = [];
+  // 自动前载分块：排序序号 → 周期序号（战役数少于周期数时跳过容量为 0 的尾部空泳道）。
+  const autoPeriodIndexByOrder: number[] = [];
   let currentPeriodIndex = 0;
   let remainingInPeriod = sizes[0] ?? 0;
-  let laneCursor = 0;
 
   for (let order = 0; order < ordered.length; order += 1) {
-    // 跳过容量为 0 的周期（战役数少于周期数时的尾部空泳道）。
     while (remainingInPeriod <= 0 && currentPeriodIndex < periodCount - 1) {
       currentPeriodIndex += 1;
       remainingInPeriod = sizes[currentPeriodIndex] ?? 0;
-      laneCursor = 0;
     }
 
-    periodIndexByOrder[order] = currentPeriodIndex;
-    laneOrderByOrder[order] = laneCursor;
-    laneCursor += 1;
+    autoPeriodIndexByOrder[order] = currentPeriodIndex;
     remainingInPeriod -= 1;
+  }
+
+  // 人工改期覆盖 → 合法周期序号；非法周期串忽略，回退自动排布。
+  const resolveOverrideIndex = (betId: string): number | undefined => {
+    const overridePeriod = periodOverrides?.[betId];
+    if (overridePeriod === undefined) {
+      return undefined;
+    }
+    const index = periods.indexOf(overridePeriod);
+    return index >= 0 ? index : undefined;
+  };
+
+  const finalPeriodIndexByBetId = new Map<string, number>();
+  const isManualByBetId = new Map<string, boolean>();
+  ordered.forEach((bet, order) => {
+    const overrideIndex = resolveOverrideIndex(bet.id);
+    finalPeriodIndexByBetId.set(bet.id, overrideIndex ?? autoPeriodIndexByOrder[order]);
+    isManualByBetId.set(bet.id, overrideIndex !== undefined);
+  });
+
+  // 周期内 laneOrder：按 ordered（地基）顺序在每个最终周期内递增，保证可判定。
+  const laneCursorByPeriodIndex = new Map<number, number>();
+  const laneOrderByBetId = new Map<string, number>();
+  for (const bet of ordered) {
+    const finalIndex = finalPeriodIndexByBetId.get(bet.id) ?? 0;
+    const cursor = laneCursorByPeriodIndex.get(finalIndex) ?? 0;
+    laneOrderByBetId.set(bet.id, cursor);
+    laneCursorByPeriodIndex.set(finalIndex, cursor + 1);
   }
 
   return ordered.map((bet, order) => {
@@ -121,16 +159,26 @@ export function deriveRoadmap({ bets, periods = DEFAULT_ROADMAP_PERIODS }: Deriv
       }
     }
 
-    const period = periods[periodIndexByOrder[order]] ?? periods[periodCount - 1];
+    const finalIndex = finalPeriodIndexByBetId.get(bet.id) ?? 0;
+    const period = periods[finalIndex] ?? periods[periodCount - 1];
+    const dependencyBetIds = dependency ? [dependency.id] : [];
+    // 依赖顺序健康：任一被依赖（更地基）战役被排到更晚周期 → 排期顺序破坏（红）。
+    const scheduleStatus: RoadmapScheduleStatus = dependencyBetIds.some(
+      (dependencyBetId) => (finalPeriodIndexByBetId.get(dependencyBetId) ?? 0) > finalIndex,
+    )
+      ? 'at_risk'
+      : 'ok';
 
     return {
       id: `roadmap-${bet.id}`,
       betId: bet.id,
       betTitle: bet.title,
       period,
-      laneOrder: laneOrderByOrder[order],
-      dependencyBetIds: dependency ? [dependency.id] : [],
+      laneOrder: laneOrderByBetId.get(bet.id) ?? 0,
+      dependencyBetIds,
       rationale: buildRationale(bet, period, dependency),
+      scheduleStatus,
+      isManuallyScheduled: isManualByBetId.get(bet.id) ?? false,
     };
   });
 }
@@ -149,5 +197,6 @@ export function summarizeRoadmap(
     periods: periods.map((period) => ({ period, count: countByPeriod.get(period) ?? 0 })),
     totalItems: items.length,
     totalDependencyEdges: items.reduce((total, item) => total + item.dependencyBetIds.length, 0),
+    scheduleRiskCount: items.filter((item) => item.scheduleStatus === 'at_risk').length,
   };
 }

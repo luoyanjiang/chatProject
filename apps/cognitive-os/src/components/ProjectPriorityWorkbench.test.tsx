@@ -896,9 +896,9 @@ describe('ProjectPriorityWorkbench', () => {
 
     // 季度/周期泳道：每期一条泳道，同源于战略拆解派生的必赢战役。
     const lanes = within(panel).getByRole('region', { name: '季度泳道' });
-    expect(within(lanes).getByText('本季度')).toBeTruthy();
-    expect(within(lanes).getByText('下季度')).toBeTruthy();
-    expect(within(lanes).getByText('后续')).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '本季度泳道' })).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '下季度泳道' })).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '后续泳道' })).toBeTruthy();
     const betCards = within(lanes).getAllByRole('button', { name: /^选择路线图战役：/ });
     expect(betCards.length).toBeGreaterThanOrEqual(3);
 
@@ -919,6 +919,28 @@ describe('ProjectPriorityWorkbench', () => {
     expect(assist.hasAttribute('disabled')).toBe(false);
     await user.click(assist);
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
+  });
+
+  it('reschedules a roadmap bet across periods and flags broken dependency order red (②)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '路线图' }));
+    const panel = within(workbench).getByRole('region', { name: '路线图工作台' });
+
+    // 自动排布下依赖顺序天然成立：无排期风险横幅。
+    expect(within(panel).queryByRole('status', { name: '路线图排期风险' })).toBeNull();
+
+    // 把泳道最靠前的地基战役改到「后续」→ 依赖它的下游战役排期顺序被破坏。
+    const reschedulers = within(panel).getAllByRole('combobox', { name: /^改期：/ });
+    expect(reschedulers.length).toBeGreaterThanOrEqual(3);
+    await user.selectOptions(reschedulers[0], '后续');
+
+    // 排期风险横幅出现，且至少一支战役被标为排期风险（红）。
+    expect(within(panel).getByRole('status', { name: '路线图排期风险' })).toBeTruthy();
+    expect(within(panel).getAllByText('排期风险').length).toBeGreaterThan(0);
   });
 
   it('assesses candidates on four dimensions and seeds a real initiation snapshot from a go candidate (feasibility scenario)', async () => {

@@ -26950,6 +26950,84 @@ button:focus-visible {
   color: #94a3b8;
 }
 
+.project-roadmap-dependency.at-risk {
+  color: #c33a29;
+  font-weight: 700;
+}
+
+/* ② 排期风险：破坏依赖顺序的战役卡转红；改期控件与徽章。 */
+.project-management-queue-row.schedule-at-risk {
+  border-color: #f0b6ac;
+  box-shadow: inset 3px 0 0 #c33a29;
+  background: #fdf3f1;
+}
+
+.project-roadmap-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+
+.project-roadmap-risk-badge,
+.project-roadmap-manual-badge {
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 1px 7px;
+}
+
+.project-roadmap-risk-badge {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
+.project-roadmap-manual-badge {
+  background: #eef2f7;
+  color: #64748b;
+}
+
+.project-roadmap-reschedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: #64748b;
+}
+
+.project-roadmap-reschedule select {
+  border: 1px solid #cdd6e4;
+  border-radius: 5px;
+  background: #ffffff;
+  padding: 1px 5px;
+  font: inherit;
+  font-size: 0.7rem;
+}
+
+.project-roadmap-risk-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  border: 1px solid #f0b6ac;
+  border-left: 3px solid #c33a29;
+  border-radius: 8px;
+  background: #fdf3f1;
+  padding: 8px 12px;
+}
+
+.project-roadmap-risk-banner strong {
+  color: #c33a29;
+  font-size: 0.82rem;
+}
+
+.project-roadmap-risk-banner span {
+  color: #7f1d1d;
+  font-size: 0.74rem;
+}
+
 .project-roadmap-detail {
   flex: 0 0 300px;
   max-width: 300px;

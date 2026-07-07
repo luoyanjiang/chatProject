@@ -729,6 +729,8 @@ export function ProjectPriorityWorkbench({
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
   // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
   const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
+  // ②：人工改期覆盖（betId → 目标周期）。就近在泳道上把战役改到别的周期；破坏依赖顺序时该战役转红。
+  const [roadmapPeriodOverrides, setRoadmapPeriodOverrides] = useState<Record<string, string>>({});
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
   const [selectedFeasibilityCandidateId, setSelectedFeasibilityCandidateId] = useState<string | undefined>();
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
@@ -875,8 +877,13 @@ export function ProjectPriorityWorkbench({
   //（实时机会 / 想法优先，空时回退 demo），因此路线图排的正是战略拆解页展示的那批战役——注入实时数据后自动继承。
   // committed/parked 是战略页的本地覆盖，路线图按派生快照（对齐分 / 覆盖 / 状态）确定排期，保持可判定、可重放。
   const roadmapItems = useMemo(
-    () => deriveRoadmap({ bets: strategyBets, now: STRATEGY_DECOMPOSITION_DEMO_NOW }),
-    [strategyBets],
+    () =>
+      deriveRoadmap({
+        bets: strategyBets,
+        now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+        periodOverrides: roadmapPeriodOverrides,
+      }),
+    [strategyBets, roadmapPeriodOverrides],
   );
   const roadmapSummary = useMemo(() => summarizeRoadmap(roadmapItems), [roadmapItems]);
   const roadmapItemByBetId = useMemo(
@@ -3918,8 +3925,18 @@ export function ProjectPriorityWorkbench({
             <span className={roadmapSummary.totalDependencyEdges > 0 ? 'warning' : undefined}>
               依赖 {roadmapSummary.totalDependencyEdges} 条
             </span>
+            <span className={roadmapSummary.scheduleRiskCount > 0 ? 'warning' : undefined}>
+              排期风险 {roadmapSummary.scheduleRiskCount}
+            </span>
           </div>
         </section>
+
+        {roadmapSummary.scheduleRiskCount > 0 ? (
+          <div aria-label="路线图排期风险" className="project-roadmap-risk-banner" role="status">
+            <strong>排期风险 {roadmapSummary.scheduleRiskCount}</strong>
+            <span>有战役被改到早于其依赖（或地基战役被推迟），排期顺序被破坏——红色卡片需回调周期。</span>
+          </div>
+        ) : null}
 
         <div className="project-roadmap-body">
           <section aria-label="季度泳道" className="project-roadmap-lanes">
@@ -3943,13 +3960,17 @@ export function ProjectPriorityWorkbench({
                           .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
                           .filter((title): title is string => Boolean(title));
 
+                        const isAtRisk = item.scheduleStatus === 'at_risk';
+
                         return (
                           <article
-                            className={
-                              item.betId === selectedRoadmapBetId
-                                ? 'project-management-queue-row selected'
-                                : 'project-management-queue-row'
-                            }
+                            className={[
+                              'project-management-queue-row',
+                              item.betId === selectedRoadmapBetId ? 'selected' : '',
+                              isAtRisk ? 'schedule-at-risk' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
                             key={item.id}
                           >
                             <button
@@ -3970,11 +3991,37 @@ export function ProjectPriorityWorkbench({
                                 </span>
                               </div>
                               {dependencyTitles.length > 0 ? (
-                                <p className="project-roadmap-dependency">依赖：{dependencyTitles.join('、')}</p>
+                                <p className={`project-roadmap-dependency${isAtRisk ? ' at-risk' : ''}`}>
+                                  依赖：{dependencyTitles.join('、')}
+                                  {isAtRisk ? '（顺序被破坏，需回调周期）' : ''}
+                                </p>
                               ) : (
                                 <p className="project-roadmap-dependency muted">地基级战役，可最先启动</p>
                               )}
                             </button>
+                            <div className="project-roadmap-card-actions">
+                              {isAtRisk ? <span className="project-roadmap-risk-badge">排期风险</span> : null}
+                              {item.isManuallyScheduled ? (
+                                <span className="project-roadmap-manual-badge">已改期</span>
+                              ) : null}
+                              <label className="project-roadmap-reschedule">
+                                <span>改期</span>
+                                <select
+                                  aria-label={`改期：${item.betTitle}`}
+                                  onChange={(event) => {
+                                    const nextPeriod = event.currentTarget.value;
+                                    setRoadmapPeriodOverrides((current) => ({ ...current, [item.betId]: nextPeriod }));
+                                  }}
+                                  value={item.period}
+                                >
+                                  {roadmapSummary.periods.map((entry) => (
+                                    <option key={entry.period} value={entry.period}>
+                                      {entry.period}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
                           </article>
                         );
                       })}

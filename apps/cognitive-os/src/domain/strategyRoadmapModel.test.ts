@@ -159,10 +159,63 @@ describe('strategy roadmap model', () => {
     const summary = summarizeRoadmap(items);
     expect(summary.totalItems).toBe(0);
     expect(summary.totalDependencyEdges).toBe(0);
+    expect(summary.scheduleRiskCount).toBe(0);
     expect(summary.periods).toEqual([
       { period: '本季度', count: 0 },
       { period: '下季度', count: 0 },
       { period: '后续', count: 0 },
     ]);
+  });
+});
+
+describe('② roadmap manual reschedule and dependency schedule health', () => {
+  it('places every auto-scheduled bet on_track with zero schedule risk and no manual flags', () => {
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW });
+
+    expect(items.every((item) => item.scheduleStatus === 'ok')).toBe(true);
+    expect(items.every((item) => item.isManuallyScheduled === false)).toBe(true);
+    expect(summarizeRoadmap(items).scheduleRiskCount).toBe(0);
+  });
+
+  it('reschedules a bet to the overridden period, flags it manual, and leaves others in place', () => {
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '本季度' } });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-e')?.period).toBe('本季度');
+    expect(byBetId.get('bet-e')?.isManuallyScheduled).toBe(true);
+    // 未改期的战役不动、不重排填补空位。
+    expect(byBetId.get('bet-a')?.period).toBe('本季度');
+    expect(byBetId.get('bet-a')?.isManuallyScheduled).toBe(false);
+    expect(byBetId.get('bet-c')?.period).toBe('下季度');
+  });
+
+  it('flags a moved dependent at_risk when pulled earlier than its dependency', () => {
+    // bet-e 依赖 bet-d（下季度）；把 bet-e 拉到本季度 → 自身早于依赖，排期顺序破坏。
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '本季度' } });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-e')?.scheduleStatus).toBe('at_risk');
+    expect(summarizeRoadmap(items).scheduleRiskCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('propagates at_risk to a downstream bet when a foundation is dragged into a later period', () => {
+    // 把地基战役 bet-b 拖到「后续」→ 依赖它的 bet-c（下季度）顺序被破坏、转红。
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-b': '后续' } });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-b')?.period).toBe('后续');
+    expect(byBetId.get('bet-c')?.scheduleStatus).toBe('at_risk');
+    // bet-b 自身仍成立（其依赖 bet-a 更早），bet-d 与 bet-c 同期不破坏。
+    expect(byBetId.get('bet-b')?.scheduleStatus).toBe('ok');
+    expect(byBetId.get('bet-d')?.scheduleStatus).toBe('ok');
+  });
+
+  it('ignores an override pointing at a non-existent period and falls back to auto placement', () => {
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-a': '不存在的周期' } });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-a')?.period).toBe('本季度');
+    expect(byBetId.get('bet-a')?.isManuallyScheduled).toBe(false);
+    expect(byBetId.get('bet-a')?.scheduleStatus).toBe('ok');
   });
 });
