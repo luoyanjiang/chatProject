@@ -27688,6 +27688,35 @@ button:focus-visible {
   font-size: 0.8rem;
 }
 
+.project-scenario-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px;
+  border: 1px dashed #cbd5f5;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.project-scenario-empty strong {
+  color: #1e293b;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.project-scenario-empty p {
+  margin: 0;
+  max-width: 46ch;
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.project-scenario-empty button {
+  margin-top: 2px;
+}
+
 .project-management-overview {
   align-content: start;
 }

@@ -2530,6 +2530,25 @@ export function ProjectPriorityWorkbench({
     }
   };
 
+  // 空态引导（NN/g：说清为什么空 + 给出下一步动作 + 不留死路）。空态给一个真实可点的下一步——
+  // 下游场景缺原料时跳到上游场景（handleSelectScenario），筛选无结果时清空筛选——都复用既有机制，不伪造内容。
+  const renderScenarioEmptyState = (options: {
+    ctaLabel?: string;
+    hint: string;
+    onCta?: () => void;
+    title: string;
+  }) => (
+    <div className="project-scenario-empty" role="status">
+      <strong>{options.title}</strong>
+      <p>{options.hint}</p>
+      {options.ctaLabel && options.onCta ? (
+        <button className="secondary-action compact" onClick={options.onCta} type="button">
+          {options.ctaLabel}
+        </button>
+      ) : null}
+    </div>
+  );
+
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
     selectProject(projectId);
@@ -4045,7 +4064,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-roadmap-body">
           <section aria-label="季度泳道" className="project-roadmap-lanes">
             {roadmapItems.length === 0 ? (
-              <p className="project-strategy-empty">先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去战略拆解拆战役',
+                hint: '先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。',
+                onCta: () => handleSelectScenario('strategy'),
+                title: '路线图还空着',
+              })
             ) : (
               roadmapLanes.map((lane) => (
                 <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
@@ -4228,7 +4252,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-feasibility-body">
           <section aria-label="候选评估" className="project-feasibility-candidates">
             {feasibilityCandidates.length === 0 ? (
-              <p className="project-strategy-empty">暂无候选，先在战略拆解中拆出必赢战役或补齐已验证想法。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去战略拆解',
+                hint: '先在战略拆解中拆出必赢战役或补齐已验证想法，它们会进入这里排优先级。',
+                onCta: () => handleSelectScenario('strategy'),
+                title: '还没有可排序的候选',
+              })
             ) : (
               <div className="project-management-queue">
                 {feasibilityCandidates.map((candidate) => {
@@ -4444,7 +4473,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-execution-monitor-body">
           <section aria-label="项目健康列表" className="project-execution-monitor-list">
             {executionHealthList.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
             ) : executionMonitorView === 'table' ? (
               <div className="project-execution-monitor-table-scroll">
                 <table aria-label="执行监控表" className="project-execution-monitor-table">
@@ -4632,7 +4666,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-data-analysis-body">
           <section aria-label="数据洞察列表" className="project-data-analysis-list">
             {dataAnalysisInsights.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
             ) : (
               <div className="project-management-queue">
                 {dataAnalysisInsights.map((insight) => (
@@ -4853,7 +4892,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-iteration-body">
           <section aria-label="迭代提案列表" className="project-iteration-list">
             {iterationProposals.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
             ) : iterationView === 'table' ? (
               <div className="project-execution-monitor-table-scroll">
                 <table aria-label="迭代提案表" className="project-execution-monitor-table">
@@ -6101,9 +6145,15 @@ export function ProjectPriorityWorkbench({
             <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
               <section aria-label="项目跟进列表" className="project-tracking-table-section">
                 {filteredProjectTrackingItems.length === 0 ? (
-                  <div className="project-tracking-empty" role="status">
-                    当前筛选下暂无项目。
-                  </div>
+                  renderScenarioEmptyState({
+                    ctaLabel: '查看全部项目',
+                    hint: `「${
+                      trackingFilterOptions.find((option) => option.key === projectTrackingViewFilter)?.label ??
+                      projectTrackingViewFilter
+                    }」筛选下暂无项目。清空筛选看全部在跟进的项目。`,
+                    onCta: () => handleSelectProjectTrackingViewFilter('all'),
+                    title: '当前筛选没有匹配项目',
+                  })
                 ) : projectTrackingView === 'list' ? (
                   <div className="project-management-queue">
                     {filteredProjectTrackingItems.map((trackingItem) => {
@@ -6591,9 +6641,12 @@ export function ProjectPriorityWorkbench({
               ) : null}
             </div>
           ) : (
-            <div className="project-tracking-empty" role="status">
-              暂无已通过立项评审的项目。项目通过立项后会自动进入这里。
-            </div>
+            renderScenarioEmptyState({
+              ctaLabel: '去立项管理评审',
+              hint: '项目通过立项评审后会自动进入这里跟进。先去立项管理把材料补齐并提交评审。',
+              onCta: () => handleSelectScenario('intake'),
+              title: '还没有已通过立项的项目',
+            })
           )}
         </section>
       );

@@ -662,6 +662,32 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(tracking).getByRole('table', { name: '项目跟进项目表' })).toBeTruthy();
   });
 
+  it('turns a zero-result tracking filter into a guided empty state with a clear-filter CTA (NN/g)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    const filters = within(tracking).getByRole('toolbar', { name: '项目跟进视图筛选' });
+
+    // 默认种子里没有外接 Jira 项目，选中该 0 结果筛选会触发空态。
+    await user.click(within(filters).getByRole('button', { name: /筛选项目跟进：外接 Jira，0 项/ }));
+    expect(within(tracking).queryByRole('table', { name: '项目跟进项目表' })).toBeNull();
+
+    // 空态不是死路：说清为什么空 + 给一个真实可点的下一步（清空筛选）。
+    expect(within(tracking).getByText('当前筛选没有匹配项目')).toBeTruthy();
+    const clearCta = within(tracking).getByRole('button', { name: '查看全部项目' });
+    await user.click(clearCta);
+
+    // 清空筛选后回到全部，项目重新出现。
+    expect(
+      within(filters).getByRole('button', { name: /筛选项目跟进：全部/ }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(within(tracking).getByRole('table', { name: '项目跟进项目表' })).toBeTruthy();
+  });
+
   it('surfaces tenant execution-system configuration before drilling into project tracking', async () => {
     const user = userEvent.setup();
 
