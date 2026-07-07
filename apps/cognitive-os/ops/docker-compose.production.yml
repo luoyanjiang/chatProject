@@ -37,8 +37,6 @@ services:
   web:
     <<: *cognitive-os-image
     command: npm run preview
-    profiles:
-      - web
     env_file:
       - ../.env.production
     environment:

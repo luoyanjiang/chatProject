@@ -103,7 +103,7 @@ SignalHub production compose build:
 cd apps/cognitive-os
 docker compose -f ops/docker-compose.production.yml build
 docker compose -f ops/docker-compose.production.yml up -d
-docker compose -f ops/docker-compose.production.yml --profile web up -d
+docker compose -f ops/docker-compose.production.yml up -d
 ```
 
 ## SignalHub Environment Variables
