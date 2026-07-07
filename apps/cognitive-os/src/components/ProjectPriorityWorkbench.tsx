@@ -1822,8 +1822,12 @@ export function ProjectPriorityWorkbench({
         return currentItems.map((item) =>
           item.id === currentExistingItem.id
             ? updateProjectPriorityItem(item, {
-                evidenceRefs: Array.from(new Set([...item.evidenceRefs, ...snapshot.evidenceRefs])),
+                // ⑥：合并已有项目项时也保留原立项的证据 + 反向链接，并记下来源立项 id，保证晋升无损可溯源。
+                evidenceRefs: Array.from(
+                  new Set([...item.evidenceRefs, ...snapshot.evidenceRefs, `initiation:${snapshot.id}`]),
+                ),
                 projectTypes: approvedItem.projectTypes,
+                sourceInitiationId: snapshot.id,
                 status: 'approved',
               })
             : item,
@@ -7099,6 +7103,11 @@ export function ProjectPriorityWorkbench({
             <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
             <small>{selectedScore.formulaLabel}</small>
           </div>
+          {selectedItem.sourceInitiationId ? (
+            <p aria-label="晋升来源" className="project-priority-provenance">
+              来自立项 <code>{selectedItem.sourceInitiationId}</code> · 无损晋升（保留原评审证据与反向链接）
+            </p>
+          ) : null}
           <div className="project-priority-input-grid">
             {selectedModel.fields.map((field) => (
               <label key={field.key}>

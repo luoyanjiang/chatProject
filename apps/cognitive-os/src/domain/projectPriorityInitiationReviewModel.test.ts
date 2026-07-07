@@ -140,6 +140,12 @@ describe('projectPriorityInitiationReviewModel', () => {
     expect(item.status).toBe('approved');
     expect(item.projectTypes).toEqual(['规模']);
     expect(item.inputs).toMatchObject({ confidence: 0.7, reach: 100 });
+    // ⑥ 无损晋升：保留来源立项 id 反向链接 + 原快照证据 + 一条显式 initiation: 溯源引用。
+    expect(item.sourceInitiationId).toBe(snapshot.id);
+    expect(item.evidenceRefs).toContain(`initiation:${snapshot.id}`);
+    for (const evidenceRef of snapshot.evidenceRefs) {
+      expect(item.evidenceRefs).toContain(evidenceRef);
+    }
 
     const roundTripped = createInitiationSnapshotFromPriorityItem(item);
     expect(roundTripped.projectChannelId).toBe('channel-project-owned-cars');

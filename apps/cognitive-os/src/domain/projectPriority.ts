@@ -96,6 +96,11 @@ export interface ProjectPriorityItem {
   milestones?: ProjectInitiationMilestone[];
   evidenceRefs: string[];
   inputs: Partial<Record<ProjectPriorityFieldKey, number>>;
+  /**
+   * ⑥：无损晋升的来源立项快照 id（Aha! 式「晋升保留与原记录的链接」）。由立项快照晋升成优先级项时写入，
+   * 让立项 → 项目的转化可反向溯源；手工新建的项目项没有此字段。
+   */
+  sourceInitiationId?: string;
 }
 
 export interface ProjectInitiationProcessGoal {
