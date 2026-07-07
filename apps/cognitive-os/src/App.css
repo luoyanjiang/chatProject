@@ -27852,6 +27852,98 @@ button.project-management-overview-health-dimension.actionable:hover {
   line-height: 1.4;
 }
 
+/* ① 必赢战役覆盖 roll-up：战略 → 组合 spine，卡片按健康色，点击回到战略拆解。 */
+.project-management-overview-bet-rollup {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-overview-bet-rollup-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.project-management-overview-bet-rollup-heading h4 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.project-management-overview-bet-rollup-heading span {
+  color: #647086;
+  font-size: 0.74rem;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.project-management-overview-bet-rollup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+
+.project-management-overview-bet-card {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #d7deea;
+  border-left: 3px solid #94a3b8;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 8px 12px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.project-management-overview-bet-card.health-strong {
+  border-left-color: #16a34a;
+}
+
+.project-management-overview-bet-card.health-moderate {
+  border-left-color: #d97706;
+}
+
+.project-management-overview-bet-card.health-weak {
+  border-left-color: #c33a29;
+}
+
+.project-management-overview-bet-card:hover {
+  background: #f8fafc;
+}
+
+.project-management-overview-bet-card strong {
+  color: #172033;
+  font-size: 0.84rem;
+}
+
+.project-management-overview-bet-meta {
+  color: #5b6578;
+  font-size: 0.72rem;
+}
+
+.project-management-overview-bet-health {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.project-management-overview-bet-health.health-strong {
+  background: #e3f3ea;
+  color: #15803d;
+}
+
+.project-management-overview-bet-health.health-moderate {
+  background: #f9efdd;
+  color: #a16207;
+}
+
+.project-management-overview-bet-health.health-weak {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
 /* 治理工具抽屉复用折叠组基础样式；展开后内部看板恢复纵向间距。
    总览面板是 grid，用 order 把这个抽屉排到最后（健康→需关注→图表→组合表→工具抽屉），
    而不实际搬动 DOM，从而不影响可访问性查询顺序。 */

@@ -54,6 +54,10 @@ import { validateProjectManagementExternalMapping } from '../domain/projectManag
 import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
 import { buildPortfolioHealthDimensions } from '../domain/portfolioHealthModel';
 import {
+  buildStrategyBetRollup,
+  summarizeStrategyBetRollup,
+} from '../domain/strategyBetRollupModel';
+import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
 } from '../domain/projectManagementLifecycleProjection';
@@ -2973,6 +2977,9 @@ export function ProjectPriorityWorkbench({
       pendingReviews: pendingReviewCount,
       votingPending: votingPendingCount,
     });
+    // ①：把必赢战役卷成「战略 → 组合」spine——每支战役的对齐 / 覆盖 / 健康，让 ④ 能 roll-up 到 ① 产出的战役。
+    const strategyBetRollup = buildStrategyBetRollup(strategyBets);
+    const strategyBetRollupSummary = summarizeStrategyBetRollup(strategyBetRollup);
     const overviewActionRadarGroups: ProjectOverviewActionRadarGroup[] = [
       {
         items: [
@@ -3282,6 +3289,36 @@ export function ProjectPriorityWorkbench({
             </p>
           )}
         </section>
+        {strategyBetRollup.length > 0 ? (
+          <section aria-label="必赢战役覆盖" className="project-management-overview-bet-rollup">
+            <div className="project-management-overview-bet-rollup-heading">
+              <h4>必赢战役覆盖</h4>
+              <span>
+                {strategyBetRollupSummary.totalBets} 支战役 · 强 {strategyBetRollupSummary.strongBets} · 孤儿{' '}
+                {strategyBetRollupSummary.weakBets} · 覆盖机会 {strategyBetRollupSummary.totalLinkedOpportunities}
+              </span>
+            </div>
+            <div className="project-management-overview-bet-rollup-grid">
+              {strategyBetRollup.map((bet) => (
+                <button
+                  aria-label={`到战略拆解查看必赢战役：${bet.title}`}
+                  className={`project-management-overview-bet-card health-${bet.health}`}
+                  key={bet.betId}
+                  onClick={() => handleSelectScenario('strategy')}
+                  type="button"
+                >
+                  <strong>{bet.title}</strong>
+                  <span className="project-management-overview-bet-meta">
+                    对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount}
+                  </span>
+                  <span className={`project-management-overview-bet-health health-${bet.health}`}>
+                    {bet.health === 'strong' ? '强' : bet.health === 'weak' ? '孤儿' : '中'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         <section className="project-priority-collapsible-group project-management-overview-governance">
           <button
             aria-expanded={isOverviewGovernanceExpanded}

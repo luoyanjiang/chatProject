@@ -2329,6 +2329,25 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('false');
   });
 
+  it('rolls up the must-win battles in the overview and drills back to 战略拆解 (①)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+
+    // 战略 → 组合 spine：必赢战役被卷进总览，每支一张健康卡。
+    const rollup = within(overview).getByRole('region', { name: '必赢战役覆盖' });
+    const betCards = within(rollup).getAllByRole('button', { name: /^到战略拆解查看必赢战役：/ });
+    expect(betCards.length).toBeGreaterThan(0);
+
+    // 点一支战役 → 下钻回 ① 战略拆解（一根 spine 贯穿飞轮）。
+    await user.click(betCards[0]);
+    expect(within(workbench).getByRole('tab', { name: '战略拆解' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(workbench).getByRole('region', { name: '战略拆解工作台' })).toBeTruthy();
+  });
+
   it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
     const user = userEvent.setup();
 
