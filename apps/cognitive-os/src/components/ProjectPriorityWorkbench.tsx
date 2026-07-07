@@ -52,6 +52,7 @@ import { buildProjectManagementCommitteeFollowThrough } from '../domain/projectM
 import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
 import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
+import { buildPortfolioHealthDimensions } from '../domain/portfolioHealthModel';
 import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
@@ -2959,6 +2960,17 @@ export function ProjectPriorityWorkbench({
     const learningArchivedCount = retrospectiveItems.filter(
       (item) => item.learningArchiveConfirmation?.statusLabel === '已归档',
     ).length;
+    // ④：把已算好的计数折算成一组命名健康维度（进度/风险/资源/材料/评审），每个可下钻。
+    const portfolioHealthDimensions = buildPortfolioHealthDimensions({
+      averageRequirementProgress,
+      highRiskProjects: highRiskStarCount,
+      resourceHighPressure: projectOverview.resourcePressure.high,
+      resourceConflicts: projectResourceCapacityModel.conflicts.length,
+      brdGapCount,
+      intakeEvidenceGaps: intakeEvidenceGapCount,
+      pendingReviews: pendingReviewCount,
+      votingPending: votingPendingCount,
+    });
     const overviewActionRadarGroups: ProjectOverviewActionRadarGroup[] = [
       {
         items: [
@@ -3207,6 +3219,33 @@ export function ProjectPriorityWorkbench({
               <dd>{projectOverview.resourcePressure.high}</dd>
             </div>
           </dl>
+          <div aria-label="健康维度" className="project-management-overview-health-dimensions" role="group">
+            {portfolioHealthDimensions.map((dimension) => {
+              const label =
+                dimension.key === 'schedule' ? `${dimension.label} ${dimension.count}%` : `${dimension.label} ${dimension.count}`;
+
+              return dimension.status === 'good' ? (
+                <span
+                  className={`project-management-overview-health-dimension status-${dimension.status}`}
+                  key={dimension.key}
+                  title={dimension.reason}
+                >
+                  {label}
+                </span>
+              ) : (
+                <button
+                  aria-label={`下钻健康维度：${dimension.label}（${dimension.reason}）`}
+                  className={`project-management-overview-health-dimension status-${dimension.status} actionable`}
+                  key={dimension.key}
+                  onClick={() => handleSelectScenario(dimension.drillScenario)}
+                  title={dimension.reason}
+                  type="button"
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
         </section>
         <section aria-label="需关注" className="project-management-overview-attention">
           {overviewAttentionItems.length > 0 ? (

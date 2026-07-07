@@ -2273,6 +2273,31 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(overview).getByRole('region', { name: '委员会处置闭环证据' })).toBeTruthy();
   });
 
+  it('shows named health dimensions in the overview and drills into a scenario from a flagged one (④)', async () => {
+    const user = userEvent.setup();
+
+    render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    const overview = within(workbench).getByRole('region', { name: '项目组合总览' });
+    const health = within(overview).getByRole('region', { name: '组合健康' });
+    const dimensions = within(health).getByRole('group', { name: '健康维度' });
+
+    // 五个命名维度（Jira Align 式，非单一综合分）。
+    for (const label of ['进度', '风险', '资源', '材料', '评审']) {
+      expect(within(dimensions).getByText(new RegExp(`^${label} `))).toBeTruthy();
+    }
+
+    // demo 组合有风险/资源/材料问题 → 至少一个维度被标记、可下钻。
+    const drillButtons = within(dimensions).getAllByRole('button', { name: /^下钻健康维度：/ });
+    expect(drillButtons.length).toBeGreaterThan(0);
+
+    // 点一个被标记的维度 → 下钻离开总览，进入对应场景。
+    expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
+    await user.click(drillButtons[0]);
+    expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('false');
+  });
+
   it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
     const user = userEvent.setup();
 

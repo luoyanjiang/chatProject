@@ -27673,6 +27673,60 @@ button:focus-visible {
   color: #b45309;
 }
 
+/* ④ 命名健康维度 chip：进度/风险/资源/材料/评审，颜色码 + warn/critical 可点下钻。 */
+.project-management-overview-health-dimensions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.project-management-overview-health-dimension {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  padding: 3px 10px;
+  color: #334155;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.project-management-overview-health-dimension.status-good {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.project-management-overview-health-dimension.status-warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-management-overview-health-dimension.status-critical {
+  border-color: #f0b6ac;
+  background: #fdf3f1;
+  color: #c33a29;
+}
+
+button.project-management-overview-health-dimension.actionable {
+  cursor: pointer;
+}
+
+button.project-management-overview-health-dimension.actionable::after {
+  content: '↗';
+  font-size: 0.68rem;
+  opacity: 0.7;
+}
+
+button.project-management-overview-health-dimension.actionable:hover {
+  filter: brightness(0.97);
+}
+
 .project-management-overview-attention {
   display: grid;
   gap: 8px;
