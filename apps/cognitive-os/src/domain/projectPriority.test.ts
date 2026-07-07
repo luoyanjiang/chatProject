@@ -3,11 +3,15 @@ import {
   applyProjectInitiationAiRevision,
   buildProjectInitiationBrief,
   buildProjectManagementScenarioModel,
+  calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
+  defaultProjectPriorityWeights,
   deriveProjectPriorityMatrixPoints,
+  getProjectPriorityModel,
   groupProjectManagementScenarioTabs,
   projectManagementScenarioGroups,
   projectManagementScenarioTabs,
+  projectPriorityModels,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   reviewProjectPriorityItem,
@@ -189,6 +193,99 @@ describe('project priority model', () => {
     expect(brief.markdown).toContain('## 市场机会');
     expect(brief.markdown).toContain('## 用户调研');
     expect(brief.markdown).toContain('## 当前数据分析');
+  });
+});
+
+describe('configurable prioritization frameworks (ICE + weighted)', () => {
+  const base = createDemoProjectPriorityItems('channel-sales')[0];
+  const make = (
+    modelId: ProjectPriorityItem['modelId'],
+    inputs: ProjectPriorityItem['inputs'],
+    id = 'framework-test',
+    title = 'Framework test',
+  ): ProjectPriorityItem => ({ ...base, id, title, modelId, inputs });
+
+  it('exposes five frameworks including ICE and weighted, each with its own fields', () => {
+    expect(projectPriorityModels.map((model) => model.id)).toEqual(['rice', 'ice', 'wsjf', 'cost_benefit', 'weighted']);
+    expect(getProjectPriorityModel('ice').fields.map((field) => field.key)).toEqual(['impact', 'confidence', 'ease']);
+    expect(getProjectPriorityModel('weighted').fields.map((field) => field.key)).toEqual([
+      'businessValue',
+      'strategicAlignment',
+      'timeCriticality',
+      'riskReduction',
+      'effort',
+    ]);
+  });
+
+  it('scores ICE as impact x confidence x ease with an inverted-ease effort axis', () => {
+    const score = calculateProjectPriorityScore(make('ice', { impact: 8, confidence: 0.5, ease: 6 }), 'ice');
+
+    expect(score.valueAxis).toBeCloseTo(4); // 8 * 0.5
+    expect(score.score).toBeCloseTo(24); // 8 * 0.5 * 6
+    expect(score.effortAxis).toBe(5); // 11 - 6 (easier => lower effort)
+  });
+
+  it('weighted defaults to equal weights = plain value sum divided by effort', () => {
+    const score = calculateProjectPriorityScore(
+      make('weighted', { businessValue: 5, strategicAlignment: 3, timeCriticality: 2, riskReduction: 0, effort: 2 }),
+      'weighted',
+    );
+
+    expect(score.valueAxis).toBe(10); // 5 + 3 + 2 + 0, all weights default to 1
+    expect(score.score).toBe(5); // 10 / 2
+  });
+
+  it('weighted re-ranks additively when weights change (business value emphasized)', () => {
+    const highBv = make('weighted', { businessValue: 10, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'high-bv', 'HighBV');
+    const highStrat = make('weighted', { businessValue: 0, strategicAlignment: 10, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'high-strat', 'HighStrat');
+
+    // Equal weights: both score 10 — tie. Emphasize business value 3x: HighBV must win.
+    const ranked = rankProjectPriorityItems([highStrat, highBv], 'weighted', {
+      businessValue: 3,
+      strategicAlignment: 1,
+      timeCriticality: 1,
+      riskReduction: 1,
+    });
+
+    expect(ranked[0].item.id).toBe('high-bv');
+    expect(ranked[0].score.score).toBe(30); // 3 * 10 / 1
+  });
+
+  it('defaultProjectPriorityWeights returns unit weights for weighted and empty for others', () => {
+    expect(defaultProjectPriorityWeights('weighted')).toEqual({
+      businessValue: 1,
+      strategicAlignment: 1,
+      timeCriticality: 1,
+      riskReduction: 1,
+    });
+    expect(defaultProjectPriorityWeights('rice')).toEqual({});
+    expect(defaultProjectPriorityWeights('ice')).toEqual({});
+  });
+
+  it('leaves multiplicative models (RICE) unaffected by weights — order is identical', () => {
+    const a = make('rice', { reach: 100, impact: 2, confidence: 1, effort: 1 }, 'a', 'A');
+    const b = make('rice', { reach: 50, impact: 2, confidence: 1, effort: 1 }, 'b', 'B');
+
+    const withoutWeights = rankProjectPriorityItems([a, b], 'rice').map((entry) => entry.item.id);
+    const withWeights = rankProjectPriorityItems([a, b], 'rice', { reach: 5, impact: 9 }).map((entry) => entry.item.id);
+
+    expect(withWeights).toEqual(withoutWeights);
+  });
+
+  it('keeps the matrix points in sync with the weighted rank score', () => {
+    const items = [
+      make('weighted', { businessValue: 9, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'p1', 'P1'),
+      make('weighted', { businessValue: 1, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'p2', 'P2'),
+    ];
+    const weights = { businessValue: 2, strategicAlignment: 1, timeCriticality: 1, riskReduction: 1 };
+
+    const ranked = rankProjectPriorityItems(items, 'weighted', weights);
+    const points = deriveProjectPriorityMatrixPoints(items, 'weighted', weights);
+    const rankedP1 = ranked.find((entry) => entry.item.id === 'p1');
+    const pointP1 = points.find((point) => point.id === 'p1');
+
+    expect(pointP1?.score).toBeCloseTo(rankedP1?.score.score ?? -1);
+    expect(pointP1?.score).toBeCloseTo(18); // 2 * 9 / 1 — same score drives both list and matrix
   });
 });
 
