@@ -4,11 +4,16 @@ import {
   buildProjectManagementScenarioModel,
   calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
+  defaultProjectPriorityWeights,
   getProjectPriorityModel,
+  orderProjectPriorityEntriesForFocus,
   projectManagementScenarioTabs,
+  projectPriorityModels,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
+  shouldShowProjectLifecycleSpineForScenario,
   updateProjectPriorityItem,
+  WEIGHTED_MODEL_VALUE_DRIVERS,
   type ProjectInitiationBriefSection,
   type ProjectInitiationBriefSectionKey,
   type ProjectManagementScenarioKey,
@@ -16,6 +21,7 @@ import {
   type ProjectPriorityFieldKey,
   type ProjectPriorityItem,
   type ProjectPriorityModelId,
+  type ProjectPriorityWeights,
   type RankedProjectPriorityItem,
 } from '../domain/projectPriority';
 import {
@@ -34,6 +40,12 @@ import {
   deriveFeasibilityAssessment,
   type FeasibilitySubject,
 } from '../domain/feasibilityAssessmentModel';
+import {
+  feasibilityGateStatusLabel,
+  resolveFeasibilityGateStatus,
+  summarizeFeasibilityGate,
+  type FeasibilityGateDecision,
+} from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
@@ -47,6 +59,11 @@ import { buildProjectManagementCommitteeFollowThrough } from '../domain/projectM
 import { buildProjectManagementCommitteeMeeting } from '../domain/projectManagementCommitteeMeeting';
 import { validateProjectManagementExternalMapping } from '../domain/projectManagementExternalMapping';
 import { buildProjectManagementGovernanceCadence } from '../domain/projectManagementGovernanceCadence';
+import { buildPortfolioHealthDimensions } from '../domain/portfolioHealthModel';
+import {
+  buildStrategyBetRollup,
+  summarizeStrategyBetRollup,
+} from '../domain/strategyBetRollupModel';
 import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
@@ -241,9 +258,17 @@ import {
   type ProjectPriorityAnnouncementDraft,
   type ProjectPriorityPublishHistoryItem,
 } from '../domain/projectPrioritySyncModel';
+import {
+  buildProjectRetrospectiveGuidedFlow,
+  projectRetrospectiveConfidenceBandLabel,
+} from '../domain/projectRetrospectiveGuidedFlowModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
-import type { ScenarioAdviceInput } from '../domain/scenarioAdvice';
+import {
+  deriveScenarioAdviceSources,
+  type ScenarioAdviceInput,
+  type ScenarioAdviceSource,
+} from '../domain/scenarioAdvice';
 import { useProjectScenarioAdvice, type ScenarioAdviceState } from './useProjectScenarioAdvice';
 
 export type { ProjectInitiationReviewDiscussionSignal } from '../domain/projectPriorityInitiationReviewModel';
@@ -297,6 +322,8 @@ interface ProjectPriorityWorkbenchProps {
    */
   strategyLiveIdeas?: IdeaRecord[];
   selectedModelId: ProjectPriorityModelId;
+  /** ⑤：就近在「优先级管理」场景切换评分框架时回调（与频道治理面板共用 App 的同一状态）。 */
+  onSelectedModelIdChange?: (modelId: ProjectPriorityModelId) => void;
   submittedInitiations?: ProjectInitiationSnapshot[];
   activeScenario?: ProjectManagementScenarioKey;
   showScenarioTabs?: boolean;
@@ -576,11 +603,13 @@ function ProjectDetailRail({
 function ScenarioAdvicePanel({
   onDismiss,
   onRequest,
+  sources = [],
   state,
   testId,
 }: {
   onDismiss: () => void;
   onRequest: () => void;
+  sources?: ScenarioAdviceSource[];
   state?: ScenarioAdviceState;
   testId: string;
 }) {
@@ -623,6 +652,25 @@ function ScenarioAdvicePanel({
               {line}
             </p>
           ))}
+          {sources.length > 0 ? (
+            <div
+              aria-label="AI 建议溯源引用"
+              className="project-scenario-advice-sources"
+              data-testid={`${testId}-sources`}
+            >
+              <span className="project-scenario-advice-sources-eyebrow">
+                溯源引用 · 建议依据的确定性结论（{sources.length}）
+              </span>
+              <ul>
+                {sources.map((source, index) => (
+                  <li key={`${testId}-source-${index}`}>
+                    <strong>{source.title}</strong>
+                    {source.metrics.length > 0 ? <span>{source.metrics.join(' · ')}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <p className="project-scenario-advice-hint">
@@ -660,6 +708,7 @@ export function ProjectPriorityWorkbench({
   selectedProjectId: controlledSelectedProjectId,
   onSelectedProjectIdChange,
   selectedModelId,
+  onSelectedModelIdChange,
   showScenarioTabs = true,
   submittedInitiations = [],
   scenarioAdviceApi,
@@ -688,11 +737,27 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
+  // ⑦⑧⑩：执行监控视图模式（Linear「同一份数据多视图」）——列表(分诊) ↔ 表格(批量扫描)，本地记住选择。
+  const [executionMonitorView, setExecutionMonitorView] = useState<'list' | 'table'>('list');
+  // ⑩：迭代提案同一份数据的列表(分诊，默认) ↔ 表格(批量扫描)视图，与执行监控同款开关。
+  const [iterationView, setIterationView] = useState<'list' | 'table'>('list');
+  // ⑦：项目跟进同一份数据的表格(批量扫描，默认——保留既有密表) ↔ 列表(窄屏分诊卡)视图。
+  const [projectTrackingView, setProjectTrackingView] = useState<'list' | 'table'>('table');
+  // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
+  const [priorityFocusView, setPriorityFocusView] = useState(false);
+  // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
+  // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
+  const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
+    defaultProjectPriorityWeights('weighted'),
+  );
   const [uncontrolledActiveScenario, setUncontrolledActiveScenario] = useState<ProjectManagementScenarioKey>(() =>
     isProjectManagementChannel ? 'overview' : 'priority',
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
   const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
+  // #5：项目总览默认只答「组合健康 + 现在该关注谁」；PMO 雷达 / 治理节奏 / 会前议程等一大批治理看板
+  // 收进这个默认折叠、按需展开的「治理与运营工具」抽屉，避免把整屏铺平成一堆并列长条。
+  const [isOverviewGovernanceExpanded, setIsOverviewGovernanceExpanded] = useState(false);
   // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
   // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
   const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
@@ -713,9 +778,13 @@ export function ProjectPriorityWorkbench({
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
   // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
   const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
+  // ②：人工改期覆盖（betId → 目标周期）。就近在泳道上把战役改到别的周期；破坏依赖顺序时该战役转红。
+  const [roadmapPeriodOverrides, setRoadmapPeriodOverrides] = useState<Record<string, string>>({});
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
   const [selectedFeasibilityCandidateId, setSelectedFeasibilityCandidateId] = useState<string | undefined>();
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
+  // P2-③：显式 stage-gate——评审人对每个候选记录的人工闸门决策（通过门/暂缓/否决），独立于 AI 建议。
+  const [feasibilityGateDecisions, setFeasibilityGateDecisions] = useState<Record<string, FeasibilityGateDecision>>({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -782,7 +851,13 @@ export function ProjectPriorityWorkbench({
     submittedInitiationReviewSignals,
     submittedInitiationReviewStatusById,
   ]);
-  const rankedItems = useMemo(() => rankProjectPriorityItems(priorityItems, selectedModelId), [priorityItems, selectedModelId]);
+  // ⑤：权重只对加权模型生效（其它框架忽略）；进入这一个 rankedItems，让排名表、矩阵、总览/跟进的
+  // 排名交叉引用（F9 口径）全都用同一份加权结果，保持一致。
+  const activePriorityWeights = selectedModelId === 'weighted' ? priorityWeights : undefined;
+  const rankedItems = useMemo(
+    () => rankProjectPriorityItems(priorityItems, selectedModelId, activePriorityWeights),
+    [priorityItems, selectedModelId, activePriorityWeights],
+  );
   const projectQuadrantChartModel = useMemo(
     () => buildProjectQuadrantChartModel(rankedItems, selectedModelId),
     [rankedItems, selectedModelId],
@@ -853,8 +928,13 @@ export function ProjectPriorityWorkbench({
   //（实时机会 / 想法优先，空时回退 demo），因此路线图排的正是战略拆解页展示的那批战役——注入实时数据后自动继承。
   // committed/parked 是战略页的本地覆盖，路线图按派生快照（对齐分 / 覆盖 / 状态）确定排期，保持可判定、可重放。
   const roadmapItems = useMemo(
-    () => deriveRoadmap({ bets: strategyBets, now: STRATEGY_DECOMPOSITION_DEMO_NOW }),
-    [strategyBets],
+    () =>
+      deriveRoadmap({
+        bets: strategyBets,
+        now: STRATEGY_DECOMPOSITION_DEMO_NOW,
+        periodOverrides: roadmapPeriodOverrides,
+      }),
+    [strategyBets, roadmapPeriodOverrides],
   );
   const roadmapSummary = useMemo(() => summarizeRoadmap(roadmapItems), [roadmapItems]);
   const roadmapItemByBetId = useMemo(
@@ -1489,6 +1569,11 @@ export function ProjectPriorityWorkbench({
         : rankedItems,
     [lifecycleStageByProjectKey, rankedItems, spineStageFilter],
   );
+  // ④⑤⑧ Focus 视图：只重排呈现顺序（就绪优先），每行仍显示其权威名次 rank（F9）。
+  const displayedRankedItems = useMemo(
+    () => (priorityFocusView ? orderProjectPriorityEntriesForFocus(spineFilteredRankedItems) : spineFilteredRankedItems),
+    [priorityFocusView, spineFilteredRankedItems],
+  );
   const projectManagementAgentQueue = useMemo(
     () =>
       buildProjectManagementAgentQueue({
@@ -1778,8 +1863,12 @@ export function ProjectPriorityWorkbench({
         return currentItems.map((item) =>
           item.id === currentExistingItem.id
             ? updateProjectPriorityItem(item, {
-                evidenceRefs: Array.from(new Set([...item.evidenceRefs, ...snapshot.evidenceRefs])),
+                // ⑥：合并已有项目项时也保留原立项的证据 + 反向链接，并记下来源立项 id，保证晋升无损可溯源。
+                evidenceRefs: Array.from(
+                  new Set([...item.evidenceRefs, ...snapshot.evidenceRefs, `initiation:${snapshot.id}`]),
+                ),
                 projectTypes: approvedItem.projectTypes,
+                sourceInitiationId: snapshot.id,
                 status: 'approved',
               })
             : item,
@@ -2452,6 +2541,8 @@ export function ProjectPriorityWorkbench({
       [snapshot.id]: 'submitted',
     }));
     setFeasibilityBrdDraftStatusById((current) => ({ ...current, [candidate.subject.id]: snapshot.id }));
+    // P2-③：生成立项 BRD 即等于评审人在门上放行，把该候选的人工闸门决策标记为「已通过门」。
+    setFeasibilityGateDecisions((current) => ({ ...current, [candidate.subject.id]: 'approved' }));
     onUpsertSubmittedInitiation(snapshot);
   };
 
@@ -2467,6 +2558,25 @@ export function ProjectPriorityWorkbench({
       }
     }
   };
+
+  // 空态引导（NN/g：说清为什么空 + 给出下一步动作 + 不留死路）。空态给一个真实可点的下一步——
+  // 下游场景缺原料时跳到上游场景（handleSelectScenario），筛选无结果时清空筛选——都复用既有机制，不伪造内容。
+  const renderScenarioEmptyState = (options: {
+    ctaLabel?: string;
+    hint: string;
+    onCta?: () => void;
+    title: string;
+  }) => (
+    <div className="project-scenario-empty" role="status">
+      <strong>{options.title}</strong>
+      <p>{options.hint}</p>
+      {options.ctaLabel && options.onCta ? (
+        <button className="secondary-action compact" onClick={options.onCta} type="button">
+          {options.ctaLabel}
+        </button>
+      ) : null}
+    </div>
+  );
 
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
@@ -2505,7 +2615,9 @@ export function ProjectPriorityWorkbench({
   };
 
   const renderProjectLifecycleSpine = () => {
-    if (!isProjectManagementChannel) {
+    // 战略层三页（战略拆解/路线图/可行性）此时还没有具体项目，项目生命周期动线在这里没有对象，
+    // 属于噪音——只在非战略场景（组合/执行/复盘）展示。
+    if (!isProjectManagementChannel || !shouldShowProjectLifecycleSpineForScenario(activeScenario)) {
       return null;
     }
 
@@ -2734,6 +2846,18 @@ export function ProjectPriorityWorkbench({
     const distributionLabel = `项目状态分布：${distributionSegments
       .map((segment) => `${segment.label} ${segment.count} 个项目`)
       .join('，')}`;
+    // #5「现在该关注谁」：直接用生命周期投影的全量注意队列（立项被退回 / 高风险 / 缺效果证据 /
+    // 知识待回流），按 critical→warning→info 已排好序。空队列即组合健康，给一句安心话，而不是空看板。
+    const overviewAttentionItems = projectManagementLifecycleProjection.attentionQueue;
+    const overviewChannelByProjectId = new Map(
+      projectManagementLifecycleProjection.projects.map((project) => [project.id, project.channelId]),
+    );
+    // #5「组合健康」一句话答案：把在管项目、需关注数、S 级、资源压力压成一条摘要，替代原先并列的三块指标卡。
+    const overviewHealthTone = overviewAttentionItems.some((item) => item.tone === 'critical')
+      ? 'critical'
+      : overviewAttentionItems.length > 0
+        ? 'warning'
+        : 'healthy';
     const renderOverviewRiskStars = (project: ProjectOverviewInput) => {
       const starCount = resolveOverviewRiskStars(project);
 
@@ -2916,6 +3040,20 @@ export function ProjectPriorityWorkbench({
     const learningArchivedCount = retrospectiveItems.filter(
       (item) => item.learningArchiveConfirmation?.statusLabel === '已归档',
     ).length;
+    // ④：把已算好的计数折算成一组命名健康维度（进度/风险/资源/材料/评审），每个可下钻。
+    const portfolioHealthDimensions = buildPortfolioHealthDimensions({
+      averageRequirementProgress,
+      highRiskProjects: highRiskStarCount,
+      resourceHighPressure: projectOverview.resourcePressure.high,
+      resourceConflicts: projectResourceCapacityModel.conflicts.length,
+      brdGapCount,
+      intakeEvidenceGaps: intakeEvidenceGapCount,
+      pendingReviews: pendingReviewCount,
+      votingPending: votingPendingCount,
+    });
+    // ①：把必赢战役卷成「战略 → 组合」spine——每支战役的对齐 / 覆盖 / 健康，让 ④ 能 roll-up 到 ① 产出的战役。
+    const strategyBetRollup = buildStrategyBetRollup(strategyBets);
+    const strategyBetRollupSummary = summarizeStrategyBetRollup(strategyBetRollup);
     const overviewActionRadarGroups: ProjectOverviewActionRadarGroup[] = [
       {
         items: [
@@ -3134,29 +3272,140 @@ export function ProjectPriorityWorkbench({
         <div className="project-priority-section-heading">
           <div>
             <h3>项目总览</h3>
-            <p>集中查看已立项项目状态、S级项目进展、风险警示和资源压力；项目细节回到各自项目频道处理。</p>
+            <p>一屏先答两个问题：组合健康吗、现在该关注谁；治理看板收进下方按需展开的工具抽屉。</p>
           </div>
         </div>
-        <div className="project-management-overview-grid">
-          <article>
-            <span>已立项项目</span>
-            <strong>{projectOverview.projectCount}</strong>
-            <small>包含立项池、优先级排序和执行中的项目。</small>
-          </article>
-          <article>
-            <span>风险警示</span>
-            <strong>{projectOverview.riskCount}</strong>
-            <small>由 AI 结合材料质量、评审状态和风险字段辅助识别。</small>
-          </article>
-          <article>
-            <span>资源压力</span>
-            <strong>{projectOverview.resourcePressure.high}</strong>
-            <small>
-              高 {projectOverview.resourcePressure.high} · 中 {projectOverview.resourcePressure.medium} · 低{' '}
-              {projectOverview.resourcePressure.low}
-            </small>
-          </article>
-        </div>
+        <section
+          aria-label="组合健康"
+          className={`project-management-overview-health tone-${overviewHealthTone}`}
+        >
+          <p className="project-management-overview-health-headline">
+            {overviewHealthTone === 'healthy'
+              ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
+              : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
+          </p>
+          <dl className="project-management-overview-health-metrics">
+            <div>
+              <dt>在管项目</dt>
+              <dd>{projectOverview.projectCount}</dd>
+            </div>
+            <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
+              <dt>需关注</dt>
+              <dd>{overviewAttentionItems.length}</dd>
+            </div>
+            <div>
+              <dt>风险警示</dt>
+              <dd>{projectOverview.riskCount}</dd>
+            </div>
+            <div>
+              <dt>资源高压</dt>
+              <dd>{projectOverview.resourcePressure.high}</dd>
+            </div>
+          </dl>
+          <div aria-label="健康维度" className="project-management-overview-health-dimensions" role="group">
+            {portfolioHealthDimensions.map((dimension) => {
+              const label =
+                dimension.key === 'schedule' ? `${dimension.label} ${dimension.count}%` : `${dimension.label} ${dimension.count}`;
+
+              return dimension.status === 'good' ? (
+                <span
+                  className={`project-management-overview-health-dimension status-${dimension.status}`}
+                  key={dimension.key}
+                  title={dimension.reason}
+                >
+                  {label}
+                </span>
+              ) : (
+                <button
+                  aria-label={`下钻健康维度：${dimension.label}（${dimension.reason}）`}
+                  className={`project-management-overview-health-dimension status-${dimension.status} actionable`}
+                  key={dimension.key}
+                  onClick={() => handleSelectScenario(dimension.drillScenario)}
+                  title={dimension.reason}
+                  type="button"
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section aria-label="需关注" className="project-management-overview-attention">
+          {overviewAttentionItems.length > 0 ? (
+            <ul className="project-management-overview-attention-list">
+              {overviewAttentionItems.map((item) => {
+                const channelId = overviewChannelByProjectId.get(item.projectId);
+
+                return (
+                  <li className={`tone-${item.tone}`} key={`${item.projectId}-${item.reasonCode}`}>
+                    <div className="project-management-overview-attention-body">
+                      <strong>{item.projectTitle}</strong>
+                      <span>{item.reason}</span>
+                      <small>{item.nextAction}</small>
+                    </div>
+                    {channelId ? (
+                      <button
+                        aria-label={`从需关注打开项目频道：${item.projectTitle}`}
+                        className="secondary-action compact"
+                        onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
+                        type="button"
+                      >
+                        打开
+                      </button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="project-management-overview-attention-empty">
+              当前组合健康，无需要 PMO 立即处理的生命周期异常；可直接浏览下方项目组合表。
+            </p>
+          )}
+        </section>
+        {strategyBetRollup.length > 0 ? (
+          <section aria-label="必赢战役覆盖" className="project-management-overview-bet-rollup">
+            <div className="project-management-overview-bet-rollup-heading">
+              <h4>必赢战役覆盖</h4>
+              <span>
+                {strategyBetRollupSummary.totalBets} 支战役 · 强 {strategyBetRollupSummary.strongBets} · 孤儿{' '}
+                {strategyBetRollupSummary.weakBets} · 覆盖机会 {strategyBetRollupSummary.totalLinkedOpportunities}
+              </span>
+            </div>
+            <div className="project-management-overview-bet-rollup-grid">
+              {strategyBetRollup.map((bet) => (
+                <button
+                  aria-label={`到战略拆解查看必赢战役：${bet.title}`}
+                  className={`project-management-overview-bet-card health-${bet.health}`}
+                  key={bet.betId}
+                  onClick={() => handleSelectScenario('strategy')}
+                  type="button"
+                >
+                  <strong>{bet.title}</strong>
+                  <span className="project-management-overview-bet-meta">
+                    对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount}
+                  </span>
+                  <span className={`project-management-overview-bet-health health-${bet.health}`}>
+                    {bet.health === 'strong' ? '强' : bet.health === 'weak' ? '孤儿' : '中'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <section className="project-priority-collapsible-group project-management-overview-governance">
+          <button
+            aria-expanded={isOverviewGovernanceExpanded}
+            aria-label="治理与运营工具"
+            onClick={() => setIsOverviewGovernanceExpanded((current) => !current)}
+            type="button"
+          >
+            <span aria-hidden="true">{isOverviewGovernanceExpanded ? '▾' : '▸'}</span>
+            <strong>治理与运营工具</strong>
+            <small>PMO 行动雷达、治理节奏、会前议程、动作包与自动化等例会工具，按需展开。</small>
+          </button>
+          {isOverviewGovernanceExpanded ? (
+            <div className="project-priority-collapsible-group-body">
         <section aria-label="PMO 总览行动雷达" className="project-management-overview-action-radar">
           <div className="project-management-overview-action-radar-heading">
             <div>
@@ -3355,6 +3604,9 @@ export function ProjectPriorityWorkbench({
           preview={projectManagementAutomationPreview}
           rules={projectManagementAutomationRules}
         />
+            </div>
+          ) : null}
+        </section>
         <section aria-label="项目状态分布图" className="project-management-overview-chart project-management-distribution-section">
           <div>
             <h3>项目状态分布</h3>
@@ -3786,6 +4038,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('strategy')}
                   onRequest={() => strategyAdviceInput && requestScenarioAdvice(strategyAdviceInput)}
+                  sources={strategyAdviceInput ? deriveScenarioAdviceSources(strategyAdviceInput) : []}
                   state={adviceByScenario.strategy}
                   testId="scenario-advice-strategy"
                 />
@@ -3825,13 +4078,28 @@ export function ProjectPriorityWorkbench({
             <span className={roadmapSummary.totalDependencyEdges > 0 ? 'warning' : undefined}>
               依赖 {roadmapSummary.totalDependencyEdges} 条
             </span>
+            <span className={roadmapSummary.scheduleRiskCount > 0 ? 'warning' : undefined}>
+              排期风险 {roadmapSummary.scheduleRiskCount}
+            </span>
           </div>
         </section>
+
+        {roadmapSummary.scheduleRiskCount > 0 ? (
+          <div aria-label="路线图排期风险" className="project-roadmap-risk-banner" role="status">
+            <strong>排期风险 {roadmapSummary.scheduleRiskCount}</strong>
+            <span>有战役被改到早于其依赖（或地基战役被推迟），排期顺序被破坏——红色卡片需回调周期。</span>
+          </div>
+        ) : null}
 
         <div className="project-roadmap-body">
           <section aria-label="季度泳道" className="project-roadmap-lanes">
             {roadmapItems.length === 0 ? (
-              <p className="project-strategy-empty">先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去战略拆解拆战役',
+                hint: '先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。',
+                onCta: () => handleSelectScenario('strategy'),
+                title: '路线图还空着',
+              })
             ) : (
               roadmapLanes.map((lane) => (
                 <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
@@ -3850,13 +4118,17 @@ export function ProjectPriorityWorkbench({
                           .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
                           .filter((title): title is string => Boolean(title));
 
+                        const isAtRisk = item.scheduleStatus === 'at_risk';
+
                         return (
                           <article
-                            className={
-                              item.betId === selectedRoadmapBetId
-                                ? 'project-management-queue-row selected'
-                                : 'project-management-queue-row'
-                            }
+                            className={[
+                              'project-management-queue-row',
+                              item.betId === selectedRoadmapBetId ? 'selected' : '',
+                              isAtRisk ? 'schedule-at-risk' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
                             key={item.id}
                           >
                             <button
@@ -3877,11 +4149,37 @@ export function ProjectPriorityWorkbench({
                                 </span>
                               </div>
                               {dependencyTitles.length > 0 ? (
-                                <p className="project-roadmap-dependency">依赖：{dependencyTitles.join('、')}</p>
+                                <p className={`project-roadmap-dependency${isAtRisk ? ' at-risk' : ''}`}>
+                                  依赖：{dependencyTitles.join('、')}
+                                  {isAtRisk ? '（顺序被破坏，需回调周期）' : ''}
+                                </p>
                               ) : (
                                 <p className="project-roadmap-dependency muted">地基级战役，可最先启动</p>
                               )}
                             </button>
+                            <div className="project-roadmap-card-actions">
+                              {isAtRisk ? <span className="project-roadmap-risk-badge">排期风险</span> : null}
+                              {item.isManuallyScheduled ? (
+                                <span className="project-roadmap-manual-badge">已改期</span>
+                              ) : null}
+                              <label className="project-roadmap-reschedule">
+                                <span>改期</span>
+                                <select
+                                  aria-label={`改期：${item.betTitle}`}
+                                  onChange={(event) => {
+                                    const nextPeriod = event.currentTarget.value;
+                                    setRoadmapPeriodOverrides((current) => ({ ...current, [item.betId]: nextPeriod }));
+                                  }}
+                                  value={item.period}
+                                >
+                                  {roadmapSummary.periods.map((entry) => (
+                                    <option key={entry.period} value={entry.period}>
+                                      {entry.period}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
                           </article>
                         );
                       })}
@@ -3938,6 +4236,13 @@ export function ProjectPriorityWorkbench({
 
   const renderFeasibilityPanel = () => {
     const goCount = feasibilityCandidates.filter((candidate) => candidate.assessment.recommendation === 'go').length;
+    // P2-③：人工闸门决策汇总（独立于 AI 建议），供门摘要与每候选状态使用。
+    const feasibilityGateSummary = summarizeFeasibilityGate(
+      feasibilityCandidates.map((candidate) => ({
+        candidateId: candidate.subject.id,
+        decision: feasibilityGateDecisions[candidate.subject.id],
+      })),
+    );
     // 「AI 建议」输入：把四维可行性评分 + go/hold/no-go 结论序列化为有界建议输入。
     const feasibilityAdviceInput: ScenarioAdviceInput | undefined = selectedFeasibilityCandidate
       ? {
@@ -3965,19 +4270,31 @@ export function ProjectPriorityWorkbench({
           <div aria-label="可行性摘要" className="project-feasibility-summary" role="group">
             <span>候选 {feasibilityCandidates.length}</span>
             <span className={goCount > 0 ? 'success' : undefined}>建议立项 {goCount}</span>
+            <span className={feasibilityGateSummary.approved > 0 ? 'success' : undefined}>
+              已过门 {feasibilityGateSummary.approved}
+            </span>
+            <span className={feasibilityGateSummary.pending > 0 ? 'warning' : undefined}>
+              待过门 {feasibilityGateSummary.pending}
+            </span>
           </div>
         </section>
 
         <div className="project-feasibility-body">
           <section aria-label="候选评估" className="project-feasibility-candidates">
             {feasibilityCandidates.length === 0 ? (
-              <p className="project-strategy-empty">暂无候选，先在战略拆解中拆出必赢战役或补齐已验证想法。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去战略拆解',
+                hint: '先在战略拆解中拆出必赢战役或补齐已验证想法，它们会进入这里排优先级。',
+                onCta: () => handleSelectScenario('strategy'),
+                title: '还没有可排序的候选',
+              })
             ) : (
               <div className="project-management-queue">
                 {feasibilityCandidates.map((candidate) => {
                   const { assessment, subject } = candidate;
                   const { recommendation } = assessment;
                   const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
+                  const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
 
                   return (
                     <article
@@ -4045,6 +4362,25 @@ export function ProjectPriorityWorkbench({
                           </span>
                         )}
                       </div>
+                      <div aria-label={`可行性闸门：${subject.title}`} className="project-feasibility-gate-decision">
+                        <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
+                          门：{feasibilityGateStatusLabel[gateStatus]}
+                        </span>
+                        {(['approved', 'held', 'rejected'] as const).map((decision) => (
+                          <button
+                            aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
+                            aria-pressed={gateStatus === decision}
+                            className="secondary-action compact"
+                            key={decision}
+                            onClick={() =>
+                              setFeasibilityGateDecisions((current) => ({ ...current, [subject.id]: decision }))
+                            }
+                            type="button"
+                          >
+                            {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
+                          </button>
+                        ))}
+                      </div>
                     </article>
                   );
                 })}
@@ -4103,6 +4439,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('feasibility')}
                   onRequest={() => feasibilityAdviceInput && requestScenarioAdvice(feasibilityAdviceInput)}
+                  sources={feasibilityAdviceInput ? deriveScenarioAdviceSources(feasibilityAdviceInput) : []}
                   state={adviceByScenario.feasibility}
                   testId="scenario-advice-feasibility"
                 />
@@ -4148,12 +4485,74 @@ export function ProjectPriorityWorkbench({
               需关注 {executionMonitorSummary.atRiskOrBlockedCount}
             </span>
           </div>
+          <div aria-label="执行监控视图" className="project-execution-monitor-viewswitch" role="tablist">
+            {(['list', 'table'] as const).map((mode) => (
+              <button
+                aria-selected={executionMonitorView === mode}
+                className={executionMonitorView === mode ? 'active' : undefined}
+                key={mode}
+                onClick={() => setExecutionMonitorView(mode)}
+                role="tab"
+                type="button"
+              >
+                {mode === 'list' ? '列表' : '表格'}
+              </button>
+            ))}
+          </div>
         </section>
 
         <div className="project-execution-monitor-body">
           <section aria-label="项目健康列表" className="project-execution-monitor-list">
             {executionHealthList.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
+            ) : executionMonitorView === 'table' ? (
+              <div className="project-execution-monitor-table-scroll">
+                <table aria-label="执行监控表" className="project-execution-monitor-table">
+                  <thead>
+                    <tr>
+                      <th>项目</th>
+                      <th>负责人</th>
+                      <th>健康</th>
+                      <th>进度对目标</th>
+                      <th>风险</th>
+                      <th>告警</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {executionHealthList.map((health) => (
+                      <tr
+                        className={health.projectId === selectedExecutionHealth?.projectId ? 'selected' : undefined}
+                        key={health.projectId}
+                      >
+                        <td>
+                          <button
+                            aria-label={`查看执行监控：${health.title}`}
+                            className="project-management-project-link"
+                            onClick={() => handleOpenExecutionHealthItem(health)}
+                            type="button"
+                          >
+                            {health.title}
+                          </button>
+                        </td>
+                        <td>{health.owner}</td>
+                        <td>
+                          <span className={`project-execution-health-badge ${health.healthStatus}`}>
+                            {executionHealthStatusLabel[health.healthStatus]}
+                          </span>
+                        </td>
+                        <td>{health.progressVsTargetLabel}</td>
+                        <td>{health.riskLevel}★</td>
+                        <td>{health.alerts.length > 0 ? `${health.alerts.length} 项` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="project-management-queue">
                 {executionHealthList.map((health) => (
@@ -4298,7 +4697,12 @@ export function ProjectPriorityWorkbench({
         <div className="project-data-analysis-body">
           <section aria-label="数据洞察列表" className="project-data-analysis-list">
             {dataAnalysisInsights.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
             ) : (
               <div className="project-management-queue">
                 {dataAnalysisInsights.map((insight) => (
@@ -4500,12 +4904,89 @@ export function ProjectPriorityWorkbench({
               可执行 {iterationSummary.actionableCount}
             </span>
           </div>
+          <div aria-label="迭代视图" className="project-execution-monitor-viewswitch" role="tablist">
+            {(['list', 'table'] as const).map((mode) => (
+              <button
+                aria-selected={iterationView === mode}
+                className={iterationView === mode ? 'active' : undefined}
+                key={mode}
+                onClick={() => setIterationView(mode)}
+                role="tab"
+                type="button"
+              >
+                {mode === 'list' ? '列表' : '表格'}
+              </button>
+            ))}
+          </div>
         </section>
 
         <div className="project-iteration-body">
           <section aria-label="迭代提案列表" className="project-iteration-list">
             {iterationProposals.length === 0 ? (
-              <p className="project-strategy-empty">暂无在执行的项目，先在项目跟进里推进已批准的项目。</p>
+              renderScenarioEmptyState({
+                ctaLabel: '去项目跟进推进',
+                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                onCta: () => handleSelectScenario('handoff'),
+                title: '还没有在执行的项目',
+              })
+            ) : iterationView === 'table' ? (
+              <div className="project-execution-monitor-table-scroll">
+                <table aria-label="迭代提案表" className="project-execution-monitor-table">
+                  <thead>
+                    <tr>
+                      <th>类型</th>
+                      <th>提案</th>
+                      <th>理由</th>
+                      <th>目标</th>
+                      <th>优先级</th>
+                      <th>闭环</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {iterationProposals.map((proposal) => {
+                      const loopClose = resolveIterationLoopClose(proposal);
+
+                      return (
+                        <tr
+                          className={proposal.id === selectedIterationProposal?.id ? 'selected' : undefined}
+                          key={proposal.id}
+                        >
+                          <td>
+                            <span className={`project-iteration-badge ${proposal.kind}`}>
+                              {iterationKindLabel[proposal.kind]}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              aria-label={`查看迭代提案：${proposal.title}`}
+                              className="project-management-project-link"
+                              onClick={() => handleOpenIterationProposal(proposal)}
+                              type="button"
+                            >
+                              {proposal.title}
+                            </button>
+                          </td>
+                          <td>{proposal.rationale}</td>
+                          <td>{proposal.targetHint}</td>
+                          <td>{proposal.priority}</td>
+                          <td>
+                            <button
+                              aria-label={`${loopClose.label}：${proposal.title}`}
+                              className="secondary-action compact"
+                              disabled={loopClose.disabled}
+                              onClick={loopClose.run}
+                              title={loopClose.disabledReason}
+                              type="button"
+                            >
+                              {loopClose.label}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="project-management-queue">
                 {iterationProposals.map((proposal) => {
@@ -4619,6 +5100,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('iteration')}
                   onRequest={() => iterationAdviceInput && requestScenarioAdvice(iterationAdviceInput)}
+                  sources={iterationAdviceInput ? deriveScenarioAdviceSources(iterationAdviceInput) : []}
                   state={adviceByScenario.iteration}
                   testId="scenario-advice-iteration"
                 />
@@ -5487,19 +5969,35 @@ export function ProjectPriorityWorkbench({
               <small>项目跟进列表会继续显示真实执行来源，避免把租户默认配置误当成项目事实。</small>
             </article>
           </section>
-          <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
-            {trackingFilterOptions.map((filter) => (
-              <button
-                aria-label={`筛选项目跟进：${filter.label}，${filter.count} 项`}
-                aria-pressed={projectTrackingViewFilter === filter.key}
-                key={filter.key}
-                onClick={() => handleSelectProjectTrackingViewFilter(filter.key)}
-                type="button"
-              >
-                <span>{filter.label}</span>
-                <strong>{filter.count}</strong>
-              </button>
-            ))}
+          <div className="project-tracking-view-controls">
+            <div aria-label="项目跟进视图筛选" className="project-tracking-view-filters" role="toolbar">
+              {trackingFilterOptions.map((filter) => (
+                <button
+                  aria-label={`筛选项目跟进：${filter.label}，${filter.count} 项`}
+                  aria-pressed={projectTrackingViewFilter === filter.key}
+                  key={filter.key}
+                  onClick={() => handleSelectProjectTrackingViewFilter(filter.key)}
+                  type="button"
+                >
+                  <span>{filter.label}</span>
+                  <strong>{filter.count}</strong>
+                </button>
+              ))}
+            </div>
+            <div aria-label="项目跟进视图" className="project-execution-monitor-viewswitch" role="tablist">
+              {(['table', 'list'] as const).map((mode) => (
+                <button
+                  aria-selected={projectTrackingView === mode}
+                  className={projectTrackingView === mode ? 'active' : undefined}
+                  key={mode}
+                  onClick={() => setProjectTrackingView(mode)}
+                  role="tab"
+                  type="button"
+                >
+                  {mode === 'list' ? '列表' : '表格'}
+                </button>
+              ))}
+            </div>
           </div>
           <section aria-label="资源压力热力图" className="project-tracking-resource-heatmap">
             <div className="project-tracking-resource-heatmap-heading">
@@ -5678,7 +6176,66 @@ export function ProjectPriorityWorkbench({
           {projectTrackingItems.length > 0 ? (
             <div className={`project-tracking-layout${selectedTrackingItem ? ' with-detail' : ''}`}>
               <section aria-label="项目跟进列表" className="project-tracking-table-section">
-                {filteredProjectTrackingItems.length > 0 ? (
+                {filteredProjectTrackingItems.length === 0 ? (
+                  renderScenarioEmptyState({
+                    ctaLabel: '查看全部项目',
+                    hint: `「${
+                      trackingFilterOptions.find((option) => option.key === projectTrackingViewFilter)?.label ??
+                      projectTrackingViewFilter
+                    }」筛选下暂无项目。清空筛选看全部在跟进的项目。`,
+                    onCta: () => handleSelectProjectTrackingViewFilter('all'),
+                    title: '当前筛选没有匹配项目',
+                  })
+                ) : projectTrackingView === 'list' ? (
+                  <div className="project-management-queue">
+                    {filteredProjectTrackingItems.map((trackingItem) => {
+                      const effectSummary = resolveRecordedTrackingEffectSummary(trackingItem);
+                      const isSelected = selectedTrackingItem?.id === trackingItem.id;
+
+                      return (
+                        <article
+                          className={
+                            isSelected ? 'project-management-queue-row selected' : 'project-management-queue-row'
+                          }
+                          key={trackingItem.id}
+                        >
+                          <button
+                            aria-label={`查看项目跟进：${trackingItem.title}`}
+                            className="project-management-queue-row-main"
+                            onClick={() => handleOpenProjectTrackingItem(trackingItem)}
+                            type="button"
+                          >
+                            <div className="project-intake-card-title">
+                              <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
+                              <strong>{trackingItem.title}</strong>
+                            </div>
+                            <div className="project-execution-monitor-row-meta">
+                              <span>
+                                需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
+                              </span>
+                              <span
+                                aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
+                                className={`project-risk-stars level-${trackingItem.riskStars}`}
+                              >
+                                {Array.from({ length: 5 }).map((_, index) => (
+                                  <span
+                                    aria-hidden="true"
+                                    className={index < trackingItem.riskStars ? 'active' : undefined}
+                                    key={index}
+                                  >
+                                    ★
+                                  </span>
+                                ))}
+                              </span>
+                              <span>{effectSummary ? '效果已填写' : '效果待填写'}</span>
+                            </div>
+                            <p className="project-iteration-rationale">{trackingItem.launchSummary}</p>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
                   <table aria-label="项目跟进项目表">
                     <thead>
                       <tr>
@@ -5753,10 +6310,6 @@ export function ProjectPriorityWorkbench({
                       })}
                     </tbody>
                   </table>
-                ) : (
-                  <div className="project-tracking-empty" role="status">
-                    当前筛选下暂无项目。
-                  </div>
                 )}
               </section>
               {selectedTrackingItem ? (
@@ -6120,9 +6673,12 @@ export function ProjectPriorityWorkbench({
               ) : null}
             </div>
           ) : (
-            <div className="project-tracking-empty" role="status">
-              暂无已通过立项评审的项目。项目通过立项后会自动进入这里。
-            </div>
+            renderScenarioEmptyState({
+              ctaLabel: '去立项管理评审',
+              hint: '项目通过立项评审后会自动进入这里跟进。先去立项管理把材料补齐并提交评审。',
+              onCta: () => handleSelectScenario('intake'),
+              title: '还没有已通过立项的项目',
+            })
           )}
         </section>
       );
@@ -6369,6 +6925,51 @@ export function ProjectPriorityWorkbench({
                   })()}
                   </article>
                 </section>
+                {(() => {
+                  // R2-5：Parabol 式分阶段引导复盘 + Tability 式信心分——都从既有确定性状态派生，不伪造进度/自评。
+                  const guidedFlow = buildProjectRetrospectiveGuidedFlow({
+                    effectRecapConfirmationStatusLabel: selectedRetrospectiveItem.effectRecapConfirmation?.statusLabel,
+                    effectRecapSummary: selectedRetrospectiveItem.effectRecapSummary,
+                    knowledgeProposalConfirmationStatusLabel:
+                      selectedRetrospectiveItem.knowledgeProposalConfirmation?.statusLabel,
+                    knowledgeProposalSummary: selectedRetrospectiveItem.knowledgeProposalSummary,
+                    learningArchiveConfirmationStatusLabel:
+                      selectedRetrospectiveItem.learningArchiveConfirmation?.statusLabel,
+                  });
+                  const bandLabel = projectRetrospectiveConfidenceBandLabel(guidedFlow.confidenceBand);
+
+                  return (
+                    <section aria-label="复盘引导流程" className="project-retrospective-guided-flow">
+                      <div className="project-retrospective-guided-flow-head">
+                        <span className="project-retrospective-guided-flow-progress">
+                          引导复盘 · {guidedFlow.completedPhaseCount}/{guidedFlow.totalPhaseCount} 阶段
+                        </span>
+                        <span
+                          aria-label={`复盘信心分 ${guidedFlow.confidenceScore}，${bandLabel}`}
+                          className={`project-retrospective-confidence ${guidedFlow.confidenceBand}`}
+                        >
+                          信心分 {guidedFlow.confidenceScore} · {bandLabel}
+                        </span>
+                      </div>
+                      <ol className="project-retrospective-phase-stepper">
+                        {guidedFlow.phases.map((phase, index) => (
+                          <li className={`project-retrospective-phase ${phase.status}`} key={phase.key}>
+                            <span className="project-retrospective-phase-index" aria-hidden="true">
+                              {phase.status === 'done' ? '✓' : index + 1}
+                            </span>
+                            <div className="project-retrospective-phase-body">
+                              <strong>{phase.label}</strong>
+                              <span>{phase.detail}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="project-retrospective-confidence-reason">
+                        信心分据复盘完成度派生（非人工/AI 自评）：{guidedFlow.confidenceReason}
+                      </p>
+                    </section>
+                  );
+                })()}
                 {selectedRetrospectiveAcceptanceQueue ? (
                   <ProjectRetrospectiveAcceptanceQueueBoard
                     onExecuteItem={() => handleExecuteRetrospectiveNextAction(selectedRetrospectiveItem)}
@@ -6781,6 +7382,11 @@ export function ProjectPriorityWorkbench({
             <strong aria-label="当前优先级分数">{formatScore(selectedScore.score)}</strong>
             <small>{selectedScore.formulaLabel}</small>
           </div>
+          {selectedItem.sourceInitiationId ? (
+            <p aria-label="晋升来源" className="project-priority-provenance">
+              来自立项 <code>{selectedItem.sourceInitiationId}</code> · 无损晋升（保留原评审证据与反向链接）
+            </p>
+          ) : null}
           <div className="project-priority-input-grid">
             {selectedModel.fields.map((field) => (
               <label key={field.key}>
@@ -7222,6 +7828,74 @@ export function ProjectPriorityWorkbench({
                     发布排序
                   </button>
                 </div>
+                <div className="project-priority-framework-bar" aria-label="评分框架">
+                  <label className="project-priority-framework-select">
+                    <span>评分框架</span>
+                    <select
+                      aria-label="选择评分框架"
+                      disabled={!onSelectedModelIdChange}
+                      onChange={(event) =>
+                        onSelectedModelIdChange?.(event.currentTarget.value as ProjectPriorityModelId)
+                      }
+                      value={selectedModelId}
+                    >
+                      {projectPriorityModels.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.label}
+                        </option>
+                      ))}
+                    </select>
+                    <small>{getProjectPriorityModel(selectedModelId).formulaLabel}</small>
+                  </label>
+                  {selectedModelId === 'weighted' ? (
+                    <div className="project-priority-weight-editor" aria-label="加权评分权重">
+                      {WEIGHTED_MODEL_VALUE_DRIVERS.map((key) => {
+                        const field = getProjectPriorityModel('weighted').fields.find((candidate) => candidate.key === key);
+
+                        return (
+                          <label className="project-priority-weight-field" key={key}>
+                            <span>{field?.label ?? key}</span>
+                            <input
+                              aria-label={`权重：${field?.label ?? key}`}
+                              min={0}
+                              onChange={(event) => {
+                                const next = Number(event.currentTarget.value);
+                                setPriorityWeights((current) => ({
+                                  ...current,
+                                  [key]: Number.isFinite(next) && next >= 0 ? next : 0,
+                                }));
+                              }}
+                              step={0.5}
+                              type="number"
+                              value={priorityWeights[key] ?? 1}
+                            />
+                          </label>
+                        );
+                      })}
+                      <button
+                        className="secondary-action compact"
+                        onClick={() => setPriorityWeights(defaultProjectPriorityWeights('weighted'))}
+                        type="button"
+                      >
+                        重置权重
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                <div aria-label="优先级排序视图" className="project-priority-sort-switch" role="tablist">
+                  {([false, true] as const).map((focus) => (
+                    <button
+                      aria-selected={priorityFocusView === focus}
+                      className={priorityFocusView === focus ? 'active' : undefined}
+                      key={String(focus)}
+                      onClick={() => setPriorityFocusView(focus)}
+                      role="tab"
+                      type="button"
+                    >
+                      {focus ? 'Focus · 现在最该动手' : '排名 · 委员会名次'}
+                    </button>
+                  ))}
+                </div>
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
@@ -7237,12 +7911,12 @@ export function ProjectPriorityWorkbench({
                       </tr>
                     </thead>
                     <tbody>
-                      {spineFilteredRankedItems.length === 0 ? (
+                      {displayedRankedItems.length === 0 ? (
                         <tr className="project-priority-empty-row">
                           <td colSpan={8}>当前阶段没有匹配的项目，清除过滤后可查看全部排序。</td>
                         </tr>
                       ) : null}
-                      {spineFilteredRankedItems.map((entry) => {
+                      {displayedRankedItems.map((entry) => {
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);

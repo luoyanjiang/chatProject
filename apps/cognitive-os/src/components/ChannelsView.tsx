@@ -3343,6 +3343,7 @@ export function ChannelsView({
               projectChannelLists={projectChannelLists}
               submittedInitiations={projectInitiationSnapshots}
               selectedModelId={projectPriorityModelId}
+              onSelectedModelIdChange={onProjectPriorityModelChange}
               strategyLiveOpportunities={strategyLiveOpportunities}
               strategyLiveIdeas={strategyLiveIdeas}
               allChannelMessages={allChannelMessages}

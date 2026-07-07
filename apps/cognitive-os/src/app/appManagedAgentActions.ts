@@ -48,7 +48,6 @@ export function createManagedAgentActions({
           resourceId: agent.id,
           resourceTable: 'managed_agents',
         }),
-        { openPanel: true },
       );
     });
   };
@@ -68,7 +67,6 @@ export function createManagedAgentActions({
           resourceId: skill.id,
           resourceTable: 'agent_skills',
         }),
-        { openPanel: true },
       );
     });
   };
@@ -88,7 +86,6 @@ export function createManagedAgentActions({
           resourceId: memory.id,
           resourceTable: 'agent_memories',
         }),
-        { openPanel: true },
       );
     });
   };
@@ -108,7 +105,6 @@ export function createManagedAgentActions({
           resourceId: agentId,
           resourceTable: 'managed_agents',
         }),
-        { openPanel: true },
       );
     });
   };

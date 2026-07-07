@@ -271,7 +271,8 @@ export const createPriorityItemFromInitiationSnapshot = (
   channelId: snapshot.projectChannelId,
   completionCriteria: '根据 BRD 快照、里程碑和委员会评审意见确认完成标准。',
   currentDataAnalysis: '来自项目频道 BRD 快照，待在优先级评审中校准数据基线。',
-  evidenceRefs: [...snapshot.evidenceRefs],
+  // ⑥：无损晋升——保留原立项快照的所有证据引用，并追加一条显式反向链接，使转化可溯源。
+  evidenceRefs: Array.from(new Set([...snapshot.evidenceRefs, `initiation:${snapshot.id}`])),
   expectedOutcome: '进入项目优先级排序池，等待资源和 S/A/B/C 分级决策。',
   goal: '完成项目价值评估、资源取舍和优先级排序。',
   id: `project-priority-${snapshot.projectChannelId}`,
@@ -284,6 +285,7 @@ export const createPriorityItemFromInitiationSnapshot = (
   projectTypes: [priorityProjectTypeByInitiationType[snapshot.projectType]],
   risks: ['优先级模型参数仍需委员会校准。', '资源估算需要与执行团队复核。'],
   scope: '以项目频道 BRD 快照和提交元数据为范围边界。',
+  sourceInitiationId: snapshot.id,
   status: 'approved',
   strategicTarget: '项目管理委员会已批准进入优先级排序池。',
   targetUsers: snapshot.involvedDomainIds.join('、') || '相关业务领域',

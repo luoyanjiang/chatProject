@@ -563,6 +563,20 @@ describe('App channel collaboration suite', () => {
     expect(within(addMenu).getByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
   });
 
+  it('keeps the 工作流 entry in the channel tabs overflow (更多) menu and opens the builder (regression #8)', async () => {
+    await renderChannelSuiteShell();
+
+    const channelTabs = screen.getByLabelText('频道工作区导航');
+    const overflowMenu = await openChannelTabsOverflowMenu(channelTabs);
+    const workflowEntry = within(overflowMenu).getByRole('button', { name: '工作流' });
+    expect(workflowEntry).toBeTruthy();
+
+    await userEvent.click(workflowEntry);
+
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    expect(within(workflowBuilder).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
+  });
+
   it('opens functional Slack-style folders and workflow builder from the channel plus menu', async () => {
     const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
     await renderChannelSuiteShell();

@@ -1775,6 +1775,10 @@ export interface FeasibilityAssessment {
 // period 是一个有界周期标签（默认 '本季度' / '下季度' / '后续'，也可传入 Q 标签等自定义有界周期）。
 export type RoadmapPeriod = string;
 
+// 依赖排期健康：ok = 所有被依赖（更地基）战役都排在本战役同期或更早（顺序成立）；
+// at_risk = 至少一支被依赖战役被排到了更晚的周期（顺序被破坏，通常是人工改期造成的），需标红。
+export type RoadmapScheduleStatus = 'ok' | 'at_risk';
+
 export interface RoadmapItem {
   id: string;
   betId: string;
@@ -1783,12 +1787,18 @@ export interface RoadmapItem {
   laneOrder: number;
   dependencyBetIds: string[];
   rationale: string;
+  // ②：本战役相对其依赖的排期健康；人工改期把地基战役拖到更晚周期时转为 at_risk（红）。
+  scheduleStatus: RoadmapScheduleStatus;
+  // ②：是否被人工改期（拖到非自动周期），供 UI 标记「已手动调整」。
+  isManuallyScheduled: boolean;
 }
 
 export interface RoadmapSummary {
   periods: Array<{ period: RoadmapPeriod; count: number }>;
   totalItems: number;
   totalDependencyEdges: number;
+  // ②：依赖顺序被破坏的战役数（红色排期风险），供路线图顶部横幅与下游告警使用。
+  scheduleRiskCount: number;
 }
 
 // 执行监控（Execution Monitoring）：在「项目跟进」已跟踪的项目之上再叠一层健康度视角，

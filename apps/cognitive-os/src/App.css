@@ -24393,9 +24393,24 @@ button:focus-visible {
   --app-chrome-offset: 84px;
 }
 
+/* Bind the three shell regions (left rail, middle sidebar, right content) to the
+   same font family + base type scale so they read as one system (#10). */
+.product-rail,
+.sidebar,
+.workspace {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+
 .app-shell:not(.standalone-workspace-shell) {
   grid-template-columns: 68px 264px minmax(0, 1fr);
   grid-template-rows: var(--app-topbar-height) minmax(0, 1fr);
+  height: 100vh; /* fallback for browsers without dvh */
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0; /* neutralize the inherited min-height:100vh so 100dvh governs */
+  overflow: hidden; /* the shell never scrolls; only its inner regions do */
   background: #ffffff;
 }
 
@@ -24416,15 +24431,25 @@ button:focus-visible {
 .app-shell:not(.standalone-workspace-shell) > .sidebar {
   grid-row: 2;
   grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
 }
 
 .app-shell:not(.standalone-workspace-shell) > .workspace {
   grid-row: 2;
   grid-column: 3;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto; /* wide content scrolls here, never the page body */
 }
 
 .product-rail {
-  min-height: calc(100vh - var(--app-topbar-height));
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 12px;
   padding: 12px 7px 12px;
@@ -25015,6 +25040,7 @@ button:focus-visible {
   gap: 10px;
   height: var(--app-topbar-height);
   min-height: var(--app-topbar-height);
+  min-width: 0;
   margin: 0;
   padding: 0 14px;
   background: var(--nav-rail);
@@ -25023,9 +25049,21 @@ button:focus-visible {
 
 .topbar.app-topbar .topbar-actions {
   width: 100%;
+  min-width: 0;
   align-self: center;
   justify-content: flex-start;
   gap: 8px;
+}
+
+/* Right-hand action cluster: shrink to fit the fixed-height top bar instead of
+   forcing horizontal overflow past the viewport. */
+.topbar.app-topbar .slack-assistant-anchor,
+.topbar.app-topbar .slack-help-anchor,
+.topbar.app-topbar .slack-history-nav,
+.topbar.app-topbar .event-action,
+.topbar.app-topbar .nav-theme-toggle,
+.topbar.app-topbar .primary-action {
+  flex: 0 0 auto;
 }
 
 .topbar.app-topbar .slack-history-nav {
@@ -25349,18 +25387,6 @@ button:focus-visible {
   font-size: 15.5px;
   font-weight: 850;
   line-height: 1.2;
-  white-space: nowrap;
-}
-
-.channel-header-topic {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 32ch;
-  margin: 0;
-  overflow: hidden;
-  color: #616061;
-  font-size: 12.5px;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -26817,6 +26843,230 @@ button:focus-visible {
   font-size: 0.72rem;
 }
 
+/* #4 战役卡片紧凑化：从单列长条改为响应式多列平铺，提升横向空间利用率。
+   min(100%, 260px) 保证详情栏展开、主区变窄时优雅回退到单列。 */
+.project-strategy-bets .project-management-queue,
+.project-feasibility-candidates .project-management-queue {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+}
+
+/* 路线图（S3）：此前整屏无样式，季度泳道堆成一列列全宽长条。这里补齐与战略/可行性一致的卡片语言，
+   并把季度泳道横向铺开（窄屏可横向滚动），泳道内战役卡按列紧凑堆叠。 */
+.project-roadmap {
+  align-content: start;
+}
+
+.project-roadmap-intro {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px 12px;
+}
+
+.project-roadmap-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-roadmap-summary span {
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-roadmap-summary span.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-roadmap-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.project-roadmap-lanes {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(180px, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.project-roadmap-lane {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px;
+}
+
+.project-roadmap-lane-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.project-roadmap-lane-heading strong {
+  font-size: 0.82rem;
+}
+
+.project-roadmap-lane-heading span {
+  color: #647086;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.project-roadmap-lane-empty {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.project-roadmap-dependency {
+  margin: 2px 0 0;
+  color: #475569;
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.project-roadmap-dependency.muted {
+  color: #94a3b8;
+}
+
+.project-roadmap-dependency.at-risk {
+  color: #c33a29;
+  font-weight: 700;
+}
+
+/* ② 排期风险：破坏依赖顺序的战役卡转红；改期控件与徽章。 */
+.project-management-queue-row.schedule-at-risk {
+  border-color: #f0b6ac;
+  box-shadow: inset 3px 0 0 #c33a29;
+  background: #fdf3f1;
+}
+
+.project-roadmap-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+
+.project-roadmap-risk-badge,
+.project-roadmap-manual-badge {
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 1px 7px;
+}
+
+.project-roadmap-risk-badge {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
+.project-roadmap-manual-badge {
+  background: #eef2f7;
+  color: #64748b;
+}
+
+.project-roadmap-reschedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: #64748b;
+}
+
+.project-roadmap-reschedule select {
+  border: 1px solid #cdd6e4;
+  border-radius: 5px;
+  background: #ffffff;
+  padding: 1px 5px;
+  font: inherit;
+  font-size: 0.7rem;
+}
+
+.project-roadmap-risk-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  border: 1px solid #f0b6ac;
+  border-left: 3px solid #c33a29;
+  border-radius: 8px;
+  background: #fdf3f1;
+  padding: 8px 12px;
+}
+
+.project-roadmap-risk-banner strong {
+  color: #c33a29;
+  font-size: 0.82rem;
+}
+
+.project-roadmap-risk-banner span {
+  color: #7f1d1d;
+  font-size: 0.74rem;
+}
+
+.project-roadmap-detail {
+  flex: 0 0 300px;
+  max-width: 300px;
+}
+
+.project-roadmap-detail-body {
+  display: grid;
+  gap: 10px;
+}
+
+.project-roadmap-detail-rationale {
+  margin: 0;
+  color: #334155;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.project-roadmap-detail-body h4 {
+  margin: 0 0 4px;
+  font-size: 0.8rem;
+}
+
+.project-roadmap-detail-body ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.project-roadmap-detail-body li {
+  font-size: 0.76rem;
+}
+
+.project-roadmap-detail-body li small {
+  display: block;
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
 /* 可行性评估门（F11） */
 .project-feasibility-gate {
   align-content: start;
@@ -26913,6 +27163,64 @@ button:focus-visible {
   padding: 2px 8px;
 }
 
+/* ⑥ 无损晋升：优先级详情里的来源立项溯源行。 */
+.project-priority-provenance {
+  margin: 6px 0 0;
+  border: 1px solid #e1e7f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  padding: 6px 10px;
+  color: #5b6578;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.project-priority-provenance code {
+  color: #0b5cad;
+  font-size: 0.7rem;
+  word-break: break-all;
+}
+
+/* P2-③ 可行性显式 stage-gate：人工闸门决策行 + 状态徽标。 */
+.project-feasibility-gate-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 8px;
+  border-top: 1px dashed #eef2f7;
+}
+
+.project-feasibility-gate-status {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: #eef2f7;
+  color: #64748b;
+}
+
+.project-feasibility-gate-status.gate-approved {
+  background: #e3f3ea;
+  color: #15803d;
+}
+
+.project-feasibility-gate-status.gate-held {
+  background: #f9efdd;
+  color: #a16207;
+}
+
+.project-feasibility-gate-status.gate-rejected {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
+.project-feasibility-gate-decision button[aria-pressed='true'] {
+  border-color: #0b5cad;
+  color: #0b5cad;
+  font-weight: 700;
+}
+
 .project-feasibility-recommendation.go {
   background: #dcfce7;
   color: #15803d;
@@ -26964,6 +27272,66 @@ button:focus-visible {
 .project-execution-monitor-intro {
   display: grid;
   gap: 8px;
+}
+
+/* ⑦⑧⑩ 执行监控视图切换：列表 ↔ 表格（同一份健康数据两种视图）。 */
+.project-execution-monitor-viewswitch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  background: #eef2f7;
+  padding: 2px;
+}
+
+.project-execution-monitor-viewswitch button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 0.76rem;
+  color: #5b6578;
+  cursor: pointer;
+}
+
+.project-execution-monitor-viewswitch button.active {
+  background: #ffffff;
+  color: #0b5cad;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.project-execution-monitor-table-scroll {
+  overflow-x: auto;
+}
+
+.project-execution-monitor-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 560px;
+  font-size: 0.78rem;
+}
+
+.project-execution-monitor-table th {
+  text-align: left;
+  border-bottom: 1px solid #d7deea;
+  padding: 6px 10px;
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.project-execution-monitor-table td {
+  border-bottom: 1px solid #eef2f7;
+  padding: 6px 10px;
+  color: #334155;
+  vertical-align: middle;
+}
+
+.project-execution-monitor-table tr.selected td {
+  background: #edf6ff;
 }
 
 .project-execution-monitor-summary {
@@ -27320,6 +27688,77 @@ button:focus-visible {
   font-size: 0.8rem;
 }
 
+.project-scenario-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px;
+  border: 1px dashed #cbd5f5;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.project-scenario-empty strong {
+  color: #1e293b;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.project-scenario-empty p {
+  margin: 0;
+  max-width: 46ch;
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.project-scenario-empty button {
+  margin-top: 2px;
+}
+
+.project-scenario-advice-sources {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5f5;
+}
+
+.project-scenario-advice-sources-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.project-scenario-advice-sources ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-scenario-advice-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.project-scenario-advice-sources li strong {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.project-scenario-advice-sources li span {
+  color: #64748b;
+}
+
 .project-management-overview {
   align-content: start;
 }
@@ -27363,6 +27802,288 @@ button:focus-visible {
   color: #5b6578;
   font-size: 0.74rem;
   line-height: 1.35;
+}
+
+/* #5 项目总览：顶部「组合健康」一句话答案 + 条件触发的「需关注」清单，取代扁平并列的三块指标 + 一堆看板。 */
+.project-management-overview-health {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #d7deea;
+  border-left: 3px solid #16a34a;
+  border-radius: 8px;
+  background: #f6fbf7;
+  padding: 10px 14px;
+}
+
+.project-management-overview-health.tone-warning {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+
+.project-management-overview-health.tone-critical {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+
+.project-management-overview-health-headline {
+  margin: 0;
+  color: #172033;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.project-management-overview-health-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.project-management-overview-health-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.project-management-overview-health-metrics dt {
+  color: #647086;
+  font-size: 0.74rem;
+}
+
+.project-management-overview-health-metrics dd {
+  margin: 0;
+  color: #172033;
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+.project-management-overview-health-metrics > div.is-attention dd {
+  color: #b45309;
+}
+
+/* ④ 命名健康维度 chip：进度/风险/资源/材料/评审，颜色码 + warn/critical 可点下钻。 */
+.project-management-overview-health-dimensions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.project-management-overview-health-dimension {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: #ffffff;
+  padding: 3px 10px;
+  color: #334155;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.project-management-overview-health-dimension.status-good {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.project-management-overview-health-dimension.status-warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #a16207;
+}
+
+.project-management-overview-health-dimension.status-critical {
+  border-color: #f0b6ac;
+  background: #fdf3f1;
+  color: #c33a29;
+}
+
+button.project-management-overview-health-dimension.actionable {
+  cursor: pointer;
+}
+
+button.project-management-overview-health-dimension.actionable::after {
+  content: '↗';
+  font-size: 0.68rem;
+  opacity: 0.7;
+}
+
+button.project-management-overview-health-dimension.actionable:hover {
+  filter: brightness(0.97);
+}
+
+.project-management-overview-attention {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-overview-attention-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-management-overview-attention-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #94a3b8;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 12px;
+}
+
+.project-management-overview-attention-list li.tone-warning {
+  border-left-color: #d97706;
+}
+
+.project-management-overview-attention-list li.tone-critical {
+  border-left-color: #dc2626;
+}
+
+.project-management-overview-attention-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-management-overview-attention-body strong {
+  color: #172033;
+  font-size: 0.84rem;
+}
+
+.project-management-overview-attention-body span {
+  color: #334155;
+  font-size: 0.76rem;
+}
+
+.project-management-overview-attention-body small {
+  color: #647086;
+  font-size: 0.72rem;
+}
+
+.project-management-overview-attention-empty {
+  margin: 0;
+  border: 1px dashed #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+  padding: 10px 12px;
+  color: #5b6578;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+/* ① 必赢战役覆盖 roll-up：战略 → 组合 spine，卡片按健康色，点击回到战略拆解。 */
+.project-management-overview-bet-rollup {
+  display: grid;
+  gap: 8px;
+}
+
+.project-management-overview-bet-rollup-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.project-management-overview-bet-rollup-heading h4 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.project-management-overview-bet-rollup-heading span {
+  color: #647086;
+  font-size: 0.74rem;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.project-management-overview-bet-rollup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+
+.project-management-overview-bet-card {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #d7deea;
+  border-left: 3px solid #94a3b8;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 8px 12px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.project-management-overview-bet-card.health-strong {
+  border-left-color: #16a34a;
+}
+
+.project-management-overview-bet-card.health-moderate {
+  border-left-color: #d97706;
+}
+
+.project-management-overview-bet-card.health-weak {
+  border-left-color: #c33a29;
+}
+
+.project-management-overview-bet-card:hover {
+  background: #f8fafc;
+}
+
+.project-management-overview-bet-card strong {
+  color: #172033;
+  font-size: 0.84rem;
+}
+
+.project-management-overview-bet-meta {
+  color: #5b6578;
+  font-size: 0.72rem;
+}
+
+.project-management-overview-bet-health {
+  justify-self: start;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.project-management-overview-bet-health.health-strong {
+  background: #e3f3ea;
+  color: #15803d;
+}
+
+.project-management-overview-bet-health.health-moderate {
+  background: #f9efdd;
+  color: #a16207;
+}
+
+.project-management-overview-bet-health.health-weak {
+  background: #f8e5e1;
+  color: #c33a29;
+}
+
+/* 治理工具抽屉复用折叠组基础样式；展开后内部看板恢复纵向间距。
+   总览面板是 grid，用 order 把这个抽屉排到最后（健康→需关注→图表→组合表→工具抽屉），
+   而不实际搬动 DOM，从而不影响可访问性查询顺序。 */
+.project-management-overview-governance {
+  order: 2;
+}
+
+.project-management-overview-governance .project-priority-collapsible-group-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .project-management-overview-action-radar {
@@ -29369,6 +30090,23 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.project-tracking-view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.project-tracking-view-controls .project-tracking-view-filters {
+  flex: 1 1 auto;
+}
+
+.project-tracking-view-controls .project-execution-monitor-viewswitch {
+  flex: 0 0 auto;
+}
+
 .project-tracking-view-filters {
   display: flex;
   flex-wrap: wrap;
@@ -30571,6 +31309,144 @@ button:focus-visible {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border-left-color: #0b5cad;
   background: #f5faff;
+}
+
+.project-retrospective-guided-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fbfdff;
+}
+
+.project-retrospective-guided-flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-retrospective-guided-flow-progress {
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.project-retrospective-confidence {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.project-retrospective-confidence.high {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.project-retrospective-confidence.medium {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.project-retrospective-confidence.low {
+  color: #9f1239;
+  background: #ffe4e6;
+}
+
+.project-retrospective-phase-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-retrospective-phase {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border-left: 2px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.project-retrospective-phase-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.project-retrospective-phase-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.project-retrospective-phase-body strong {
+  color: #1e293b;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.project-retrospective-phase-body span {
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.project-retrospective-phase.done {
+  border-left-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.project-retrospective-phase.done .project-retrospective-phase-index {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.project-retrospective-phase.active {
+  border-left-color: #0b5cad;
+  background: #eff6ff;
+}
+
+.project-retrospective-phase.active .project-retrospective-phase-index {
+  background: #0b5cad;
+  color: #ffffff;
+}
+
+.project-retrospective-phase.blocked {
+  border-left-color: #e11d48;
+  background: #fff1f2;
+}
+
+.project-retrospective-phase.blocked .project-retrospective-phase-index {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.project-retrospective-confidence-reason {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.7rem;
+  line-height: 1.4;
 }
 
 .project-retrospective-next-action article {
@@ -32661,6 +33537,103 @@ button:focus-visible {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+/* ④⑤⑧ 优先级排序视图切换：排名（委员会名次）↔ Focus（现在最该动手）。 */
+.project-priority-sort-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 10px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  background: #eef2f7;
+  padding: 2px;
+}
+
+.project-priority-sort-switch button {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 0.74rem;
+  color: #5b6578;
+  cursor: pointer;
+}
+
+.project-priority-sort-switch button.active {
+  background: #ffffff;
+  color: #0b5cad;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+/* ⑤ 评分框架切换 + 加权评分权重编辑（就近在优先级场景内）。 */
+.project-priority-framework-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 8px 12px;
+}
+
+.project-priority-framework-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.project-priority-framework-select > span {
+  font-weight: 700;
+  color: #334155;
+}
+
+.project-priority-framework-select select {
+  border: 1px solid #cdd6e4;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.project-priority-framework-select small {
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+.project-priority-weight-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding-left: 10px;
+  border-left: 1px solid #d7deea;
+}
+
+.project-priority-weight-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: #5b6578;
+}
+
+.project-priority-weight-field input {
+  width: 52px;
+  border: 1px solid #cdd6e4;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 0.74rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .project-priority-section-heading h3,

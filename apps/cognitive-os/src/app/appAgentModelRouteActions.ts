@@ -49,6 +49,7 @@ export function createAgentModelRouteActions({
     }
 
     void resourceApi.upsertResource(tableName, row, resourceId).catch((error: unknown) => {
+      // 非阻断浮现：失败以徽标/toast 呈现，不强制弹开 AI 事件面板（避免刷屏抢占）。
       addAuditEvent(
         createBackendResourceMutationFailureAuditEvent({
           actor: 'Cognitive OS Client',
@@ -58,7 +59,6 @@ export function createAgentModelRouteActions({
           resourceId,
           resourceTable: tableName,
         }),
-        { openPanel: true },
       );
     });
   };
