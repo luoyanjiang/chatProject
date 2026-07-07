@@ -90,6 +90,24 @@ export function boundScenarioAdviceInput(input: ScenarioAdviceInput): BoundedSce
   return bounded;
 }
 
+/** 溯源引用一条：建议实际依据的一条（有界后）确定性结论。 */
+export interface ScenarioAdviceSource {
+  metrics: string[];
+  title: string;
+}
+
+/**
+ * 建议的「溯源引用」（Rovo / Notion AI 式来源标注）：即有界后、真正喂给模型（或本地规则）的结论条目。
+ * model 与 local 两条路径同源于这份有界输入，故此引用对两者都成立、都诚实——它标注的是建议的依据，
+ * 而非伪造的出处。纯函数、可判定。
+ */
+export function deriveScenarioAdviceSources(input: ScenarioAdviceInput): ScenarioAdviceSource[] {
+  return boundScenarioAdviceInput(input).items.map((item) => ({
+    metrics: item.metrics,
+    title: item.title,
+  }));
+}
+
 /**
  * 从确定性结论派生的本地规则建议（未接入真实模型时的优雅降级）。
  * 首行始终是「原型模式：本地规则生成」，绝不冒充真实 AI。纯函数、可判定。

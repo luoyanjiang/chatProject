@@ -27717,6 +27717,48 @@ button:focus-visible {
   margin-top: 2px;
 }
 
+.project-scenario-advice-sources {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5f5;
+}
+
+.project-scenario-advice-sources-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.project-scenario-advice-sources ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-scenario-advice-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.project-scenario-advice-sources li strong {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+.project-scenario-advice-sources li span {
+  color: #64748b;
+}
+
 .project-management-overview {
   align-content: start;
 }

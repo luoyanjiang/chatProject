@@ -260,7 +260,11 @@ import {
 } from '../domain/projectPrioritySyncModel';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
-import type { ScenarioAdviceInput } from '../domain/scenarioAdvice';
+import {
+  deriveScenarioAdviceSources,
+  type ScenarioAdviceInput,
+  type ScenarioAdviceSource,
+} from '../domain/scenarioAdvice';
 import { useProjectScenarioAdvice, type ScenarioAdviceState } from './useProjectScenarioAdvice';
 
 export type { ProjectInitiationReviewDiscussionSignal } from '../domain/projectPriorityInitiationReviewModel';
@@ -595,11 +599,13 @@ function ProjectDetailRail({
 function ScenarioAdvicePanel({
   onDismiss,
   onRequest,
+  sources = [],
   state,
   testId,
 }: {
   onDismiss: () => void;
   onRequest: () => void;
+  sources?: ScenarioAdviceSource[];
   state?: ScenarioAdviceState;
   testId: string;
 }) {
@@ -642,6 +648,25 @@ function ScenarioAdvicePanel({
               {line}
             </p>
           ))}
+          {sources.length > 0 ? (
+            <div
+              aria-label="AI 建议溯源引用"
+              className="project-scenario-advice-sources"
+              data-testid={`${testId}-sources`}
+            >
+              <span className="project-scenario-advice-sources-eyebrow">
+                溯源引用 · 建议依据的确定性结论（{sources.length}）
+              </span>
+              <ul>
+                {sources.map((source, index) => (
+                  <li key={`${testId}-source-${index}`}>
+                    <strong>{source.title}</strong>
+                    {source.metrics.length > 0 ? <span>{source.metrics.join(' · ')}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <p className="project-scenario-advice-hint">
@@ -4009,6 +4034,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('strategy')}
                   onRequest={() => strategyAdviceInput && requestScenarioAdvice(strategyAdviceInput)}
+                  sources={strategyAdviceInput ? deriveScenarioAdviceSources(strategyAdviceInput) : []}
                   state={adviceByScenario.strategy}
                   testId="scenario-advice-strategy"
                 />
@@ -4409,6 +4435,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('feasibility')}
                   onRequest={() => feasibilityAdviceInput && requestScenarioAdvice(feasibilityAdviceInput)}
+                  sources={feasibilityAdviceInput ? deriveScenarioAdviceSources(feasibilityAdviceInput) : []}
                   state={adviceByScenario.feasibility}
                   testId="scenario-advice-feasibility"
                 />
@@ -5069,6 +5096,7 @@ export function ProjectPriorityWorkbench({
                 <ScenarioAdvicePanel
                   onDismiss={() => dismissScenarioAdvice('iteration')}
                   onRequest={() => iterationAdviceInput && requestScenarioAdvice(iterationAdviceInput)}
+                  sources={iterationAdviceInput ? deriveScenarioAdviceSources(iterationAdviceInput) : []}
                   state={adviceByScenario.iteration}
                   testId="scenario-advice-iteration"
                 />

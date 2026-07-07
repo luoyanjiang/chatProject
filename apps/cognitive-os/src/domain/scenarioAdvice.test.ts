@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   boundScenarioAdviceInput,
   buildLocalScenarioAdvice,
+  deriveScenarioAdviceSources,
   SCENARIO_ADVICE_LOCAL_LABEL,
   scenarioAdviceScenarioLabels,
   type ScenarioAdviceInput,
@@ -87,5 +88,39 @@ describe('buildLocalScenarioAdvice', () => {
 
     expect(advice.startsWith(SCENARIO_ADVICE_LOCAL_LABEL)).toBe(true);
     expect(advice).toContain('暂无确定性结论条目');
+  });
+});
+
+describe('deriveScenarioAdviceSources', () => {
+  it('cites exactly the bounded items that feed the advice (same source for model and local)', () => {
+    const input: ScenarioAdviceInput = {
+      contextSummary: '迭代读数',
+      items: [
+        { title: '门店销售战役', detail: '关联 3 条机会', metrics: ['优先级 82', '机会覆盖率'] },
+        { title: '履约效率战役', detail: '关联 2 条机会' },
+        { title: '', detail: '空标题应被丢弃' },
+      ],
+      scenario: 'iteration',
+    };
+
+    const sources = deriveScenarioAdviceSources(input);
+
+    // 与有界输入同源：丢空标题、逐条截断，故这里是「建议真正依据的结论」，不是伪造出处。
+    expect(sources).toEqual([
+      { title: '门店销售战役', metrics: ['优先级 82', '机会覆盖率'] },
+      { title: '履约效率战役', metrics: [] },
+    ]);
+  });
+
+  it('caps citations at the same 8-item bound as the advice input', () => {
+    const sources = deriveScenarioAdviceSources({
+      contextSummary: '',
+      items: Array.from({ length: 12 }, (_, index) => ({ title: `战役 ${index + 1}` })),
+      scenario: 'strategy',
+    });
+
+    expect(sources).toHaveLength(8);
+    expect(sources[0].title).toBe('战役 1');
+    expect(sources.some((source) => source.title === '战役 9')).toBe(false);
   });
 });

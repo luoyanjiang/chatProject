@@ -4397,6 +4397,47 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(insights).getByRole('button', { name: '在讨论区追问 AI' })).toBeTruthy();
   });
 
+  it('cites the deterministic conclusions the AI 建议 was grounded in (Rovo/Notion provenance)', async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ items: Array<{ title: string }> }> = [];
+    const generateScenarioAdvice = vi.fn(async (request: { items: Array<{ title: string }> }) => {
+      requests.push(request);
+      return { advice: '模型建议：优先补齐覆盖率最低的战役。', model: 'gpt-strategy-test', provider: 'openai' as const };
+    });
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        scenarioAdviceApi={{ generateScenarioAdvice }}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+    const bets = within(panel).getByRole('region', { name: '必赢战役' });
+    await user.click(within(bets).getAllByRole('button', { name: /^选择必赢战役：/ })[0]);
+
+    const rail = within(panel).getByTestId('project-detail-rail');
+    const advice = within(rail).getByTestId('scenario-advice-strategy');
+
+    // 建议生成前：无溯源引用块。
+    expect(within(advice).queryByLabelText('AI 建议溯源引用')).toBeNull();
+
+    await user.click(within(advice).getByRole('button', { name: '获取 AI 建议' }));
+    expect(await within(advice).findByText('模型建议：优先补齐覆盖率最低的战役。')).toBeTruthy();
+
+    // 就绪后：溯源引用块列出建议实际依据的确定性结论，且与真正喂给模型的 items 同源、同数量——
+    // 因此引用是诚实、可核对的出处，而非伪造。
+    const sources = within(advice).getByTestId('scenario-advice-strategy-sources');
+    expect(within(sources).getByText(/溯源引用 · 建议依据的确定性结论/)).toBeTruthy();
+    const sourceItems = within(sources).getAllByRole('listitem');
+    expect(sourceItems.length).toBe(requests[0].items.length);
+    expect(within(sourceItems[0]).getByText(requests[0].items[0].title)).toBeTruthy();
+  });
+
   it('falls back to honestly-labeled local-rule AI 建议 when no advice API is configured (feasibility scenario)', async () => {
     const user = userEvent.setup();
 
