@@ -163,6 +163,12 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
     } catch (error) {
       consecutiveFailures += 1;
       failedCycleCount += 1;
+      // 打印失败 cycle 的真实错误。此前只把 errorMessage 存进 cycles[](对外不可见),
+      // 导致 worker 反复 failed→max_failures 退出却查不到任何原因。至少输出一行到 stderr。
+      console.error(
+        `[${workerName}] cycle ${cycleIndex} failed: ${errorMessage(error)}`,
+        error instanceof Error && error.stack ? error.stack : error,
+      );
       cycles.push({
         cycleIndex,
         claimedCount: 0,
