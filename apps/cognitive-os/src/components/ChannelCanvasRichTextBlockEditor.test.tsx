@@ -1231,11 +1231,56 @@ describe('ChannelCanvasRichTextBlockEditor', () => {
 
       const menu = screen.getByRole('menu', { name: '文本操作菜单：市场机会' });
       expect(within(menu).getByRole('button', { name: '项目符号：市场机会' })).toBeTruthy();
+      expect(within(menu).getByRole('button', { name: '编号列表：市场机会' })).toBeTruthy();
+      expect(within(menu).getByRole('button', { name: '增加缩进：市场机会' })).toBeTruthy();
+      expect(within(menu).getByRole('button', { name: '减少缩进：市场机会' })).toBeTruthy();
       expect(within(menu).getByRole('button', { name: '文字颜色：市场机会' })).toBeTruthy();
       expect(within(menu).getByRole('button', { name: '批注：市场机会' })).toBeTruthy();
       expect(within(menu).queryByRole('button', { name: '加粗：市场机会' })).toBeNull();
       expect(within(menu).queryByRole('button', { name: '斜体：市场机会' })).toBeNull();
       expect(within(menu).queryByRole('button', { name: '删除线：市场机会' })).toBeNull();
+    });
+
+    it('applies a numbered list to the block body via the format menu', async () => {
+      const handleUpdateBlock = vi.fn();
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '市场机会' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onUpdateBlock={handleUpdateBlock}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole('textbox', { name: '编辑块：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '文本操作：市场机会' }));
+      await userEvent.click(screen.getByRole('button', { name: '编号列表：市场机会' }));
+
+      // jsdom 无 execCommand → 走确定性回退：把正文包成 <ol><li>，<ol> 已在消毒白名单内并落库。
+      expect(handleUpdateBlock).toHaveBeenCalled();
+      const lastCall = handleUpdateBlock.mock.calls.at(-1);
+      expect(String(lastCall?.[1]?.body)).toContain('<ol>');
+      expect(String(lastCall?.[1]?.body)).toContain('市场机会');
+    });
+
+    it('dismisses the format menu when clicking elsewhere in the editor', async () => {
+      render(
+        <ChannelCanvasRichTextBlockEditor
+          block={createBlock({ body: '市场机会正文' })}
+          blockTitle="市场机会"
+          onAddComment={vi.fn()}
+          onUpdateBlock={vi.fn()}
+        />,
+      );
+
+      const editor = screen.getByRole('textbox', { name: '编辑块：市场机会' });
+      await userEvent.click(editor);
+      await userEvent.click(screen.getByRole('button', { name: '文本操作：市场机会' }));
+      expect(screen.getByRole('menu', { name: '文本操作菜单：市场机会' })).toBeTruthy();
+
+      // 点回正文（编辑区内、浮层之外）→ 下拉收起。
+      await userEvent.pointer({ target: editor, keys: '[MouseLeft]' });
+      expect(screen.queryByRole('menu', { name: '文本操作菜单：市场机会' })).toBeNull();
     });
 
     it('applies the text color to the current selection only', async () => {

@@ -100,8 +100,10 @@ export function useAppAiEventInboxModel({
 }) {
   const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
-  const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
-  const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
+  // 面板改为「仅手动打开」：抽屉只在用户从顶栏「AI 事件」入口显式打开时显示，
+  // 不再有随新审计事件自动弹出的提示 toast——累积事件仍通过入口的计数徽标（triggerCount）呈现，供按需查看。
+  const shouldShowAiEventDrawer = isAiEventPanelOpen;
+  const shouldShowAiEventToast = false;
   const visibleReminderChannels = getVisibleReminderChannels({
     activeChannel: channel,
     channels,

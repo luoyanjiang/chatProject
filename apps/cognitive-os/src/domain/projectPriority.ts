@@ -101,6 +101,13 @@ export interface ProjectPriorityItem {
    * 让立项 → 项目的转化可反向溯源；手工新建的项目项没有此字段。
    */
   sourceInitiationId?: string;
+  /**
+   * 项目所属的必赢战役 id（战略 → 组合的自上而下链接）。在战役下新建项目、或在项目上关联战役时写入。
+   * 若战略下暂无战役，可只关联到战略本身（linkedStrategyId），此字段留空。
+   */
+  linkedBetId?: string;
+  /** 项目所属的战略 id（无必赢战役时的兜底关联，或与 linkedBetId 一同写入以便回溯到战略）。 */
+  linkedStrategyId?: string;
 }
 
 export interface ProjectInitiationProcessGoal {

@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
+import {
+  createClientScenarioAdviceApi,
+  resolveClientLlmConnection,
+} from '../domain/clientLlmScenarioAdvice';
 import { getNextChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
@@ -187,6 +191,24 @@ export function AppChannelsRoute({
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
   const commandApi = cognitiveOsCommandApi;
+  // 前端直连大模型：若设置里为某 OpenAI 兼容厂商填了明文 API Key（自托管/内网），用它从浏览器直调网关，
+  // 覆盖 documentAgentApi 的 generateScenarioAdvice，让「AI 建议」真的由模型生成（无需后端）；否则走原路径。
+  const clientLlmConnection = useMemo(
+    () =>
+      resolveClientLlmConnection({
+        credentials: snapshotState.serviceCredentials,
+        providers: snapshotState.agentModelProviders,
+        routes: snapshotState.agentModelRoutes,
+      }),
+    [snapshotState.serviceCredentials, snapshotState.agentModelProviders, snapshotState.agentModelRoutes],
+  );
+  const documentAgentApi = useMemo(
+    () =>
+      clientLlmConnection
+        ? { ...cognitiveOsCommandApi, ...createClientScenarioAdviceApi(clientLlmConnection) }
+        : cognitiveOsCommandApi,
+    [clientLlmConnection],
+  );
   const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
   const workflowDraftActor = channelActor;
   const workflowDrafts = snapshotState.channelWorkflowDrafts.filter(
@@ -569,7 +591,7 @@ export function AppChannelsRoute({
       activeSmartLink={activeChannelSmartLink}
       actions={actions}
       activeToolDraft={activeChannelToolDraft}
-      documentAgentApi={cognitiveOsCommandApi}
+      documentAgentApi={documentAgentApi}
       documentOfflineSync={runtimeActions.offlineSync}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}

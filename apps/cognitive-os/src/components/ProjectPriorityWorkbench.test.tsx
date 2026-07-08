@@ -906,6 +906,52 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectPriorityAnnouncement).toHaveBeenCalledTimes(1);
   });
 
+  it('creates a project under a must-win battle and links it (top-down 战略 → 组合)', async () => {
+    const user = userEvent.setup();
+    const handleScenarioChange = vi.fn();
+
+    render(
+      <ProjectPriorityWorkbench
+        channelId="channel-project-management"
+        channelName="项目管理"
+        onScenarioChange={handleScenarioChange}
+        selectedModelId="rice"
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+    await user.click(
+      within(within(panel).getByRole('region', { name: '必赢战役' })).getAllByRole('button', {
+        name: /^选择必赢战役：/,
+      })[0],
+    );
+
+    const rail = within(panel).getByTestId('project-detail-rail');
+    const linked = within(rail).getByRole('region', { name: '关联项目' });
+    expect(within(linked).getByText(/关联项目（0）/)).toBeTruthy();
+
+    // 在此战役下自上而下新建项目 → 跳到立项场景。
+    await user.click(within(linked).getByRole('button', { name: /^在此战役下新建项目：/ }));
+    expect(handleScenarioChange).toHaveBeenCalledWith('intake');
+
+    // 回到战略拆解、重选该战役 → 新项目已结构化挂在其下（关联覆盖生效，非伪造）。
+    await user.click(within(workbench).getByRole('tab', { name: '战略拆解' }));
+    const panel2 = within(workbench).getByRole('region', { name: '战略拆解工作台' });
+    await user.click(
+      within(within(panel2).getByRole('region', { name: '必赢战役' })).getAllByRole('button', {
+        name: /^选择必赢战役：/,
+      })[0],
+    );
+    const linked2 = within(within(panel2).getByTestId('project-detail-rail')).getByRole('region', {
+      name: '关联项目',
+    });
+    expect(within(linked2).getByText(/关联项目（1）/)).toBeTruthy();
+    expect(within(linked2).getByRole('button', { name: /^查看关联项目：/ })).toBeTruthy();
+    expect(within(linked2).getByRole('button', { name: /^解除关联：/ })).toBeTruthy();
+  });
+
   it('derives 必赢战役 from LIVE injected opportunities/ideas, not the demo seed (strategy scenario)', async () => {
     const user = userEvent.setup();
 

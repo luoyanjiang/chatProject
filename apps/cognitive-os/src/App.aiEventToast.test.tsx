@@ -19,13 +19,24 @@ describe('App AI event toast', () => {
     window.localStorage.clear();
   });
 
-  it('shows AI events as a non-blocking toast until the user opens the drawer', async () => {
+  it('does not auto-pop the AI event panel; it opens only from the manual top-bar entry', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T08:00:00.000Z');
     window.localStorage.setItem(
       COGNITIVE_OS_STORAGE_KEY,
       JSON.stringify({
         ...snapshot,
-        auditEvents: [],
+        auditEvents: [
+          {
+            id: 'audit-ai-event-no-autopop',
+            action: 'research_playbook_task.action_queued',
+            actor: 'AI 风险审查员',
+            targetId: 'action-research-task-channel-command-message-sales-1',
+            targetType: 'ActionItem',
+            summary: 'AI 风险审查员 将 Playbook 调研任务加入行动队列',
+            createdAt: '2026-05-25T08:10:00.000Z',
+            metadata: { sourceRefs: ['channel:channel-sales'] },
+          },
+        ],
         uiState: {
           ...snapshot.uiState,
           activeView: 'ideas',
@@ -38,16 +49,13 @@ describe('App AI event toast', () => {
 
     render(<App />);
 
-    await userEvent.click(await screen.findByRole('button', { name: 'AI 辅助调研' }));
-
-    const toast = await screen.findByRole('button', { name: '打开 AI 事件通知' });
-    expect(toast.textContent).toContain('AI 调研论证');
+    // 有触发事件，但面板不再自动弹出：无提示 toast、无抽屉。
+    expect(screen.queryByRole('button', { name: '打开 AI 事件通知' })).toBeNull();
     expect(screen.queryByLabelText('AI 事件面板')).toBeNull();
 
-    await userEvent.click(toast);
-
+    // 仍可从顶栏「AI 事件」入口手动打开。
+    await userEvent.click(await screen.findByRole('button', { name: '打开 AI 事件' }));
     expect(await screen.findByLabelText('AI 事件面板')).toBeTruthy();
-    expect(screen.getByText('AI 专家同事')).toBeTruthy();
   });
 
   it('surfaces audit source refs in the AI event drawer', async () => {
