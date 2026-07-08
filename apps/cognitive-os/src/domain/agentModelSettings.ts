@@ -59,6 +59,13 @@ export interface AgentModelServiceCredential {
   scopes: AgentModelWorkload[];
   createdAt?: string;
   rotatedAt?: string;
+  /**
+   * 前端直连（自托管/内网 OpenAI 兼容网关）用的明文 API Key 与 Base URL。可选，仅在用户显式选择
+   * 「前端直连」时填写；⚠️ 明文保存在浏览器 localStorage 快照里，安全性弱于服务端 secret ref，仅建议
+   * 自托管/内网可信环境使用。为空时走既有的 secretRef / 服务端路径。
+   */
+  apiKey?: string;
+  baseUrl?: string;
   metadata: {
     allowExternalData: boolean;
     providerKind: AgentModelProviderKind;
