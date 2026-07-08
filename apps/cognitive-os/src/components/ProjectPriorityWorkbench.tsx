@@ -771,6 +771,8 @@ export function ProjectPriorityWorkbench({
   const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
   // P2 折叠式精简：AI 组合洞察 / 需关注同样**默认展开**、用户可自行收起。
   const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
+  // P2 折叠式精简：优先级右栏详情**默认展开**（评分编辑等功能常在），用户可收起换整宽排名表。
+  const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -1325,6 +1327,9 @@ export function ProjectPriorityWorkbench({
     ? projectInspectorSections.filter((section) => section.key !== 'charter')
     : projectInspectorSections;
   const shouldShowProjectInspector = !isProjectManagementChannel || activeScenario === 'priority';
+  // P2 折叠式：仅优先级场景允许把右栏收起换整宽排名表（默认展开）。
+  const isPriorityInspectorCollapsed =
+    shouldShowProjectInspector && activeScenario === 'priority' && !isInspectorExpanded;
   const focusedAiInsights = useMemo(() => {
     const activeStages = aiInsightStagesByScenario[activeScenario];
     const focusedInsights = scenarioModel.aiInsights.filter((insight) => activeStages.includes(insight.stage));
@@ -8178,7 +8183,7 @@ export function ProjectPriorityWorkbench({
         className={
           isReviewDrawerOpen
             ? 'project-priority-layout review-drawer-open'
-            : shouldShowProjectInspector
+            : shouldShowProjectInspector && !isPriorityInspectorCollapsed
               ? 'project-priority-layout'
               : 'project-priority-layout scenario-expanded'
         }
@@ -8192,13 +8197,24 @@ export function ProjectPriorityWorkbench({
                     <h3>优先级排序</h3>
                     <p>委员会确认参数后发布排序，其他频道从讨论区接收最新优先级和资源取舍。</p>
                   </div>
-                  <button
-                    className="primary-action compact"
-                    onClick={handlePublishProjectPriorityAnnouncement}
-                    type="button"
-                  >
-                    发布排序
-                  </button>
+                  <div className="project-priority-section-heading-actions">
+                    {isPriorityInspectorCollapsed ? (
+                      <button
+                        className="secondary-action compact"
+                        onClick={() => setIsInspectorExpanded(true)}
+                        type="button"
+                      >
+                        展开详情栏
+                      </button>
+                    ) : null}
+                    <button
+                      className="primary-action compact"
+                      onClick={handlePublishProjectPriorityAnnouncement}
+                      type="button"
+                    >
+                      发布排序
+                    </button>
+                  </div>
                 </div>
                 <div className="project-priority-framework-bar" aria-label="评分框架">
                   <label className="project-priority-framework-select">
@@ -8619,8 +8635,20 @@ export function ProjectPriorityWorkbench({
 
         {isReviewDrawerOpen ? (
           renderPriorityReviewVoteDrawer()
-        ) : shouldShowProjectInspector ? (
+        ) : shouldShowProjectInspector && !isPriorityInspectorCollapsed ? (
           <aside aria-label="项目优先级详情" className="project-priority-inspector">
+            {activeScenario === 'priority' ? (
+              <div className="project-priority-inspector-toolbar">
+                <button
+                  aria-label="收起项目详情栏"
+                  className="project-priority-inspector-collapse"
+                  onClick={() => setIsInspectorExpanded(false)}
+                  type="button"
+                >
+                  收起 ⇥
+                </button>
+              </div>
+            ) : null}
             <div aria-label="项目详情分区" className="project-priority-inspector-tabs" role="tablist">
               {visibleProjectInspectorSections.map((section) => (
                 <button

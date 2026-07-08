@@ -34401,23 +34401,23 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-priority-table th,
 .project-priority-table td {
-  border-bottom: 1px solid #e5eaf2;
-  padding: 8px;
+  border-bottom: 1px solid #ececed;
+  padding: 9px 10px;
   text-align: left;
   vertical-align: middle;
 }
 
 .project-priority-evaluation-values {
   max-width: 260px;
-  color: #475569;
+  color: #52525b;
   line-height: 1.35;
 }
 
 .project-priority-table th {
   color: #6f6e77;
   font-size: 0.72rem;
-  font-weight: 800;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .project-priority-table tr.selected {
@@ -36007,4 +36007,32 @@ button.project-management-overview-health-dimension.actionable:hover {
   font-style: normal;
   font-weight: 700;
   padding: 1px 8px;
+}
+
+.project-priority-section-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-priority-inspector-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.project-priority-inspector-collapse {
+  border: 1px solid #e4e4e7;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #6f6e77;
+  cursor: pointer;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.project-priority-inspector-collapse:hover {
+  background: #fafafa;
+  color: #3c4149;
 }
