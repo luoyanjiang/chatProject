@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  CalendarDays,
   ChevronDown,
   DatabaseZap,
   FileText,
@@ -37,6 +38,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   summary: FileText,
   canvas: FileText,
   lists: ListChecks,
+  calendar: CalendarDays,
   priority: ListChecks,
   knowledge: DatabaseZap,
   ideas: Lightbulb,

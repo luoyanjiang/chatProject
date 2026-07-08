@@ -35729,3 +35729,211 @@ button.project-management-overview-health-dimension.actionable:hover {
 .slack-canvas-maximized-block:focus-within .slack-canvas-block-margin-badge.lock-muted {
   opacity: 1;
 }
+
+/* 项目频道 · 日历 tab —— 本项目 item 的完成/截止关键日期月历 */
+.project-channel-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px 24px;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.project-channel-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.project-channel-calendar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-strong);
+}
+
+.project-channel-calendar-title strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.project-channel-calendar-title svg {
+  color: var(--text-muted);
+}
+
+.project-channel-calendar-period {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.project-channel-calendar-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.project-channel-calendar-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-channel-calendar-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.project-channel-calendar-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.project-channel-calendar .kind-done .project-channel-calendar-dot {
+  background: #27a644;
+}
+
+.project-channel-calendar .kind-due .project-channel-calendar-dot {
+  background: #e2a336;
+}
+
+.project-channel-calendar .kind-launch .project-channel-calendar-dot {
+  background: #4ea7fc;
+}
+
+.project-channel-calendar .kind-review .project-channel-calendar-dot {
+  background: #8a8f98;
+}
+
+.project-channel-calendar-nav {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.project-channel-calendar-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.project-channel-calendar-nav button:hover {
+  background: var(--app-bg);
+}
+
+.project-channel-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid var(--border);
+}
+
+.project-channel-calendar-weekdays span {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.project-channel-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 8px 8px;
+  overflow: hidden;
+}
+
+.project-channel-calendar-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 92px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.project-channel-calendar-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.project-channel-calendar-cell:nth-child(-n + 7) {
+  border-top: none;
+}
+
+.project-channel-calendar-cell.is-outside {
+  background: var(--app-bg);
+}
+
+.project-channel-calendar-cell.is-outside .project-channel-calendar-day {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.project-channel-calendar-day {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.project-channel-calendar-cell.is-today .project-channel-calendar-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: #5b63c4;
+  color: #fff;
+  font-weight: 600;
+}
+
+.project-channel-calendar-cell-items {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-channel-calendar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--app-bg);
+  font-size: 11px;
+  color: var(--text-strong);
+}
+
+.project-channel-calendar-item-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-channel-calendar-empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}

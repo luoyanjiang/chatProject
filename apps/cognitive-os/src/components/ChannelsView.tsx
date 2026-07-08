@@ -72,6 +72,7 @@ import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './Channe
 import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
+import { ProjectChannelCalendar } from './ProjectChannelCalendar';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
@@ -3409,6 +3410,13 @@ export function ChannelsView({
             onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
+          />
+        ) : activeTab === 'calendar' ? (
+          <ProjectChannelCalendar
+            channelId={workspace.channel.id}
+            channelName={channelDisplayName}
+            lists={workspace.lists}
+            listItems={workspace.listItems}
           />
         ) : isFolderToolActive ? (
           <>
