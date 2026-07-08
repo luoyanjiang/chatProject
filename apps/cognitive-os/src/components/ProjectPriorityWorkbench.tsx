@@ -65,6 +65,11 @@ import {
   summarizeStrategyBetRollup,
 } from '../domain/strategyBetRollupModel';
 import {
+  countProjectsLinkedToBet,
+  linkProjectToBet,
+  selectProjectsLinkedToBet,
+} from '../domain/projectStrategyLinkModel';
+import {
   buildProjectManagementLifecycleProjection,
   type ProjectManagementLifecycleProjectFact,
 } from '../domain/projectManagementLifecycleProjection';
@@ -721,6 +726,10 @@ export function ProjectPriorityWorkbench({
     scenarioAdviceApi,
   });
   const [items, setItems] = useState<ProjectPriorityItem[]>(() => createDemoProjectPriorityItems(channelId));
+  // 项目 → 战略/必赢战役 的关联覆盖（单一事实源，覆盖任意项目：本地新建、demo、以及晋升自立项快照的项目）。
+  const [projectStrategyLinkOverrides, setProjectStrategyLinkOverrides] = useState<
+    Record<string, { linkedBetId?: string; linkedStrategyId?: string }>
+  >({});
   const [uncontrolledSelectedProjectId, setUncontrolledSelectedProjectId] = useState(
     () => createDemoProjectPriorityItems(channelId)[0].id,
   );
@@ -843,10 +852,17 @@ export function ProjectPriorityWorkbench({
       .filter((snapshot) => !existingProjectKeys.has(snapshot.projectChannelId) && !existingProjectKeys.has(snapshot.projectTitle))
       .map((snapshot) => createPriorityItemFromInitiationSnapshot(snapshot, selectedModelId));
 
-    return [...items, ...approvedSnapshotItems];
+    // 应用项目 → 战略/战役关联覆盖（覆盖优先于项目自带的 linkedBetId，支持事后改关联与解除关联）。
+    return [...items, ...approvedSnapshotItems].map((item) => {
+      const override = projectStrategyLinkOverrides[item.id];
+      return override
+        ? { ...item, linkedBetId: override.linkedBetId, linkedStrategyId: override.linkedStrategyId }
+        : item;
+    });
   }, [
     allSubmittedInitiations,
     items,
+    projectStrategyLinkOverrides,
     selectedModelId,
     submittedInitiationReviewSignals,
     submittedInitiationReviewStatusById,
@@ -1758,17 +1774,20 @@ export function ProjectPriorityWorkbench({
     }));
   };
 
-  const handleCreateProject = () => {
+  const handleCreateProject = (strategyLink?: { betId?: string; betTitle?: string; strategyId?: string }) => {
     const projectId = `project-priority-new-${createCounter}`;
     const nextProject: ProjectPriorityItem = {
       id: projectId,
       channelId,
-      title: `新项目立项 ${createCounter}`,
+      title: strategyLink?.betTitle ? `${strategyLink.betTitle}｜新项目 ${createCounter}` : `新项目立项 ${createCounter}`,
       owner: '待分配',
       status: 'draft',
       modelId: selectedModelId,
       projectTypes: ['规模'],
-      strategicTarget: '',
+      // 自上而下创建：把战役标题回填为战略目标文案，并写入 linkedBetId / linkedStrategyId 建立结构化链接。
+      strategicTarget: strategyLink?.betTitle ?? '',
+      ...(strategyLink?.betId ? { linkedBetId: strategyLink.betId } : {}),
+      ...(strategyLink?.strategyId ? { linkedStrategyId: strategyLink.strategyId } : {}),
       marketOpportunity: '',
       userResearch: '',
       currentDataAnalysis: '',
@@ -1795,6 +1814,27 @@ export function ProjectPriorityWorkbench({
     setActiveBusinessPlanExtraBlockId(undefined);
     setIsBusinessPlanWindowOpen(false);
     setCreateCounter((current) => current + 1);
+  };
+
+  // 把已有项目关联到某个必赢战役（或战略、或解除），写入关联覆盖（对任意项目生效）。
+  const handleLinkProjectToBet = (projectId: string, betId: string) => {
+    const bet = strategyBets.find((candidate) => candidate.id === betId);
+    if (!bet) {
+      return;
+    }
+
+    setProjectStrategyLinkOverrides((current) => {
+      const currentItem = priorityItems.find((item) => item.id === projectId);
+      const linked = currentItem
+        ? linkProjectToBet(currentItem, bet)
+        : { linkedBetId: bet.id, linkedStrategyId: bet.strategyId };
+
+      return { ...current, [projectId]: { linkedBetId: linked.linkedBetId, linkedStrategyId: linked.linkedStrategyId } };
+    });
+  };
+
+  const handleUnlinkProjectStrategy = (projectId: string) => {
+    setProjectStrategyLinkOverrides((current) => ({ ...current, [projectId]: {} }));
   };
 
   const handleOpenProjectChannel = (
@@ -3383,7 +3423,8 @@ export function ProjectPriorityWorkbench({
                 >
                   <strong>{bet.title}</strong>
                   <span className="project-management-overview-bet-meta">
-                    对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount}
+                    对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount} · 项目{' '}
+                    {countProjectsLinkedToBet(priorityItems, bet.betId)}
                   </span>
                   <span className={`project-management-overview-bet-health health-${bet.health}`}>
                     {bet.health === 'strong' ? '强' : bet.health === 'weak' ? '孤儿' : '中'}
@@ -4032,6 +4073,85 @@ export function ProjectPriorityWorkbench({
                     <p>暂无关联想法。</p>
                   )}
                 </section>
+                {(() => {
+                  // 战略 → 组合：在此战役下自上而下新建项目，或查看已挂在该战役下的项目。
+                  const linkedProjects = selectProjectsLinkedToBet(priorityItems, selectedStrategyBet.id);
+
+                  return (
+                    <section aria-label="关联项目" className="project-strategy-linked-projects">
+                      <div className="project-strategy-linked-projects-head">
+                        <h4>关联项目（{linkedProjects.length}）</h4>
+                        <button
+                          aria-label={`在此战役下新建项目：${selectedStrategyBet.title}`}
+                          className="secondary-action compact"
+                          onClick={() =>
+                            handleCreateProject({
+                              betId: selectedStrategyBet.id,
+                              betTitle: selectedStrategyBet.title,
+                              strategyId: selectedStrategyBet.strategyId,
+                            })
+                          }
+                          type="button"
+                        >
+                          在此战役下新建项目
+                        </button>
+                      </div>
+                      {linkedProjects.length > 0 ? (
+                        <ul>
+                          {linkedProjects.map((project) => (
+                            <li key={project.id}>
+                              <button
+                                aria-label={`查看关联项目：${project.title}`}
+                                className="project-management-project-link"
+                                onClick={() => {
+                                  selectProject(project.id);
+                                  handleSelectScenario('priority');
+                                }}
+                                type="button"
+                              >
+                                {project.title}
+                              </button>
+                              <small>{statusLabelByStatus[project.status]}</small>
+                              <button
+                                aria-label={`解除关联：${project.title}`}
+                                className="ghost-action compact"
+                                onClick={() => handleUnlinkProjectStrategy(project.id)}
+                                type="button"
+                              >
+                                解除
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>暂无关联项目。用上方按钮在此战役下新建一个，或用下方下拉把已有项目关联进来。</p>
+                      )}
+                      <label className="project-strategy-attach-project">
+                        <span>关联已有项目</span>
+                        <select
+                          aria-label={`关联已有项目到战役：${selectedStrategyBet.title}`}
+                          onChange={(event) => {
+                            const projectId = event.target.value;
+                            if (projectId) {
+                              handleLinkProjectToBet(projectId, selectedStrategyBet.id);
+                              event.target.value = '';
+                            }
+                          }}
+                          value=""
+                        >
+                          <option value="">选择项目…</option>
+                          {priorityItems
+                            .filter((project) => project.linkedBetId !== selectedStrategyBet.id)
+                            .map((project) => (
+                              <option key={project.id} value={project.id}>
+                                {project.title}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </section>
+                  );
+                })()}
                 <p className="project-strategy-detail-hint">
                   用上方「在讨论区追问 AI」把该战役的机会取舍带入讨论区评审。
                 </p>
@@ -5218,7 +5338,7 @@ export function ProjectPriorityWorkbench({
                   </article>
                 ))}
               </div>
-              <button className="secondary-action project-intake-create-button" onClick={handleCreateProject} type="button">
+              <button className="secondary-action project-intake-create-button" onClick={() => handleCreateProject()} type="button">
                 新建立项
               </button>
             </aside>
@@ -7600,7 +7720,7 @@ export function ProjectPriorityWorkbench({
     return (
       <section aria-label="项目优先级工作台" className="project-priority-workbench empty">
         <p>当前频道还没有项目立项草案。</p>
-        <button onClick={handleCreateProject} type="button">
+        <button onClick={() => handleCreateProject()} type="button">
           新建立项
         </button>
       </section>
@@ -8219,7 +8339,7 @@ export function ProjectPriorityWorkbench({
                 <button
                   aria-label="新建立项"
                   className="project-priority-create-fab"
-                  onClick={handleCreateProject}
+                  onClick={() => handleCreateProject()}
                   type="button"
                 >
                   + 新建立项

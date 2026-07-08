@@ -26856,6 +26856,52 @@ button:focus-visible {
   font-size: 0.72rem;
 }
 
+.project-strategy-linked-projects-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.project-strategy-linked-projects ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.project-strategy-linked-projects li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-strategy-linked-projects li .project-management-project-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.project-strategy-attach-project {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  color: #64748b;
+  font-size: 0.74rem;
+}
+
+.project-strategy-attach-project select {
+  min-height: 30px;
+  border: 1px solid #d9e0dc;
+  border-radius: 7px;
+  padding: 0 8px;
+  background: #ffffff;
+}
+
 /* #4 战役卡片紧凑化：从单列长条改为响应式多列平铺，提升横向空间利用率。
    min(100%, 260px) 保证详情栏展开、主区变窄时优雅回退到单列。 */
 .project-strategy-bets .project-management-queue,
