@@ -769,6 +769,8 @@ export function ProjectPriorityWorkbench({
   const [priorityFocusView, setPriorityFocusView] = useState(false);
   // P2 折叠式精简：项目生命周期动线**默认展开**（不丢任何默认可见性），用户可自行收起换清爽视图。
   const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
+  // P2 折叠式精简：AI 组合洞察 / 需关注同样**默认展开**、用户可自行收起。
+  const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -8124,28 +8126,52 @@ export function ProjectPriorityWorkbench({
           </div>
         ) : null}
         {renderProjectLifecycleSpine()}
-        <section aria-label="AI 项目组合洞察" className="project-management-ai-insights">
-          {focusedAiInsights.map((insight) => (
-            <article className={`project-management-ai-line ${insight.tone}`} key={insight.id}>
-              <span>{insightToneLabel[insight.tone]}</span>
-              <strong>{insight.title}</strong>
-              <p>{insight.detail}</p>
-            </article>
-          ))}
-          <div className="project-management-ai-assist">
-            <button
-              className="secondary-action compact"
-              disabled={focusedAiAssist.disabled}
-              onClick={focusedAiAssist.run}
-              title={focusedAiAssist.disabledReason}
-              type="button"
-            >
-              在讨论区追问 AI
-            </button>
-            {focusedAiAssist.disabled && focusedAiAssist.disabledReason ? (
-              <p className="project-management-ai-assist-reason">{focusedAiAssist.disabledReason}</p>
+        <section
+          aria-label="AI 项目组合洞察"
+          className={
+            isAiInsightsExpanded
+              ? 'project-management-ai-insights expanded'
+              : 'project-management-ai-insights collapsed'
+          }
+        >
+          <button
+            aria-expanded={isAiInsightsExpanded}
+            aria-label={isAiInsightsExpanded ? '收起 AI 组合洞察' : '展开 AI 组合洞察'}
+            className="project-management-ai-insights-toggle"
+            onClick={() => setIsAiInsightsExpanded((current) => !current)}
+            type="button"
+          >
+            <span aria-hidden="true">{isAiInsightsExpanded ? '▾' : '▸'}</span>
+            AI 组合洞察
+            {!isAiInsightsExpanded && focusedAiInsights.length > 0 ? (
+              <em className="project-management-ai-insights-toggle-count">{focusedAiInsights.length}</em>
             ) : null}
-          </div>
+          </button>
+          {isAiInsightsExpanded ? (
+            <>
+              {focusedAiInsights.map((insight) => (
+                <article className={`project-management-ai-line ${insight.tone}`} key={insight.id}>
+                  <span>{insightToneLabel[insight.tone]}</span>
+                  <strong>{insight.title}</strong>
+                  <p>{insight.detail}</p>
+                </article>
+              ))}
+              <div className="project-management-ai-assist">
+                <button
+                  className="secondary-action compact"
+                  disabled={focusedAiAssist.disabled}
+                  onClick={focusedAiAssist.run}
+                  title={focusedAiAssist.disabledReason}
+                  type="button"
+                >
+                  在讨论区追问 AI
+                </button>
+                {focusedAiAssist.disabled && focusedAiAssist.disabledReason ? (
+                  <p className="project-management-ai-assist-reason">{focusedAiAssist.disabledReason}</p>
+                ) : null}
+              </div>
+            </>
+          ) : null}
         </section>
       </div>
       <div
