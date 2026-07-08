@@ -1632,7 +1632,7 @@ WITH claimable AS (
 )
 	UPDATE resource_rows
 	SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
-	  || jsonb_build_object('claimedBy', $4, 'claimedAt', $3, 'leaseExpiresAt', $6),
+	  || jsonb_build_object('claimedBy', $4::text, 'claimedAt', $3, 'leaseExpiresAt', $6::text),
 	  updated_at = $3::timestamptz
 WHERE tenant_id = $1
   AND workspace_id = $2
@@ -1702,9 +1702,9 @@ WITH claimable AS (
 UPDATE resource_rows
 SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
   || jsonb_build_object(
-    'claimedBy', $4,
+    'claimedBy', $4::text,
     'claimedAt', $3,
-    'leaseExpiresAt', $6,
+    'leaseExpiresAt', $6::text,
     'retryable', false,
     'attempt',
     CASE
