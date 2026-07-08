@@ -11,8 +11,11 @@ import {
 import {
   Bold,
   Highlighter,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   List,
+  ListOrdered,
   MessageSquareText,
   MoreVertical,
   PaintBucket,
@@ -130,6 +133,7 @@ export function ChannelCanvasRichTextBlockEditor({
   slashCommandOptions?: ChannelCanvasSlashCommandOption[];
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const formatToolbarRef = useRef<HTMLDivElement | null>(null);
   const editorShellRef = useRef<HTMLDivElement | null>(null);
   const savedAnnotationRangeRef = useRef<Range | undefined>(undefined);
   const [isEditorActive, setIsEditorActive] = useState(false);
@@ -230,6 +234,14 @@ export function ChannelCanvasRichTextBlockEditor({
       const editorShell = editorShellRef.current;
       const target = event.target;
       if (editorShell && target instanceof Node && editorShell.contains(target)) {
+        // 点在编辑区内、但落在格式浮层之外（正文或块内其它区域）→ 收起「更多」下拉与颜色面板，
+        // 满足「点其他编辑区，下拉列表应该消失」；点在浮层内部（含各按钮）则保持不动，交给按钮自身处理。
+        const formatToolbar = formatToolbarRef.current;
+        const insideFormatToolbar = formatToolbar && target instanceof Node && formatToolbar.contains(target);
+        if ((isFormatMenuOpen || isColorPaletteOpen) && !insideFormatToolbar) {
+          setIsFormatMenuOpen(false);
+          setIsColorPaletteOpen(false);
+        }
         return;
       }
 
@@ -656,6 +668,55 @@ export function ChannelCanvasRichTextBlockEditor({
     setIsColorPaletteOpen(false);
   };
 
+  const applyNumberedList = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.focus();
+    if (typeof document.execCommand === 'function') {
+      document.execCommand('insertOrderedList', false, undefined);
+    } else {
+      const lines = (editor.textContent ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      editor.innerHTML = `<ol>${(lines.length > 0 ? lines : ['列表项'])
+        .map((line) => `<li>${escapeChannelCanvasRichText(line)}</li>`)
+        .join('')}</ol>`;
+    }
+
+    persistEditorBody();
+    setIsColorPaletteOpen(false);
+  };
+
+  // 缩进 / 减少缩进：主要用于列表项的层级（execCommand 会生成嵌套 <ul>/<ol>，通过消毒白名单）。
+  // 段落层级的行内 margin 会被消毒器剥离，故对非列表段落缩进不保证持久，符合既有的「只允许 color 行内样式」口径。
+  const applyIndent = () => {
+    const editor = editorRef.current;
+    if (!editor || typeof document.execCommand !== 'function') {
+      return;
+    }
+
+    editor.focus();
+    document.execCommand('indent', false, undefined);
+    persistEditorBody();
+    setIsColorPaletteOpen(false);
+  };
+
+  const applyOutdent = () => {
+    const editor = editorRef.current;
+    if (!editor || typeof document.execCommand !== 'function') {
+      return;
+    }
+
+    editor.focus();
+    document.execCommand('outdent', false, undefined);
+    persistEditorBody();
+    setIsColorPaletteOpen(false);
+  };
+
   const applyTextColor = (color: string) => {
     const selectionRange = getSelectionRangeInsideEditor();
     setIsColorPaletteOpen(false);
@@ -849,7 +910,12 @@ export function ChannelCanvasRichTextBlockEditor({
         </div>
       ) : null}
       {isEditorActive ? (
-        <div className="slack-canvas-format-toolbar" role="toolbar" aria-label={`块格式工具：${blockTitle}`}>
+        <div
+          className="slack-canvas-format-toolbar"
+          ref={formatToolbarRef}
+          role="toolbar"
+          aria-label={`块格式工具：${blockTitle}`}
+        >
           <button
             aria-expanded={isFormatMenuOpen}
             aria-label={`文本操作：${blockTitle}`}
@@ -863,54 +929,84 @@ export function ChannelCanvasRichTextBlockEditor({
           >
             <MoreVertical size={14} aria-hidden="true" />
           </button>
-        </div>
-      ) : null}
-      {isFormatMenuOpen ? (
-        <div className="slack-canvas-format-menu" role="menu" aria-label={`文本操作菜单：${blockTitle}`}>
-          <button
-            aria-label={`项目符号：${blockTitle}`}
-            onClick={applyBulletList}
-            onMouseDown={(event) => event.preventDefault()}
-            title="项目符号"
-            type="button"
-          >
-            <List size={14} aria-hidden="true" />
-          </button>
-          <button
-            aria-expanded={isColorPaletteOpen}
-            aria-label={`文字颜色：${blockTitle}`}
-            onClick={() => setIsColorPaletteOpen((current) => !current)}
-            onMouseDown={(event) => event.preventDefault()}
-            title="文字颜色"
-            type="button"
-          >
-            <PaintBucket size={14} aria-hidden="true" />
-          </button>
-          <button
-            aria-label={`批注：${blockTitle}`}
-            onClick={openAnnotationComposer}
-            onMouseDown={(event) => event.preventDefault()}
-            title="批注"
-            type="button"
-          >
-            <MessageSquareText size={14} aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
-      {isColorPaletteOpen ? (
-        <div className="slack-canvas-text-color-palette" role="menu" aria-label={`文字颜色：${blockTitle}`}>
-          {channelCanvasTextColorOptions.map((option) => (
-            <button
-              aria-label={`设置文字颜色为${option.label}：${blockTitle}`}
-              key={option.color}
-              onClick={() => applyTextColor(option.color)}
-              onMouseDown={(event) => event.preventDefault()}
-              style={{ '--text-swatch-color': option.color } as CSSProperties}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
+          {/* 浮层下拉：绝对定位在切换按钮下方、不再挤占正文；所在块通过 :has() 抬升层级，保证盖在下方段落之上。 */}
+          {isFormatMenuOpen ? (
+            <div className="slack-canvas-format-menu" role="menu" aria-label={`文本操作菜单：${blockTitle}`}>
+              <div className="slack-canvas-format-menu-row">
+                <button
+                  aria-label={`项目符号：${blockTitle}`}
+                  onClick={applyBulletList}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="项目符号"
+                  type="button"
+                >
+                  <List size={14} aria-hidden="true" />
+                </button>
+                <button
+                  aria-label={`编号列表：${blockTitle}`}
+                  onClick={applyNumberedList}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="编号列表"
+                  type="button"
+                >
+                  <ListOrdered size={14} aria-hidden="true" />
+                </button>
+                <button
+                  aria-label={`增加缩进：${blockTitle}`}
+                  onClick={applyIndent}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="增加缩进"
+                  type="button"
+                >
+                  <IndentIncrease size={14} aria-hidden="true" />
+                </button>
+                <button
+                  aria-label={`减少缩进：${blockTitle}`}
+                  onClick={applyOutdent}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="减少缩进"
+                  type="button"
+                >
+                  <IndentDecrease size={14} aria-hidden="true" />
+                </button>
+                <button
+                  aria-expanded={isColorPaletteOpen}
+                  aria-label={`文字颜色：${blockTitle}`}
+                  onClick={() => setIsColorPaletteOpen((current) => !current)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="文字颜色"
+                  type="button"
+                >
+                  <PaintBucket size={14} aria-hidden="true" />
+                </button>
+                <button
+                  aria-label={`批注：${blockTitle}`}
+                  onClick={openAnnotationComposer}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title="批注"
+                  type="button"
+                >
+                  <MessageSquareText size={14} aria-hidden="true" />
+                </button>
+              </div>
+              {isColorPaletteOpen ? (
+                <div className="slack-canvas-text-color-palette" role="menu" aria-label={`文字颜色：${blockTitle}`}>
+                  {channelCanvasTextColorOptions.map((option) => (
+                    <button
+                      aria-label={`设置文字颜色为${option.label}：${blockTitle}`}
+                      key={option.color}
+                      onClick={() => applyTextColor(option.color)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      style={{ '--text-swatch-color': option.color } as CSSProperties}
+                      type="button"
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {isAnnotationComposerOpen ? (
