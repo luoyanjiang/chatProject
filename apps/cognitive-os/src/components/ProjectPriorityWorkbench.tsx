@@ -767,8 +767,8 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingResourcePeriod, setProjectTrackingResourcePeriod] = useState<string>('2026-W28');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
-  // P2 折叠式精简：项目生命周期动线默认收起（默认态更贴近 Figma 的清爽），点开即用；阶段过滤功能保留不丢。
-  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(false);
+  // P2 折叠式精简：项目生命周期动线**默认展开**（不丢任何默认可见性），用户可自行收起换清爽视图。
+  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
