@@ -26464,10 +26464,10 @@ button:focus-visible {
 }
 
 .project-management-scenario-tabs button[aria-selected='true'] {
-  border-color: #0b5cad;
-  background: #edf6ff;
-  color: #0b5cad;
-  box-shadow: inset 0 -2px 0 #0b5cad;
+  border-color: #5e6ad2;
+  background: #eef0ff;
+  color: #5e6ad2;
+  box-shadow: inset 0 -2px 0 #5e6ad2;
 }
 
 .project-management-scenario-tabs strong {
@@ -26523,10 +26523,10 @@ button:focus-visible {
 }
 
 .project-lifecycle-spine button[aria-pressed='true'] {
-  border-color: #0b5cad;
+  border-color: #5e6ad2;
   border-style: solid;
-  background: #edf6ff;
-  box-shadow: inset 0 -2px 0 #0b5cad;
+  background: #eef0ff;
+  box-shadow: inset 0 -2px 0 #5e6ad2;
   opacity: 1;
 }
 
@@ -26549,12 +26549,12 @@ button:focus-visible {
 }
 
 .project-lifecycle-spine button.spine-now span {
-  background: #0b5cad;
+  background: #5e6ad2;
   color: #ffffff;
 }
 
 .project-lifecycle-spine button[aria-pressed='true'] span {
-  background: #0b5cad;
+  background: #5e6ad2;
   color: #ffffff;
 }
 
@@ -26563,20 +26563,20 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border: 1px solid #b6d7f2;
+  border: 1px solid #c8ccf2;
   border-radius: 7px;
-  background: #edf6ff;
-  color: #0b5cad;
+  background: #eef0ff;
+  color: #5e6ad2;
   font-size: 0.74rem;
   font-weight: 700;
   padding: 5px 8px;
 }
 
 .project-lifecycle-spine-filter-bar button {
-  border: 1px solid #0b5cad;
+  border: 1px solid #5e6ad2;
   border-radius: 6px;
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   cursor: pointer;
   font-size: 0.7rem;
   font-weight: 800;
@@ -26797,7 +26797,7 @@ button:focus-visible {
 
 .project-strategy-status.proposed {
   background: #eaf4ff;
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-strategy-bet-actions {
@@ -27235,7 +27235,7 @@ button:focus-visible {
 }
 
 .project-priority-provenance code {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.7rem;
   word-break: break-all;
 }
@@ -27275,8 +27275,8 @@ button:focus-visible {
 }
 
 .project-feasibility-gate-decision button[aria-pressed='true'] {
-  border-color: #0b5cad;
-  color: #0b5cad;
+  border-color: #5e6ad2;
+  color: #5e6ad2;
   font-weight: 700;
 }
 
@@ -27357,7 +27357,7 @@ button:focus-visible {
 
 .project-execution-monitor-viewswitch button.active {
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
@@ -27390,7 +27390,7 @@ button:focus-visible {
 }
 
 .project-execution-monitor-table tr.selected td {
-  background: #edf6ff;
+  background: #eef0ff;
 }
 
 .project-execution-monitor-summary {
@@ -28183,7 +28183,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   gap: 7px;
   min-width: 0;
   border: 1px solid #e2e8f0;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   border-radius: 7px;
   background: #ffffff;
   padding: 8px;
@@ -28266,7 +28266,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-management-overview-action-radar-grid dd strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.76rem;
   line-height: 1.2;
 }
@@ -28559,7 +28559,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-automation-rules span,
 .project-automation-preview em {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-style: normal;
   font-weight: 900;
@@ -28619,7 +28619,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-external-mapping-health span,
 .project-external-mapping-dry-run span {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 900;
 }
@@ -28763,7 +28763,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-governance-cadence-agenda article > span {
   justify-self: start;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 900;
 }
@@ -29402,7 +29402,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-execution-viewbar button[aria-pressed='true'] {
-  border-color: #0b5cad;
+  border-color: #5e6ad2;
   background: #eff6ff;
 }
 
@@ -29582,7 +29582,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #0b5cad;
+  background: #5e6ad2;
 }
 
 .project-management-chart-bars .risk-critical b {
@@ -29732,9 +29732,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-overview-saved-views button[aria-pressed='true'],
 .project-saved-view-bar button[aria-pressed='true'] {
-  border-color: #0b5cad;
+  border-color: #5e6ad2;
   background: #eff6ff;
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-overview-saved-views button strong,
@@ -29813,14 +29813,14 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-management-project-link:hover strong,
 .project-management-project-link:focus-visible strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   text-decoration: underline;
 }
 
 .project-management-project-link span {
   border-radius: 999px;
   background: #eaf4ff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.66rem;
   font-weight: 900;
   padding: 2px 6px;
@@ -29845,7 +29845,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #0b5cad;
+  background: #5e6ad2;
 }
 
 .project-progress-cell span {
@@ -29899,7 +29899,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-management-overview-detail > div:first-child {
   display: grid;
   gap: 3px;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   padding-left: 9px;
 }
 
@@ -30077,13 +30077,13 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-management-queue-row.selected {
-  border-color: #0b5cad;
-  background: #edf6ff;
-  box-shadow: inset 3px 0 0 #0b5cad;
+  border-color: #5e6ad2;
+  background: #eef0ff;
+  box-shadow: inset 3px 0 0 #5e6ad2;
 }
 
 .project-management-queue-row span {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   font-weight: 900;
   text-transform: uppercase;
@@ -30133,7 +30133,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-tracking-tabs button.active {
   border-color: #c7d8ef;
   background: #eef4fc;
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-tracking-board-empty {
@@ -30200,7 +30200,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-kanban-column > header strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.9rem;
   font-weight: 900;
 }
@@ -30292,7 +30292,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   height: 26px;
   border-radius: 999px;
   background: #eef4fc;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.74rem;
   font-weight: 900;
 }
@@ -30328,7 +30328,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #c7d8ef;
   border-radius: 999px;
   background: #eef4fc;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.64rem;
   font-weight: 850;
   padding: 1px 7px;
@@ -30434,7 +30434,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-resource-summary strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 1.05rem;
   font-weight: 900;
 }
@@ -30676,9 +30676,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-view-filters button[aria-pressed='true'] {
-  border-color: #0b5cad;
+  border-color: #5e6ad2;
   background: #eff6ff;
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-tracking-view-filters button strong {
@@ -30827,8 +30827,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-execution-config > button[aria-pressed='true'] {
-  border-color: #0b5cad;
-  background: #edf6ff;
+  border-color: #5e6ad2;
+  background: #eef0ff;
 }
 
 .project-tracking-execution-config span,
@@ -31181,7 +31181,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-issue-cell strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   text-transform: uppercase;
 }
@@ -31247,7 +31247,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-tracking-detail .project-tracking-next-action {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-left-color: #0b5cad;
+  border-left-color: #5e6ad2;
   background: #f5faff;
 }
 
@@ -31271,7 +31271,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-tracking-next-action strong {
   overflow: hidden;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.86rem;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -31498,7 +31498,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-tracking-command-grid dd strong {
   overflow: hidden;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -31555,7 +31555,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-detail .project-tracking-execution-surface {
-  border-left-color: #0b5cad;
+  border-left-color: #5e6ad2;
   background: #f5faff;
 }
 
@@ -31604,11 +31604,11 @@ button.project-management-overview-health-dimension.actionable:hover {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: #0b5cad;
+  background: #5e6ad2;
 }
 
 .project-tracking-progress-large span {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.76rem;
   font-weight: 850;
   white-space: nowrap;
@@ -31719,7 +31719,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-tracking-effect-form a {
   justify-self: start;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.76rem;
   font-weight: 850;
   text-decoration: none;
@@ -31851,7 +31851,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-detail .project-retrospective-next-action {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-left-color: #0b5cad;
+  border-left-color: #5e6ad2;
   background: #f5faff;
 }
 
@@ -31967,12 +31967,12 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-retrospective-phase.active {
-  border-left-color: #0b5cad;
+  border-left-color: #5e6ad2;
   background: #eff6ff;
 }
 
 .project-retrospective-phase.active .project-retrospective-phase-index {
-  background: #0b5cad;
+  background: #5e6ad2;
   color: #ffffff;
 }
 
@@ -32013,7 +32013,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-next-action strong {
   overflow: hidden;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.86rem;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -32451,7 +32451,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-retrospective-detail .project-retrospective-learning-loop {
-  border-left-color: #0b5cad;
+  border-left-color: #5e6ad2;
   background: #f5faff;
 }
 
@@ -32478,7 +32478,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-retrospective-learning-loop-heading strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.86rem;
   line-height: 1.25;
 }
@@ -32510,7 +32510,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   justify-content: center;
   border-radius: 50%;
   background: #dbeafe;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 900;
 }
@@ -32949,8 +32949,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-review-vote-options button.selected {
-  border-color: #0b5cad;
-  background: #edf6ff;
+  border-color: #5e6ad2;
+  background: #eef0ff;
 }
 
 .project-initiation-review-minutes {
@@ -33095,7 +33095,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-candidate-rail > div:first-child strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.95rem;
 }
 
@@ -33131,7 +33131,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #bfdbfe;
   border-radius: 999px;
   background: #eaf4ff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 850;
   line-height: 1.2;
@@ -33139,7 +33139,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-management-queue-row .project-intake-tag {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   text-transform: none;
 }
@@ -33163,13 +33163,13 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-intake-benefit span {
   flex: 0 0 auto;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   font-weight: 850;
 }
 
 .project-management-queue-row .project-intake-benefit span {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   text-transform: none;
 }
@@ -33196,7 +33196,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   gap: 10px;
   min-width: 0;
   align-items: start;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   background: #ffffff;
   padding: 12px;
 }
@@ -33221,7 +33221,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-task-meta strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 1.2rem;
 }
 
@@ -33254,7 +33254,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-initiation-precheck-summary {
   display: grid;
   gap: 6px;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   background: #f8fafc;
   padding: 11px 12px;
 }
@@ -33304,7 +33304,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-assessment-grid strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 1rem;
 }
 
@@ -33416,7 +33416,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-roadmap li strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.78rem;
 }
 
@@ -33426,8 +33426,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-initiation-roadmap li em {
   border-radius: 999px;
-  background: #edf6ff;
-  color: #0b5cad;
+  background: #eef0ff;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-style: normal;
   font-weight: 850;
@@ -33559,8 +33559,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-initiation-decision-heading strong {
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #edf6ff;
-  color: #0b5cad;
+  background: #eef0ff;
+  color: #5e6ad2;
   font-size: 0.72rem;
   padding: 3px 8px;
 }
@@ -33657,7 +33657,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #dbeafe;
   border-radius: 6px;
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.74rem;
   font-weight: 850;
   line-height: 30px;
@@ -33671,7 +33671,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   background: #ffffff;
   padding: 9px 10px;
 }
@@ -33689,7 +33689,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-brief-card strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 1.15rem;
 }
 
@@ -33764,7 +33764,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-workbench.empty button {
   border: 1px solid #1f6fb7;
   border-radius: 6px;
-  background: #0b5cad;
+  background: #5e6ad2;
   color: #ffffff;
   cursor: pointer;
   font-weight: 700;
@@ -33831,7 +33831,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #c7d6ee;
   border-radius: 999px;
   background: #eef4fc;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   font-weight: 700;
   padding: 1px 8px;
@@ -33922,9 +33922,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-review-drawer-vote-options button.selected {
-  border-color: #0b5cad;
+  border-color: #5e6ad2;
   background: #eef4fc;
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-priority-review-drawer-vote-summary {
@@ -34031,7 +34031,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #d7deea;
   border-radius: 6px;
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   cursor: pointer;
   font-size: 0.76rem;
   font-weight: 700;
@@ -34107,7 +34107,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-priority-sort-switch button.active {
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
@@ -34191,7 +34191,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #bfdbfe;
   border-radius: 999px;
   background: #eff6ff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.75rem;
   font-weight: 800;
   padding: 4px 8px;
@@ -34324,7 +34324,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   justify-content: center;
   border-radius: 50%;
   background: #dbeafe;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 900;
 }
@@ -34374,7 +34374,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-publish-history strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.95rem;
   line-height: 1.2;
 }
@@ -34421,12 +34421,12 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-table tr.selected {
-  background: #edf6ff;
-  box-shadow: inset 3px 0 0 #0b5cad;
+  background: #eef0ff;
+  box-shadow: inset 3px 0 0 #5e6ad2;
 }
 
 .project-priority-table td:first-child {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -34445,7 +34445,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-priority-table button:hover strong,
 .project-priority-table button:focus-visible strong {
-  color: #0b5cad;
+  color: #5e6ad2;
 }
 
 .project-priority-table small {
@@ -34486,7 +34486,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   align-items: center;
   gap: 4px;
   width: auto;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -34507,7 +34507,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.7rem;
   font-weight: 750;
   padding: 3px 7px;
@@ -34593,7 +34593,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #1f6fb7;
   border-radius: 6px;
   background: #ffffff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.72rem;
   font-weight: 750;
   padding: 4px 9px;
@@ -34640,7 +34640,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid #bfdbfe;
   border-radius: 999px;
   background: #eff6ff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.68rem;
   font-weight: 850;
   line-height: 1;
@@ -34707,7 +34707,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-quadrant-chart {
-  --quadrant-dot: #0b5cad;
+  --quadrant-dot: #5e6ad2;
   display: block;
   width: 100%;
   height: auto;
@@ -34838,9 +34838,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-inspector-tabs button[aria-selected='true'] {
-  border-color: #0b5cad;
-  background: #edf6ff;
-  color: #0b5cad;
+  border-color: #5e6ad2;
+  background: #eef0ff;
+  color: #5e6ad2;
 }
 
 .project-priority-inspector-section {
@@ -34865,7 +34865,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-inspector-heading strong {
   border-radius: 999px;
   background: #eff6ff;
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 0.76rem;
   padding: 3px 8px;
 }
@@ -34905,7 +34905,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-score-card strong {
-  color: #0b5cad;
+  color: #5e6ad2;
   font-size: 1.65rem;
 }
 
@@ -35021,7 +35021,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-guided-list article {
   display: grid;
   gap: 3px;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   background: #f8fafc;
   padding: 8px 10px;
 }
@@ -35045,8 +35045,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-brief-status-strip span {
   border-radius: 999px;
-  background: #edf6ff;
-  color: #0b5cad;
+  background: #eef0ff;
+  color: #5e6ad2;
   font-size: 0.72rem;
   font-weight: 850;
   padding: 4px 8px;
@@ -35206,7 +35206,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-business-plan-lock-note {
   display: grid;
   gap: 2px;
-  border-left: 3px solid #0b5cad;
+  border-left: 3px solid #5e6ad2;
   background: #f8fafc;
   color: #647086;
   font-size: 0.72rem;
@@ -35231,9 +35231,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-business-plan-block.selected {
-  border-color: #0b5cad;
-  background: #edf6ff;
-  box-shadow: inset 3px 0 0 #0b5cad;
+  border-color: #5e6ad2;
+  background: #eef0ff;
+  box-shadow: inset 3px 0 0 #5e6ad2;
 }
 
 .project-business-plan-block.custom {
@@ -35323,8 +35323,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-brief-outline button.selected {
-  border-color: #0b5cad;
-  background: #edf6ff;
+  border-color: #5e6ad2;
+  background: #eef0ff;
 }
 
 .project-brief-outline strong {
