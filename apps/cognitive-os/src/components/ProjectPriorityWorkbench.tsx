@@ -767,6 +767,8 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingResourcePeriod, setProjectTrackingResourcePeriod] = useState<string>('2026-W28');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
+  // P2 折叠式精简：项目生命周期动线默认收起（默认态更贴近 Figma 的清爽），点开即用；阶段过滤功能保留不丢。
+  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(false);
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -2656,30 +2658,53 @@ export function ProjectPriorityWorkbench({
     const spineFilterSummary = buildProjectLifecycleSpineFilterSummary(spineStageFilter, stageCounts);
 
     return (
-      <div className="project-lifecycle-spine-shell">
-        <nav aria-label="项目生命周期动线" className="project-lifecycle-spine">
-          {projectLifecycleSpineStages.map((stage) => (
-            <button
-              aria-label={`按生命周期阶段过滤：${stage.label}`}
-              aria-pressed={spineStageFilter === stage.key}
-              className={`spine-${nodeStates[stage.key]}`}
-              key={stage.key}
-              onClick={() => setSpineStageFilter((current) => toggleProjectLifecycleSpineFilter(current, stage.key))}
-              type="button"
-            >
-              <span>{countProjectLifecycleSpineStageProjects(stage.key, stageCounts)}</span>
-              <strong>{stage.label}</strong>
-              <small>{stage.description}</small>
-            </button>
-          ))}
-        </nav>
-        {spineFilterSummary ? (
-          <div className="project-lifecycle-spine-filter-bar" role="status">
-            <span>{spineFilterSummary}</span>
-            <button aria-label="清除生命周期阶段过滤" onClick={() => setSpineStageFilter(undefined)} type="button">
-              清除过滤
-            </button>
-          </div>
+      <div
+        className={
+          isLifecycleSpineExpanded
+            ? 'project-lifecycle-spine-shell expanded'
+            : 'project-lifecycle-spine-shell collapsed'
+        }
+      >
+        <button
+          aria-expanded={isLifecycleSpineExpanded}
+          aria-label={isLifecycleSpineExpanded ? '收起项目生命周期动线' : '展开项目生命周期动线'}
+          className="project-lifecycle-spine-toggle"
+          onClick={() => setIsLifecycleSpineExpanded((current) => !current)}
+          type="button"
+        >
+          <span aria-hidden="true">{isLifecycleSpineExpanded ? '▾' : '▸'}</span>
+          项目生命周期动线
+          {spineFilterSummary && !isLifecycleSpineExpanded ? (
+            <em className="project-lifecycle-spine-toggle-filter">{spineFilterSummary}</em>
+          ) : null}
+        </button>
+        {isLifecycleSpineExpanded ? (
+          <>
+            <nav aria-label="项目生命周期动线" className="project-lifecycle-spine">
+              {projectLifecycleSpineStages.map((stage) => (
+                <button
+                  aria-label={`按生命周期阶段过滤：${stage.label}`}
+                  aria-pressed={spineStageFilter === stage.key}
+                  className={`spine-${nodeStates[stage.key]}`}
+                  key={stage.key}
+                  onClick={() => setSpineStageFilter((current) => toggleProjectLifecycleSpineFilter(current, stage.key))}
+                  type="button"
+                >
+                  <span>{countProjectLifecycleSpineStageProjects(stage.key, stageCounts)}</span>
+                  <strong>{stage.label}</strong>
+                  <small>{stage.description}</small>
+                </button>
+              ))}
+            </nav>
+            {spineFilterSummary ? (
+              <div className="project-lifecycle-spine-filter-bar" role="status">
+                <span>{spineFilterSummary}</span>
+                <button aria-label="清除生命周期阶段过滤" onClick={() => setSpineStageFilter(undefined)} type="button">
+                  清除过滤
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : null}
       </div>
     );

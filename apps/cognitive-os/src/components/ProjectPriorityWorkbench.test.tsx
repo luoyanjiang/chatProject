@@ -321,6 +321,8 @@ describe('ProjectPriorityWorkbench', () => {
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    // P2 折叠式精简：动线默认收起，展开后功能不变。
+    await user.click(within(workbench).getByRole('button', { name: '展开项目生命周期动线' }));
     expect(screen.getAllByRole('navigation', { name: '项目生命周期动线' })).toHaveLength(1);
 
     const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
@@ -357,7 +359,8 @@ describe('ProjectPriorityWorkbench', () => {
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
-    // 默认落在「项目总览」（组合组）→ 生命周期动线在场。
+    // 默认落在「项目总览」（组合组）→ 生命周期动线可用（P2 折叠式精简：默认收起，展开后在场）。
+    await user.click(within(workbench).getByRole('button', { name: '展开项目生命周期动线' }));
     expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
 
     // 战略层三页尚无具体项目，动线属噪音 → 应被 gate 掉。
@@ -405,6 +408,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
+    // P2 折叠式精简：动线默认收起，展开后阶段过滤功能不变。
+    await user.click(within(workbench).getByRole('button', { name: '展开项目生命周期动线' }));
 
     const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
     const priorityReleaseNode = within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：优先级发布' });
