@@ -58,6 +58,7 @@ const route = (overrides: Partial<AgentModelRoute> = {}): AgentModelRoute =>
     fallbackProviderId: 'custom-openai-compatible',
     fallbackModel: 'internal-gpt',
     policy: { allowExternalData: false, requiresApprovalForSensitiveData: false, maxOutputTokens: 2048 },
+    ...overrides,
   }) as AgentModelRoute;
 
 describe('buildScenarioAdvicePromptMessage', () => {

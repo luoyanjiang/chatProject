@@ -30104,6 +30104,491 @@ button.project-management-overview-health-dimension.actionable:hover {
   gap: 10px;
 }
 
+/* #10 项目跟进重设计：子节点 tab 条 */
+.project-tracking-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid #dbe3ef;
+  padding-bottom: 6px;
+}
+
+.project-tracking-tabs button {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #647086;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+
+.project-tracking-tabs button:hover {
+  background: #f1f5fb;
+  color: #334155;
+}
+
+.project-tracking-tabs button.active {
+  border-color: #c7d8ef;
+  background: #eef4fc;
+  color: #0b5cad;
+}
+
+.project-tracking-board-empty {
+  margin: 0;
+  color: #8a94a6;
+  font-size: 0.76rem;
+  padding: 10px 2px;
+}
+
+/* #10 看板视图 */
+.project-tracking-kanban {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(212px, 1fr);
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.project-tracking-kanban-column {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid #dbe3ef;
+  border-top: 3px solid #94a3b8;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 9px;
+}
+
+.project-tracking-kanban-column.stage-risk {
+  border-top-color: #dc2626;
+}
+
+.project-tracking-kanban-column.stage-requirement {
+  border-top-color: #2563eb;
+}
+
+.project-tracking-kanban-column.stage-launch {
+  border-top-color: #0891b2;
+}
+
+.project-tracking-kanban-column.stage-review {
+  border-top-color: #16a34a;
+}
+
+.project-tracking-kanban-column > header {
+  display: grid;
+  gap: 3px;
+}
+
+.project-tracking-kanban-column > header > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.project-tracking-kanban-column > header span {
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.project-tracking-kanban-column > header strong {
+  color: #0b5cad;
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+.project-tracking-kanban-column > header small {
+  color: #8a94a6;
+  font-size: 0.66rem;
+  line-height: 1.35;
+}
+
+.project-tracking-kanban-cards {
+  display: grid;
+  gap: 7px;
+}
+
+.project-tracking-kanban-card {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-tracking-kanban-card:hover {
+  border-color: #93b6e0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.project-tracking-kanban-card strong {
+  color: #1f2937;
+  font-size: 0.8rem;
+  font-weight: 850;
+}
+
+.project-tracking-kanban-card small {
+  color: #647086;
+  font-size: 0.68rem;
+}
+
+/* #10 时间线视图 */
+.project-tracking-timeline {
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 12px 14px;
+}
+
+.project-tracking-timeline-track {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-tracking-timeline-entry {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
+  border-left: 3px solid #cbd5e1;
+  padding-left: 10px;
+}
+
+.project-tracking-timeline-entry.stage-risk {
+  border-left-color: #dc2626;
+}
+
+.project-tracking-timeline-entry.stage-requirement {
+  border-left-color: #2563eb;
+}
+
+.project-tracking-timeline-entry.stage-launch {
+  border-left-color: #0891b2;
+}
+
+.project-tracking-timeline-entry.stage-review {
+  border-left-color: #16a34a;
+}
+
+.project-tracking-timeline-marker {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #eef4fc;
+  color: #0b5cad;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.project-tracking-timeline-card {
+  display: grid;
+  gap: 5px;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #f8fafc;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-tracking-timeline-card:hover {
+  border-color: #93b6e0;
+}
+
+.project-tracking-timeline-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.project-tracking-timeline-card-head strong {
+  color: #1f2937;
+  font-size: 0.82rem;
+  font-weight: 850;
+}
+
+.project-tracking-timeline-stage {
+  border: 1px solid #c7d8ef;
+  border-radius: 999px;
+  background: #eef4fc;
+  color: #0b5cad;
+  font-size: 0.64rem;
+  font-weight: 850;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.project-tracking-timeline-progress {
+  display: grid;
+  gap: 3px;
+}
+
+.project-tracking-timeline-progress i {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.project-tracking-timeline-progress b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #2563eb;
+}
+
+.project-tracking-timeline-progress small {
+  color: #647086;
+  font-size: 0.68rem;
+}
+
+/* #10 资源（团队视角）二维表 */
+.project-tracking-resource {
+  display: grid;
+  gap: 10px;
+}
+
+.project-tracking-resource-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.project-tracking-resource-toolbar h4 {
+  margin: 0 0 2px;
+  color: #1f2937;
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+.project-tracking-resource-toolbar p {
+  margin: 0;
+  max-width: 640px;
+  color: #647086;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.project-tracking-resource-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #647086;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.project-tracking-resource-period select {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.74rem;
+  padding: 5px 8px;
+}
+
+.project-tracking-resource-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.project-tracking-resource-summary article {
+  display: grid;
+  gap: 1px;
+  border: 1px solid #dbe3ef;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 8px 10px;
+}
+
+.project-tracking-resource-summary article.tone-critical {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.project-tracking-resource-summary span {
+  color: #647086;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+.project-tracking-resource-summary strong {
+  color: #0b5cad;
+  font-size: 1.05rem;
+  font-weight: 900;
+}
+
+.project-tracking-resource-summary article.tone-critical strong {
+  color: #b91c1c;
+}
+
+.project-tracking-resource-summary small {
+  color: #8a94a6;
+  font-size: 0.64rem;
+}
+
+.project-tracking-resource-matrix-scroll {
+  overflow-x: auto;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.project-tracking-resource-matrix-scroll table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+}
+
+.project-tracking-resource-matrix-scroll th,
+.project-tracking-resource-matrix-scroll td {
+  border-bottom: 1px solid #edf1f7;
+  border-right: 1px solid #edf1f7;
+  padding: 8px 10px;
+  font-size: 0.74rem;
+  text-align: center;
+}
+
+.project-tracking-resource-matrix-scroll thead th {
+  background: #f8fafc;
+  color: #647086;
+  font-weight: 850;
+}
+
+.project-tracking-resource-matrix-scroll thead th span {
+  display: block;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
+.project-tracking-resource-matrix-scroll thead th small {
+  display: block;
+  color: #8a94a6;
+  font-size: 0.64rem;
+}
+
+.project-tracking-resource-matrix-scroll thead th.at-risk {
+  background: #fef2f2;
+}
+
+.project-tracking-resource-matrix-scroll thead th.at-risk span,
+.project-tracking-resource-matrix-scroll thead th.at-risk small {
+  color: #b91c1c;
+}
+
+.project-tracking-resource-matrix-scroll tbody th {
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 850;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.project-tracking-resource-matrix-scroll td {
+  color: #475569;
+  font-weight: 800;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-empty {
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-0 {
+  background: #f8fafc;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-1 {
+  background: #eaf2fb;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-2 {
+  background: #d3e5f8;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-3 {
+  background: #b4d2f2;
+  color: #0b3a66;
+}
+
+.project-tracking-resource-matrix-scroll td.heat-4 {
+  background: #8fbdec;
+  color: #0b3a66;
+}
+
+.project-tracking-resource-matrix-scroll td.col-at-risk {
+  box-shadow: inset 0 0 0 1px #fca5a5;
+}
+
+/* #10 项目详情大抽屉（覆盖式，面积更大、跨 tab 可开） */
+.project-tracking-detail-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.32);
+  z-index: 70;
+}
+
+.project-tracking-detail.project-tracking-detail-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(720px, 94vw);
+  max-height: none;
+  height: 100%;
+  border: none;
+  border-left: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: -20px 0 52px rgba(15, 23, 42, 0.22);
+  padding: 16px 18px;
+  z-index: 71;
+}
+
+/* #10 执行监控里的租户执行系统配置折叠壳 */
+.project-execution-system-config-shell {
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 4px 10px;
+}
+
+.project-execution-system-config-shell > summary {
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 850;
+  cursor: pointer;
+  padding: 6px 2px;
+  list-style: revert;
+}
+
+.project-execution-system-config-shell[open] > summary {
+  margin-bottom: 8px;
+  border-bottom: 1px solid #edf1f7;
+}
+
 .project-tracking-summary-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

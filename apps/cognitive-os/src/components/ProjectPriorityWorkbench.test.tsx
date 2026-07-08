@@ -710,13 +710,15 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(tracking).getByRole('table', { name: '项目跟进项目表' })).toBeTruthy();
   });
 
-  it('surfaces tenant execution-system configuration before drilling into project tracking', async () => {
+  it('surfaces tenant execution-system configuration under execution monitoring (#10 moved out of tracking)', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
-    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    // #10：执行系统配置/映射已从项目跟进迁到执行监控（折叠在「租户执行系统配置与映射」里）。
+    await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
+    await user.click(within(workbench).getByText('租户执行系统配置与映射'));
 
     const config = within(workbench).getByRole('region', { name: '执行系统配置' });
     expect(within(config).getByText('SignalHub 内置 List')).toBeTruthy();
@@ -734,7 +736,8 @@ describe('ProjectPriorityWorkbench', () => {
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
-    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
+    await user.click(within(workbench).getByText('租户执行系统配置与映射'));
 
     const config = within(workbench).getByRole('region', { name: '执行系统配置' });
     await user.click(within(config).getByRole('button', { name: '选择执行系统：Jira' }));
@@ -780,6 +783,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
 
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    // #10：PMO 待办归入「概览」子节点。
+    await user.click(within(tracking).getByRole('tab', { name: '概览' }));
     const followUps = within(tracking).getByRole('region', { name: 'PMO 跟进待办' });
     expect(within(followUps).getByRole('article', { name: '跟进待办：高风险协调' }).textContent).toContain('DCN');
     expect(within(followUps).getByRole('article', { name: '跟进待办：效果回收' }).textContent).toContain('自营收车');
@@ -1761,10 +1766,13 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
 
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    // #10：资源压力热力图归入「资源」子节点。
+    await user.click(within(tracking).getByRole('tab', { name: '资源' }));
     const pressure = within(tracking).getByRole('region', { name: '资源压力热力图' });
     expect(within(pressure).getByText('研发 / Owner 压力')).toBeTruthy();
     expect(within(pressure).getByText('4 星以上风险')).toBeTruthy();
 
+    await user.click(within(tracking).getByRole('tab', { name: '列表' }));
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
@@ -1865,6 +1873,7 @@ describe('ProjectPriorityWorkbench', () => {
     );
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '概览' }));
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
     expect(within(receipts).getByText('已确认')).toBeTruthy();
     expect(within(receipts).getByText('冲突项目')).toBeTruthy();
@@ -2365,6 +2374,7 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布回看' }));
     await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
 
+    await user.click(within(workbench).getByRole('tab', { name: '概览' }));
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
     const pendingMetric = within(receipts).getByRole('article', { name: '同步回执指标：待确认' });
     expect(pendingMetric.textContent).toContain('1');
@@ -2394,6 +2404,7 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('button', { name: '折叠分组：发布回看' }));
     await user.click(within(workbench).getByRole('button', { name: '查看频道回执' }));
 
+    await user.click(within(workbench).getByRole('tab', { name: '概览' }));
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
     const ownedCarsReceipt = within(receipts).getByRole('article', { name: '回执项目：自营收车' });
 
@@ -2450,6 +2461,7 @@ describe('ProjectPriorityWorkbench', () => {
     );
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '概览' }));
     const receipts = within(workbench).getByRole('region', { name: '频道公告回执' });
     await user.click(within(receipts).getByRole('button', { name: '打开项目频道：自营收车' }));
 
