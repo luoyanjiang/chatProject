@@ -3788,10 +3788,6 @@ export function ChannelsView({
             />
 
             <section className="channel-discussion-panel" aria-label="频道讨论">
-              <div className="channel-panel-heading">
-                <MessageSquareText size={16} aria-hidden="true" />
-                <h3>频道讨论</h3>
-              </div>
               {workspace.discussions.length === 0 ? (
                 <p className="empty-note">暂无由消息沉淀出的讨论。</p>
               ) : (
@@ -3985,28 +3981,6 @@ export function ChannelsView({
                     ))}
                   </div>
                 </section>
-              )}
-              {isComposerFormattingVisible && (
-                <div className="composer-format-toolbar" aria-label="消息格式工具栏" role="toolbar">
-                  {composerFormatOptions.map((option) => {
-                    const Icon = option.icon;
-
-                    return (
-                      <button
-                        aria-pressed={activeComposerFormats.includes(option.id)}
-                        className={activeComposerFormats.includes(option.id) ? 'active' : undefined}
-                        key={option.id}
-                        onClick={() => handleApplyComposerFormat(option.id)}
-                        onMouseDown={(event) => event.preventDefault()}
-                        aria-label={option.label}
-                        title={option.label}
-                        type="button"
-                      >
-                        <Icon size={15} aria-hidden="true" />
-                      </button>
-                    );
-                  })}
-                </div>
               )}
               {isComposerLinkDialogOpen && (
                 <div
@@ -4297,6 +4271,31 @@ export function ChannelsView({
                   >
                     <Menu size={15} aria-hidden="true" />
                   </button>
+                  {/* 富文本格式按钮内联到同一行操作栏（与插入工具合并为一行，节省纵向空间）；仍可用左侧 ☰ 收起。 */}
+                  {isComposerFormattingVisible
+                    ? composerFormatOptions.map((option) => {
+                        const Icon = option.icon;
+
+                        return (
+                          <button
+                            aria-pressed={activeComposerFormats.includes(option.id)}
+                            className={
+                              activeComposerFormats.includes(option.id)
+                                ? 'composer-inline-format active'
+                                : 'composer-inline-format'
+                            }
+                            key={option.id}
+                            onClick={() => handleApplyComposerFormat(option.id)}
+                            onMouseDown={(event) => event.preventDefault()}
+                            aria-label={option.label}
+                            title={option.label}
+                            type="button"
+                          >
+                            <Icon size={15} aria-hidden="true" />
+                          </button>
+                        );
+                      })
+                    : null}
                   <button
                     aria-label="表情"
                     className={activeComposerToolPanel === 'emoji' ? 'active' : undefined}
