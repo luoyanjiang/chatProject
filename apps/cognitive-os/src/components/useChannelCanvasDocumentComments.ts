@@ -3,8 +3,7 @@ import type { ChannelCanvas } from '../domain/types';
 import { createUiTemporalIdPart } from './channelWorkArtifactModel';
 import {
   getChannelCanvasComments,
-  serializeChannelCanvasCommentRef,
-  updateChannelCanvasCommentRefs,
+  updateChannelCanvasComments,
   type ChannelCanvasComment,
   type ChannelCanvasCommentInput,
 } from './channelCanvasDiscussionModel';
@@ -20,7 +19,7 @@ export function useChannelCanvasDocumentComments({
   onUpdateCanvas,
 }: UseChannelCanvasDocumentCommentsOptions) {
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
-  const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
+  const activeCanvasComments = getChannelCanvasComments(activeCanvas);
 
   const handleAddCanvasComment = (commentInput: ChannelCanvasCommentInput) => {
     if (!activeCanvas) {
@@ -42,7 +41,7 @@ export function useChannelCanvasDocumentComments({
       text: commentText,
     };
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasCommentRef(comment)],
+      comments: [...activeCanvasComments, comment],
     });
 
     return comment;
@@ -56,13 +55,13 @@ export function useChannelCanvasDocumentComments({
       return false;
     }
 
-    const update = updateChannelCanvasCommentRefs(activeCanvas.sourceRefs, commentId, updater);
+    const update = updateChannelCanvasComments(activeCanvasComments, commentId, updater);
     if (!update.didUpdate) {
       return false;
     }
 
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: update.sourceRefs,
+      comments: update.comments,
     });
     return true;
   };

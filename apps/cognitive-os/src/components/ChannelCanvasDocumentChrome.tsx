@@ -1,6 +1,11 @@
 import type { ClipboardEvent, ReactNode } from 'react';
 import { Link2, Plus } from 'lucide-react';
 import type { ChannelCanvasBacklink } from '../domain/channelCanvasBacklinks';
+import {
+  defaultChannelCanvasDocumentWidthKey,
+  getChannelCanvasDocumentWidthClassName,
+  type ChannelCanvasDocumentWidthKey,
+} from '../domain/channelCanvasDocumentWidthModel';
 import type {
   ChannelCanvasSourceSummary,
   ChannelCanvasSourceSummaryGroup,
@@ -81,6 +86,7 @@ export function ChannelCanvasDocumentArticle({
   pathSegments,
   sourceSummary,
   title,
+  widthKey = defaultChannelCanvasDocumentWidthKey,
   onChangeTitle,
   onFocusSourceGroup,
   onFocusUnsourcedBlock,
@@ -96,6 +102,8 @@ export function ChannelCanvasDocumentArticle({
   pathSegments: string[];
   sourceSummary?: ChannelCanvasSourceSummary;
   title: string;
+  /** 内容列宽度（标准 820 / 超宽 1120）：分派 width-standard / width-wide。 */
+  widthKey?: ChannelCanvasDocumentWidthKey;
   onChangeTitle: (title: string) => void;
   onFocusSourceGroup?: (group: ChannelCanvasSourceSummaryGroup) => void;
   onFocusUnsourcedBlock?: (blockId: string) => void;
@@ -185,7 +193,11 @@ export function ChannelCanvasDocumentArticle({
   };
 
   return (
-    <article className="slack-canvas-document wide" aria-label={`${title} 文档`} onPaste={onPaste}>
+    <article
+      className={`slack-canvas-document ${getChannelCanvasDocumentWidthClassName(widthKey)}`}
+      aria-label={`${title} 文档`}
+      onPaste={onPaste}
+    >
       <ChannelCanvasDocumentHeader
         blockCount={blockCount}
         canvas={canvas}
@@ -269,13 +281,22 @@ export function ChannelCanvasEmptyState({ onCreateDocument }: { onCreateDocument
 }
 
 export function ChannelCanvasMaximizedDocumentLayer({
+  actions,
   children,
+  sideRail,
   title,
+  widthKey = defaultChannelCanvasDocumentWidthKey,
   onClose,
   onPaste,
 }: {
+  /** 顶栏动作区（右栏协作入口等），与文档路径的工具区共用同一组按钮。 */
+  actions?: ReactNode;
   children: ReactNode;
+  /** 右侧协作栏（互斥单开）：打开时文档列自适应收窄，关闭时回收全部宽度。 */
+  sideRail?: ReactNode;
   title: string;
+  /** 内容列宽度（标准 820 / 超宽 1120）：与文档路径共用同一偏好。 */
+  widthKey?: ChannelCanvasDocumentWidthKey;
   onClose: () => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }) {
@@ -285,14 +306,22 @@ export function ChannelCanvasMaximizedDocumentLayer({
         <button className="ghost-action compact-action" onClick={onClose} type="button">
           退出最大化
         </button>
+        {actions}
         <div>
           <strong>{title}</strong>
           <span>频道文档 · 自动保存</span>
         </div>
       </div>
-      <article className="slack-canvas-document maximized" aria-label={`${title} 最大化编辑`} onPaste={onPaste}>
-        {children}
-      </article>
+      <div className={`slack-canvas-maximized-body${sideRail ? ' collaboration-open' : ''}`}>
+        <article
+          className={`slack-canvas-document maximized ${getChannelCanvasDocumentWidthClassName(widthKey)}`}
+          aria-label={`${title} 最大化编辑`}
+          onPaste={onPaste}
+        >
+          {children}
+        </article>
+        {sideRail}
+      </div>
     </div>
   );
 }

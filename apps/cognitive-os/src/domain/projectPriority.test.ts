@@ -3,12 +3,22 @@ import {
   applyProjectInitiationAiRevision,
   buildProjectInitiationBrief,
   buildProjectManagementScenarioModel,
+  calculateProjectPriorityScore,
   createDemoProjectPriorityItems,
+  defaultProjectPriorityWeights,
   deriveProjectPriorityMatrixPoints,
+  getProjectPriorityModel,
+  groupProjectManagementScenarioTabs,
+  orderProjectPriorityEntriesForFocus,
+  projectManagementScenarioGroups,
+  projectManagementScenarioTabs,
+  projectPriorityModels,
   rankProjectPriorityItems,
   reviewProjectInitiationBrief,
   reviewProjectPriorityItem,
+  shouldShowProjectLifecycleSpineForScenario,
   updateProjectPriorityItem,
+  type ProjectManagementScenarioGroupKey,
   type ProjectPriorityItem,
 } from './projectPriority';
 
@@ -184,5 +194,200 @@ describe('project priority model', () => {
     expect(brief.markdown).toContain('## 市场机会');
     expect(brief.markdown).toContain('## 用户调研');
     expect(brief.markdown).toContain('## 当前数据分析');
+  });
+});
+
+describe('Focus ordering (④⑤⑧)', () => {
+  const readinessOrder = { ready: 0, needs_review: 1, blocked: 2 } as const;
+
+  it('floats review-ready entries first while preserving each entry authoritative rank', () => {
+    const ranked = rankProjectPriorityItems(createDemoProjectPriorityItems('channel-sales'));
+    const focus = orderProjectPriorityEntriesForFocus(ranked);
+
+    // 同一批条目，数量不变，rank 集合（权威名次）原样保留、不被 Focus 改写。
+    expect(focus.length).toBe(ranked.length);
+    expect(new Set(focus.map((entry) => entry.rank))).toEqual(new Set(ranked.map((entry) => entry.rank)));
+
+    // 就绪度非递减：ready → needs_review → blocked。
+    for (let index = 1; index < focus.length; index += 1) {
+      expect(readinessOrder[focus[index].review.status]).toBeGreaterThanOrEqual(
+        readinessOrder[focus[index - 1].review.status],
+      );
+    }
+
+    // 同一就绪度内保持权威名次升序（不打乱委员会排序）。
+    const readyRanks = focus.filter((entry) => entry.review.status === 'ready').map((entry) => entry.rank);
+    expect(readyRanks).toEqual([...readyRanks].sort((first, second) => first - second));
+  });
+
+  it('does not mutate the input array', () => {
+    const ranked = rankProjectPriorityItems(createDemoProjectPriorityItems('channel-sales'));
+    const before = ranked.map((entry) => entry.item.id);
+    orderProjectPriorityEntriesForFocus(ranked);
+    expect(ranked.map((entry) => entry.item.id)).toEqual(before);
+  });
+});
+
+describe('configurable prioritization frameworks (ICE + weighted)', () => {
+  const base = createDemoProjectPriorityItems('channel-sales')[0];
+  const make = (
+    modelId: ProjectPriorityItem['modelId'],
+    inputs: ProjectPriorityItem['inputs'],
+    id = 'framework-test',
+    title = 'Framework test',
+  ): ProjectPriorityItem => ({ ...base, id, title, modelId, inputs });
+
+  it('exposes five frameworks including ICE and weighted, each with its own fields', () => {
+    expect(projectPriorityModels.map((model) => model.id)).toEqual(['rice', 'ice', 'wsjf', 'cost_benefit', 'weighted']);
+    expect(getProjectPriorityModel('ice').fields.map((field) => field.key)).toEqual(['impact', 'confidence', 'ease']);
+    expect(getProjectPriorityModel('weighted').fields.map((field) => field.key)).toEqual([
+      'businessValue',
+      'strategicAlignment',
+      'timeCriticality',
+      'riskReduction',
+      'effort',
+    ]);
+  });
+
+  it('scores ICE as impact x confidence x ease with an inverted-ease effort axis', () => {
+    const score = calculateProjectPriorityScore(make('ice', { impact: 8, confidence: 0.5, ease: 6 }), 'ice');
+
+    expect(score.valueAxis).toBeCloseTo(4); // 8 * 0.5
+    expect(score.score).toBeCloseTo(24); // 8 * 0.5 * 6
+    expect(score.effortAxis).toBe(5); // 11 - 6 (easier => lower effort)
+  });
+
+  it('weighted defaults to equal weights = plain value sum divided by effort', () => {
+    const score = calculateProjectPriorityScore(
+      make('weighted', { businessValue: 5, strategicAlignment: 3, timeCriticality: 2, riskReduction: 0, effort: 2 }),
+      'weighted',
+    );
+
+    expect(score.valueAxis).toBe(10); // 5 + 3 + 2 + 0, all weights default to 1
+    expect(score.score).toBe(5); // 10 / 2
+  });
+
+  it('weighted re-ranks additively when weights change (business value emphasized)', () => {
+    const highBv = make('weighted', { businessValue: 10, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'high-bv', 'HighBV');
+    const highStrat = make('weighted', { businessValue: 0, strategicAlignment: 10, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'high-strat', 'HighStrat');
+
+    // Equal weights: both score 10 — tie. Emphasize business value 3x: HighBV must win.
+    const ranked = rankProjectPriorityItems([highStrat, highBv], 'weighted', {
+      businessValue: 3,
+      strategicAlignment: 1,
+      timeCriticality: 1,
+      riskReduction: 1,
+    });
+
+    expect(ranked[0].item.id).toBe('high-bv');
+    expect(ranked[0].score.score).toBe(30); // 3 * 10 / 1
+  });
+
+  it('defaultProjectPriorityWeights returns unit weights for weighted and empty for others', () => {
+    expect(defaultProjectPriorityWeights('weighted')).toEqual({
+      businessValue: 1,
+      strategicAlignment: 1,
+      timeCriticality: 1,
+      riskReduction: 1,
+    });
+    expect(defaultProjectPriorityWeights('rice')).toEqual({});
+    expect(defaultProjectPriorityWeights('ice')).toEqual({});
+  });
+
+  it('leaves multiplicative models (RICE) unaffected by weights — order is identical', () => {
+    const a = make('rice', { reach: 100, impact: 2, confidence: 1, effort: 1 }, 'a', 'A');
+    const b = make('rice', { reach: 50, impact: 2, confidence: 1, effort: 1 }, 'b', 'B');
+
+    const withoutWeights = rankProjectPriorityItems([a, b], 'rice').map((entry) => entry.item.id);
+    const withWeights = rankProjectPriorityItems([a, b], 'rice', { reach: 5, impact: 9 }).map((entry) => entry.item.id);
+
+    expect(withWeights).toEqual(withoutWeights);
+  });
+
+  it('keeps the matrix points in sync with the weighted rank score', () => {
+    const items = [
+      make('weighted', { businessValue: 9, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'p1', 'P1'),
+      make('weighted', { businessValue: 1, strategicAlignment: 0, timeCriticality: 0, riskReduction: 0, effort: 1 }, 'p2', 'P2'),
+    ];
+    const weights = { businessValue: 2, strategicAlignment: 1, timeCriticality: 1, riskReduction: 1 };
+
+    const ranked = rankProjectPriorityItems(items, 'weighted', weights);
+    const points = deriveProjectPriorityMatrixPoints(items, 'weighted', weights);
+    const rankedP1 = ranked.find((entry) => entry.item.id === 'p1');
+    const pointP1 = points.find((point) => point.id === 'p1');
+
+    expect(pointP1?.score).toBeCloseTo(rankedP1?.score.score ?? -1);
+    expect(pointP1?.score).toBeCloseTo(18); // 2 * 9 / 1 — same score drives both list and matrix
+  });
+});
+
+describe('project management scenario grouping', () => {
+  it('exposes the four flywheel phases in order with their labels', () => {
+    expect(projectManagementScenarioGroups.map((group) => group.key)).toEqual([
+      'strategy',
+      'portfolio',
+      'execution',
+      'retrospective',
+    ]);
+    expect(projectManagementScenarioGroups.map((group) => group.label)).toEqual(['战略', '组合', '执行', '复盘']);
+  });
+
+  it('assigns every scenario tab to exactly one known group', () => {
+    const groupKeys = new Set<ProjectManagementScenarioGroupKey>(
+      projectManagementScenarioGroups.map((group) => group.key),
+    );
+
+    for (const tab of projectManagementScenarioTabs) {
+      expect(groupKeys.has(tab.group)).toBe(true);
+    }
+
+    expect(projectManagementScenarioTabs.map((tab) => tab.group)).toEqual([
+      'strategy',
+      'strategy',
+      'strategy',
+      'portfolio',
+      'portfolio',
+      'portfolio',
+      'execution',
+      'execution',
+      'execution',
+      'execution',
+      'retrospective',
+    ]);
+  });
+
+  it('hides the project lifecycle spine on strategy scenarios and shows it elsewhere', () => {
+    // 战略层三页（战略拆解/路线图/可行性）谈的是「战略→战役→可行性」，还没有具体项目，
+    // 「讨论·BRD / 申请立项 …」这条项目生命周期动线在这里没有对象，属于噪音，应被 gate 掉。
+    for (const tab of projectManagementScenarioTabs) {
+      expect(shouldShowProjectLifecycleSpineForScenario(tab.key)).toBe(tab.group !== 'strategy');
+    }
+
+    expect(shouldShowProjectLifecycleSpineForScenario('strategy')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('roadmap')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('feasibility')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('overview')).toBe(true);
+    expect(shouldShowProjectLifecycleSpineForScenario('handoff')).toBe(true);
+    expect(shouldShowProjectLifecycleSpineForScenario('learning')).toBe(true);
+  });
+
+  it('groups the scenario tabs into ordered sections that preserve within-group order', () => {
+    const grouped = groupProjectManagementScenarioTabs();
+
+    expect(grouped.map((group) => group.key)).toEqual(['strategy', 'portfolio', 'execution', 'retrospective']);
+    expect(grouped.map((group) => group.label)).toEqual(['战略', '组合', '执行', '复盘']);
+    expect(grouped.map((group) => group.tabs.map((tab) => tab.key))).toEqual([
+      ['strategy', 'roadmap', 'feasibility'],
+      ['overview', 'priority', 'intake'],
+      ['handoff', 'monitoring', 'analysis', 'iteration'],
+      ['learning'],
+    ]);
+
+    // Every one of the 11 scenarios is covered exactly once, and the flattened order
+    // equals the original flat tab order (grouping adds boundaries, it does not reorder).
+    const flattenedKeys = grouped.flatMap((group) => group.tabs.map((tab) => tab.key));
+    expect(flattenedKeys).toEqual(projectManagementScenarioTabs.map((tab) => tab.key));
+    expect(new Set(flattenedKeys).size).toBe(projectManagementScenarioTabs.length);
+    expect(flattenedKeys).toHaveLength(11);
   });
 });

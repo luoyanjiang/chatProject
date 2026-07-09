@@ -13,28 +13,38 @@ import {
   type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
 import {
-  channelCanvasDocumentDiscussionParticipantsRefPrefix,
-  channelCanvasDocumentDiscussionRefPrefix,
   createChannelCanvasDocumentDiscussionActionProposals,
-  createEmptyChannelCanvasDocumentDiscussionParticipants,
   getChannelCanvasDocumentDiscussionMessages,
   getChannelCanvasDocumentDiscussionParticipants,
-  serializeChannelCanvasDocumentDiscussionMessageRef,
-  serializeChannelCanvasDocumentDiscussionParticipantsRef,
   type ChannelCanvasDocumentDiscussionActionProposal,
   type ChannelCanvasDocumentDiscussionMessage,
   type ChannelCanvasDocumentDiscussionParticipants,
 } from './channelCanvasDiscussionModel';
 import {
+  canConfirmChannelCanvasActionPacket,
+  getChannelCanvasDocumentDiscussionActionPacket,
+  reduceChannelCanvasActionPacket,
+  type ChannelCanvasActionPacketReceipt,
+} from './channelCanvasActionPacketModel';
+import {
   createChannelCanvasManagedAgentActionBody,
   createChannelCanvasRoleAgentActionBody,
 } from './channelCanvasAgentActionModel';
-import type { ChannelCanvasBlockPatch, ChannelCanvasPatch, ChannelListItemPatch } from './channelWorkArtifactTypes';
-
-type ChannelCanvasDocumentDiscussionActionCandidate = {
-  actionId: string;
-  messageId: string;
-};
+import {
+  CHANNEL_CANVAS_ONTOCORE_EMPTY_SUMMARY,
+  CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY,
+  collectChannelCanvasOntoCoreRids,
+  summarizeChannelCanvasOntoCoreResolveReceipt,
+} from './channelCanvasOntoCoreEntityModel';
+import type {
+  ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
+  ChannelCanvasBlockPatch,
+  ChannelCanvasPatch,
+  ChannelListItemPatch,
+} from './channelWorkArtifactTypes';
+import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 
 type UseChannelCanvasDocumentDiscussionOptions = {
   activeCanvas?: ChannelCanvas;
@@ -42,11 +52,31 @@ type UseChannelCanvasDocumentDiscussionOptions = {
   managedAgents: ManagedAgentDefinition[];
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
+  /**
+   * 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）。
+   * 缺省（如 mock 渲染上下文）时降级为意图占位回执，不阻塞确认流。
+   */
+  onExecuteActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
+  /** 行动包确认/拒绝后的审计回调（缺省时仅执行与持久化，不记审计）。 */
+  onRecordActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
+  /** P5-3 OntoCore 只读解析器（复用 resolve 端点）；缺省即 OntoCore 未接入，query_ontocore 降级。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
   selectSingleBlock: (blockId?: string) => void;
   workspace: Pick<ChannelWorkspace, 'lists' | 'participants'>;
+};
+
+/** 非写入类动作的回执摘要：沿用既有语义——只在 SignalHub 记录请求意图，不直接修改目标系统。 */
+const actionPacketIntentSummaries: Partial<
+  Record<ChannelCanvasDocumentDiscussionActionProposal['kind'], string>
+> = {
+  handoff_deliveryhub: '已记录交接意图，等待 DeliveryHub 确认接收',
+  propose_opportunity: '已记录机会提案，等待人工进入机会流程',
+  query_ontocore: '已发起 OntoCore 只读查询请求',
 };
 
 export function useChannelCanvasDocumentDiscussion({
@@ -55,6 +85,9 @@ export function useChannelCanvasDocumentDiscussion({
   managedAgents,
   onCreateBlock,
   onCreateListItem,
+  onExecuteActionPacketDownstream,
+  onRecordActionPacketDecision,
+  onResolveOntoCoreRefs,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateListItem,
@@ -64,20 +97,15 @@ export function useChannelCanvasDocumentDiscussion({
   const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
   const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
   const [isDocumentDiscussionAgentPickerOpen, setIsDocumentDiscussionAgentPickerOpen] = useState(false);
-  const [documentDiscussionActionCandidate, setDocumentDiscussionActionCandidate] = useState<
-    ChannelCanvasDocumentDiscussionActionCandidate | undefined
-  >();
-  const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
+  const activeCanvasDiscussionMessages = activeCanvas?.discussionMessages;
+  const activeCanvasDiscussionParticipants = activeCanvas?.discussionParticipants;
   const persistedDocumentDiscussionMessages = useMemo(
-    () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
-    [activeCanvasSourceRefs],
+    () => getChannelCanvasDocumentDiscussionMessages({ discussionMessages: activeCanvasDiscussionMessages }),
+    [activeCanvasDiscussionMessages],
   );
   const persistedDocumentDiscussionParticipants = useMemo(
-    () =>
-      activeCanvasSourceRefs
-        ? getChannelCanvasDocumentDiscussionParticipants(activeCanvasSourceRefs)
-        : createEmptyChannelCanvasDocumentDiscussionParticipants(),
-    [activeCanvasSourceRefs],
+    () => getChannelCanvasDocumentDiscussionParticipants({ discussionParticipants: activeCanvasDiscussionParticipants }),
+    [activeCanvasDiscussionParticipants],
   );
   const documentDiscussionManagedAgentIds = persistedDocumentDiscussionParticipants.managedAgentIds;
   const documentDiscussionMemberIds = persistedDocumentDiscussionParticipants.memberIds;
@@ -99,12 +127,6 @@ export function useChannelCanvasDocumentDiscussion({
     .filter((agent): agent is ManagedAgentDefinition => Boolean(agent));
   const documentDiscussionAvailableManagedAgents = activeManagedAgents.filter(
     (agent) => !documentDiscussionManagedAgentIds.includes(agent.id),
-  );
-  const activeDocumentDiscussionActionCandidateMessage = documentDiscussionMessages.find(
-    (message) => message.id === documentDiscussionActionCandidate?.messageId,
-  );
-  const activeDocumentDiscussionActionCandidate = activeDocumentDiscussionActionCandidateMessage?.actionProposals?.find(
-    (action) => action.id === documentDiscussionActionCandidate?.actionId,
   );
 
   const persistDocumentDiscussionState = ({
@@ -129,15 +151,8 @@ export function useChannelCanvasDocumentDiscussion({
     };
 
     onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [
-        ...activeCanvas.sourceRefs.filter(
-          (ref) =>
-            !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
-            !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
-        ),
-        serializeChannelCanvasDocumentDiscussionParticipantsRef(participants),
-        ...messages.map(serializeChannelCanvasDocumentDiscussionMessageRef),
-      ],
+      discussionMessages: messages,
+      discussionParticipants: participants,
     });
   };
 
@@ -186,6 +201,7 @@ export function useChannelCanvasDocumentDiscussion({
 
       return {
         actionProposals: createChannelCanvasDocumentDiscussionActionProposals(profile.label),
+        authorAgentRef: `agent:document-agent-${roleKey}`,
         authorLabel: profile.label,
         authorType: 'agent',
         bodyToAppend,
@@ -196,6 +212,7 @@ export function useChannelCanvasDocumentDiscussion({
     });
     const managedAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionManagedAgents.map((agent, index) => ({
       actionProposals: createChannelCanvasDocumentDiscussionActionProposals(agent.name),
+      authorAgentRef: `agent:managed-agent-${agent.id}`,
       authorLabel: agent.name,
       authorType: 'agent',
       bodyToAppend: createChannelCanvasManagedAgentActionBody(agent, text, {
@@ -250,90 +267,215 @@ export function useChannelCanvasDocumentDiscussion({
     });
     selectSingleBlock(createdBlockId);
     const nextMessages = documentDiscussionMessages.map((item) =>
+      item.id === messageId ? { ...item, isAppendedToDocument: true } : item,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  /** 收集当前文档上下文中的 OntoCore rid（用于 query_ontocore 只读解析）。 */
+  const collectDocumentDiscussionOntoCoreRids = (message: ChannelCanvasDocumentDiscussionMessage) => {
+    const candidateRefs = [
+      ...activeCanvasBlocks.flatMap((block) => block.sourceRefs),
+      ...(activeCanvas?.sourceRefs ?? []),
+      ...(message.authorAgentRef ? [message.authorAgentRef] : []),
+    ];
+    return collectChannelCanvasOntoCoreRids(candidateRefs);
+  };
+
+  /** query_ontocore 只读解析：命中→实体摘要回执，未接入/无引用→降级回执，全程不阻塞确认。 */
+  const executeDocumentDiscussionOntoCoreQuery = async (
+    message: ChannelCanvasDocumentDiscussionMessage,
+    action: ChannelCanvasDocumentDiscussionActionProposal,
+    executedAt: string,
+  ): Promise<ChannelCanvasActionPacketReceipt> => {
+    const receiptId = `ontocore-${createUiTemporalIdPart()}`;
+    const rids = collectDocumentDiscussionOntoCoreRids(message);
+
+    if (!onResolveOntoCoreRefs) {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY };
+    }
+    if (rids.length === 0) {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_EMPTY_SUMMARY };
+    }
+
+    try {
+      const result = await onResolveOntoCoreRefs(rids);
+      return {
+        actionId: action.id,
+        executedAt,
+        receiptId,
+        summary: summarizeChannelCanvasOntoCoreResolveReceipt(result),
+      };
+    } catch {
+      return { actionId: action.id, executedAt, receiptId, summary: CHANNEL_CANVAS_ONTOCORE_UNAVAILABLE_SUMMARY };
+    }
+  };
+
+  /**
+   * 执行行动包中的单项动作，返回回执（P5-5 三类意图动作接真实下游）：
+   * - create_list_item：真正创建 List 项（产物带 `agent:` 来源标记，作模板）；
+   * - handoff_deliveryhub / propose_opportunity：经 app 层执行器落 connector job / opportunity；
+   * - query_ontocore：只读解析实体摘要。
+   * 下游执行器缺省或执行失败时降级为意图占位回执（不阻塞确认）；create_list_item 无可用 List 时不产生回执。
+   */
+  const executeDocumentDiscussionPacketAction = async (
+    message: ChannelCanvasDocumentDiscussionMessage,
+    action: ChannelCanvasDocumentDiscussionActionProposal,
+    executedAt: string,
+  ): Promise<ChannelCanvasActionPacketReceipt | undefined> => {
+    if (action.kind === 'create_list_item') {
+      const targetList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
+      const createdItemId = targetList ? onCreateListItem(targetList.id) : undefined;
+      if (!createdItemId) {
+        return undefined;
+      }
+
+      const itemTitle = `${message.authorLabel} 后续动作`;
+      onUpdateListItem(createdItemId, {
+        sourceRefs: [
+          message.authorAgentRef ?? `agent:${message.authorLabel}`,
+          ...(activeCanvas ? [`canvas:${activeCanvas.id}`] : []),
+        ],
+        title: itemTitle,
+      });
+      return {
+        actionId: action.id,
+        executedAt,
+        receiptId: createdItemId,
+        summary: `已创建 List 条目：${itemTitle}`,
+      };
+    }
+
+    if (action.kind === 'query_ontocore') {
+      return executeDocumentDiscussionOntoCoreQuery(message, action, executedAt);
+    }
+
+    if (
+      (action.kind === 'handoff_deliveryhub' || action.kind === 'propose_opportunity') &&
+      onExecuteActionPacketDownstream &&
+      activeCanvas
+    ) {
+      const downstream = onExecuteActionPacketDownstream({
+        agentLabel: message.authorLabel,
+        agentRef: message.authorAgentRef,
+        canvasId: activeCanvas.id,
+        canvasTitle: formatChannelDocumentTitle(activeCanvas.title),
+        executedAt,
+        kind: action.kind,
+        messageId: message.id,
+        summary: message.text,
+      });
+      if (downstream) {
+        return { actionId: action.id, executedAt, ...downstream };
+      }
+    }
+
+    return {
+      actionId: action.id,
+      executedAt,
+      receiptId: `intent-${action.kind}-${createUiTemporalIdPart()}`,
+      summary: actionPacketIntentSummaries[action.kind] ?? `已确认：${action.label}`,
+    };
+  };
+
+  /** 确认执行行动包：只执行勾选项，状态与回执持久化到讨论消息，并记录审计。 */
+  const handleConfirmDocumentDiscussionActionPacket = async (messageId: string, selectedActionIds: string[]) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const message = documentDiscussionMessages.find((item) => item.id === messageId);
+    const proposals = message?.actionProposals ?? [];
+    if (!message || proposals.length === 0) {
+      return;
+    }
+
+    const packet = getChannelCanvasDocumentDiscussionActionPacket(message);
+    if (!canConfirmChannelCanvasActionPacket(packet, selectedActionIds)) {
+      return;
+    }
+
+    const selectedIdSet = new Set(selectedActionIds);
+    const now = new Date().toISOString();
+    const selectedActions = proposals.filter((action) => selectedIdSet.has(action.id));
+    const receipts: ChannelCanvasActionPacketReceipt[] = [];
+    for (const action of selectedActions) {
+      const receipt = await executeDocumentDiscussionPacketAction(message, action, now);
+      if (receipt) {
+        receipts.push(receipt);
+      }
+    }
+    const nextPacket = reduceChannelCanvasActionPacket(packet, {
+      decidedAt: now,
+      receipts,
+      totalActionCount: proposals.length,
+      type: 'confirm',
+    });
+    if (nextPacket === packet) {
+      return;
+    }
+
+    const receiptByActionId = new Map(receipts.map((receipt) => [receipt.actionId, receipt]));
+    const nextMessages = documentDiscussionMessages.map((item) =>
       item.id === messageId
         ? {
             ...item,
-            actionProposals: item.actionProposals?.map((action) =>
-              action.id === 'action-write-document'
-                ? { ...action, resultLabel: '已写入文档', status: 'done' as const }
-                : action,
-            ),
-            isAppendedToDocument: true,
+            actionPacket: nextPacket,
+            actionProposals: item.actionProposals?.map((action) => {
+              const receipt = receiptByActionId.get(action.id);
+              return receipt ? { ...action, resultLabel: receipt.summary, status: 'done' as const } : action;
+            }),
           }
         : item,
     );
     persistDocumentDiscussionState({ messages: nextMessages });
-  };
-
-  const updateDocumentDiscussionAction = (
-    messageId: string,
-    actionId: string,
-    patch: Partial<Pick<ChannelCanvasDocumentDiscussionActionProposal, 'resultLabel' | 'status'>>,
-  ) => {
-    const nextMessages = documentDiscussionMessages.map((message) =>
-      message.id === messageId
-        ? {
-            ...message,
-            actionProposals: message.actionProposals?.map((action) =>
-              action.id === actionId ? { ...action, ...patch } : action,
-            ),
-          }
-        : message,
-    );
-    persistDocumentDiscussionState({ messages: nextMessages });
-  };
-
-  const executeDocumentDiscussionAction = (
-    message: ChannelCanvasDocumentDiscussionMessage,
-    action: ChannelCanvasDocumentDiscussionActionProposal,
-  ) => {
-    if (action.kind === 'create_list_item') {
-      const targetList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
-      const createdItemId = targetList ? onCreateListItem(targetList.id) : undefined;
-      if (createdItemId) {
-        onUpdateListItem(createdItemId, {
-          title: `${message.authorLabel} 后续动作`,
-        });
-        updateDocumentDiscussionAction(message.id, action.id, {
-          resultLabel: '已创建 List item',
-          status: 'done',
-        });
-      }
-      return;
-    }
-
-    updateDocumentDiscussionAction(message.id, action.id, {
-      resultLabel: `已确认：${action.label}`,
-      status: 'confirmed',
+    onRecordActionPacketDecision?.({
+      agentLabel: message.authorLabel,
+      canvasId: activeCanvas.id,
+      decision: 'confirmed',
+      executedActionKinds: proposals
+        .filter((action) => receiptByActionId.has(action.id))
+        .map((action) => action.kind),
+      messageId,
+      packetStatus: nextPacket.status,
+      receipts,
     });
   };
 
-  const handleDocumentDiscussionAction = (messageId: string, actionId: string) => {
+  /** 拒绝行动包：不执行任何动作，状态持久化到讨论消息，并记录审计。 */
+  const handleRejectDocumentDiscussionActionPacket = (messageId: string) => {
+    if (!activeCanvas) {
+      return;
+    }
+
     const message = documentDiscussionMessages.find((item) => item.id === messageId);
-    const action = message?.actionProposals?.find((item) => item.id === actionId);
-    if (!message || !action || action.status === 'confirmed' || action.status === 'done') {
+    if (!message || !message.actionProposals?.length) {
       return;
     }
 
-    if (action.confirmationRequired) {
-      setDocumentDiscussionActionCandidate({ actionId, messageId });
+    const packet = getChannelCanvasDocumentDiscussionActionPacket(message);
+    const now = new Date().toISOString();
+    const nextPacket = reduceChannelCanvasActionPacket(packet, { decidedAt: now, type: 'reject' });
+    if (nextPacket === packet) {
       return;
     }
 
-    executeDocumentDiscussionAction(message, action);
-  };
-
-  const handleConfirmDocumentDiscussionAction = () => {
-    const message = documentDiscussionMessages.find((item) => item.id === documentDiscussionActionCandidate?.messageId);
-    const action = message?.actionProposals?.find((item) => item.id === documentDiscussionActionCandidate?.actionId);
-    if (message && action) {
-      executeDocumentDiscussionAction(message, action);
-    }
-    setDocumentDiscussionActionCandidate(undefined);
+    const nextMessages = documentDiscussionMessages.map((item) =>
+      item.id === messageId ? { ...item, actionPacket: nextPacket } : item,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+    onRecordActionPacketDecision?.({
+      agentLabel: message.authorLabel,
+      canvasId: activeCanvas.id,
+      decision: 'rejected',
+      executedActionKinds: [],
+      messageId,
+      packetStatus: nextPacket.status,
+      receipts: [],
+    });
   };
 
   return {
-    activeDocumentDiscussionActionCandidate,
     documentDiscussionAvailableAgentKeys,
     documentDiscussionAvailableManagedAgents,
     documentDiscussionAvailableMembers,
@@ -346,9 +488,8 @@ export function useChannelCanvasDocumentDiscussion({
     handleAddDocumentDiscussionManagedAgent,
     handleAddDocumentDiscussionMember,
     handleAppendDocumentDiscussionAgentMessage,
-    handleCancelDocumentDiscussionAction: () => setDocumentDiscussionActionCandidate(undefined),
-    handleConfirmDocumentDiscussionAction,
-    handleDocumentDiscussionAction,
+    handleConfirmDocumentDiscussionActionPacket,
+    handleRejectDocumentDiscussionActionPacket,
     handleSubmitDocumentDiscussionMessage,
     handleToggleDocumentDiscussionAgentPicker: () => {
       setIsDocumentDiscussionAgentPickerOpen((current) => !current);

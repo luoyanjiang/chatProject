@@ -7,6 +7,7 @@ import {
   buildExternalScanDigest,
 } from '../domain/channelInsights';
 import { buildOpportunityLifecycleSpine } from '../domain/opportunityLifecycle';
+import { selectRetrospectiveLearningSignals } from '../domain/projectKnowledgeReturn';
 import {
   buildChannelGovernancePolicy,
   buildChannelIdeaCandidate,
@@ -220,6 +221,9 @@ export function useAppChannelOperatingModel({
     externalDigest: channelExternalScanDigest,
     externalSignals: channelExternalScanDigest.signals,
     now: channelSummary.updatedAt,
+    retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+      channelId: selectedChannel.id,
+    }),
     summary: channelSummary,
     workspace: channelWorkspace,
   });

@@ -90,6 +90,7 @@ describe('workspace navigation model', () => {
       '每日洞察',
       '文档',
       'Lists',
+      '日历',
       '项目优先级',
       'Idea 池',
       '可行性验证',
@@ -102,6 +103,7 @@ describe('workspace navigation model', () => {
     ]);
 
     expect(channelWorkspaceTabs.map((item) => item.view)).toEqual([
+      'channels',
       'channels',
       'channels',
       'channels',

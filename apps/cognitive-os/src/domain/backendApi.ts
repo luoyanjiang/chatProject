@@ -24,6 +24,7 @@ import type {
   SignalHubSearchAnswerReadModelResponse,
 } from './signalHubSearchAnswerReadModel';
 import type { ChannelNotificationLevel, UserChannelPreference } from './workspaceNavigation';
+import type { DocumentAgentBusinessContext } from './documentAgentBusinessContext';
 import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
   WorkflowGenerationCandidate,
@@ -266,6 +267,11 @@ export interface CognitiveOsBackendAgentRuntimeRunResponse {
 }
 
 export interface CognitiveOsBackendDocumentAgentDraftRequest {
+  /**
+   * 业务上下文回喂包（优先级排名 / 证据强度 / OntoCore 实体 / 复盘学习）。
+   * 为空时省略，服务端提示词与不带业务上下文时逐字节一致。
+   */
+  businessContext?: DocumentAgentBusinessContext;
   collaborators?: Array<{
     focus?: string;
     label: string;
@@ -289,6 +295,28 @@ export interface CognitiveOsBackendDocumentAgentDraftResponse {
   content: string;
   model: string;
   provider: 'openai';
+}
+
+/**
+ * 战略层「AI 建议」请求：把某场景（战略拆解 / 可行性 / 迭代）「可判定模型」已算出的结论
+ * （items，有界）+ 场景说明 + 可选业务上下文回喂给复用既有 OpenAI 基座的场景建议服务端。
+ * 未配置 API key / chatCompletionsUrl 时服务端返回 503，客户端据此优雅回退到本地规则建议。
+ */
+export interface CognitiveOsBackendScenarioAdviceRequest {
+  businessContext?: DocumentAgentBusinessContext;
+  contextSummary: string;
+  items: Array<{
+    detail?: string;
+    metrics?: string[];
+    title: string;
+  }>;
+  scenario: 'strategy' | 'feasibility' | 'iteration';
+}
+
+export interface CognitiveOsBackendScenarioAdviceResponse {
+  advice: string;
+  model: string;
+  provider: 'openai' | 'openai-compatible-chat';
 }
 
 export interface SignalHubLocalContractReceipt {
@@ -790,6 +818,35 @@ export interface CognitiveOsBackendKnowledgeIntegrationQueryResponse {
   result: CognitiveOsKnowledgeIntegrationQueryResult;
 }
 
+/**
+ * OntoCore 实体解析结果（前端契约，镜像 server/ontocoreClient.ts 的出站响应）。
+ * 未接入 / 无权限时优雅降级：`configured=false` 表示 OntoCore 未部署，`notFound` 收集解析失败的 rid。
+ */
+export interface CognitiveOsOntoCoreResolvedEntity {
+  rid: string;
+  objectTypeRid: string;
+  ontologyRid: string;
+  primaryKey: string;
+  displayName: string;
+  summary: string;
+  keyProps: Array<{ label: string; value: string }>;
+  url: string;
+  asOf: string;
+  markings: string[];
+}
+
+export interface CognitiveOsOntoCoreResolveResult {
+  items: CognitiveOsOntoCoreResolvedEntity[];
+  notFound: string[];
+  configured: boolean;
+  error?: string;
+}
+
+export interface CognitiveOsOntoCoreResolveRequest {
+  rids?: string[];
+  sourceRefs?: string[];
+}
+
 export type CognitiveOsSignalHubSearchAnswerRequest = SignalHubSearchAnswerReadModelRequest;
 
 export type CognitiveOsBackendSearchAnswerResponse = SignalHubSearchAnswerReadModelResponse;
@@ -835,6 +892,9 @@ export interface CognitiveOsBackendCommandApi {
   generateDocumentAgentDraft: (
     request: CognitiveOsBackendDocumentAgentDraftRequest,
   ) => Promise<CognitiveOsBackendDocumentAgentDraftResponse>;
+  generateScenarioAdvice: (
+    request: CognitiveOsBackendScenarioAdviceRequest,
+  ) => Promise<CognitiveOsBackendScenarioAdviceResponse>;
   submitContextSignal: (
     input: CognitiveOsBackendContextSignalRequest,
   ) => Promise<CognitiveOsBackendContextSignalResponse>;
@@ -1445,6 +1505,11 @@ export interface CognitiveOsBackendResourceApi {
   queryKnowledgeIntegration: (
     request: CognitiveOsKnowledgeIntegrationQueryRequest,
   ) => Promise<CognitiveOsBackendKnowledgeIntegrationQueryResponse>;
+  /**
+   * 解析 `ontocore:`/`ontology:` 文档引用为实体（直连 OntoCore 数据面，转发用户身份做 CBAC）。
+   * 仅 backend 模式可用；未接入时后端返回 `configured=false` 降级结果。
+   */
+  resolveOntoCoreRefs: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   querySignalHubSearchAnswer: (
     request: CognitiveOsSignalHubSearchAnswerRequest,
   ) => Promise<CognitiveOsBackendSearchAnswerResponse>;

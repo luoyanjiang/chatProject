@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
-import { getVisibleChannelCanvasSourceRefs } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
@@ -9,8 +9,10 @@ import {
   isChannelCanvasListBlock,
   isChannelCanvasMediaBlock,
   shouldShowChannelCanvasBlockTitleField,
+  type ChannelCanvasSlashCommandOption,
 } from './channelCanvasBlockModel';
 import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
+import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
 import type {
   ChannelCanvasBlockPatch,
   ChannelListItemPatch,
@@ -38,11 +40,18 @@ export function ChannelCanvasBlockContent({
   selectOnTitleFocus = false,
   showRefs = false,
   onAddComment,
+  onApplyCaretSlashCommandOption,
+  onAskAi,
   onCreateList,
   onCreateListItem,
   onDeleteBlock,
   onExitToInsertLine,
+  onInviteAgentFromSlashMenu,
+  onMergeBlockWithPrevious,
+  onMoveCaretToAdjacentBlock,
+  onRequestAiRewrite,
   onSelect,
+  onSplitBlock,
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
@@ -57,16 +66,29 @@ export function ChannelCanvasBlockContent({
   selectOnTitleFocus?: boolean;
   showRefs?: boolean;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplyCaretSlashCommandOption?: (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流。 */
+  onAskAi?: (block: ChannelCanvasBlock, prompt: string) => void;
   onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onExitToInsertLine: () => void;
+  onInviteAgentFromSlashMenu?: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案。 */
+  onRequestAiRewrite?: (block: ChannelCanvasBlock, context: { selectedText: string }) => void;
   onSelect?: () => void;
+  onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
-  const visibleBlockSourceRefs = showRefs ? getVisibleChannelCanvasSourceRefs(block.sourceRefs) : [];
+  const visibleBlockSourceRefs = showRefs ? block.sourceRefs : [];
   const linkedRefs = showRefs ? [...block.linkedIdeaIds, ...block.linkedSignalIds] : [];
 
   return (
@@ -124,8 +146,27 @@ export function ChannelCanvasBlockContent({
             blockTitle={blockTitle}
             isNativeSelectionMode={isNativeSelectionMode}
             onAddComment={onAddComment}
+            onApplySlashMenuOption={
+              onApplyCaretSlashCommandOption
+                ? (option, context) => onApplyCaretSlashCommandOption(block, option, context)
+                : undefined
+            }
+            onAskAi={onAskAi ? (prompt) => onAskAi(block, prompt) : undefined}
             onExitToInsertLine={onExitToInsertLine}
+            onInviteAgentFromSlashMenu={onInviteAgentFromSlashMenu}
+            onMergeWithPreviousBlock={
+              onMergeBlockWithPrevious
+                ? (currentBodyHtml) => onMergeBlockWithPrevious(block, currentBodyHtml)
+                : undefined
+            }
+            onMoveCaretToAdjacentBlock={
+              onMoveCaretToAdjacentBlock
+                ? (direction) => onMoveCaretToAdjacentBlock(block, direction)
+                : undefined
+            }
+            onRequestAiRewrite={onRequestAiRewrite ? (context) => onRequestAiRewrite(block, context) : undefined}
             onSelect={onSelect}
+            onSplitBlock={onSplitBlock ? (split) => onSplitBlock(block, split) : undefined}
             onUpdateBlock={onUpdateBlock}
           />
         )}

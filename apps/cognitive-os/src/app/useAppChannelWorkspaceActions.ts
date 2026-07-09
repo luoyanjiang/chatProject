@@ -1,5 +1,6 @@
 import { createChannelArtifactActions } from './appChannelArtifactActions';
 import { createChannelAgentUsageActions } from './appChannelAgentUsageActions';
+import { createChannelCanvasActionPacketActions } from './appChannelCanvasActionPacketActions';
 import { createChannelContentReviewActions } from './appChannelContentReviewActions';
 import { createChannelDerivedArtifactActions } from './appChannelDerivedArtifactActions';
 import { createChannelExternalInsightActions } from './appChannelExternalInsightActions';
@@ -8,6 +9,8 @@ import { createChannelMessageQuickActions } from './appChannelMessageQuickAction
 import { createChannelMessageSendActions } from './appChannelMessageSendActions';
 import { createChannelParticipantActions } from './appChannelParticipantActions';
 import { createChannelWorkflowCommandActions } from './appChannelWorkflowCommandActions';
+import { createProjectInitiationReviewVoteActions } from './appProjectInitiationReviewVoteActions';
+import { createProjectKnowledgeReturnActions } from './appProjectKnowledgeReturnActions';
 import { createIdeaDiscussionActions } from './appIdeaDiscussionActions';
 import { createSignalHubSearchResultActions } from './appSignalHubSearchResultActions';
 import {
@@ -110,6 +113,7 @@ export function useAppChannelWorkspaceActions({
   const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
 
   const channelArtifactActions = createChannelArtifactActions({
+    addAuditEvent,
     channelActor,
     channelCanvasBlocks,
     channelListItems,
@@ -124,6 +128,14 @@ export function useAppChannelWorkspaceActions({
     setChannelListItems,
     setChannelLists,
     setChannelPinnedItems,
+  });
+
+  const channelCanvasActionPacketActions = createChannelCanvasActionPacketActions({
+    addAuditEvent,
+    channelActor,
+    persistBackendResourceMutation,
+    selectedChannel,
+    setOpportunityRows,
   });
 
   const humanChannelActor =
@@ -323,6 +335,21 @@ export function useAppChannelWorkspaceActions({
     setIsAiEventPanelOpen,
   });
 
+  const projectInitiationReviewVoteActions = createProjectInitiationReviewVoteActions({
+    addAuditEvent,
+    channelActor,
+    channelMessageRows,
+    persistBackendResourceMutation,
+    setChannelMessageRows,
+  });
+
+  const projectKnowledgeReturnActions = createProjectKnowledgeReturnActions({
+    addAuditEvent,
+    channelActor,
+    persistBackendResourceMutation,
+    setKnowledgeCandidates,
+  });
+
   const channelContentReviewActions = createChannelContentReviewActions({
     addAuditEvent,
     applyWorkflowEffects,
@@ -354,6 +381,7 @@ export function useAppChannelWorkspaceActions({
 
   return {
     ...channelArtifactActions,
+    ...channelCanvasActionPacketActions,
     ...channelMessageSendActions,
     ...channelMessageQuickActions,
     ...channelDerivedArtifactActions,
@@ -365,5 +393,7 @@ export function useAppChannelWorkspaceActions({
     ...channelParticipantActions,
     ...channelExternalInsightActions,
     ...channelContentReviewActions,
+    ...projectInitiationReviewVoteActions,
+    ...projectKnowledgeReturnActions,
   };
 }

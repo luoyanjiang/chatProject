@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -7,6 +7,7 @@ import {
   Maximize2,
   MessageSquareText,
   MoreVertical,
+  MoveHorizontal,
   NotebookTabs,
   Pin,
   PinOff,
@@ -14,12 +15,15 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  Sparkles,
   Star,
   StarOff,
   Trash2,
   X,
 } from 'lucide-react';
-import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
+import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
+import type { DocumentAgentBusinessContext } from '../domain/documentAgentBusinessContext';
 import {
   buildChannelCanvasBacklinks,
   type ChannelCanvasBacklink,
@@ -39,6 +43,12 @@ import {
 } from '../domain/channelCanvasTemplates';
 import { evaluateChannelCanvasBlockDeletion } from '../domain/channelCanvasTemplateGuards';
 import {
+  defaultChannelCanvasDocumentWidthKey,
+  getChannelCanvasDocumentWidth,
+  getChannelCanvasDocumentWidthToggleTitle,
+  type ChannelCanvasDocumentWidthKey,
+} from '../domain/channelCanvasDocumentWidthModel';
+import {
   buildProjectBrdDocumentFromCanvas,
   reviewProjectBrdReadiness,
   type ProjectBrdReadinessReview,
@@ -50,6 +60,7 @@ import type {
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
+import { ChannelCanvasOfflineBanner } from './ChannelCanvasOfflineBanner';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentOutlineMenu } from './ChannelCanvasDocumentOutlineMenu';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
@@ -63,13 +74,33 @@ import {
 import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDeletedBlockRestoreBar } from './ChannelCanvasDeletedBlockRestoreBar';
-import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import type {
   ChannelCanvasEvidenceExcerpt,
   ChannelCanvasEvidenceGap,
 } from './channelCanvasEvidenceWorkbenchModel';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
+import { ChannelCanvasAiPreviewCard } from './ChannelCanvasAiPreviewCard';
+import {
+  ChannelCanvasCollaborationPanel,
+  ChannelCanvasCollaborationVersionsPanel,
+} from './ChannelCanvasCollaborationPanel';
+import {
+  buildChannelCanvasCollaborationPanelBadges,
+  initialChannelCanvasCollaborationPanelState,
+  reduceChannelCanvasCollaborationPanel,
+  type ChannelCanvasCollaborationTab,
+} from './channelCanvasCollaborationPanelModel';
+import {
+  channelCanvasDefaultDocumentAgentKey,
+  type ChannelCanvasRoleAgentKey,
+} from './channelWorkArtifactModel';
+import {
+  getChannelCanvasAiPreviewAnchorBlockId,
+  isChannelCanvasAiPreviewPending,
+} from './channelCanvasAiPreviewModel';
+import { buildChannelCanvasBlockMarginBadges } from './channelCanvasDocumentTypographyModel';
+import type { ChannelCanvasExportFormat } from './channelCanvasExportModel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   buildChannelArtifactPageUrl,
@@ -90,7 +121,12 @@ import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDi
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
 
 import type {
+  ChannelCanvasActionPacketDecisionPayload,
+  ChannelCanvasActionPacketDownstreamInput,
+  ChannelCanvasActionPacketDownstreamResult,
+  ChannelCanvasAgentDraftAppliedPayload,
   ChannelCanvasBlockPatch,
+  ChannelCanvasExportedPayload,
   ChannelCanvasPatch,
   ChannelListCreateOptions,
   ChannelListItemPatch,
@@ -122,7 +158,7 @@ const ChannelArtifactPermissionsPanel = lazy(() =>
   import('./ChannelArtifactPermissionsPanel').then((module) => ({ default: module.ChannelArtifactPermissionsPanel })),
 );
 
-type CanvasSidePanelMode = 'discussion' | 'comments' | 'evidence' | 'sharing';
+type CanvasSidePanelMode = 'discussion' | 'sharing';
 
 export interface ProjectBrdCanvasSubmissionRequest {
   blocks: ChannelCanvasBlock[];
@@ -150,10 +186,13 @@ const getInitialCanvasFocusStatus = (focusBlockId?: string) => {
 };
 
 export function ChannelCanvasSurface({
+  businessContext,
   documentAgentApi,
+  documentWidth = defaultChannelCanvasDocumentWidthKey,
   focusBlockId,
   focusCanvasId,
   managedAgents,
+  offlineSync,
   workspace,
   onCreateCanvas,
   onCreateBlock,
@@ -163,22 +202,37 @@ export function ChannelCanvasSurface({
   onCopyCanvas,
   onDeleteCanvas,
   onDeleteBlock,
+  onExecuteCanvasActionPacketDownstream,
   onFocusBlockSettled,
   onFocusCanvasSettled,
+  onRecordCanvasActionPacketDecision,
+  onRecordCanvasAgentDraftApplied,
+  onRecordCanvasExported,
   onRecordCanvasRecent,
+  onResolveOntoCoreRefs,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
+  onToggleDocumentWidth,
   onSubmitProjectInitiation,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateList,
   onUpdateListItem,
 }: {
+  /** 业务上下文回喂包（优先级/证据/OntoCore/复盘）；透传给文档 Agent 请求，缺省即不回喂。 */
+  businessContext?: DocumentAgentBusinessContext;
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  /** 文档内容列宽度（标准 820 / 超宽 1120），缺省标准宽。 */
+  documentWidth?: ChannelCanvasDocumentWidthKey;
   focusBlockId?: string;
   focusCanvasId?: string;
   managedAgents: ManagedAgentDefinition[];
+  /** 离线编辑保护提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
+  offlineSync?: {
+    onRetrySync?: () => void;
+    state: AppOfflineSyncState;
+  };
   workspace: ChannelWorkspace;
   onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
@@ -188,12 +242,26 @@ export function ChannelCanvasSurface({
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
   onFocusBlockSettled?: (blockId: string) => void;
   onFocusCanvasSettled?: (canvasId: string) => void;
+  /** 行动包经人工确认执行/拒绝后记录审计（缺省时仅执行与持久化，不记审计）。 */
+  onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
+  /** AI 草案经人工确认写入文档块后记录审计（缺省时仅写入不记审计）。 */
+  onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
+  onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时文档 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
+  /** 文档工具区「宽度」切换（标准 / 超宽循环）；缺省时不渲染切换按钮。 */
+  onToggleDocumentWidth?: () => void;
   onSubmitProjectInitiation?: (request: ProjectBrdCanvasSubmissionRequest) => ProjectBrdCanvasSubmissionResult | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -214,6 +282,12 @@ export function ChannelCanvasSurface({
   const [isCanvasOutlineOpen, setIsCanvasOutlineOpen] = useState(false);
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [canvasSidePanelMode, setCanvasSidePanelMode] = useState<CanvasSidePanelMode | null>(null);
+  const [collaborationPanelState, dispatchCollaborationPanel] = useReducer(
+    reduceChannelCanvasCollaborationPanel,
+    initialChannelCanvasCollaborationPanelState,
+  );
+  const activeCollaborationTab = collaborationPanelState.activeTab;
+  const handleCloseCollaborationPanel = useCallback(() => dispatchCollaborationPanel({ type: 'close' }), []);
   const [slackCanvasStatus, setSlackCanvasStatus] = useState(() => getInitialCanvasFocusStatus(focusBlockId));
   const [pendingBacklinkFocusBlockId, setPendingBacklinkFocusBlockId] = useState<string | undefined>();
   const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
@@ -393,7 +467,25 @@ export function ChannelCanvasSurface({
     activeCanvas,
     onUpdateCanvas,
   });
-  const activeCanvasOpenCommentCount = activeCanvasComments.filter((comment) => comment.status !== 'resolved').length;
+  /** 角标降噪（3.4）：来源数 / 评论数 / 固定锁标收敛为页边低调角标，hover 才现身；数据源沿用现有评论与 BRD 守卫。 */
+  const canvasCommentCountByBlockId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const comment of activeCanvasComments) {
+      if (comment.blockId) {
+        counts.set(comment.blockId, (counts.get(comment.blockId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [activeCanvasComments]);
+  const getBlockMarginBadges = useCallback(
+    (block: ChannelCanvasBlock) =>
+      buildChannelCanvasBlockMarginBadges({
+        commentCount: canvasCommentCountByBlockId.get(block.id) ?? 0,
+        isLocked: isProjectBrdBlockDeletionLocked(block),
+        sourceRefCount: block.sourceRefs.length,
+      }),
+    [canvasCommentCountByBlockId, isProjectBrdBlockDeletionLocked],
+  );
   const handleCreateEvidenceExcerptAnnotation = (excerpt: ChannelCanvasEvidenceExcerpt) => {
     const sourceSummary = excerpt.sourceRefs.slice(0, 2).join('、') || '待补来源';
     const comment = handleAddCanvasComment({
@@ -443,7 +535,8 @@ export function ChannelCanvasSurface({
   const handleAddBlockOperationComment = (comment: Parameters<typeof handleAddCanvasComment>[0]) => {
     const createdComment = handleAddCanvasComment(comment);
     if (createdComment) {
-      setCanvasSidePanelMode('comments');
+      dispatchCollaborationPanel({ tab: 'comments', type: 'openTab' });
+      setCanvasSidePanelMode(null);
       setSlackCanvasStatus('已为文档块添加评论');
     }
     return createdComment;
@@ -552,8 +645,11 @@ export function ChannelCanvasSurface({
     handleCancelDeleteBlocks,
     handleDeleteBlocks,
     handleDismissDeletedBlocks,
+    handleMergeBlockWithPrevious,
+    handleMoveCaretToAdjacentBlock,
     handleReorderBlock,
     handleRestoreDeletedBlocks,
+    handleSplitBlock,
     recentlyDeletedBlocks,
     renderBlockOperationToolbar,
   } = useChannelCanvasBlockOperations({
@@ -614,6 +710,7 @@ export function ChannelCanvasSurface({
     onCopyCanvas,
     onDeleteBlock: handleDeleteCanvasBlockRequest,
     onDeleteCanvas,
+    onRecordExported: onRecordCanvasExported,
     onSelectCanvas: (canvasId) => {
       setActiveCanvasId(canvasId);
       if (canvasId) {
@@ -624,6 +721,17 @@ export function ChannelCanvasSurface({
     onUpdateCanvas,
     selectSingleBlock,
   });
+  const collaborationPanelBadges = useMemo(
+    () =>
+      buildChannelCanvasCollaborationPanelBadges({
+        comments: activeCanvasComments,
+        sourceRefs: activeCanvas
+          ? [...activeCanvas.sourceRefs, ...activeCanvasBlocks.flatMap((block) => block.sourceRefs)]
+          : [],
+        versionCount: activeCanvasVersions.length,
+      }),
+    [activeCanvas, activeCanvasBlocks, activeCanvasComments, activeCanvasVersions.length],
+  );
   const visibleOpenCanvasIds = (() => {
     const validCanvasIds = new Set(workspace.canvases.map((canvas) => canvas.id));
     const filtered = openCanvasIds.filter((canvasId) => validCanvasIds.has(canvasId));
@@ -766,20 +874,87 @@ export function ChannelCanvasSurface({
   const {
     activeAgentProfile,
     agentChat,
+    agentDraftPreview,
+    handleApplyAgentDraftPreview,
+    handleAskAgentInEmptyBlock,
     handleChangeAgentChatPrompt,
     handleCloseAgentChat,
+    handleDiscardAgentDraftPreview,
     handleGenerateAgentDocumentContent,
     handleInviteAgentToDocumentDiscussion,
+    handleRegenerateAgentDraftPreview,
+    handleRewriteAgentDocumentSelection,
     handleStartAgentDocumentReview,
   } = useChannelCanvasAgentChat({
     activeCanvas,
     activeCanvasBlocks,
     activeCanvasTitle,
+    businessContext,
     documentAgentApi,
     onCreateBlock,
+    onRecordAgentDraftApplied: onRecordCanvasAgentDraftApplied,
+    onResolveOntoCoreRefs,
     onUpdateBlock,
     selectSingleBlock,
   });
+  /** 打开右栏指定 tab（幂等）：与旧文档辅助栏（讨论/权限浮层）互斥；Agent tab 无会话时自动启用默认文档 Agent。 */
+  const openCollaborationTab = (tab: ChannelCanvasCollaborationTab) => {
+    if (tab === 'agent' && !agentChat) {
+      handleInviteAgentToDocumentDiscussion(channelCanvasDefaultDocumentAgentKey);
+    }
+    dispatchCollaborationPanel({ tab, type: 'openTab' });
+    setCanvasSidePanelMode(null);
+    setIsSlackShareOpen(false);
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+  };
+  /** 顶部入口按钮：点击未开 tab=打开（互斥切换），点击已开 tab=关闭右栏。 */
+  const handleToggleCollaborationTab = (tab: ChannelCanvasCollaborationTab) => {
+    if (tab === 'agent' && activeCollaborationTab !== 'agent' && !agentChat) {
+      handleInviteAgentToDocumentDiscussion(channelCanvasDefaultDocumentAgentKey);
+    }
+    dispatchCollaborationPanel({ tab, type: 'toggleTab' });
+    setCanvasSidePanelMode(null);
+    setIsSlackShareOpen(false);
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+  };
+  /** 文档内邀请 Agent（/ 菜单、快捷插入行）后，右栏 Agent tab 即为对话挂载点。 */
+  const handleInviteAgentToDocumentFromEditor = (roleKey: ChannelCanvasRoleAgentKey) => {
+    handleInviteAgentToDocumentDiscussion(roleKey);
+    dispatchCollaborationPanel({ tab: 'agent', type: 'openTab' });
+    setCanvasSidePanelMode(null);
+  };
+  // 预览卡是临时 UI 态（不落快照）：仅在当前文档且草案未确认/未丢弃时渲染。
+  const visibleAgentDraftPreview =
+    isChannelCanvasAiPreviewPending(agentDraftPreview) && agentDraftPreview.canvasId === activeCanvas?.id
+      ? agentDraftPreview
+      : undefined;
+  const agentDraftPreviewAnchorBlockId = visibleAgentDraftPreview
+    ? getChannelCanvasAiPreviewAnchorBlockId(visibleAgentDraftPreview)
+    : undefined;
+  const renderAgentDraftPreviewCard = visibleAgentDraftPreview
+    ? () => (
+        <ChannelCanvasAiPreviewCard
+          preview={visibleAgentDraftPreview}
+          onApply={handleApplyAgentDraftPreview}
+          onDiscard={handleDiscardAgentDraftPreview}
+          onRegenerate={() => void handleRegenerateAgentDraftPreview()}
+        />
+      )
+    : undefined;
+  /** 浮栏「AI 改写」：选区文本→默认文档 Agent 改写草案，预览卡锚定所在块；对话在右栏 Agent tab 展示。 */
+  const handleRequestBlockAiRewrite = (block: ChannelCanvasBlock, context: { selectedText: string }) => {
+    dispatchCollaborationPanel({ tab: 'agent', type: 'openTab' });
+    setCanvasSidePanelMode(null);
+    void handleRewriteAgentDocumentSelection({ blockId: block.id, selectedText: context.selectedText });
+  };
+  /** 空行空格唤起 Ask AI：prompt→默认文档 Agent 草案，确认「替换原文」即空块原地写入；对话在右栏 Agent tab 展示。 */
+  const handleAskAiInEmptyBlock = (block: ChannelCanvasBlock, prompt: string) => {
+    dispatchCollaborationPanel({ tab: 'agent', type: 'openTab' });
+    setCanvasSidePanelMode(null);
+    void handleAskAgentInEmptyBlock({ blockId: block.id, prompt });
+  };
   const handleRequestEvidenceGapAgentReview = (gap: ChannelCanvasEvidenceGap) => {
     const prompt = [
       `请从数据分析师视角审阅当前文档的证据缺口：${gap.label}`,
@@ -788,11 +963,12 @@ export function ChannelCanvasSurface({
       '先给审阅建议，不要直接假设缺失证据已经存在。',
     ].join('\n');
     handleStartAgentDocumentReview('data_analyst', prompt);
+    dispatchCollaborationPanel({ tab: 'agent', type: 'openTab' });
+    setCanvasSidePanelMode(null);
     setSlackCanvasStatus('已打开数据分析师 Agent 审阅请求');
     return true;
   };
   const {
-    activeDocumentDiscussionActionCandidate,
     documentDiscussionAvailableAgentKeys,
     documentDiscussionAvailableManagedAgents,
     documentDiscussionAvailableMembers,
@@ -805,9 +981,8 @@ export function ChannelCanvasSurface({
     handleAddDocumentDiscussionManagedAgent,
     handleAddDocumentDiscussionMember,
     handleAppendDocumentDiscussionAgentMessage,
-    handleCancelDocumentDiscussionAction,
-    handleConfirmDocumentDiscussionAction,
-    handleDocumentDiscussionAction,
+    handleConfirmDocumentDiscussionActionPacket,
+    handleRejectDocumentDiscussionActionPacket,
     handleSubmitDocumentDiscussionMessage,
     handleToggleDocumentDiscussionAgentPicker,
     handleToggleDocumentDiscussionMemberPicker,
@@ -820,6 +995,9 @@ export function ChannelCanvasSurface({
     managedAgents,
     onCreateBlock,
     onCreateListItem,
+    onExecuteActionPacketDownstream: onExecuteCanvasActionPacketDownstream,
+    onRecordActionPacketDecision: onRecordCanvasActionPacketDecision,
+    onResolveOntoCoreRefs,
     onUpdateBlock,
     onUpdateCanvas,
     onUpdateListItem,
@@ -828,6 +1006,7 @@ export function ChannelCanvasSurface({
   });
   const {
     closeInlineSlashCommand,
+    handleApplyCaretSlashCommandOption,
     handleCreateBlockByOption,
     handleDirectMediaFileChange,
     handleDocumentPaste,
@@ -857,7 +1036,7 @@ export function ChannelCanvasSurface({
     activeCanvasBlocks,
     lists: workspace.lists,
     onCreateBlock,
-    onInviteAgentToDocumentDiscussion: handleInviteAgentToDocumentDiscussion,
+    onInviteAgentToDocumentDiscussion: handleInviteAgentToDocumentFromEditor,
     onUpdateBlock,
     selectSingleBlock,
   });
@@ -872,11 +1051,44 @@ export function ChannelCanvasSurface({
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
-  const handleSlackExport = () => {
-    handleExportDocument('pdf');
-    setSlackCanvasStatus('已生成 PDF 导出记录');
+  /** ⋯ 菜单「导出」组：四种格式共用现有导出通道（下载 + 审计），仅状态文案区分格式。 */
+  const handleSlackExport = (format: ChannelCanvasExportFormat = 'pdf') => {
+    const exportLabelByFormat: Record<ChannelCanvasExportFormat, string> = {
+      docx: '已导出 Word 文档',
+      image: '已导出文档长图',
+      markdown: '已导出 Markdown 文档',
+      pdf: '已导出 PDF 文档',
+    };
+    handleExportDocument(format);
+    setSlackCanvasStatus(exportLabelByFormat[format]);
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
+  };
+  /** ⋯ 菜单「文档」组：复制块链接映射块工具栏既有能力，作用于当前选中块（缺省第一个块）。 */
+  const handleSlackCopyActiveBlockLink = () => {
+    const targetBlock =
+      activeCanvasBlocks.find((block) => block.id === selectedBlockId) ?? activeCanvasBlocks[0];
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+    if (!targetBlock) {
+      setSlackCanvasStatus('当前文档没有可复制链接的块');
+      return;
+    }
+    handleCopyBlockLink(targetBlock);
+  };
+  /** ⋯ 菜单「文档」组：分享与权限映射既有权限面板（ChannelArtifactPermissionsPanel）。 */
+  const handleSlackOpenSharingPermissions = () => {
+    setCanvasSidePanelMode('sharing');
+    dispatchCollaborationPanel({ type: 'close' });
+    setSlackCanvasStatus('已打开分享与权限');
+    setIsSlackShareOpen(false);
+    setIsSlackMoreOpen(false);
+  };
+  /** ⋯ 菜单「文档」组：全屏映射既有最大化文档能力。 */
+  const handleSlackMaximizeDocument = () => {
+    setIsSlackMoreOpen(false);
+    setIsCanvasOutlineOpen(false);
+    handleMaximizeDocument();
   };
   const handleSlackToggleCanvasPin = () => {
     if (!activeCanvas) {
@@ -916,19 +1128,147 @@ export function ChannelCanvasSurface({
   };
   const handleToggleCanvasSidePanel = (mode: CanvasSidePanelMode) => {
     setCanvasSidePanelMode((current) => (current === mode ? null : mode));
+    dispatchCollaborationPanel({ type: 'close' });
     setIsSlackShareOpen(false);
     setIsSlackMoreOpen(false);
     setIsCanvasOutlineOpen(false);
   };
+  const isCollaborationPanelVisible = Boolean(activeCanvas && activeCollaborationTab);
+  /** 右栏四入口（带计数徽标），文档工具区与最大化顶栏共用同一组按钮。 */
+  const renderCollaborationEntryButtons = () => (
+    <>
+      <button
+        aria-label={activeCollaborationTab === 'comments' ? '收起文档评论' : '打开文档评论'}
+        className={activeCollaborationTab === 'comments' ? 'active' : undefined}
+        onClick={() => handleToggleCollaborationTab('comments')}
+        title={activeCollaborationTab === 'comments' ? '收起文档评论' : '打开文档评论'}
+        type="button"
+      >
+        <MessageSquareText size={15} aria-hidden="true" />
+        评论
+        <span className="slack-canvas-collaboration-count">{collaborationPanelBadges.comments}</span>
+      </button>
+      <button
+        aria-label={activeCollaborationTab === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
+        className={activeCollaborationTab === 'evidence' ? 'active' : undefined}
+        onClick={() => handleToggleCollaborationTab('evidence')}
+        title={activeCollaborationTab === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
+        type="button"
+      >
+        <NotebookTabs size={15} aria-hidden="true" />
+        证据
+        <span className="slack-canvas-collaboration-count">{collaborationPanelBadges.evidence}</span>
+      </button>
+      <button
+        aria-label={activeCollaborationTab === 'versions' ? '收起版本历史' : '打开版本历史'}
+        className={activeCollaborationTab === 'versions' ? 'active' : undefined}
+        onClick={() => handleToggleCollaborationTab('versions')}
+        title={activeCollaborationTab === 'versions' ? '收起版本历史' : '打开版本历史'}
+        type="button"
+      >
+        <History size={15} aria-hidden="true" />
+        版本
+        <span className="slack-canvas-collaboration-count">{collaborationPanelBadges.versions}</span>
+      </button>
+      <button
+        aria-label={activeCollaborationTab === 'agent' ? '收起文档 Agent' : '打开文档 Agent'}
+        className={activeCollaborationTab === 'agent' ? 'active' : undefined}
+        onClick={() => handleToggleCollaborationTab('agent')}
+        title={activeCollaborationTab === 'agent' ? '收起文档 Agent' : '打开文档 Agent'}
+        type="button"
+      >
+        <Sparkles size={15} aria-hidden="true" />
+        Agent
+      </button>
+    </>
+  );
+  /** 右栏容器：互斥单开，评论/证据/版本/Agent 现有面板原样挂载；文档路径与最大化路径二选一渲染。 */
+  const collaborationPanelNode =
+    activeCanvas && activeCollaborationTab ? (
+      <ChannelCanvasCollaborationPanel
+        activeTab={activeCollaborationTab}
+        badges={collaborationPanelBadges}
+        onClose={handleCloseCollaborationPanel}
+        onSelectTab={openCollaborationTab}
+      >
+        <Suspense fallback={<div className="slack-canvas-side-panel-loading">正在加载文档协作栏...</div>}>
+          {activeCollaborationTab === 'comments' ? (
+            <aside className="slack-canvas-comment-dock" aria-label="Slack 式文档评论抽屉" role="complementary">
+              <ChannelCanvasDocumentComments
+                activeCanvasTitle={activeCanvasTitle}
+                comments={activeCanvasComments}
+                draft={documentCommentDraft}
+                onChangeDraft={setDocumentCommentDraft}
+                onFocusBlock={focusCanvasBlock}
+                onReopen={handleReopenCanvasComment}
+                onReply={handleReplyCanvasComment}
+                onResolve={handleResolveCanvasComment}
+                onSubmit={handleSubmitDocumentComment}
+              />
+            </aside>
+          ) : null}
+          {activeCollaborationTab === 'evidence' ? (
+            <ChannelCanvasEvidenceWorkbench
+              blocks={activeCanvasBlocks}
+              canCreateGapListItem={Boolean(evidenceGapTargetList)}
+              canvas={activeCanvas}
+              gapListTargetLabel={evidenceGapTargetList?.title}
+              messages={workspace.messages}
+              onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
+              onCreateGapListItem={handleCreateEvidenceGapListItem}
+              onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
+              onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+            />
+          ) : null}
+          {activeCollaborationTab === 'versions' ? (
+            <ChannelCanvasCollaborationVersionsPanel
+              activeCanvasTitle={activeCanvasTitle}
+              currentVersion={activeCanvasCurrentVersion}
+              selectedVersion={selectedCanvasVersion}
+              versions={activeCanvasVersions}
+              onOpenVersionHistoryDialog={handleOpenVersionHistory}
+              onRestoreVersion={handleRestoreVersion}
+              onSaveCurrentVersion={handleSaveCurrentVersion}
+              onSelectVersion={handleSelectVersion}
+            />
+          ) : null}
+          {activeCollaborationTab === 'agent' ? (
+            agentChat && activeAgentProfile ? (
+              <ChannelCanvasAgentChatPanel
+                agentChat={agentChat}
+                agentLabel={activeAgentProfile.label}
+                agentPrompt={activeAgentProfile.prompt}
+                onChangePrompt={handleChangeAgentChatPrompt}
+                onClose={() => {
+                  handleCloseAgentChat();
+                  handleCloseCollaborationPanel();
+                }}
+                onConfirmAgentOutput={() => handleApplyAgentDraftPreview('insert_below')}
+                onGenerate={() => void handleGenerateAgentDocumentContent()}
+              />
+            ) : (
+              <p className="empty-note">从 / 菜单邀请 Agent，或选中正文使用 AI 改写，即可在这里继续对话。</p>
+            )
+          ) : null}
+        </Suspense>
+      </ChannelCanvasCollaborationPanel>
+    ) : null;
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
       <ChannelCanvasDirectMediaFileInputs onChange={handleDirectMediaFileChange} />
+      {offlineSync ? (
+        <ChannelCanvasOfflineBanner onRetrySync={offlineSync.onRetrySync} state={offlineSync.state} />
+      ) : null}
       {workspace.canvases.length === 0 ? (
         <ChannelCanvasEmptyState onCreateDocument={handleCreateDocument} />
       ) : (
         <div className="slack-canvas-page">
-          <div className={`slack-canvas-library-layout document-focused${isDirectoryOpen ? '' : ' directory-collapsed'}`}>
+          <div
+            className={`slack-canvas-library-layout document-focused${isDirectoryOpen ? '' : ' directory-collapsed'}${
+              isCollaborationPanelVisible && !isDocumentMaximized ? ' collaboration-open' : ''
+            }`}
+          >
             {isDirectoryOpen ? (
               <ChannelCanvasDocumentDirectory
                 activeCanvasId={activeCanvas?.id}
@@ -975,10 +1315,16 @@ export function ChannelCanvasSurface({
                       handleToggleDocumentMenu();
                     }
                     setCanvasSidePanelMode('sharing');
+                    dispatchCollaborationPanel({ type: 'close' });
                     setIsSlackShareOpen(false);
                     setIsSlackMoreOpen(false);
                   }}
-                  onOpenVersionHistory={handleOpenVersionHistory}
+                  onOpenVersionHistory={() => {
+                    if (isDocumentMenuOpen) {
+                      handleToggleDocumentMenu();
+                    }
+                    openCollaborationTab('versions');
+                  }}
                   onRequestDeleteDocument={handleRequestDeleteDocument}
                   onSaveCurrentVersion={handleSaveCurrentVersion}
                   onToggleDocumentMenu={() => {
@@ -1049,6 +1395,7 @@ export function ChannelCanvasSurface({
                           className={isSlackShareOpen || canvasSidePanelMode === 'sharing' ? 'active' : undefined}
                           onClick={() => {
                             setCanvasSidePanelMode('sharing');
+                            dispatchCollaborationPanel({ type: 'close' });
                             setIsSlackShareOpen((current) => !current);
                             setIsSlackMoreOpen(false);
                             setIsCanvasOutlineOpen(false);
@@ -1089,26 +1436,19 @@ export function ChannelCanvasSurface({
                         <MessageSquareText size={15} aria-hidden="true" />
                         讨论
                       </button>
-                      <button
-                        aria-label={canvasSidePanelMode === 'comments' ? '收起文档评论' : '打开文档评论'}
-                        className={canvasSidePanelMode === 'comments' ? 'active' : undefined}
-                        onClick={() => handleToggleCanvasSidePanel('comments')}
-                        title={canvasSidePanelMode === 'comments' ? '收起文档评论' : '打开文档评论'}
-                        type="button"
-                      >
-                        <MessageSquareText size={15} aria-hidden="true" />
-                        评论
-                      </button>
-                      <button
-                        aria-label={canvasSidePanelMode === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
-                        className={canvasSidePanelMode === 'evidence' ? 'active' : undefined}
-                        onClick={() => handleToggleCanvasSidePanel('evidence')}
-                        title={canvasSidePanelMode === 'evidence' ? '收起证据工作台' : '打开证据工作台'}
-                        type="button"
-                      >
-                        <NotebookTabs size={15} aria-hidden="true" />
-                        证据
-                      </button>
+                      {renderCollaborationEntryButtons()}
+                      {onToggleDocumentWidth ? (
+                        <button
+                          aria-label="切换文档宽度"
+                          className={documentWidth === 'wide' ? 'active' : undefined}
+                          onClick={onToggleDocumentWidth}
+                          title={getChannelCanvasDocumentWidthToggleTitle(documentWidth)}
+                          type="button"
+                        >
+                          <MoveHorizontal size={15} aria-hidden="true" />
+                          {getChannelCanvasDocumentWidth(documentWidth).label}
+                        </button>
+                      ) : null}
                       <button onClick={handleMaximizeDocument} type="button">
                         <Maximize2 size={15} aria-hidden="true" />
                         全屏
@@ -1129,40 +1469,33 @@ export function ChannelCanvasSurface({
                         </button>
                         {isSlackMoreOpen && (
                           <div className="slack-canvas-popover menu" role="menu" aria-label="文档 Slack 更多操作">
-                            <button onClick={handleSlackSaveVersion} role="menuitem" type="button">
-                              <Save size={14} aria-hidden="true" />
-                              保存版本
-                            </button>
-                            <button
-                              onClick={() => {
-                                handleOpenVersionHistory();
-                                setIsSlackMoreOpen(false);
-                              }}
-                              role="menuitem"
-                              type="button"
-                            >
-                              <History size={14} aria-hidden="true" />
-                              版本历史
-                            </button>
-                            <button onClick={handleSlackExport} role="menuitem" type="button">
+                            {/* 分组一 · 导出：四种格式全部映射既有导出通道（下载 + format 审计）。 */}
+                            <span className="slack-canvas-menu-group-label" role="presentation">
+                              导出
+                            </span>
+                            <button onClick={() => handleSlackExport('pdf')} role="menuitem" type="button">
                               <Download size={14} aria-hidden="true" />
                               导出 PDF
                             </button>
-                            <button onClick={handleSlackToggleCanvasPin} role="menuitem" type="button">
-                              {isActiveCanvasPinned ? (
-                                <PinOff size={14} aria-hidden="true" />
-                              ) : (
-                                <Pin size={14} aria-hidden="true" />
-                              )}
-                              {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
+                            <button onClick={() => handleSlackExport('docx')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出 Word (.docx)
                             </button>
-                            <button onClick={handleSlackToggleCanvasDefault} role="menuitem" type="button">
-                              {isActiveCanvasDefault ? (
-                                <StarOff size={14} aria-hidden="true" />
-                              ) : (
-                                <Star size={14} aria-hidden="true" />
-                              )}
-                              {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
+                            <button onClick={() => handleSlackExport('markdown')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出 Markdown
+                            </button>
+                            <button onClick={() => handleSlackExport('image')} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出长图
+                            </button>
+                            {/* 分组二 · 文档：全部映射既有能力（收藏/默认/固定/权限面板/块链接/最大化）。 */}
+                            <span className="slack-canvas-menu-group-label" role="presentation">
+                              文档
+                            </span>
+                            <button onClick={handleSlackSaveVersion} role="menuitem" type="button">
+                              <Save size={14} aria-hidden="true" />
+                              保存版本
                             </button>
                             <button onClick={handleSlackToggleCanvasFavorite} role="menuitem" type="button">
                               {isActiveCanvasFavorited ? (
@@ -1172,18 +1505,33 @@ export function ChannelCanvasSurface({
                               )}
                               {isActiveCanvasFavorited ? '取消收藏' : '收藏文档'}
                             </button>
-                            <button
-                              onClick={() => {
-                                setCanvasSidePanelMode('sharing');
-                                setSlackCanvasStatus('频道治理权限已确认');
-                                setIsSlackShareOpen(false);
-                                setIsSlackMoreOpen(false);
-                              }}
-                              role="menuitem"
-                              type="button"
-                            >
+                            <button onClick={handleSlackToggleCanvasDefault} role="menuitem" type="button">
+                              {isActiveCanvasDefault ? (
+                                <StarOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Star size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasDefault ? '取消默认打开' : '设为默认打开'}
+                            </button>
+                            <button onClick={handleSlackToggleCanvasPin} role="menuitem" type="button">
+                              {isActiveCanvasPinned ? (
+                                <PinOff size={14} aria-hidden="true" />
+                              ) : (
+                                <Pin size={14} aria-hidden="true" />
+                              )}
+                              {isActiveCanvasPinned ? '取消固定' : '固定到频道'}
+                            </button>
+                            <button onClick={handleSlackOpenSharingPermissions} role="menuitem" type="button">
                               <ShieldCheck size={14} aria-hidden="true" />
-                              检查共享权限
+                              分享与权限
+                            </button>
+                            <button onClick={handleSlackCopyActiveBlockLink} role="menuitem" type="button">
+                              <Share2 size={14} aria-hidden="true" />
+                              复制块链接
+                            </button>
+                            <button onClick={handleSlackMaximizeDocument} role="menuitem" type="button">
+                              <Maximize2 size={14} aria-hidden="true" />
+                              全屏
                             </button>
                             <button
                               className="danger"
@@ -1219,6 +1567,7 @@ export function ChannelCanvasSurface({
                     pathSegments={activeCanvasPathSegments}
                     sourceSummary={activeCanvasSourceSummary}
                     title={activeCanvasTitle}
+                    widthKey={documentWidth}
                     onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title, updatedBy: workspaceActorId })}
                     onFocusSourceGroup={handleFocusCanvasSourceGroup}
                     onFocusUnsourcedBlock={handleFocusCanvasUnsourcedBlock}
@@ -1227,9 +1576,11 @@ export function ChannelCanvasSurface({
                   >
 
               <ChannelCanvasDocumentBlockList
+                aiPreviewAnchorBlockId={agentDraftPreviewAnchorBlockId}
                 blocks={activeCanvasBlocks}
                 canvasId={activeCanvas.id}
                 dragSelectionScope={blockDragSelection?.scope}
+                getBlockMarginBadges={getBlockMarginBadges}
                 inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
                 inlineSlashCommandInputRef={inlineSlashCommandInputRef}
                 inlineSlashCommandValue={inlineSlashCommandValue}
@@ -1239,6 +1590,7 @@ export function ChannelCanvasSurface({
                 lineSelectionSegments={blockLineSelectionSegments}
                 listItems={workspace.listItems}
                 lists={workspace.lists}
+                renderAiPreviewCard={renderAgentDraftPreviewCard}
                 selectedBlockId={selectedBlockId}
                 selectedBlockIds={visibleSelectedBlockIds}
                 showRefs={false}
@@ -1246,6 +1598,8 @@ export function ChannelCanvasSurface({
                 variant="document"
                 onAddBlock={onCreateBlock}
                 onAddComment={handleAddCanvasComment}
+                onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
+                onAskAi={handleAskAiInEmptyBlock}
                 onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
                 onBlockListPointerDown={handleBlockListDragSelectPointerDown}
                 onChangeInlineSlashValue={handleInlineSlashCommandChange}
@@ -1258,13 +1612,17 @@ export function ChannelCanvasSurface({
                 onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
                 onInlineSlashPaste={handleDocumentPaste}
                 onInviteAgent={handleInviteAgentFromSlashCommand}
+                onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
+                onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
                 onReorderBlock={handleReorderBlock}
+                onRequestAiRewrite={handleRequestBlockAiRewrite}
                 onSelectBlock={handleSelectBlock}
                 onSelectFromEditorFocus={selectBlockFromEditorFocus}
                 onSelectInlineSlashOption={handleCreateBlockByOption}
                 onSelectSingleBlock={selectSingleBlock}
                 onShortcutKeyDown={handleBlockShortcutKeyDown}
+                onSplitBlock={handleSplitBlock}
                 onUpdateBlock={onUpdateBlock}
                 onUpdateList={onUpdateList}
                 onUpdateListItem={onUpdateListItem}
@@ -1286,30 +1644,12 @@ export function ChannelCanvasSurface({
                 value={slashCommandValue}
               />
 
-              {agentChat && activeAgentProfile ? (
-                <ChannelCanvasAgentChatPanel
-                  agentChat={agentChat}
-                  agentLabel={activeAgentProfile.label}
-                  agentPrompt={activeAgentProfile.prompt}
-                  onChangePrompt={handleChangeAgentChatPrompt}
-                  onClose={handleCloseAgentChat}
-                  onGenerate={() => void handleGenerateAgentDocumentContent()}
-                />
-              ) : null}
               {activeCanvas && isCanvasSidePanelOpen && (
                 <aside className="slack-canvas-side-panel floating" aria-label="文档辅助栏">
                   <div className="slack-floating-panel-header">
                     <div>
                       <span>文档辅助栏</span>
-                      <strong>
-                        {canvasSidePanelMode === 'discussion'
-                          ? '讨论'
-                          : canvasSidePanelMode === 'comments'
-                            ? '评论'
-                            : canvasSidePanelMode === 'evidence'
-                              ? '证据'
-                              : '权限'}
-                      </strong>
+                      <strong>{canvasSidePanelMode === 'discussion' ? '讨论' : '权限'}</strong>
                     </div>
                     <button
                       aria-label="收起文档辅助栏"
@@ -1330,25 +1670,6 @@ export function ChannelCanvasSurface({
                       type="button"
                     >
                       讨论
-                    </button>
-                    <button
-                      aria-selected={canvasSidePanelMode === 'comments'}
-                      className={canvasSidePanelMode === 'comments' ? 'active' : undefined}
-                      onClick={() => setCanvasSidePanelMode('comments')}
-                      role="tab"
-                      type="button"
-                    >
-                      评论
-                      <span>{activeCanvasOpenCommentCount}</span>
-                    </button>
-                    <button
-                      aria-selected={canvasSidePanelMode === 'evidence'}
-                      className={canvasSidePanelMode === 'evidence' ? 'active' : undefined}
-                      onClick={() => setCanvasSidePanelMode('evidence')}
-                      role="tab"
-                      type="button"
-                    >
-                      证据
                     </button>
                     <button
                       aria-selected={canvasSidePanelMode === 'sharing'}
@@ -1380,41 +1701,11 @@ export function ChannelCanvasSurface({
                           onAddMember={handleAddDocumentDiscussionMember}
                           onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
                           onChangeDraft={setDocumentDiscussionDraft}
-                          onRequestAction={handleDocumentDiscussionAction}
+                          onConfirmActionPacket={handleConfirmDocumentDiscussionActionPacket}
+                          onRejectActionPacket={handleRejectDocumentDiscussionActionPacket}
                           onSubmitMessage={handleSubmitDocumentDiscussionMessage}
                           onToggleAgentPicker={handleToggleDocumentDiscussionAgentPicker}
                           onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
-                        />
-                      ) : null}
-                      {canvasSidePanelMode === 'comments' ? (
-                        <aside
-                          className="slack-canvas-comment-dock"
-                          aria-label="Slack 式文档评论抽屉"
-                          role="complementary"
-                        >
-                          <ChannelCanvasDocumentComments
-                            activeCanvasTitle={activeCanvasTitle}
-                            comments={activeCanvasComments}
-                            draft={documentCommentDraft}
-                            onChangeDraft={setDocumentCommentDraft}
-                            onFocusBlock={focusCanvasBlock}
-                            onReopen={handleReopenCanvasComment}
-                            onReply={handleReplyCanvasComment}
-                            onResolve={handleResolveCanvasComment}
-                            onSubmit={handleSubmitDocumentComment}
-                          />
-                        </aside>
-                      ) : null}
-                      {canvasSidePanelMode === 'evidence' ? (
-                        <ChannelCanvasEvidenceWorkbench
-                          blocks={activeCanvasBlocks}
-                          canCreateGapListItem={Boolean(evidenceGapTargetList)}
-                          canvas={activeCanvas}
-                          gapListTargetLabel={evidenceGapTargetList?.title}
-                          messages={workspace.messages}
-                          onCreateAnnotation={handleCreateEvidenceExcerptAnnotation}
-                          onCreateGapListItem={handleCreateEvidenceGapListItem}
-                          onRequestGapAgentReview={handleRequestEvidenceGapAgentReview}
                         />
                       ) : null}
                       {canvasSidePanelMode === 'sharing' ? (
@@ -1443,17 +1734,16 @@ export function ChannelCanvasSurface({
                 </>
               )}
             </div>
-            <ChannelCanvasDocumentActionConfirmation
-              actionCandidate={activeDocumentDiscussionActionCandidate}
-              onCancel={handleCancelDocumentDiscussionAction}
-              onConfirm={handleConfirmDocumentDiscussionAction}
-            />
+            {!isDocumentMaximized ? collaborationPanelNode : null}
           </div>
         </div>
       )}
       {isDocumentMaximized && activeCanvas && (
         <ChannelCanvasMaximizedDocumentLayer
+          actions={<div className="slack-canvas-action-buttons">{renderCollaborationEntryButtons()}</div>}
+          sideRail={collaborationPanelNode}
           title={activeCanvasTitle}
+          widthKey={documentWidth}
           onClose={handleCloseMaximizedDocument}
           onPaste={handleDocumentPaste}
         >
@@ -1477,9 +1767,11 @@ export function ChannelCanvasSurface({
               />
             ) : null}
             <ChannelCanvasDocumentBlockList
+              aiPreviewAnchorBlockId={agentDraftPreviewAnchorBlockId}
               blocks={activeCanvasBlocks}
               canvasId={activeCanvas.id}
               dragSelectionScope={blockDragSelection?.scope}
+              getBlockMarginBadges={getBlockMarginBadges}
               inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
               inlineSlashCommandInputRef={inlineSlashCommandInputRef}
               inlineSlashCommandValue={inlineSlashCommandValue}
@@ -1489,6 +1781,7 @@ export function ChannelCanvasSurface({
               lineSelectionSegments={blockLineSelectionSegments}
               listItems={workspace.listItems}
               lists={workspace.lists}
+              renderAiPreviewCard={renderAgentDraftPreviewCard}
               selectedBlockId={selectedBlockId}
               selectedBlockIds={visibleSelectedBlockIds}
               showRefs={false}
@@ -1496,6 +1789,8 @@ export function ChannelCanvasSurface({
               variant="maximized"
               onAddBlock={onCreateBlock}
               onAddComment={handleAddCanvasComment}
+              onApplyCaretSlashCommandOption={handleApplyCaretSlashCommandOption}
+              onAskAi={handleAskAiInEmptyBlock}
               onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
               onBlockListPointerDown={handleBlockListDragSelectPointerDown}
               onChangeInlineSlashValue={handleInlineSlashCommandChange}
@@ -1508,13 +1803,17 @@ export function ChannelCanvasSurface({
               onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
               onInlineSlashPaste={handleDocumentPaste}
               onInviteAgent={handleInviteAgentFromSlashCommand}
+              onMergeBlockWithPrevious={handleMergeBlockWithPrevious}
+              onMoveCaretToAdjacentBlock={handleMoveCaretToAdjacentBlock}
               onRenderOperationToolbar={renderBlockOperationToolbar}
               onReorderBlock={handleReorderBlock}
+              onRequestAiRewrite={handleRequestBlockAiRewrite}
               onSelectBlock={handleSelectBlock}
               onSelectFromEditorFocus={selectBlockFromEditorFocus}
               onSelectInlineSlashOption={handleCreateBlockByOption}
               onSelectSingleBlock={selectSingleBlock}
               onShortcutKeyDown={handleBlockShortcutKeyDown}
+              onSplitBlock={handleSplitBlock}
               onUpdateBlock={onUpdateBlock}
               onUpdateList={onUpdateList}
               onUpdateListItem={onUpdateListItem}

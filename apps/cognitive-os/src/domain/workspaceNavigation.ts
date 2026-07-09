@@ -32,6 +32,7 @@ export type ChannelWorkspaceTabKey =
   | 'summary'
   | 'canvas'
   | 'lists'
+  | 'calendar'
   | 'priority'
   | 'ideas'
   | 'validation'
@@ -47,7 +48,7 @@ export type ChannelToolDraftKey = 'folder' | 'workflow';
 export type ChannelRightPanelEntryKey = 'context';
 export type ChannelLifecycleStageKey = Exclude<
   ChannelWorkspaceTabKey,
-  'workbench' | 'discussion' | ChannelToolKey | 'governance'
+  'workbench' | 'discussion' | 'calendar' | ChannelToolKey | 'governance'
 >;
 export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
@@ -162,6 +163,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     key: 'lists',
     label: 'Lists',
     description: '频道内信号、实验、决策和风险追踪表。',
+    view: 'channels',
+  },
+  {
+    key: 'calendar',
+    label: '日历',
+    description: '本项目 item 的计划截止 / 完成关键日期月历视图。',
     view: 'channels',
   },
   {

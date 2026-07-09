@@ -1,16 +1,8 @@
-import type { ChannelCanvasBlock, ChannelCanvasBlockKind } from '../domain/types';
+import type { ChannelCanvas, ChannelCanvasVersionSnapshot } from '../domain/types';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 import { stripChannelCanvasHtmlToText } from './channelCanvasRichTextModel';
 
-export type ChannelCanvasVersionBlockSnapshot = Pick<ChannelCanvasBlock, 'body' | 'kind' | 'order' | 'title'>;
-
-export type ChannelCanvasVersionSnapshot = {
-  blocks: ChannelCanvasVersionBlockSnapshot[];
-  createdAt: string;
-  id: string;
-  label: string;
-  title: string;
-};
+export type { ChannelCanvasVersionBlockSnapshot, ChannelCanvasVersionSnapshot } from '../domain/types';
 
 export type ChannelCanvasVersionDiffTone = 'added' | 'deleted' | 'modified' | 'unchanged';
 
@@ -25,68 +17,8 @@ export type ChannelCanvasVersionCompareBlock = {
   title: string;
 };
 
-export const channelCanvasVersionRefPrefix = 'canvas-version:';
-
-const channelCanvasVersionBlockKinds = new Set<ChannelCanvasBlockKind>([
-  'note',
-  'image',
-  'attachment',
-  'evidence',
-  'assumption',
-  'decision',
-  'experiment',
-  'list_ref',
-  'package_ref',
-]);
-
-export const serializeChannelCanvasVersionRef = (version: ChannelCanvasVersionSnapshot) =>
-  `${channelCanvasVersionRefPrefix}${encodeURIComponent(JSON.stringify(version))}`;
-
-const normalizeChannelCanvasVersionBlockKind = (kind: unknown): ChannelCanvasBlockKind =>
-  typeof kind === 'string' && channelCanvasVersionBlockKinds.has(kind as ChannelCanvasBlockKind)
-    ? (kind as ChannelCanvasBlockKind)
-    : 'note';
-
-export const parseChannelCanvasVersionRef = (ref: string): ChannelCanvasVersionSnapshot | undefined => {
-  if (!ref.startsWith(channelCanvasVersionRefPrefix)) {
-    return undefined;
-  }
-
-  try {
-    const parsed = JSON.parse(decodeURIComponent(ref.slice(channelCanvasVersionRefPrefix.length))) as Partial<ChannelCanvasVersionSnapshot>;
-    if (!parsed.id || !parsed.label || !parsed.createdAt || !Array.isArray(parsed.blocks)) {
-      return undefined;
-    }
-
-    const parsedBlocks = parsed.blocks as unknown[];
-
-    return {
-      blocks: parsedBlocks
-        .filter(
-          (block): block is Partial<ChannelCanvasVersionBlockSnapshot> =>
-            typeof block === 'object' && block !== null,
-        )
-        .map((block, index) => ({
-          body: typeof block.body === 'string' ? block.body : '',
-          kind: normalizeChannelCanvasVersionBlockKind(block.kind),
-          order: typeof block.order === 'number' ? block.order : index + 1,
-          title: typeof block.title === 'string' ? block.title : '',
-        })),
-      createdAt: parsed.createdAt,
-      id: parsed.id,
-      label: parsed.label,
-      title: typeof parsed.title === 'string' ? parsed.title : '未命名文档',
-    };
-  } catch {
-    return undefined;
-  }
-};
-
-export const getChannelCanvasVersions = (sourceRefs: string[]) =>
-  sourceRefs
-    .map(parseChannelCanvasVersionRef)
-    .filter((version): version is ChannelCanvasVersionSnapshot => Boolean(version))
-    .sort((first, second) => first.createdAt.localeCompare(second.createdAt));
+export const getChannelCanvasVersions = (canvas: Pick<ChannelCanvas, 'versionSnapshots'> | undefined) =>
+  [...(canvas?.versionSnapshots ?? [])].sort((first, second) => first.createdAt.localeCompare(second.createdAt));
 
 export const formatChannelCanvasVersionTime = (createdAt: string) => {
   const date = new Date(createdAt);

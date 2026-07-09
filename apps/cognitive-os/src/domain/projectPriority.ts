@@ -1,4 +1,4 @@
-export type ProjectPriorityModelId = 'rice' | 'wsjf' | 'cost_benefit';
+export type ProjectPriorityModelId = 'rice' | 'ice' | 'wsjf' | 'cost_benefit' | 'weighted';
 export type ProjectPriorityReviewStatus = 'ready' | 'needs_review' | 'blocked';
 export type ProjectPriorityFindingSeverity = 'info' | 'warning' | 'error';
 export type ProjectPriorityProjectTypeLabel = '规模' | 'UE' | '合规' | '基建' | 'AI自动化';
@@ -7,6 +7,7 @@ export type ProjectPriorityFieldKey =
   | 'impact'
   | 'confidence'
   | 'effort'
+  | 'ease'
   | 'businessValue'
   | 'timeCriticality'
   | 'riskReduction'
@@ -14,6 +15,37 @@ export type ProjectPriorityFieldKey =
   | 'expectedBenefit'
   | 'implementationCost'
   | 'strategicAlignment';
+
+/**
+ * 可编辑权重（Productboard 式「加权评分」的核心）：把每个价值驱动项按权重线性加权求和。
+ * 关键约束——权重只对「加法型」模型（weighted）改变相对排名；对乘法型模型（RICE/ICE：所有条目同乘一个常数）
+ * 不改变顺序，因此不暴露权重。缺省全部为 1（等权），与不传权重时行为一致，保证零回归。
+ */
+export type ProjectPriorityWeights = Partial<Record<ProjectPriorityFieldKey, number>>;
+
+// weighted 模型的价值驱动项（加法项）及其缺省等权。effort 作分母，不计入价值权重。
+export const WEIGHTED_MODEL_VALUE_DRIVERS: ProjectPriorityFieldKey[] = [
+  'businessValue',
+  'strategicAlignment',
+  'timeCriticality',
+  'riskReduction',
+];
+
+export function defaultProjectPriorityWeights(modelId: ProjectPriorityModelId): ProjectPriorityWeights {
+  if (modelId !== 'weighted') {
+    return {};
+  }
+
+  return WEIGHTED_MODEL_VALUE_DRIVERS.reduce<ProjectPriorityWeights>((weights, key) => {
+    weights[key] = 1;
+    return weights;
+  }, {});
+}
+
+const readWeight = (weights: ProjectPriorityWeights | undefined, key: ProjectPriorityFieldKey): number => {
+  const value = weights?.[key];
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 1;
+};
 
 export interface ProjectPriorityFieldDefinition {
   key: ProjectPriorityFieldKey;
@@ -64,6 +96,18 @@ export interface ProjectPriorityItem {
   milestones?: ProjectInitiationMilestone[];
   evidenceRefs: string[];
   inputs: Partial<Record<ProjectPriorityFieldKey, number>>;
+  /**
+   * ⑥：无损晋升的来源立项快照 id（Aha! 式「晋升保留与原记录的链接」）。由立项快照晋升成优先级项时写入，
+   * 让立项 → 项目的转化可反向溯源；手工新建的项目项没有此字段。
+   */
+  sourceInitiationId?: string;
+  /**
+   * 项目所属的必赢战役 id（战略 → 组合的自上而下链接）。在战役下新建项目、或在项目上关联战役时写入。
+   * 若战略下暂无战役，可只关联到战略本身（linkedStrategyId），此字段留空。
+   */
+  linkedBetId?: string;
+  /** 项目所属的战略 id（无必赢战役时的兜底关联，或与 linkedBetId 一同写入以便回溯到战略）。 */
+  linkedStrategyId?: string;
 }
 
 export interface ProjectInitiationProcessGoal {
@@ -150,21 +194,80 @@ export interface ProjectInitiationBrief {
   markdown: string;
 }
 
-export type ProjectManagementScenarioKey = 'overview' | 'priority' | 'intake' | 'decision' | 'handoff' | 'learning';
+export type ProjectManagementScenarioKey =
+  | 'strategy'
+  | 'roadmap'
+  | 'feasibility'
+  | 'overview'
+  | 'priority'
+  | 'intake'
+  | 'handoff'
+  | 'monitoring'
+  | 'analysis'
+  | 'iteration'
+  | 'learning';
+
+export type ProjectManagementScenarioGroupKey = 'strategy' | 'portfolio' | 'execution' | 'retrospective';
 
 export interface ProjectManagementScenarioTab {
   key: ProjectManagementScenarioKey;
   label: string;
   description: string;
+  group: ProjectManagementScenarioGroupKey;
+}
+
+export interface ProjectManagementScenarioGroup {
+  key: ProjectManagementScenarioGroupKey;
+  label: string;
+}
+
+export interface GroupedProjectManagementScenarioTabs extends ProjectManagementScenarioGroup {
+  tabs: ProjectManagementScenarioTab[];
 }
 
 export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
-  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险' },
-  { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断' },
-  { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池' },
-  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写' },
-  { key: 'learning', label: '复盘管理', description: '沉淀结果和假设' },
+  { key: 'strategy', label: '战略拆解', description: '把战略拆成必赢战役并关联机会', group: 'strategy' },
+  { key: 'roadmap', label: '路线图', description: '把战役排进季度泳道并理清依赖', group: 'strategy' },
+  { key: 'feasibility', label: '可行性', description: '四维评估候选并决定是否立项', group: 'strategy' },
+  { key: 'overview', label: '项目总览', description: '状态、进展和资源风险', group: 'portfolio' },
+  { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断', group: 'portfolio' },
+  { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池', group: 'portfolio' },
+  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写', group: 'execution' },
+  { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警', group: 'execution' },
+  { key: 'analysis', label: '数据分析', description: '从执行数据读出效果、偏差与趋势', group: 'execution' },
+  { key: 'iteration', label: '迭代', description: '从数据提炼下一步动作，反哺战略与复盘', group: 'execution' },
+  { key: 'learning', label: '复盘管理', description: '沉淀结果和假设', group: 'retrospective' },
 ];
+
+// 飞轮四阶段的顺序与展示标签集中在此，供侧栏分组小标题和选择器复用。
+export const projectManagementScenarioGroups: ProjectManagementScenarioGroup[] = [
+  { key: 'strategy', label: '战略' },
+  { key: 'portfolio', label: '组合' },
+  { key: 'execution', label: '执行' },
+  { key: 'retrospective', label: '复盘' },
+];
+
+/**
+ * 把扁平且已按漏斗排序的场景标签，按四个飞轮阶段分组。
+ * 组顺序取自 projectManagementScenarioGroups；组内保持原有标签顺序（仅加分组边界，不重排）。
+ */
+export function groupProjectManagementScenarioTabs(): GroupedProjectManagementScenarioTabs[] {
+  return projectManagementScenarioGroups.map((group) => ({
+    ...group,
+    tabs: projectManagementScenarioTabs.filter((tab) => tab.group === group.key),
+  }));
+}
+
+/**
+ * 项目生命周期动线（讨论·BRD → 申请立项 → … 8 段）描述的是「一个具体项目从想法走到复盘」的推进态。
+ * 战略层三页（战略拆解 / 路线图 / 可行性）谈的还是「战略 → 必赢战役 → 可行性判断」，此时尚无具体项目，
+ * 这条 spine 在这里没有对应对象，只是噪音——因此仅在非战略组的场景（组合 / 执行 / 复盘）展示。
+ * 未知的 scenario 键按「展示」处理，避免因新增场景漏配而误藏动线。
+ */
+export function shouldShowProjectLifecycleSpineForScenario(scenario: ProjectManagementScenarioKey): boolean {
+  const tab = projectManagementScenarioTabs.find((candidate) => candidate.key === scenario);
+  return tab?.group !== 'strategy';
+}
 
 export interface ProjectManagementSummary {
   total: number;
@@ -297,6 +400,38 @@ export const projectPriorityModels: ProjectPriorityModelDefinition[] = [
     ],
   },
   {
+    id: 'ice',
+    label: 'ICE',
+    shortLabel: 'ICE',
+    description: '用影响、信心和易实现度相乘，做轻量快速的相对排序。',
+    formulaLabel: 'Impact x Confidence x Ease',
+    valueAxisLabel: 'Impact x Confidence',
+    effortAxisLabel: 'Ease（越易越靠前）',
+    fields: [
+      {
+        key: 'impact',
+        label: 'Impact',
+        description: '若做成，对目标的影响强度，建议 0–10。',
+        min: 0,
+        max: 10,
+      },
+      {
+        key: 'confidence',
+        label: 'Confidence',
+        description: '对影响和易实现度估算的信心。输入 0.8 或 80 都按 80% 处理。',
+        min: 0,
+        max: 1,
+      },
+      {
+        key: 'ease',
+        label: 'Ease',
+        description: '实现的容易程度，建议 0–10；越大越容易、越靠前。',
+        min: 0,
+        max: 10,
+      },
+    ],
+  },
+  {
     id: 'wsjf',
     label: 'WSJF',
     shortLabel: 'WSJF',
@@ -367,6 +502,48 @@ export const projectPriorityModels: ProjectPriorityModelDefinition[] = [
       },
     ],
   },
+  {
+    id: 'weighted',
+    label: '加权评分',
+    shortLabel: '加权',
+    description: '把多个价值驱动项按可编辑权重加权求和，再除以投入——权重可按当期战略调。',
+    formulaLabel: '(Σ 权重 x 价值驱动) / Effort',
+    valueAxisLabel: '加权价值合计',
+    effortAxisLabel: 'Effort',
+    fields: [
+      {
+        key: 'businessValue',
+        label: 'Business value',
+        description: '用户价值 / 商业收益的相对评分。',
+        min: 0,
+      },
+      {
+        key: 'strategicAlignment',
+        label: 'Strategic alignment',
+        description: '与当前战略主题、OKR 或管理层关注点的一致程度。',
+        min: 0,
+      },
+      {
+        key: 'timeCriticality',
+        label: 'Time criticality',
+        description: '延迟交付对窗口期、客户承诺或风险的影响。',
+        min: 0,
+      },
+      {
+        key: 'riskReduction',
+        label: 'Risk reduction',
+        description: '风险降低或机会使能价值。',
+        min: 0,
+      },
+      {
+        key: 'effort',
+        label: 'Effort',
+        description: '产品、设计、研发和验证总投入。',
+        unit: 'person-month',
+        min: 0.1,
+      },
+    ],
+  },
 ];
 
 const measurablePattern = /(\d|%|>=|<=|>|<|q[1-4]|quarter|month|week|day|日|周|月|季度|提升|降低|减少|达到)/i;
@@ -401,8 +578,56 @@ export const getProjectPriorityModel = (modelId: ProjectPriorityModelId): Projec
 export function calculateProjectPriorityScore(
   item: ProjectPriorityItem,
   modelId: ProjectPriorityModelId = item.modelId,
+  weights?: ProjectPriorityWeights,
 ): ProjectPriorityScore {
   const model = getProjectPriorityModel(modelId);
+
+  if (modelId === 'ice') {
+    const impact = readInput(item, 'impact');
+    const confidence = normalizeConfidence(readInput(item, 'confidence', 1));
+    const ease = clamp(readInput(item, 'ease', 5), 0, 10);
+    const valueAxis = impact * confidence;
+    // 易实现度越高，投入越低：把 0–10 的 ease 线性反转成 1–11 的“难度”作为投入轴，供矩阵定位。
+    const effortAxis = clamp(11 - ease, 1, 11);
+
+    return {
+      score: valueAxis * ease,
+      valueAxis,
+      effortAxis,
+      confidence,
+      formulaLabel: model.formulaLabel,
+      breakdown: [
+        { label: 'Impact', value: impact },
+        { label: 'Confidence', value: confidence },
+        { label: 'Ease', value: ease },
+      ],
+    };
+  }
+
+  if (modelId === 'weighted') {
+    const drivers = WEIGHTED_MODEL_VALUE_DRIVERS.map((key) => ({
+      key,
+      raw: readInput(item, key),
+      weight: readWeight(weights, key),
+    }));
+    const effort = Math.max(readInput(item, 'effort', 1), 0.1);
+    const valueAxis = drivers.reduce((sum, driver) => sum + driver.weight * driver.raw, 0);
+
+    return {
+      score: valueAxis / effort,
+      valueAxis,
+      effortAxis: effort,
+      confidence: 1,
+      formulaLabel: model.formulaLabel,
+      breakdown: [
+        ...drivers.map((driver) => ({
+          label: `${driver.key} x${driver.weight}`,
+          value: driver.raw,
+        })),
+        { label: 'Effort', value: effort },
+      ],
+    };
+  }
 
   if (modelId === 'wsjf') {
     const businessValue = readInput(item, 'businessValue');
@@ -764,11 +989,12 @@ export function buildProjectInitiationBrief(item: ProjectPriorityItem): ProjectI
 export function rankProjectPriorityItems(
   items: ProjectPriorityItem[],
   modelId?: ProjectPriorityModelId,
+  weights?: ProjectPriorityWeights,
 ): RankedProjectPriorityItem[] {
   return items
     .map((item) => ({
       item,
-      score: calculateProjectPriorityScore(item, modelId),
+      score: calculateProjectPriorityScore(item, modelId, weights),
       review: reviewProjectPriorityItem(item, modelId),
     }))
     .sort((first, second) => {
@@ -792,11 +1018,35 @@ export function rankProjectPriorityItems(
     }));
 }
 
+// ④⑤⑧「Focus」排序（对标 Linear 的「what to work on first」）：把已排好名次的条目按「现在最该动手」
+// 重排——评审就绪(ready) 的浮到最前，其次 needs_review，最后 blocked；同一就绪度内保持权威名次顺序。
+// 关键：只重排「呈现顺序」，每个条目的 rank（优先级管理是排序的唯一真相，F9）原样保留、不被改写。
+const focusReadinessOrder: Record<ProjectPriorityReviewStatus, number> = {
+  ready: 0,
+  needs_review: 1,
+  blocked: 2,
+};
+
+export function orderProjectPriorityEntriesForFocus(
+  entries: RankedProjectPriorityItem[],
+): RankedProjectPriorityItem[] {
+  return [...entries].sort((first, second) => {
+    const readinessDelta = focusReadinessOrder[first.review.status] - focusReadinessOrder[second.review.status];
+
+    if (readinessDelta !== 0) {
+      return readinessDelta;
+    }
+
+    return first.rank - second.rank;
+  });
+}
+
 export function deriveProjectPriorityMatrixPoints(
   items: ProjectPriorityItem[],
   modelId?: ProjectPriorityModelId,
+  weights?: ProjectPriorityWeights,
 ): ProjectPriorityMatrixPoint[] {
-  const rankedItems = rankProjectPriorityItems(items, modelId);
+  const rankedItems = rankProjectPriorityItems(items, modelId, weights);
   const maxValue = Math.max(...rankedItems.map((entry) => entry.score.valueAxis), 1);
   const maxEffort = Math.max(...rankedItems.map((entry) => entry.score.effortAxis), 1);
 

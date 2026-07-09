@@ -175,7 +175,7 @@ export function buildChannelSummarySnapshot(
       idea.relatedTopicIds.some((topicId) => workspace.relatedTopics.some((topic) => topic.id === topicId)),
   );
   const channelKnowledgeCandidates = knowledgeCandidates.filter(
-    (candidate) => candidate.sourceChannelId === workspace.channel.id,
+    (candidate) => candidate.sourceChannelId === workspace.channel.id && candidate.origin !== 'retrospective',
   );
   const hasChampionSignal = workspace.messages.some((message) => /champion|预算委员会|内部推动/.test(message.content));
 
@@ -348,7 +348,7 @@ export function buildChannelKnowledgePacket(
     )
     .map((idea) => idea.id);
   const channelKnowledgeCandidates = knowledgeCandidates.filter(
-    (candidate) => candidate.sourceChannelId === workspace.channel.id,
+    (candidate) => candidate.sourceChannelId === workspace.channel.id && candidate.origin !== 'retrospective',
   );
   const evidenceRefs = sourceRefsFor(workspace);
   const adminRole = workspace.admins[0]?.role ?? '频道管理员';

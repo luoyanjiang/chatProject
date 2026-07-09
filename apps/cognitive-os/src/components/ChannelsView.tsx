@@ -30,6 +30,7 @@ import {
   ListOrdered,
   Menu,
   Mic,
+  Moon,
   MessageSquareText,
   Paperclip,
   PenLine,
@@ -39,6 +40,7 @@ import {
   Send,
   SlidersHorizontal,
   Smile,
+  Sun,
   Table2,
   Trash2,
   Underline,
@@ -72,10 +74,16 @@ import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './Channe
 import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
+import { ProjectChannelCalendar } from './ProjectChannelCalendar';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
+  type ChannelCanvasActionPacketDecisionPayload,
+  type ChannelCanvasActionPacketDownstreamInput,
+  type ChannelCanvasActionPacketDownstreamResult,
+  type ChannelCanvasAgentDraftAppliedPayload,
   type ChannelCanvasBlockPatch,
+  type ChannelCanvasExportedPayload,
   type ChannelCanvasPatch,
   type ChannelListCreateOptions,
   type ChannelListItemPatch,
@@ -104,6 +112,7 @@ import {
   buildProjectInitiationReviewReplyDraft,
   createProjectInitiationSnapshot,
   findProjectInitiationReviewMessage,
+  fixedProjectBrdSections,
   getProjectInitiationReviewSourceRefs,
   type ProjectBrdSectionKey,
   type ProjectInitiationSnapshot,
@@ -136,12 +145,27 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import {
+  selectRetrospectiveLearningSignals,
+  type ProjectKnowledgeReturnPayload,
+} from '../domain/projectKnowledgeReturn';
+import { buildChannelDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContextSignals';
+import {
+  persistProjectManagementDarkPreference,
+  readProjectManagementDarkPreference,
+} from '../domain/projectManagementDarkThemePreference';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
-import type { ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
+import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
+import { isProjectBrdCanvas, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
+import type {
+  ProjectManagementScenarioKey,
+  ProjectPriorityModelId,
+  RankedProjectPriorityItem,
+} from '../domain/projectPriority';
+import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -150,11 +174,11 @@ import {
   type ChannelToolDraftKey,
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
-import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { AppOfflineSyncState } from '../domain/appOfflineSyncModel';
+import type { CognitiveOsBackendCommandApi, CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
-import type { ChannelAttentionRailItem } from '../domain/channelAttention';
 import type {
   ActionItem,
   Channel,
@@ -180,9 +204,11 @@ import type {
   ExternalInformationScanDigest,
   ExternalInformationSource,
   ExternalScannerJob,
+  IdeaRecord,
   KnowledgeCandidate,
   LearningLoopReview,
   ManagedAgentDefinition,
+  Opportunity,
   Signal,
 } from '../domain/types';
 
@@ -528,6 +554,7 @@ export function ChannelsView({
   allChannelMessages = [],
   actions,
   documentAgentApi,
+  documentOfflineSync,
   externalScanDigest,
   externalScannerJobs,
   externalSources,
@@ -537,7 +564,6 @@ export function ChannelsView({
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
-  attentionItems,
   managedAgents,
   signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
@@ -547,10 +573,13 @@ export function ChannelsView({
   currentActorId,
   contextSignals,
   contextSnapshots,
+  documentCanvasWidth,
+  onToggleDocumentCanvasWidth,
   setActiveSmartLink,
   summary,
   workspace,
   onAddAiRole,
+  onCreateBrdSectionBlockFromMessage,
   onCreateCanvasBlockFromDiscussion,
   onCreateCanvasBlockFromMessage,
   onCreateCanvasBlockFromThread,
@@ -581,7 +610,12 @@ export function ChannelsView({
   onOpenCanvasArtifact,
   onOpenListItemArtifact,
   onPinMessage,
+  onExecuteCanvasActionPacketDownstream,
+  onRecordCanvasActionPacketDecision,
+  onRecordCanvasAgentDraftApplied,
+  onRecordCanvasExported,
   onRecordCanvasRecent,
+  onResolveOntoCoreRefs,
   onToggleCanvasDefault,
   onToggleCanvasFavorite,
   onToggleCanvasPin,
@@ -594,6 +628,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onProjectPriorityModelChange,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onEnsureProjectRequirementList,
   onUpsertProjectInitiationSnapshot,
   onRemoveMember,
@@ -601,7 +636,9 @@ export function ChannelsView({
   onOpenWorkflowDraft,
   onOpenToolDraft,
   onOpenProjectChannel,
+  onOpenProjectManagementPriority,
   onCreateProjectRetrospectiveDocument,
+  onPersistProjectKnowledgeReturn,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -617,6 +654,7 @@ export function ChannelsView({
   onUpdateListItem,
   onToggleMessageLater,
   onVoteMessagePoll,
+  onCastInitiationReviewVote,
   onToggleMessageSaved,
   onUpdateChannelNotificationPreference,
   onUpdateMemberRole,
@@ -636,7 +674,11 @@ export function ChannelsView({
   projectChannelLists = [],
   projectInitiationSnapshots,
   projectManagementScenario = 'overview',
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
+  projectPriorityRankedItems,
+  strategyLiveOpportunities = [],
+  strategyLiveIdeas = [],
   workflowDrafts = [],
   workflowOutboxItems = [],
   workflowRuns = [],
@@ -649,7 +691,12 @@ export function ChannelsView({
   activeToolDraft?: ChannelToolDraftKey;
   allChannelMessages?: ChannelMessage[];
   actions: ActionItem[];
-  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft' | 'generateScenarioAdvice'>;
+  /** 文档区离线提示条数据源；mock 模式缺省（本地快照即真相，不显示离线条）。 */
+  documentOfflineSync?: {
+    onRetrySync?: () => void;
+    state: AppOfflineSyncState;
+  };
   externalScanDigest: ExternalInformationScanDigest;
   externalScannerJobs: ExternalScannerJob[];
   externalSources: ExternalInformationSource[];
@@ -659,7 +706,6 @@ export function ChannelsView({
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
-  attentionItems: ChannelAttentionRailItem[];
   managedAgents: ManagedAgentDefinition[];
   signalLinkedChannelThreadSummaries: Array<{
     id: string;
@@ -674,10 +720,19 @@ export function ChannelsView({
   currentActorId: string;
   contextSignals: ContextSignalProjection[];
   contextSnapshots: ContextSnapshotProjection[];
+  /** 文档编辑区内容列宽度偏好（标准 820 / 超宽 1120），随快照 uiState 持久化。 */
+  documentCanvasWidth: ChannelCanvasDocumentWidthKey;
+  /** 文档工具区「宽度」切换：标准 / 超宽两档循环。 */
+  onToggleDocumentCanvasWidth: () => void;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateBrdSectionBlockFromMessage: (
+    message: ChannelMessage,
+    canvasId: string,
+    sectionKey: ProjectBrdSectionKey,
+  ) => void;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
   onCreateCanvasBlockFromMessage: (message: ChannelMessage, canvasId?: string) => void;
   onCreateCanvasBlockFromThread: (
@@ -725,7 +780,17 @@ export function ChannelsView({
   onOpenCanvasArtifact: (canvasId: string) => void;
   onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
+  /** 行动包写入类下游意图动作执行器（handoff→connector job、propose→opportunity）；缺省时降级为意图占位回执。 */
+  onExecuteCanvasActionPacketDownstream?: (
+    input: ChannelCanvasActionPacketDownstreamInput,
+  ) => ChannelCanvasActionPacketDownstreamResult | undefined;
+  onRecordCanvasActionPacketDecision?: (payload: ChannelCanvasActionPacketDecisionPayload) => void;
+  onRecordCanvasAgentDraftApplied?: (payload: ChannelCanvasAgentDraftAppliedPayload) => void;
+  /** 文档导出（PDF/Word/Markdown/长图）后记录审计（缺省时仅下载不记审计）。 */
+  onRecordCanvasExported?: (payload: ChannelCanvasExportedPayload) => void;
   onRecordCanvasRecent: (canvasId: string) => void;
+  /** OntoCore 实体解析器（backend 模式注入）；缺省时文档 `ontocore:` 来源为纯角标不弹卡。 */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
   onToggleCanvasDefault: (canvasId: string) => 'set' | 'unset' | undefined;
   onToggleCanvasFavorite: (canvasId: string) => 'added' | 'removed' | undefined;
   onToggleCanvasPin: (canvasId: string) => 'pinned' | 'unpinned' | undefined;
@@ -738,14 +803,17 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
   onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
-  onOpenProjectChannel?: (channelId: string) => void;
+  onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
+  onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -769,6 +837,7 @@ export function ChannelsView({
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
   onVoteMessagePoll: (message: ChannelMessage, optionId: string) => void;
+  onCastInitiationReviewVote?: (snapshot: ProjectInitiationSnapshot, optionLabel: string) => void;
   onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateChannelNotificationPreference?: (
     input: {
@@ -795,7 +864,14 @@ export function ChannelsView({
   projectChannelLists?: ChannelList[];
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
+  /** 本频道项目优先级排名项（已排序）；回喂给文档 Agent 的优先级 / 证据信号来源。 */
+  projectPriorityRankedItems?: RankedProjectPriorityItem[];
+  /** App 快照实时机会（opportunityRows）；透传给工作台战略层，为空时回退 demo。 */
+  strategyLiveOpportunities?: Opportunity[];
+  /** App 快照实时想法（ideaRows）；透传给工作台战略层，为空时回退 demo。 */
+  strategyLiveIdeas?: IdeaRecord[];
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -864,6 +940,9 @@ export function ChannelsView({
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const activeProjectManagementScenario = projectManagementScenario;
   const handleProjectManagementScenarioChange = onProjectManagementScenarioChange ?? (() => undefined);
+  const activeProjectManagementSelectedProjectId = projectManagementSelectedProjectId;
+  const handleProjectManagementSelectedProjectIdChange =
+    onProjectManagementSelectedProjectIdChange ?? (() => undefined);
   const [isSlackFolderCreateOpen, setIsSlackFolderCreateOpen] = useState(false);
   const [slackFolderNameDraft, setSlackFolderNameDraft] = useState('项目资料');
   const [slackFolderDetailDraft, setSlackFolderDetailDraft] = useState('');
@@ -873,6 +952,15 @@ export function ChannelsView({
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
   const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
+  // 项目频道整页深色（opt-in，与项目管理工作台共享偏好）；仅项目型非 PMO 频道可用。
+  const [isChannelDark, setIsChannelDark] = useState<boolean>(() => readProjectManagementDarkPreference());
+  const handleToggleChannelDark = () => {
+    setIsChannelDark((current) => {
+      const next = !current;
+      persistProjectManagementDarkPreference(next);
+      return next;
+    });
+  };
   const [isChannelSidePanelOpen, setIsChannelSidePanelOpen] = useState(false);
   const [discussionSidePanelMode, setDiscussionSidePanelMode] = useState<ChannelSidePanelMode>('groups');
   const [auxiliarySidePanelMode, setAuxiliarySidePanelMode] = useState<ChannelSidePanelMode>('overview');
@@ -887,6 +975,9 @@ export function ChannelsView({
   const [sharedPostTitle, setSharedPostTitle] = useState('');
   const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
+  const [documentInsertionBrdSectionKey, setDocumentInsertionBrdSectionKey] = useState<ProjectBrdSectionKey>(
+    fixedProjectBrdSections[0].key,
+  );
   const [documentInsertionThreadRootMessageId, setDocumentInsertionThreadRootMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [listInsertionThreadRootMessageId, setListInsertionThreadRootMessageId] = useState<string | undefined>();
@@ -1571,7 +1662,15 @@ export function ChannelsView({
 
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isProjectGovernanceChannel = workspace.channel.id === 'channel-project-management';
+  // 真实项目频道：id 命中优先级项 → 项目频道映射集合，用于反向导航回优先级管理排名（F1）。
+  const isMappedProjectChannel = useMemo(
+    () => Object.values(projectChannelIdByTitle).includes(workspace.channel.id),
+    [workspace.channel.id],
+  );
   const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
+  // 深色资格：项目型频道（有日历 tab 的那类）且非 PMO 治理频道；只有这里给深色开关与作用域。
+  const isProjectDarkEligibleChannel = workspace.channel.type === '项目型' && !isProjectGovernanceChannel;
+  const isChannelDarkActive = isProjectDarkEligibleChannel && isChannelDark;
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
   const activeSlackFolderRecord =
@@ -1693,18 +1792,22 @@ export function ChannelsView({
           votes: option.voterIds.length,
         })) ?? [];
       const leadingVoteOption = [...voteOptions].sort((left, right) => right.votes - left.votes)[0];
+      const myVoteOption = currentActorId
+        ? reviewMessage.poll?.options.find((option) => option.voterIds.includes(currentActorId))
+        : undefined;
 
       signals[snapshot.id] = {
         leadingVoteOptionLabel:
           leadingVoteOption && leadingVoteOption.votes > 0 ? leadingVoteOption.label : undefined,
         messageId: reviewMessage.id,
+        myVoteOptionLabel: myVoteOption?.label,
         totalVotes: voteOptions.reduce((sum, option) => sum + option.votes, 0),
         voteOptions,
       };
     }
 
     return signals;
-  }, [projectInitiationSnapshots, workspace.messages]);
+  }, [currentActorId, projectInitiationSnapshots, workspace.messages]);
   const handleSubmitProjectInitiationFromCanvas = useCallback(
     (request: ProjectBrdCanvasSubmissionRequest): ProjectBrdCanvasSubmissionResult => {
       if (!onUpsertProjectInitiationSnapshot) {
@@ -1842,8 +1945,13 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage, onCreateProjectRetrospectiveDocument],
   );
   const handleDraftProjectKnowledgeProposal = useCallback(
-    (draft: ProjectKnowledgeProposalDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectKnowledgeProposalDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectKnowledgeProposalFollowUp = useCallback(
     (draft: ProjectKnowledgeProposalFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
@@ -1858,16 +1966,26 @@ export function ChannelsView({
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftProjectLearningArchive = useCallback(
-    (draft: ProjectLearningArchiveDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectLearningArchiveDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleDraftProjectLearningArchiveFollowUp = useCallback(
     (draft: ProjectLearningArchiveFollowUpDraft) => draftProjectManagementDiscussionMessage(draft),
     [draftProjectManagementDiscussionMessage],
   );
   const handleDraftOntoCoreReturnRequest = useCallback(
-    (draft: ProjectOntoCoreReturnRequestDraft) => draftProjectManagementDiscussionMessage(draft),
-    [draftProjectManagementDiscussionMessage],
+    (draft: ProjectOntoCoreReturnRequestDraft) => {
+      draftProjectManagementDiscussionMessage(draft);
+      if (draft.knowledgeReturn) {
+        onPersistProjectKnowledgeReturn?.(draft.knowledgeReturn);
+      }
+    },
+    [draftProjectManagementDiscussionMessage, onPersistProjectKnowledgeReturn],
   );
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeysByChannel((current) => {
@@ -2186,9 +2304,25 @@ export function ChannelsView({
     externalDigest: externalScanDigest,
     externalSignals: externalScanDigest.signals,
     now: summary.updatedAt,
+    retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+      channelId: workspace.channel.id,
+    }),
     summary,
     workspace,
   });
+
+  // 回喂给文档 Agent 的业务上下文：从本频道的项目优先级排名（优先级 + 证据强度）与复盘学习回流同步组装；
+  // OntoCore 实体分组在草案请求组装期异步解析后再并入（见 useChannelCanvasAgentChat）。
+  const documentAgentBusinessContext = useMemo(
+    () =>
+      buildChannelDocumentAgentBusinessContext({
+        priorityRankedItems: projectPriorityRankedItems,
+        retrospectiveLearnings: selectRetrospectiveLearningSignals(knowledgeCandidates, {
+          channelId: workspace.channel.id,
+        }).map((learning) => ({ title: learning.title, summary: learning.summary })),
+      }),
+    [knowledgeCandidates, projectPriorityRankedItems, workspace.channel.id],
+  );
 
   const handleSubmit = () => {
     if (!canSend) {
@@ -2576,6 +2710,23 @@ export function ChannelsView({
       className={['channel-slack-actions', extraClassName].filter(Boolean).join(' ')}
       aria-label={ariaLabel}
     >
+      {isProjectDarkEligibleChannel ? (
+        <button
+          aria-label={isChannelDark ? '切换到浅色频道' : '切换到深色频道'}
+          aria-pressed={isChannelDark}
+          className={isChannelDark ? 'active' : undefined}
+          onClick={handleToggleChannelDark}
+          title={isChannelDark ? '切换到浅色频道' : '切换到深色频道'}
+          type="button"
+        >
+          {isChannelDark ? (
+            <Sun size={15} aria-hidden="true" />
+          ) : (
+            <Moon size={15} aria-hidden="true" />
+          )}
+          <span className="sr-only">{isChannelDark ? '切换到浅色频道' : '切换到深色频道'}</span>
+        </button>
+      ) : null}
       <button
         aria-label="搜索频道"
         onClick={() => setIsChannelSearchOpen(true)}
@@ -3121,66 +3272,50 @@ export function ChannelsView({
           .filter(Boolean)
           .join(' ')}
       >
-      <div className="channel-main">
+      <div className="channel-main" data-theme={isChannelDarkActive ? 'dark' : undefined}>
         {isSlackFilesWorkspaceFocus ? (
           renderSlackFilesWorkspaceHeader()
         ) : (
-          <>
-            <ChannelHeaderPanel
-              channelDisplayName={channelHeaderDisplayName}
-              memberDirectory={channelMemberDirectory}
-              workspace={workspace}
-              onAddAiRole={onAddAiRole}
-              onCreateHuddleNote={onCreateHuddleNote}
-              onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
-              onOpenFilesDirectory={() => {
-                handleSelectChannelWorkspaceTab('discussion');
-                openSlackFilesPanel('all');
-                setSlackFilesStatus('已打开频道文件目录。');
-              }}
-              onOpenNotifications={() => setIsNotificationMenuOpen(true)}
-              onInviteMember={onInviteMember}
-              onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
-            />
-
-            <div className="channel-utility-bar">
-              {(showTabbar || !isToolFullscreenTab) && (
-                <div className="channel-toolbar-row">
-                  {showTabbar && (
-                    <ChannelWorkspaceTabs
-                      activeTab={activeTab}
-                      activeToolDraft={activeToolDraft}
-                      activeLifecycleStage={activeLifecycleStage}
-                      embedded
-                      smartLinks={workspace.smartLinks}
-                      workspace={workspace}
-                      onCreateCanvas={handleCreateCanvasFromToolbar}
-                      onCreateList={handleCreateListFromToolbar}
-                      onOpenToolDraft={handleOpenChannelToolDraft}
-                      onSelectTab={handleSelectChannelWorkspaceTab}
-                    />
-                  )}
-
-                  {!isToolFullscreenTab &&
-                    renderChannelQuickActions(
-                      isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作',
-                      isProjectPriorityView ? 'project-priority-top-actions' : undefined,
-                    )}
-                </div>
-              )}
-
-              {activeTab === 'discussion' && !isFolderToolActive ? (
-                <section className="channel-attention-rail" aria-label="频道关注事项">
-                  {attentionItems.map((item) => (
-                    <button className="attention-rail-item" key={item.key} type="button">
-                      <span>{item.label}</span>
-                      <strong>{item.count}</strong>
-                    </button>
-                  ))}
-                </section>
-              ) : null}
-            </div>
-          </>
+          <ChannelHeaderPanel
+            channelDisplayName={channelHeaderDisplayName}
+            memberDirectory={channelMemberDirectory}
+            tabs={
+              showTabbar ? (
+                <ChannelWorkspaceTabs
+                  activeTab={activeTab}
+                  activeToolDraft={activeToolDraft}
+                  activeLifecycleStage={activeLifecycleStage}
+                  embedded
+                  smartLinks={workspace.smartLinks}
+                  workspace={workspace}
+                  onCreateCanvas={handleCreateCanvasFromToolbar}
+                  onCreateList={handleCreateListFromToolbar}
+                  onOpenToolDraft={handleOpenChannelToolDraft}
+                  onSelectTab={handleSelectChannelWorkspaceTab}
+                />
+              ) : undefined
+            }
+            extraActions={
+              !isToolFullscreenTab
+                ? renderChannelQuickActions(isProjectPriorityView ? '项目优先级快捷操作' : 'Slack 式频道操作')
+                : undefined
+            }
+            workspace={workspace}
+            onAddAiRole={onAddAiRole}
+            onCreateHuddleNote={onCreateHuddleNote}
+            onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
+            onOpenFilesDirectory={() => {
+              handleSelectChannelWorkspaceTab('discussion');
+              openSlackFilesPanel('all');
+              setSlackFilesStatus('已打开频道文件目录。');
+            }}
+            onOpenNotifications={() => setIsNotificationMenuOpen(true)}
+            onOpenProjectManagementPriority={
+              isMappedProjectChannel ? onOpenProjectManagementPriority : undefined
+            }
+            onInviteMember={onInviteMember}
+            onSelectChannelTool={(tab) => handleSelectChannelWorkspaceTab(tab)}
+          />
         )}
 
         {activeTab === 'workbench' ? (
@@ -3220,6 +3355,10 @@ export function ChannelsView({
               channelName={channelDisplayName}
               showScenarioTabs={!isProjectGovernanceChannel}
               onScenarioChange={isProjectGovernanceChannel ? handleProjectManagementScenarioChange : undefined}
+              selectedProjectId={isProjectGovernanceChannel ? activeProjectManagementSelectedProjectId : undefined}
+              onSelectedProjectIdChange={
+                isProjectGovernanceChannel ? handleProjectManagementSelectedProjectIdChange : undefined
+              }
               onDraftProjectPriorityAnnouncement={handleDraftProjectPriorityAnnouncement}
               onDraftProjectTrackingSync={handleDraftProjectTrackingSync}
               onDraftProjectRetrospectiveNote={handleDraftProjectRetrospectiveNote}
@@ -3233,13 +3372,19 @@ export function ChannelsView({
               onOpenInitiationReviewDiscussion={handleOpenInitiationReviewDiscussion}
               onOpenProjectChannel={onOpenProjectChannel}
               onRecordSubmittedInitiationDecision={handleRecordSubmittedInitiationDecision}
+              onCastReviewVote={onCastInitiationReviewVote}
               submittedInitiationReviewSignals={projectInitiationReviewSignals}
               onUpsertSubmittedInitiation={onUpsertProjectInitiationSnapshot}
               projectChannelListItems={projectChannelListItems}
               projectChannelLists={projectChannelLists}
               submittedInitiations={projectInitiationSnapshots}
               selectedModelId={projectPriorityModelId}
+              onSelectedModelIdChange={onProjectPriorityModelChange}
+              strategyLiveOpportunities={strategyLiveOpportunities}
+              strategyLiveIdeas={strategyLiveIdeas}
               allChannelMessages={allChannelMessages}
+              scenarioAdviceApi={documentAgentApi}
+              businessContext={documentAgentBusinessContext}
             />
           </Suspense>
         ) : activeTab === 'governance' ? (
@@ -3254,11 +3399,15 @@ export function ChannelsView({
           </div>
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
+            businessContext={documentAgentBusinessContext}
             documentAgentApi={documentAgentApi}
+            documentWidth={documentCanvasWidth}
             focusBlockId={pendingCanvasFocusBlockId}
             focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
+            offlineSync={documentOfflineSync}
             workspace={workspace}
+            onToggleDocumentWidth={onToggleDocumentCanvasWidth}
             onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
             onCreateCanvasFromTemplate={onCreateCanvasFromTemplate}
@@ -3267,9 +3416,14 @@ export function ChannelsView({
             onCopyCanvas={onCopyCanvas}
             onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
+            onExecuteCanvasActionPacketDownstream={onExecuteCanvasActionPacketDownstream}
             onFocusBlockSettled={onCanvasBlockFocusSettled}
             onFocusCanvasSettled={onCanvasFocusSettled}
+            onRecordCanvasActionPacketDecision={onRecordCanvasActionPacketDecision}
+            onRecordCanvasAgentDraftApplied={onRecordCanvasAgentDraftApplied}
+            onRecordCanvasExported={onRecordCanvasExported}
             onRecordCanvasRecent={onRecordCanvasRecent}
+            onResolveOntoCoreRefs={onResolveOntoCoreRefs}
             onToggleCanvasDefault={onToggleCanvasDefault}
             onToggleCanvasFavorite={onToggleCanvasFavorite}
             onToggleCanvasPin={onToggleCanvasPin}
@@ -3291,6 +3445,13 @@ export function ChannelsView({
             onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
+          />
+        ) : activeTab === 'calendar' ? (
+          <ProjectChannelCalendar
+            channelId={workspace.channel.id}
+            channelName={channelDisplayName}
+            lists={workspace.lists}
+            listItems={workspace.listItems}
           />
         ) : isFolderToolActive ? (
           <>
@@ -3419,6 +3580,57 @@ export function ChannelsView({
                       );
                     })}
                   </div>
+                  {activeCanvases.some((canvas) => isProjectBrdCanvas(canvas)) && (
+                    <div className="channel-brd-section-writer">
+                      <p>或折叠进项目 BRD 的某个固定段落（内容会被立项抽取识别）。</p>
+                      <label className="channel-brd-section-writer-field">
+                        <span>BRD 段落</span>
+                        <select
+                          aria-label="选择 BRD 段落"
+                          onChange={(event) =>
+                            setDocumentInsertionBrdSectionKey(event.target.value as ProjectBrdSectionKey)
+                          }
+                          value={documentInsertionBrdSectionKey}
+                        >
+                          {fixedProjectBrdSections.map((section) => (
+                            <option key={section.key} value={section.key}>
+                              {section.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="channel-list-picker-options">
+                        {activeCanvases
+                          .filter((canvas) => isProjectBrdCanvas(canvas))
+                          .map((canvas) => {
+                            const canvasTitle = formatChannelDocumentTitle(canvas.title);
+                            const sectionTitle =
+                              fixedProjectBrdSections.find(
+                                (section) => section.key === documentInsertionBrdSectionKey,
+                              )?.title ?? '';
+
+                            return (
+                              <button
+                                aria-label={`写入 BRD 段落 ${sectionTitle}：${canvasTitle}`}
+                                key={`brd-${canvas.id}`}
+                                onClick={() => {
+                                  onCreateBrdSectionBlockFromMessage(
+                                    documentInsertionMessage,
+                                    canvas.id,
+                                    documentInsertionBrdSectionKey,
+                                  );
+                                  setDocumentInsertionMessageId(undefined);
+                                }}
+                                type="button"
+                              >
+                                <span>写入「{sectionTitle}」到 {canvasTitle}</span>
+                                <small>BRD</small>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                   <div className="slack-list-confirmation-actions">
                     <button
                       className="ghost-action compact-action"
@@ -3619,10 +3831,6 @@ export function ChannelsView({
             />
 
             <section className="channel-discussion-panel" aria-label="频道讨论">
-              <div className="channel-panel-heading">
-                <MessageSquareText size={16} aria-hidden="true" />
-                <h3>频道讨论</h3>
-              </div>
               {workspace.discussions.length === 0 ? (
                 <p className="empty-note">暂无由消息沉淀出的讨论。</p>
               ) : (
@@ -3816,28 +4024,6 @@ export function ChannelsView({
                     ))}
                   </div>
                 </section>
-              )}
-              {isComposerFormattingVisible && (
-                <div className="composer-format-toolbar" aria-label="消息格式工具栏" role="toolbar">
-                  {composerFormatOptions.map((option) => {
-                    const Icon = option.icon;
-
-                    return (
-                      <button
-                        aria-pressed={activeComposerFormats.includes(option.id)}
-                        className={activeComposerFormats.includes(option.id) ? 'active' : undefined}
-                        key={option.id}
-                        onClick={() => handleApplyComposerFormat(option.id)}
-                        onMouseDown={(event) => event.preventDefault()}
-                        aria-label={option.label}
-                        title={option.label}
-                        type="button"
-                      >
-                        <Icon size={15} aria-hidden="true" />
-                      </button>
-                    );
-                  })}
-                </div>
               )}
               {isComposerLinkDialogOpen && (
                 <div
@@ -4128,6 +4314,31 @@ export function ChannelsView({
                   >
                     <Menu size={15} aria-hidden="true" />
                   </button>
+                  {/* 富文本格式按钮内联到同一行操作栏（与插入工具合并为一行，节省纵向空间）；仍可用左侧 ☰ 收起。 */}
+                  {isComposerFormattingVisible
+                    ? composerFormatOptions.map((option) => {
+                        const Icon = option.icon;
+
+                        return (
+                          <button
+                            aria-pressed={activeComposerFormats.includes(option.id)}
+                            className={
+                              activeComposerFormats.includes(option.id)
+                                ? 'composer-inline-format active'
+                                : 'composer-inline-format'
+                            }
+                            key={option.id}
+                            onClick={() => handleApplyComposerFormat(option.id)}
+                            onMouseDown={(event) => event.preventDefault()}
+                            aria-label={option.label}
+                            title={option.label}
+                            type="button"
+                          >
+                            <Icon size={15} aria-hidden="true" />
+                          </button>
+                        );
+                      })
+                    : null}
                   <button
                     aria-label="表情"
                     className={activeComposerToolPanel === 'emoji' ? 'active' : undefined}

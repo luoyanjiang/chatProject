@@ -6,12 +6,14 @@ import type {
 } from '../domain/backendResourceMutations';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
+  buildBrdSectionBlockFromSource,
   createChannelCanvasBlockFromDiscussion,
   createChannelCanvasBlockFromMessage,
   createChannelCanvasBlockFromThread,
   createChannelListItemFromMessage,
   createChannelListItemFromThread,
 } from '../domain/channelWorkArtifacts';
+import type { ProjectBrdSectionKey } from '../domain/projectChannelGovernance';
 import type {
   AuditEvent,
   Channel,
@@ -321,6 +323,103 @@ export function createChannelDerivedArtifactActions({
     setActiveChannelTab('canvas');
   };
 
+  const handleCreateBrdSectionBlockFromMessage = (
+    message: ChannelMessage,
+    canvasId: string,
+    sectionKey: ProjectBrdSectionKey,
+  ) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const canvas = channelWorkspace.canvases.find(
+      (candidate) => candidate.id === canvasId && candidate.status === 'active',
+    );
+    if (!canvas) {
+      setActiveChannelTab('canvas');
+      return;
+    }
+
+    const messageRef = `message:${message.id}`;
+    const linkedSignalIds = resolveLinkedSignalIds(message.id);
+    const linkedIdeaIds = Array.from(
+      new Set(canvas.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+    );
+    const now = new Date().toISOString();
+    const block = buildBrdSectionBlockFromSource({
+      actorId: channelActor.id,
+      body: message.content,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
+      linkedIdeaIds,
+      linkedSignalIds,
+      now,
+      sectionKey,
+      sourceRef: messageRef,
+    });
+    const alreadyExists = channelCanvasBlocks.some((candidate) => candidate.id === block.id);
+    const nextCanvasSourceRefs = Array.from(new Set([...canvas.sourceRefs, messageRef]));
+
+    if (!alreadyExists) {
+      setChannelCanvasBlocks((current) =>
+        current.some((candidate) => candidate.id === block.id) ? current : [...current, block],
+      );
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+        {
+          operation: 'channel_canvas_block.create_from_brd_source',
+          resourceId: block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+      addAuditEvent(
+        {
+          id: `audit-channel-canvas-block-brd-created-${block.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+          action: 'channel_canvas.block_created',
+          actor: channelActor.name,
+          createdAt: now,
+          metadata: {
+            canvasId: canvas.id,
+            channelId: canvas.channelId,
+            messageId: message.id,
+            sectionKey,
+            sourceRefs: block.sourceRefs,
+          },
+          summary: `${channelActor.name} 将频道消息写入 BRD「${block.title}」：${canvas.title}`,
+          targetId: block.id,
+          targetType: 'ChannelCanvasBlock',
+        },
+        { openPanel: false },
+      );
+    }
+
+    setChannelCanvases((current) =>
+      current.map((item) =>
+        item.id === canvas.id
+          ? {
+              ...item,
+              sourceRefs: nextCanvasSourceRefs,
+              updatedAt: now,
+            }
+          : item,
+      ),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvas.id, {
+        sourceRefs: nextCanvasSourceRefs,
+        updatedAt: now,
+      }),
+      {
+        operation: 'channel_canvas.source_refs.add_brd_message',
+        resourceId: canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+
+    setPendingChannelCanvasFocusCanvasId(canvas.id);
+    setActiveChannelTab('canvas');
+  };
+
   const handleCreateCanvasBlockFromThread = (
     thread: ChannelThread,
     rootMessage: ChannelMessage,
@@ -406,6 +505,7 @@ export function createChannelDerivedArtifactActions({
   };
 
   return {
+    handleCreateBrdSectionBlockFromMessage,
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
     handleCreateCanvasBlockFromThread,

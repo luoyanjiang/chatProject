@@ -321,7 +321,7 @@ describe('App Slack workflow builder and huddle integration', () => {
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
     expect(within(builderWorkspace).getByRole('complementary', { name: 'Workflow Builder 工具' })).toBeTruthy();
     expect(within(builderWorkspace).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
-    expect(screen.queryByLabelText('NexaOS 应用切换')).toBeNull();
+    expect(screen.queryByLabelText('SignalHub 应用切换')).toBeNull();
     expect(screen.queryByLabelText('主导航')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Slack 式工作流程构建器' })).toBeNull();
 
@@ -3054,7 +3054,9 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     render(<App />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    await userEvent.click(screen.getByRole('button', { name: '打开更多工作区' }));
+    const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+    await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: 'Agent' }));
     const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '个人智能体草稿' }));
     const personalBuilder = within(agentWorkspace).getByRole('region', { name: '个人智能体草稿构建器' });

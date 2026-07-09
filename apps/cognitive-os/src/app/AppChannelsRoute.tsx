@@ -1,12 +1,22 @@
-import { useState } from 'react';
+import { type ComponentProps, useMemo, useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
+import {
+  createClientScenarioAdviceApi,
+  resolveClientLlmConnection,
+} from '../domain/clientLlmScenarioAdvice';
+import { getNextChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { buildChannelWorkflowDraftSave } from '../domain/channelWorkflowDrafts';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { ProjectInitiationSnapshot } from '../domain/projectChannelGovernance';
-import type { ProjectManagementScenarioKey, ProjectPriorityModelId } from '../domain/projectPriority';
+import {
+  createDemoProjectPriorityItems,
+  rankProjectPriorityItems,
+  type ProjectManagementScenarioKey,
+  type ProjectPriorityModelId,
+} from '../domain/projectPriority';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type {
   ChannelCanvas,
@@ -16,8 +26,8 @@ import type {
   ChannelWorkflowScheduleConfig,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
-import type { ChannelNotificationLevel, ChannelToolDraftKey } from '../domain/workspaceNavigation';
-import { cognitiveOsApiMode, cognitiveOsCommandApi } from './appRuntime';
+import type { ChannelNotificationLevel, ChannelToolDraftKey, ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
+import { cognitiveOsApiMode, cognitiveOsCommandApi, cognitiveOsResourceApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
@@ -32,7 +42,9 @@ interface AppChannelsRouteProps {
   onComposerDraftSettled?: (draftId: string) => void;
   onEnsureProjectRequirementList?: (snapshot: ProjectInitiationSnapshot) => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onOpenProjectManagementPriority?: () => void;
   onProjectManagementScenarioChange?: (scenario: ProjectManagementScenarioKey) => void;
+  onProjectManagementSelectedProjectIdChange?: (projectId: string) => void;
   onProjectPriorityModelChange: (modelId: ProjectPriorityModelId) => void;
   onUpsertProjectInitiationSnapshot?: (snapshot: ProjectInitiationSnapshot) => void;
   onThreadFocusSettled?: (rootMessageId: string) => void;
@@ -40,6 +52,7 @@ interface AppChannelsRouteProps {
   pendingThreadRootMessageId?: string;
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
   projectManagementScenario?: ProjectManagementScenarioKey;
+  projectManagementSelectedProjectId?: string;
   projectPriorityModelId: ProjectPriorityModelId;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -62,7 +75,9 @@ export function AppChannelsRoute({
   onComposerDraftSettled,
   onEnsureProjectRequirementList,
   onOpenChannelToolDraft,
+  onOpenProjectManagementPriority,
   onProjectManagementScenarioChange,
+  onProjectManagementSelectedProjectIdChange,
   onProjectPriorityModelChange,
   onUpsertProjectInitiationSnapshot,
   onThreadFocusSettled,
@@ -70,6 +85,7 @@ export function AppChannelsRoute({
   pendingThreadRootMessageId,
   projectInitiationSnapshots,
   projectManagementScenario,
+  projectManagementSelectedProjectId,
   projectPriorityModelId,
   runtimeActions,
   signalHubActions,
@@ -95,7 +111,6 @@ export function AppChannelsRoute({
   } = snapshotState;
   const {
     channelActor,
-    channelAttentionRail,
     channelExternalScanDigest,
     channelExternalScannerJobs,
     channelExternalSources,
@@ -120,6 +135,7 @@ export function AppChannelsRoute({
     handleChannelKnowledgePacketReview,
     handleChannelMessageSend,
     handleCopyChannelCanvas,
+    handleCreateBrdSectionBlockFromMessage,
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
     handleCreateCanvasBlockFromThread,
@@ -132,6 +148,7 @@ export function AppChannelsRoute({
     handleCreateChannelList,
     handleCreateChannelListItem,
     handleCreateChannelThread,
+    handleCastProjectInitiationReviewVote,
     handleCreateExperimentListItemFromMessage,
     handleCreateExperimentListItemFromThread,
     handleCreateHuddleNote,
@@ -149,8 +166,13 @@ export function AppChannelsRoute({
     handleMarkChannelThreadAsSignal,
     handleMarkChannelThreadRead,
     handlePinChannelMessage,
+    handleExecuteChannelCanvasActionPacketDownstream,
+    handlePersistProjectKnowledgeReturn,
     handleQueueChannelExternalScanJob,
     handleRecommendChannelAgent,
+    handleRecordChannelCanvasActionPacketDecision,
+    handleRecordChannelCanvasAgentDraftApplied,
+    handleRecordChannelCanvasExported,
     handleRecordChannelCanvasRecent,
     handleToggleChannelCanvasDefault,
     handleToggleChannelCanvasFavorite,
@@ -169,6 +191,24 @@ export function AppChannelsRoute({
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
   const commandApi = cognitiveOsCommandApi;
+  // 前端直连大模型：若设置里为某 OpenAI 兼容厂商填了明文 API Key（自托管/内网），用它从浏览器直调网关，
+  // 覆盖 documentAgentApi 的 generateScenarioAdvice，让「AI 建议」真的由模型生成（无需后端）；否则走原路径。
+  const clientLlmConnection = useMemo(
+    () =>
+      resolveClientLlmConnection({
+        credentials: snapshotState.serviceCredentials,
+        providers: snapshotState.agentModelProviders,
+        routes: snapshotState.agentModelRoutes,
+      }),
+    [snapshotState.serviceCredentials, snapshotState.agentModelProviders, snapshotState.agentModelRoutes],
+  );
+  const documentAgentApi = useMemo(
+    () =>
+      clientLlmConnection
+        ? { ...cognitiveOsCommandApi, ...createClientScenarioAdviceApi(clientLlmConnection) }
+        : cognitiveOsCommandApi,
+    [clientLlmConnection],
+  );
   const canUseBackendWrites = cognitiveOsApiMode.mode === 'backend' && !snapshotState.isBackendOfflineFallback;
   const workflowDraftActor = channelActor;
   const workflowDrafts = snapshotState.channelWorkflowDrafts.filter(
@@ -176,6 +216,16 @@ export function AppChannelsRoute({
   );
   const workflowRuns = snapshotState.channelWorkflowRuns.filter(
     (run) => run.channelId === channelWorkspace.channel.id,
+  );
+  // 项目优先级排名（回喂给文档 Agent 的优先级 / 证据信号来源）：与 ProjectPriorityWorkbench 共用同一
+  // 优先级项基座，按当前评分模型排序得到（工作台另会并入其本地已通过的立项快照，不在本回喂范围）。
+  const projectPriorityRankedItems = useMemo(
+    () =>
+      rankProjectPriorityItems(
+        createDemoProjectPriorityItems(channelWorkspace.channel.id),
+        projectPriorityModelId,
+      ),
+    [channelWorkspace.channel.id, projectPriorityModelId],
   );
   const handleCloseChannelToolDraft = () => {
     setPendingWorkflowBuilderDraftId(undefined);
@@ -192,9 +242,9 @@ export function AppChannelsRoute({
     setPendingWorkflowBuilderDraftId(workflowDraftId);
     onOpenChannelToolDraft?.('workflow');
   };
-  const handleOpenProjectChannel = (channelId: string) => {
+  const handleOpenProjectChannel = (channelId: string, tab: ChannelWorkspaceTabKey = 'canvas') => {
     handleChannelSelect(channelId);
-    handleChannelTabSelect('canvas');
+    handleChannelTabSelect(tab);
   };
   const handleCreateProjectRetrospectiveDocument = (draft: ProjectRetrospectiveNoteDraft) => {
     const placement = draft.documentPlacement;
@@ -541,7 +591,8 @@ export function AppChannelsRoute({
       activeSmartLink={activeChannelSmartLink}
       actions={actions}
       activeToolDraft={activeChannelToolDraft}
-      documentAgentApi={cognitiveOsCommandApi}
+      documentAgentApi={documentAgentApi as ComponentProps<typeof ChannelsView>['documentAgentApi']}
+      documentOfflineSync={runtimeActions.offlineSync}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}
       knowledgePacket={channelKnowledgePacket}
@@ -553,7 +604,6 @@ export function AppChannelsRoute({
         channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
       }
       learningReview={learningLoopReview}
-      attentionItems={channelAttentionRail}
       managedAgents={managedAgents}
       signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
@@ -565,12 +615,17 @@ export function AppChannelsRoute({
       currentActorId={channelActor?.id ?? ''}
       contextSignals={snapshotState.contextSignals}
       contextSnapshots={snapshotState.contextSnapshots}
+      documentCanvasWidth={snapshotState.documentCanvasWidth}
+      onToggleDocumentCanvasWidth={() =>
+        snapshotState.setDocumentCanvasWidth((current) => getNextChannelCanvasDocumentWidthKey(current))
+      }
       setActiveSmartLink={handleChannelSmartLinkChange}
       summary={channelSummary}
       workspace={channelWorkspace}
       onAddAiRole={handleAddChannelAiRole}
       onCreateCanvas={handleCreateChannelCanvas}
       onCreateCanvasFromTemplate={handleCreateChannelCanvasFromTemplate}
+      onCreateBrdSectionBlockFromMessage={handleCreateBrdSectionBlockFromMessage}
       onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
       onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
       onCreateCanvasBlockFromThread={handleCreateCanvasBlockFromThread}
@@ -605,9 +660,16 @@ export function AppChannelsRoute({
         handleChannelTabSelect('lists');
       }}
       onOpenProjectChannel={handleOpenProjectChannel}
+      onOpenProjectManagementPriority={onOpenProjectManagementPriority}
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
+      onPersistProjectKnowledgeReturn={handlePersistProjectKnowledgeReturn}
       onPinMessage={handlePinChannelMessage}
+      onExecuteCanvasActionPacketDownstream={handleExecuteChannelCanvasActionPacketDownstream}
+      onRecordCanvasActionPacketDecision={handleRecordChannelCanvasActionPacketDecision}
+      onRecordCanvasAgentDraftApplied={handleRecordChannelCanvasAgentDraftApplied}
+      onRecordCanvasExported={handleRecordChannelCanvasExported}
       onRecordCanvasRecent={handleRecordChannelCanvasRecent}
+      onResolveOntoCoreRefs={cognitiveOsResourceApi?.resolveOntoCoreRefs}
       onToggleCanvasDefault={handleToggleChannelCanvasDefault}
       onToggleCanvasFavorite={handleToggleChannelCanvasFavorite}
       onToggleCanvasPin={handleToggleChannelCanvasPin}
@@ -648,6 +710,7 @@ export function AppChannelsRoute({
       onToggleMessageReaction={handleToggleChannelMessageReaction}
       onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
       onVoteMessagePoll={handleVoteChannelMessagePoll}
+      onCastInitiationReviewVote={handleCastProjectInitiationReviewVote}
       onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
       onUpdateChannelNotificationPreference={handleUpdateChannelNotificationPreference}
       onUpdateCanvas={handleUpdateChannelCanvas}
@@ -665,8 +728,13 @@ export function AppChannelsRoute({
       projectChannelLists={snapshotState.channelLists}
       projectInitiationSnapshots={projectInitiationSnapshots}
       projectManagementScenario={projectManagementScenario}
+      projectManagementSelectedProjectId={projectManagementSelectedProjectId}
       projectPriorityModelId={projectPriorityModelId}
+      projectPriorityRankedItems={projectPriorityRankedItems}
+      strategyLiveOpportunities={snapshotState.opportunityRows}
+      strategyLiveIdeas={snapshotState.ideaRows}
       onProjectManagementScenarioChange={onProjectManagementScenarioChange}
+      onProjectManagementSelectedProjectIdChange={onProjectManagementSelectedProjectIdChange}
       workflowDrafts={workflowDrafts}
       workflowOutboxItems={snapshotState.workflowOutboxItems}
       workflowRuns={workflowRuns}

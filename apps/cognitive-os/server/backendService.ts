@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../src/domain/auditExportFilters';
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
+  buildDocumentAgentBusinessContext,
+  type DocumentAgentBusinessContext,
+} from '../src/domain/documentAgentBusinessContext';
+import {
   authorizeEnterpriseAction,
   buildAuditEventFromEnterpriseDecision,
   type EnterpriseAuthorizationDecision,
@@ -219,6 +223,11 @@ import {
   createKnowledgeIntegrationApiClient,
   type KnowledgeIntegrationQueryMode,
 } from './knowledgeIntegrationApiClient';
+import {
+  createOntoCoreClient,
+  extractOntoCoreRids,
+  type OntoCoreCallerIdentity,
+} from './ontocoreClient';
 import type { KnowledgeIntegrationApiAuth } from './knowledgePlatformIntakeSyncService';
 import {
   materializeAgentModelCredentials,
@@ -297,6 +306,12 @@ export interface CognitiveOsBackendServiceOptions {
   knowledgeIntegration?: {
     auth?: KnowledgeIntegrationApiAuth;
     baseUrl?: string;
+    fetchFn?: typeof fetch;
+  };
+  /** OntoCore 数据面出站（实体解析）；未配置 baseUrl 时优雅降级为 configured:false。 */
+  ontocore?: {
+    baseUrl?: string;
+    serviceToken?: string;
     fetchFn?: typeof fetch;
   };
   agentHub?: {
@@ -399,6 +414,7 @@ const parseJsonBodyText = <T>(text: string): T | undefined => {
 };
 
 type DocumentAgentDraftRequestBody = {
+  businessContext?: DocumentAgentBusinessContext;
   collaborators?: Array<{
     focus?: unknown;
     label?: unknown;
@@ -417,6 +433,13 @@ type DocumentAgentDraftRequestBody = {
   roleLabel?: unknown;
   userPrompt?: unknown;
 };
+
+/**
+ * 归一化后的文档 Agent 请求体：除 `businessContext`（可选、为空即省略）外所有字段均已就绪。
+ * `businessContext` 缺省时提示词与历史版本逐字节一致。
+ */
+type NormalizedDocumentAgentDraftBody = Required<Omit<DocumentAgentDraftRequestBody, 'businessContext'>> &
+  Pick<DocumentAgentDraftRequestBody, 'businessContext'>;
 
 type OpenAiResponsesApiPayload = {
   output?: Array<{
@@ -468,7 +491,65 @@ const resolveOpenAiDocumentAgentModels = (configuredModel?: string) => {
   return Array.from(new Set(models));
 };
 
-const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>) => {
+const renderDocumentAgentBusinessContextSection = (businessContext: DocumentAgentBusinessContext): string[] => {
+  const sections: string[] = [];
+
+  const priorityRankings = businessContext.priorityRankings ?? [];
+  if (priorityRankings.length > 0) {
+    sections.push(
+      '优先级排名（RICE/委员会评分，rank 越小越靠前）：',
+      ...priorityRankings.map(
+        (entry) => `${entry.rank}. ${entry.title}（评分 ${entry.score}，状态 ${entry.status || '未知'}）`,
+      ),
+    );
+  }
+
+  const evidenceSignals = businessContext.evidenceSignals ?? [];
+  if (evidenceSignals.length > 0) {
+    sections.push(
+      '证据强度（项目/机会 → 证据条数）：',
+      ...evidenceSignals.map((entry) => `${entry.label}：${entry.evidenceCount} 条证据`),
+    );
+  }
+
+  const ontoCoreEntities = businessContext.ontoCoreEntities ?? [];
+  if (ontoCoreEntities.length > 0) {
+    sections.push(
+      'OntoCore 解析实体：',
+      ...ontoCoreEntities.map((entity) => {
+        const keyProps = entity.keyProps
+          .map((prop) => `${prop.label}=${prop.value}`)
+          .filter((prop) => prop.length > 1)
+          .join('、');
+        const summary = entity.summary ? `：${entity.summary}` : '';
+        const keyPropsSuffix = keyProps ? `（${keyProps}）` : '';
+        return `${entity.displayName}${summary}${keyPropsSuffix}`;
+      }),
+    );
+  }
+
+  const retrospectiveLearnings = businessContext.retrospectiveLearnings ?? [];
+  if (retrospectiveLearnings.length > 0) {
+    sections.push(
+      '复盘学习：',
+      ...retrospectiveLearnings.map((entry) =>
+        entry.summary ? `${entry.title}：${entry.summary}` : `${entry.title}`,
+      ),
+    );
+  }
+
+  if (sections.length === 0) {
+    return [];
+  }
+
+  return [
+    '业务上下文（请据此让草案贴合真实业务状态）：',
+    ...sections,
+    '请在生成草案时主动结合上述优先级、证据强度、OntoCore 实体与复盘学习，让结论与当前业务状态一致。',
+  ];
+};
+
+const buildDocumentAgentPrompt = (body: NormalizedDocumentAgentDraftBody) => {
   const contextLines = body.contextBlocks
     .slice(0, 8)
     .map((block, index) => {
@@ -488,7 +569,7 @@ const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>)
     )
     .join('\n');
 
-  return [
+  const lines = [
     '你是 SignalHub 文档内的角色 Agent，会像 Notion AI 一样先理解用户意图，再产生可直接写入文档的内容。',
     '请用简洁、可执行的中文输出一段安全 HTML 片段，只允许使用 p、strong、em、ul、ol、li、br、span、s 标签。',
     '不要输出 Markdown，不要输出完整 HTML 页面，不要解释你调用了模型。',
@@ -506,7 +587,17 @@ const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>)
     '',
     '当前文档上下文：',
     contextLines || '暂无上下文。',
-  ].join('\n');
+  ];
+
+  // 仅当携带业务上下文且渲染出内容时追加；缺省/为空时逐字节保持与历史提示词一致。
+  const businessContextLines = body.businessContext
+    ? renderDocumentAgentBusinessContextSection(body.businessContext)
+    : [];
+  if (businessContextLines.length > 0) {
+    lines.push('', ...businessContextLines);
+  }
+
+  return lines.join('\n');
 };
 
 const extractOpenAiResponsesText = (payload: OpenAiResponsesApiPayload) => {
@@ -545,25 +636,43 @@ const hasDocumentAgentQueryApiKey = (value: string) => {
   }
 };
 
-const generateOpenAiDocumentAgentDraft = async ({
-  body,
-  options,
+/**
+ * OpenAI 文本补全的共享调用核心（文档 Agent 草案 与 战略层场景建议 共用）：
+ * 复用同一套配置解析（apiKey / chatCompletionsUrl / baseUrl / model 列表 / fetchFn）、
+ * Responses + Chat Completions 请求、按 5xx 逐个回退备用模型、错误归一。返回可判定的结构化结果，
+ * 由各调用方按自身响应契约拼装（文档 Agent 的 content 与场景建议的 advice 语义不同）。
+ * 未配置 apiKey/chatCompletionsUrl 时返回 `unconfigured`，由调用方给出各自的 503 优雅降级信号。
+ */
+type OpenAiTextCompletionResult =
+  | { status: 'unconfigured' }
+  | {
+      status: 'success';
+      attemptedModels: string[];
+      content: string;
+      model: string;
+      provider: 'openai' | 'openai-compatible-chat';
+    }
+  | { status: 'model_error'; attemptedModels: string[]; error: string; model: string }
+  | { status: 'exhausted'; attemptedModels: string[]; error: string };
+
+const runOpenAiTextCompletion = async ({
+  config,
+  prompt,
 }: {
-  body: Required<DocumentAgentDraftRequestBody>;
-  options: CognitiveOsBackendServiceOptions;
-}) => {
-  const apiKey = options.openAiDocumentAgent?.apiKey?.trim();
-  const chatCompletionsUrl = options.openAiDocumentAgent?.chatCompletionsUrl?.trim();
+  config: CognitiveOsBackendServiceOptions['openAiDocumentAgent'];
+  prompt: string;
+}): Promise<OpenAiTextCompletionResult> => {
+  const apiKey = config?.apiKey?.trim();
+  const chatCompletionsUrl = config?.chatCompletionsUrl?.trim();
   if (!apiKey && !chatCompletionsUrl) {
-    return jsonResponse({ error: 'OPENAI_API_KEY is required for ChatGPT document agent generation.' }, 503);
+    return { status: 'unconfigured' };
   }
 
-  const baseUrl = (options.openAiDocumentAgent?.baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const models = resolveOpenAiDocumentAgentModels(options.openAiDocumentAgent?.model);
-  const fetchFn = options.openAiDocumentAgent?.fetchFn ?? fetch;
+  const baseUrl = (config?.baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const models = resolveOpenAiDocumentAgentModels(config?.model);
+  const fetchFn = config?.fetchFn ?? fetch;
   const attemptedModels: string[] = [];
-  const prompt = buildDocumentAgentPrompt(body);
-  const provider = chatCompletionsUrl ? 'openai-compatible-chat' : 'openai';
+  const provider: 'openai' | 'openai-compatible-chat' = chatCompletionsUrl ? 'openai-compatible-chat' : 'openai';
   const shouldSendAuthorizationHeader = Boolean(apiKey && !(
     chatCompletionsUrl && hasDocumentAgentQueryApiKey(chatCompletionsUrl)
   ));
@@ -629,7 +738,7 @@ const generateOpenAiDocumentAgentDraft = async ({
         continue;
       }
 
-      return jsonResponse({ attemptedModels, error: errorMessage, model }, 502);
+      return { status: 'model_error', attemptedModels, error: errorMessage, model };
     }
 
     const payload = await response.json();
@@ -638,20 +747,160 @@ const generateOpenAiDocumentAgentDraft = async ({
       : extractOpenAiResponsesText(payload as OpenAiResponsesApiPayload);
     if (!content) {
       lastErrorMessage = chatCompletionsUrl
-        ? 'OpenAI-compatible Chat Completions returned no document content.'
-        : 'OpenAI Responses API returned no document content.';
+        ? 'OpenAI-compatible Chat Completions returned no text content.'
+        : 'OpenAI Responses API returned no text content.';
       continue;
     }
 
-    return jsonResponse({
-      attemptedModels,
-      content,
-      model,
-      provider,
-    });
+    return { status: 'success', attemptedModels, content, model, provider };
   }
 
-  return jsonResponse({ attemptedModels, error: lastErrorMessage }, 502);
+  return { status: 'exhausted', attemptedModels, error: lastErrorMessage };
+};
+
+const generateOpenAiDocumentAgentDraft = async ({
+  body,
+  options,
+}: {
+  body: NormalizedDocumentAgentDraftBody;
+  options: CognitiveOsBackendServiceOptions;
+}) => {
+  const result = await runOpenAiTextCompletion({
+    config: options.openAiDocumentAgent,
+    prompt: buildDocumentAgentPrompt(body),
+  });
+
+  if (result.status === 'unconfigured') {
+    return jsonResponse({ error: 'OPENAI_API_KEY is required for ChatGPT document agent generation.' }, 503);
+  }
+  if (result.status === 'success') {
+    return jsonResponse({
+      attemptedModels: result.attemptedModels,
+      content: result.content,
+      model: result.model,
+      provider: result.provider,
+    });
+  }
+  if (result.status === 'model_error') {
+    return jsonResponse({ attemptedModels: result.attemptedModels, error: result.error, model: result.model }, 502);
+  }
+
+  return jsonResponse({ attemptedModels: result.attemptedModels, error: result.error }, 502);
+};
+
+// 战略层「AI 建议」场景建议：复用上面的 OpenAI 调用核心（runOpenAiTextCompletion），
+// 输入是各场景「可判定模型」已算出的结论 + 业务上下文的紧凑序列化，输出是补充性咨询文本。
+// 确定性模型仍是主内容；这里只在其之上追加建议，未配置时由调用方回退到本地规则（诚实标注）。
+type ScenarioAdviceScenario = 'strategy' | 'feasibility' | 'iteration';
+
+type ScenarioAdviceRequestBody = {
+  businessContext?: DocumentAgentBusinessContext;
+  contextSummary?: unknown;
+  items?: Array<{
+    detail?: unknown;
+    metrics?: unknown;
+    title?: unknown;
+  }>;
+  scenario?: unknown;
+};
+
+type NormalizedScenarioAdviceBody = {
+  businessContext?: DocumentAgentBusinessContext;
+  contextSummary: string;
+  items: Array<{ detail: string; metrics: string[]; title: string }>;
+  scenario: ScenarioAdviceScenario;
+};
+
+const scenarioAdviceScenarioValues = new Set<ScenarioAdviceScenario>(['strategy', 'feasibility', 'iteration']);
+
+const isScenarioAdviceScenario = (value: unknown): value is ScenarioAdviceScenario =>
+  typeof value === 'string' && scenarioAdviceScenarioValues.has(value as ScenarioAdviceScenario);
+
+const scenarioAdviceScenarioLabels: Record<ScenarioAdviceScenario, string> = {
+  strategy: '战略拆解',
+  feasibility: '可行性评估',
+  iteration: '迭代',
+};
+
+const scenarioAdviceScenarioGuidance: Record<ScenarioAdviceScenario, string> = {
+  strategy: '你在看「一句公司战略拆成必赢战役」的结果，请就战役取舍、机会覆盖与排期给出补充建议。',
+  feasibility:
+    '你在看「候选立项的四维可行性评分与 go / hold / no-go 建议」，请就补齐证据、控风险与立项取舍给出补充建议。',
+  iteration: '你在看「数据分析 + 执行健康折算出的迭代提案」，请就下一步调整、升级或沉淀给出补充建议。',
+};
+
+const normalizeScenarioAdviceItems = (value: ScenarioAdviceRequestBody['items']) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 8)
+    .map((item) => ({
+      detail: normalizeDocumentAgentText(item?.detail).slice(0, 400),
+      metrics: (Array.isArray(item?.metrics) ? item.metrics : [])
+        .slice(0, 6)
+        .map((metric) => normalizeDocumentAgentText(metric).slice(0, 120))
+        .filter((metric) => metric.length > 0),
+      title: normalizeDocumentAgentText(item?.title).slice(0, 160),
+    }))
+    .filter((item) => item.title.length > 0);
+
+const buildScenarioAdvicePrompt = (body: NormalizedScenarioAdviceBody): string => {
+  const itemLines = body.items.map((item, index) => {
+    const detail = item.detail ? `：${item.detail}` : '';
+    const metrics = item.metrics.length > 0 ? `（指标：${item.metrics.join('、')}）` : '';
+    return `${index + 1}. ${item.title}${detail}${metrics}`;
+  });
+
+  const lines = [
+    '你是 SignalHub 战略层的 AI 顾问，会在既有「可判定模型」算出的结论之上，给出简洁、可执行的中文补充建议。',
+    scenarioAdviceScenarioGuidance[body.scenario],
+    '下面的确定性结论是主内容、已由模型算出，请勿否定或重算；你的建议是对它的补充咨询层，且必须与这些结论一致。',
+    '请直接输出 2-4 条可执行建议，用简短的中文短句，不要输出 Markdown 代码块，不要解释你调用了模型。',
+    '',
+    `场景：${scenarioAdviceScenarioLabels[body.scenario]}`,
+    `场景说明：${body.contextSummary || '暂无场景说明。'}`,
+    '',
+    '既有确定性结论（模型已算出，作为主内容）：',
+    ...(itemLines.length > 0 ? itemLines : ['暂无确定性结论条目。']),
+  ];
+
+  // 仅当携带业务上下文且渲染出内容时追加；复用文档 Agent 的业务上下文渲染器（G3 回喂）。
+  const businessContextLines = body.businessContext
+    ? renderDocumentAgentBusinessContextSection(body.businessContext)
+    : [];
+  if (businessContextLines.length > 0) {
+    lines.push('', ...businessContextLines);
+  }
+
+  return lines.join('\n');
+};
+
+const generateOpenAiScenarioAdvice = async ({
+  body,
+  options,
+}: {
+  body: NormalizedScenarioAdviceBody;
+  options: CognitiveOsBackendServiceOptions;
+}) => {
+  const result = await runOpenAiTextCompletion({
+    config: options.openAiDocumentAgent,
+    prompt: buildScenarioAdvicePrompt(body),
+  });
+
+  if (result.status === 'unconfigured') {
+    return jsonResponse({ error: 'OPENAI_API_KEY is required for scenario advice generation.' }, 503);
+  }
+  if (result.status === 'success') {
+    return jsonResponse({
+      advice: result.content,
+      attemptedModels: result.attemptedModels,
+      model: result.model,
+      provider: result.provider,
+    });
+  }
+  if (result.status === 'model_error') {
+    return jsonResponse({ attemptedModels: result.attemptedModels, error: result.error, model: result.model }, 502);
+  }
+
+  return jsonResponse({ attemptedModels: result.attemptedModels, error: result.error }, 502);
 };
 
 const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string }) =>
@@ -3303,7 +3552,10 @@ const loadKnowledgePlatformCallbackSnapshot = async (
     auditEvents,
     channelMembers,
     channelMessages,
-    channels,
+    // 种子频道只在内存 store,持久化 repository 里没有;直接用 repository 的 channels 会漏掉种子频道,
+    // 导致 ontologyChangeTaskCreated 回调按 channelId 找不到发起频道 → 不建频道卡片。
+    // 改为 repository ∪ store(repository 优先),既保留运行时新建频道,也覆盖种子频道。
+    channels: [...channels, ...(snapshot.channels ?? []).filter((seed) => !channels.some((c) => c.id === seed.id))],
     knowledgeInteractionRecords,
     opportunities,
     signals,
@@ -9946,6 +10198,71 @@ export function createCognitiveOsBackendService(
             502,
           );
         }
+      }
+
+      const ontoCoreResolveMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/ontocore\/resolve$/);
+      if (ontoCoreResolveMatch && request.method === 'POST') {
+        const workspaceId = ontoCoreResolveMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'OntoCore resolve payload is required.' }, 400);
+        }
+
+        const requestedRids = toSignalHubStringArray(body.rids);
+        const rids =
+          requestedRids.length > 0 ? requestedRids : extractOntoCoreRids(toSignalHubStringArray(body.sourceRefs));
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `ontocore-resolve:${workspaceId}:${compactResourceBatchId(rids.join(','))}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.query',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `ontocore-resolve:${workspaceId}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: rids.map((rid) => `ontocore:${rid}`),
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        // 转发终端用户身份，让 OntoCore 执行 per-user CBAC（marking dominance / org filtering），
+        // 而非 SignalHub 服务身份。
+        const requestIdentity = readEnterpriseRequestIdentity(request, body);
+        const roles = toSignalHubStringArray(body.roles);
+        const markingRids = toSignalHubStringArray(body.markingRids);
+        const organizationRids = toSignalHubStringArray(body.organizationRids);
+        const callerIdentity: OntoCoreCallerIdentity = {
+          ...(requestIdentity.actor ? { userId: requestIdentity.actor } : {}),
+          ...(roles.length > 0 ? { roles } : {}),
+          ...(markingRids.length > 0 ? { markingRids } : {}),
+          ...(organizationRids.length > 0 ? { organizationRids } : {}),
+        };
+
+        const client = createOntoCoreClient({
+          ...(options.ontocore?.baseUrl !== undefined ? { baseUrl: options.ontocore.baseUrl } : {}),
+          ...(options.ontocore?.serviceToken !== undefined ? { serviceToken: options.ontocore.serviceToken } : {}),
+          ...(options.ontocore?.fetchFn ? { fetchFn: options.ontocore.fetchFn } : {}),
+        });
+
+        // resolveRefs 自身对未配置 / 出错优雅降级（configured:false 或 error + 全 notFound），
+        // 因此恒返回 200，让前端据 configured/notFound 纯角标或降级卡，而非硬 503 阻塞渲染。
+        const result = await client.resolveRefs(rids, callerIdentity);
+        return jsonResponse(result);
       }
 
       const contextSignalCreateMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/context\/signals$/);
@@ -20054,6 +20371,10 @@ export function createCognitiveOsBackendService(
                 }
               : updatedSnapshot;
 
+          // 回写内存 store(与普通消息 handler 一致),否则本体变更卡片只落 repository、
+          // 而频道消息读取走内存 store → 卡片不可见。responseSnapshot 已含卡片消息。
+          await store.putSnapshot(workspaceId, responseSnapshot);
+
           return jsonResponse({
             snapshot: responseSnapshot,
             auditEvent: result.auditEvent,
@@ -23010,7 +23331,8 @@ export function createCognitiveOsBackendService(
                 title: normalizeDocumentAgentText(block.title, '无标题块'),
               }))
           : [];
-        const normalizedBody: Required<DocumentAgentDraftRequestBody> = {
+        const normalizedBody: NormalizedDocumentAgentDraftBody = {
+          businessContext: buildDocumentAgentBusinessContext(body?.businessContext),
           collaborators: normalizeDocumentAgentCollaborators(body?.collaborators),
           conversationMessages: normalizeDocumentAgentConversationMessages(body?.conversationMessages),
           contextBlocks,
@@ -23052,6 +23374,54 @@ export function createCognitiveOsBackendService(
         }
 
         return generateOpenAiDocumentAgentDraft({
+          body: normalizedBody,
+          options,
+        });
+      }
+
+      const scenarioAdviceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/agent-chatgpt\/scenario-advice$/);
+      if (scenarioAdviceMatch && request.method === 'POST') {
+        const body = await readJsonBody<ScenarioAdviceRequestBody>(request);
+        const workspaceId = scenarioAdviceMatch[1];
+        if (!isScenarioAdviceScenario(body?.scenario)) {
+          return jsonResponse({ error: 'A valid scenario (strategy, feasibility, or iteration) is required.' }, 400);
+        }
+
+        const normalizedBody: NormalizedScenarioAdviceBody = {
+          businessContext: buildDocumentAgentBusinessContext(body?.businessContext),
+          contextSummary: normalizeDocumentAgentText(body?.contextSummary).slice(0, 600),
+          items: normalizeScenarioAdviceItems(body?.items),
+          scenario: body.scenario,
+        };
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body: normalizedBody,
+          idempotencyKey: `agent-chatgpt-scenario-advice:${normalizedBody.scenario}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: 'agent-chatgpt:scenario-advice',
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, `scenario:${normalizedBody.scenario}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return generateOpenAiScenarioAdvice({
           body: normalizedBody,
           options,
         });

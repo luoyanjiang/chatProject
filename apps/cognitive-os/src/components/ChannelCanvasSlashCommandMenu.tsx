@@ -21,13 +21,20 @@ const getSlashCommandOptionIconLabel = (option: ChannelCanvasSlashCommandOption)
               ? 'L'
               : '表');
 
+const getMenuItemHighlightProps = (highlightedIndex: number | undefined, itemIndex: number) =>
+  highlightedIndex === itemIndex ? ({ className: 'highlighted', 'data-highlighted': 'true' } as const) : {};
+
 export function ChannelCanvasSlashCommandMenu({
+  ariaLabel,
+  highlightedIndex,
   isAgentRoleMenuOpen,
   onBackToBlockTypes,
   onInviteAgent,
   onSelectOption,
   options,
 }: {
+  ariaLabel?: string;
+  highlightedIndex?: number;
   isAgentRoleMenuOpen: boolean;
   onBackToBlockTypes: () => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
@@ -38,16 +45,22 @@ export function ChannelCanvasSlashCommandMenu({
     <div
       className="slack-canvas-slash-menu"
       role="menu"
-      aria-label={isAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单'}
+      aria-label={ariaLabel ?? (isAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单')}
     >
       {isAgentRoleMenuOpen ? (
         <>
-          <button aria-label="返回块类型" onClick={onBackToBlockTypes} role="menuitem" type="button">
+          <button
+            aria-label="返回块类型"
+            onClick={onBackToBlockTypes}
+            role="menuitem"
+            type="button"
+            {...getMenuItemHighlightProps(highlightedIndex, 0)}
+          >
             <span className="slack-canvas-slash-menu-icon" aria-hidden="true">←</span>
             <span>返回块类型</span>
             <small aria-hidden="true">回到插入菜单</small>
           </button>
-          {channelCanvasRoleAgentKeys.map((roleKey) => {
+          {channelCanvasRoleAgentKeys.map((roleKey, roleIndex) => {
             const profile = channelCanvasRoleAgentProfiles[roleKey];
             return (
               <button
@@ -56,6 +69,7 @@ export function ChannelCanvasSlashCommandMenu({
                 onClick={() => onInviteAgent(roleKey)}
                 role="menuitem"
                 type="button"
+                {...getMenuItemHighlightProps(highlightedIndex, roleIndex + 1)}
               >
                 <span className="slack-canvas-slash-menu-icon" aria-hidden="true">AI</span>
                 <span>{profile.label}</span>
@@ -64,14 +78,17 @@ export function ChannelCanvasSlashCommandMenu({
             );
           })}
         </>
+      ) : options.length === 0 ? (
+        <p className="slack-canvas-slash-menu-empty">无匹配</p>
       ) : (
-        options.map((option) => (
+        options.map((option, optionIndex) => (
           <button
             aria-label={option.label}
             key={option.label}
             onClick={() => onSelectOption(option)}
             role="menuitem"
             type="button"
+            {...getMenuItemHighlightProps(highlightedIndex, optionIndex)}
           >
             <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
               {getSlashCommandOptionIconLabel(option)}

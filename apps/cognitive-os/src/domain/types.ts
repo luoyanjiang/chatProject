@@ -236,12 +236,113 @@ export interface ChannelCanvas {
   purpose: ChannelCanvasPurpose;
   status: 'active' | 'archived';
   sourceRefs: string[];
+  comments?: ChannelCanvasComment[];
+  versionSnapshots?: ChannelCanvasVersionSnapshot[];
+  discussionMessages?: ChannelCanvasDocumentDiscussionMessage[];
+  discussionParticipants?: ChannelCanvasDocumentDiscussionParticipants;
   directoryPath?: string[];
   permissions?: ChannelArtifactPermissions;
   createdBy: string;
   createdAt: string;
   updatedBy?: string;
   updatedAt: string;
+}
+
+export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+
+export interface ChannelCanvasCommentReply {
+  authorLabel?: string;
+  createdAt: string;
+  id: string;
+  text: string;
+}
+
+export interface ChannelCanvasComment {
+  anchorText?: string;
+  blockId?: string;
+  createdAt: string;
+  id: string;
+  replies?: ChannelCanvasCommentReply[];
+  resolvedAt?: string;
+  status: 'open' | 'resolved';
+  scope: 'annotation' | 'document';
+  text: string;
+}
+
+export interface ChannelCanvasVersionBlockSnapshot {
+  body: string;
+  kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
+  order: number;
+  title: string;
+}
+
+export interface ChannelCanvasVersionSnapshot {
+  blocks: ChannelCanvasVersionBlockSnapshot[];
+  createdAt: string;
+  id: string;
+  label: string;
+  title: string;
+}
+
+export type ChannelCanvasDocumentDiscussionActionKind =
+  | 'create_list_item'
+  | 'handoff_deliveryhub'
+  | 'propose_opportunity'
+  | 'query_ontocore';
+
+export type ChannelCanvasDocumentDiscussionActionStatus = 'confirmed' | 'done' | 'pending';
+
+export interface ChannelCanvasDocumentDiscussionActionProposal {
+  /** @deprecated 旧对话框式确认的门槛标记；2.4 起整包走行内 HITL 确认，仅为兼容历史数据保留。 */
+  confirmationRequired?: boolean;
+  description: string;
+  id: string;
+  kind: ChannelCanvasDocumentDiscussionActionKind;
+  label: string;
+  resultLabel?: string;
+  status?: ChannelCanvasDocumentDiscussionActionStatus;
+  targetSystem: 'DeliveryHub' | 'OntoCore' | 'SignalHub';
+}
+
+export type ChannelCanvasActionPacketStatus = 'executed' | 'partially_executed' | 'pending' | 'rejected';
+
+/** 行动包单项动作的执行回执：结果摘要 + 回执 id（如创建出的 List 项 id / 意图记录 id）。 */
+export interface ChannelCanvasActionPacketReceipt {
+  actionId: string;
+  executedAt?: string;
+  receiptId: string;
+  summary: string;
+}
+
+/**
+ * Agent 行动包的 HITL 状态：pending →（人工逐项勾选确认）executed | partially_executed | rejected。
+ * 状态与回执持久化在讨论消息上，随 canvas.discussionMessages 走既有讨论 patch 路径。
+ */
+export interface ChannelCanvasActionPacketState {
+  decidedAt?: string;
+  receipts: ChannelCanvasActionPacketReceipt[];
+  status: ChannelCanvasActionPacketStatus;
+}
+
+export interface ChannelCanvasDocumentDiscussionMessage {
+  actionPacket?: ChannelCanvasActionPacketState;
+  actionProposals?: ChannelCanvasDocumentDiscussionActionProposal[];
+  /** Agent 消息的 `agent:` 来源标记（如 agent:document-agent-architect），行动包产物沿用。 */
+  authorAgentRef?: string;
+  authorLabel: string;
+  authorType: 'agent' | 'user';
+  bodyToAppend?: string;
+  id: string;
+  isAppendedToDocument?: boolean;
+  titleToAppend?: string;
+  text: string;
+}
+
+export interface ChannelCanvasDocumentDiscussionParticipants {
+  managedAgentIds: string[];
+  memberIds: string[];
+  roleKeys: ChannelCanvasRoleAgentKey[];
 }
 
 export type ChannelCanvasBlockKind =
@@ -255,11 +356,53 @@ export type ChannelCanvasBlockKind =
   | 'list_ref'
   | 'package_ref';
 
+/**
+ * note 块的显式内容格式。缺省视为 rich_text；todo / table 由创建与转换入口显式落字段，
+ * 运行时渲染与模型判定只看该字段，不再对 body 做正则嗅探（旧快照由 v7→v8 迁移补齐）。
+ */
+export type ChannelCanvasNoteFormat = 'rich_text' | 'table' | 'todo';
+
+export type ChannelCanvasTableMergedCell = {
+  columnSpan: number;
+  rowSpan: number;
+};
+
+export type ChannelCanvasTableHighlightColor =
+  | 'blue'
+  | 'gray'
+  | 'green'
+  | 'orange'
+  | 'pink'
+  | 'purple'
+  | 'red'
+  | 'teal'
+  | 'yellow';
+
+export type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
+
+/**
+ * 表格 note 块的结构化样式元数据。历史上（v8 及更早）序列化进 body 尾部的
+ * `cognitive-os-table-meta` HTML 注释，v8→v9 迁移后落在 block.tableMetadata 结构化字段，
+ * 随 channel_canvas_blocks 的 jsonb 往返；运行时读写只看该字段，不再往 body 藏注释。
+ */
+export type ChannelCanvasTableMetadata = {
+  columnWidths?: Record<number, number>;
+  hasLeftHeaderColumn?: boolean;
+  highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
+  mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
+  rowHeights?: Record<number, number>;
+  tableWidth?: number;
+  verticalAlign?: ChannelCanvasTableVerticalAlign;
+};
+
 export interface ChannelCanvasBlock {
   id: string;
   canvasId: string;
   channelId: string;
   kind: ChannelCanvasBlockKind;
+  noteFormat?: ChannelCanvasNoteFormat;
+  /** 表格块（noteFormat === 'table'）的结构化样式元数据；非表格块缺省不落此字段。 */
+  tableMetadata?: ChannelCanvasTableMetadata;
   title: string;
   body: string;
   sourceRefs: string[];
@@ -934,6 +1077,12 @@ export interface ChannelDailyInsightCandidateIdea {
   feedbackPriority: 'low' | 'medium' | 'high';
 }
 
+export interface ChannelDailyInsightLearningSignal {
+  projectId: string;
+  title: string;
+  summary: string;
+}
+
 export interface ChannelDailyInsight {
   channelId: string;
   generatedAt: string;
@@ -948,6 +1097,8 @@ export interface ChannelDailyInsight {
   changes: ChannelDailyInsightChange[];
   candidateIdeas: ChannelDailyInsightCandidateIdea[];
   recommendedActions: string[];
+  /** 仅当调用方提供复盘学习回流时填充；省略时输出与历史逐字节一致。 */
+  learningSignals?: ChannelDailyInsightLearningSignal[];
 }
 
 export type ExternalInformationSourceType = 'rss' | 'web' | 'newsletter' | 'report' | 'manual';
@@ -1568,6 +1719,161 @@ export interface IdeaRecord {
   productType: '产品功能型' | '服务交付型' | '运营实验型' | 'AI Agent/自动化型';
 }
 
+// 战略拆解（top-down）：一句公司战略 / 季度 OKR 被拆成 3–6 个必赢战役（StrategyBet），
+// 每个战役再联动既有的自底向上机会 / 想法（Opportunity / IdeaRecord），形成 top-down meets bottom-up。
+export interface StrategyStatement {
+  id: string;
+  period: string;
+  statement: string;
+  createdAt: string;
+}
+
+export type StrategyBetStatus = 'proposed' | 'committed' | 'parked';
+
+export interface StrategyBet {
+  id: string;
+  strategyId: string;
+  title: string;
+  objective: string;
+  successMetrics: string[];
+  linkedOpportunityIds: string[];
+  linkedIdeaIds: string[];
+  alignmentScore: number;
+  status: StrategyBetStatus;
+}
+
+// 可行性评估（Feasibility Gate）：对一个候选（已验证想法 / 已承诺战役 / 机会）做四维可判定评估
+// （市场 / 技术 / 资源 / 风险），并给出 go / no_go / hold 立项建议。纯函数、可判定，无 LLM 调用；
+// 每个维度的评分/文案全部由输入（关联机会的业务影响、想法的证据强度/风险等）模板化派生，不编造事实。
+export type FeasibilitySubjectKind = 'idea' | 'strategy_bet' | 'opportunity';
+
+export type FeasibilityRecommendation = 'go' | 'no_go' | 'hold';
+
+export interface FeasibilityDimension {
+  score: number;
+  rationale: string;
+  signals: string[];
+}
+
+export interface FeasibilityAssessment {
+  id: string;
+  subjectId: string;
+  subjectKind: FeasibilitySubjectKind;
+  dimensions: {
+    market: FeasibilityDimension;
+    tech: FeasibilityDimension;
+    resource: FeasibilityDimension;
+    risk: FeasibilityDimension;
+  };
+  overallScore: number;
+  recommendation: FeasibilityRecommendation;
+  createdAt: string;
+}
+
+// 战略路线图（Roadmap · 排期）：把 S1 派生的必赢战役（StrategyBet）排进有序的季度/周期泳道，
+// 并按可判定规则推导依赖边。纯函数、可判定，无 LLM 调用；rationale 全部由输入模板化派生，不编造事实。
+// period 是一个有界周期标签（默认 '本季度' / '下季度' / '后续'，也可传入 Q 标签等自定义有界周期）。
+export type RoadmapPeriod = string;
+
+// 依赖排期健康：ok = 所有被依赖（更地基）战役都排在本战役同期或更早（顺序成立）；
+// at_risk = 至少一支被依赖战役被排到了更晚的周期（顺序被破坏，通常是人工改期造成的），需标红。
+export type RoadmapScheduleStatus = 'ok' | 'at_risk';
+
+export interface RoadmapItem {
+  id: string;
+  betId: string;
+  betTitle: string;
+  period: RoadmapPeriod;
+  laneOrder: number;
+  dependencyBetIds: string[];
+  rationale: string;
+  // ②：本战役相对其依赖的排期健康；人工改期把地基战役拖到更晚周期时转为 at_risk（红）。
+  scheduleStatus: RoadmapScheduleStatus;
+  // ②：是否被人工改期（拖到非自动周期），供 UI 标记「已手动调整」。
+  isManuallyScheduled: boolean;
+}
+
+export interface RoadmapSummary {
+  periods: Array<{ period: RoadmapPeriod; count: number }>;
+  totalItems: number;
+  totalDependencyEdges: number;
+  // ②：依赖顺序被破坏的战役数（红色排期风险），供路线图顶部横幅与下游告警使用。
+  scheduleRiskCount: number;
+}
+
+// 执行监控（Execution Monitoring）：在「项目跟进」已跟踪的项目之上再叠一层健康度视角，
+// 回答「在执行的项目健康吗、偏没偏离目标？」。纯函数、可判定，无 LLM 调用；健康度 / 偏差 / 告警 / 信号
+// 全部由 ProjectTrackingItem 的既有字段（完成度、逾期/缺 Owner/缺 PRD 数、风险星级等）模板化派生，不编造事实。
+export type ProjectExecutionHealthStatus = 'on_track' | 'at_risk' | 'blocked';
+
+export interface ProjectExecutionHealth {
+  projectId: string;
+  title: string;
+  owner: string;
+  healthStatus: ProjectExecutionHealthStatus;
+  progressPercent: number;
+  progressVsTargetLabel: string;
+  riskLevel: number;
+  alerts: string[];
+  signals: string[];
+  nextCheckpoint: string;
+}
+
+export interface ExecutionMonitorSummary {
+  total: number;
+  onTrack: number;
+  atRisk: number;
+  blocked: number;
+  atRiskOrBlockedCount: number;
+}
+
+// 数据分析（Data Analysis）：回答「数据说明了什么？」。读取执行监控健康度（E1）、项目跟进效果与进度偏差，
+// 折算出可判定、可执行的洞察——效果归因、偏差趋势与组合级信号，作为迭代（E3）与复盘将要处理的原料。
+// 纯函数、可判定，无 LLM 调用；headline / detail / signalStrength 全部由输入字段模板化派生，不编造任何结论。
+export type ProjectDataInsightCategory = 'effect' | 'deviation' | 'risk' | 'trend';
+
+export interface ProjectDataInsight {
+  id: string;
+  projectId: string;
+  title: string;
+  category: ProjectDataInsightCategory;
+  headline: string;
+  detail: string;
+  signalStrength: number;
+}
+
+export interface DataAnalysisSummary {
+  total: number;
+  projectCount: number;
+  countByCategory: Record<ProjectDataInsightCategory, number>;
+  averageProgressPercent: number;
+  topDeviation?: ProjectDataInsight;
+  attentionInsightCount: number;
+}
+
+// 迭代（Iteration · 闭环）：回答「下一步怎么调？」。读数据分析洞察（E2）与执行健康（E1），
+// 折算出可判定的迭代提案——每条都反哺飞轮更早的阶段：调整战役（回到战略拆解）、复制打法 / 新 Idea
+// （反哺立项）、升级风险（回到项目跟进）、归档复盘（反哺复盘 / 知识）。纯函数、可判定，无 LLM 调用；
+// title / rationale / targetHint / priority 全部由来源洞察与健康严重度模板化派生，不编造任何结论。
+export type IterationProposalKind = 'adjust_bet' | 'spawn_idea' | 'escalate_risk' | 'archive_learning';
+
+export interface IterationProposal {
+  id: string;
+  sourceProjectId: string;
+  sourceTitle: string;
+  kind: IterationProposalKind;
+  title: string;
+  rationale: string;
+  targetHint: string;
+  priority: number;
+}
+
+export interface IterationSummary {
+  total: number;
+  countByKind: Record<IterationProposalKind, number>;
+  actionableCount: number;
+}
+
 export interface ReadinessScore {
   overall: number;
   recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
@@ -1746,6 +2052,8 @@ export interface IdeaResearchDossier {
 }
 
 export type KnowledgeReviewStatus = 'auto_synced_temporary' | 'pending_human_review' | 'approved' | 'rejected';
+export type KnowledgeCandidateOrigin = 'retrospective';
+export type ProjectKnowledgeReturnKind = 'knowledge_proposal' | 'learning_archive' | 'ontocore_return';
 
 export interface KnowledgeCandidate {
   id: string;
@@ -1758,6 +2066,12 @@ export interface KnowledgeCandidate {
   sensitivity: 'internal';
   reviewStatus: KnowledgeReviewStatus;
   targetZone: '临时区' | '候选区';
+  /** 复盘知识回流写入的候选带 origin='retrospective'，用于回流到每日洞察且不参与频道摘要/知识包聚合。 */
+  origin?: KnowledgeCandidateOrigin;
+  /** 复盘回流候选携带的来源项目 id（稳定 id 从项目 id 派生，不用标题）。 */
+  sourceProjectId?: string;
+  /** 复盘回流的类别：知识提案 / 学习归档 / OntoCore 回流。 */
+  returnKind?: ProjectKnowledgeReturnKind;
 }
 
 export type ContextSignalSeverity = 'info' | 'warning' | 'critical';
@@ -1848,15 +2162,20 @@ export interface AuditEvent {
     | 'action.rejected'
     | 'knowledge.approved'
     | 'knowledge.rejected'
+    | 'knowledge.candidate_proposed'
+    | 'knowledge.learning_archived'
+    | 'knowledge.ontocore_return_requested'
     | 'project.submitted_for_approval'
     | 'project.submission_blocked'
     | 'project.approved'
     | 'project.approval_blocked'
+    | 'initiation_review.vote_cast'
     | 'handoff.sent'
     | 'handoff.blocked'
     | 'connector.accepted'
     | 'connector.failed'
     | 'connector.blocked'
+    | 'connector.job_queued'
     | 'connector.job_succeeded'
     | 'connector.job_failed'
     | 'connector.job_retried'
@@ -1909,6 +2228,11 @@ export interface AuditEvent {
     | 'search.subscription_seen'
     | 'channel.notification_preference_updated'
     | 'channel_canvas.block_created'
+    | 'channel_canvas.agent_draft_applied'
+    | 'channel_canvas.action_packet_confirmed'
+    | 'channel_canvas.action_packet_rejected'
+    | 'channel_canvas.exported'
+    | 'workspace.offline_mutations_replayed'
     | 'channel_list.item_created'
     | 'channel_list.item_updated'
     | 'channel_artifact.governance_discovery_recorded'
@@ -1928,6 +2252,7 @@ export interface AuditEvent {
     | 'external_scanner.job_queued'
     | 'signal.manual_marked'
     | 'opportunity.created_from_signal'
+    | 'opportunity.proposed'
     | 'opportunity.owner_assigned'
     | 'opportunity.research_requested'
     | 'opportunity.idea_created'
@@ -2008,7 +2333,9 @@ export interface AuditEvent {
     | 'UserChannelPreference'
     | 'ChannelMessage'
     | 'ChannelThread'
+    | 'ChannelCanvas'
     | 'ChannelCanvasBlock'
+    | 'ChannelCanvasDocumentDiscussionMessage'
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
     | 'ChannelWorkflowDraft'

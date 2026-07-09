@@ -1,16 +1,18 @@
-import { Header } from './AppHeader';
+import {
+  ChannelHeaderPanel,
+  type ChannelAiRoleRequest,
+  type ChannelInviteRequest,
+} from './ChannelHeaderPanel';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { OpportunityLifecycleSpineBanner } from './OpportunityLifecycleSpineBanner';
+import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type {
   ChannelLifecycleStageKey,
   ChannelToolDraftKey,
   ChannelWorkspaceTabKey,
-  PrimaryWorkspaceKey,
   WorkspaceViewKey,
 } from '../domain/workspaceNavigation';
-import type { Channel, ChannelWorkspace, IdeaRecord } from '../domain/types';
-import type { SignalHubSearchRecord } from '../domain/signalHubSearch';
-import type { SlackWorkspaceHistoryEntry } from '../domain/workspaceHistory';
+import type { ChannelMember, ChannelWorkspace } from '../domain/types';
 import type {
   OpportunityLifecycleSpine,
   OpportunityLifecycleTargetView,
@@ -20,84 +22,61 @@ export function AppWorkspaceChrome({
   activeChannelLifecycleStage,
   activeChannelTab,
   activeView,
-  activeWorkspaceLabel,
-  aiEventCount,
   channelWorkspace,
-  signalHubSearchIndex,
-  selectedChannel,
-  selectedIdea,
+  memberDirectory,
   shouldShowChannelTabs,
   shouldShowOpportunitySpine,
   spine,
+  onAddAiRole,
   onAdvanceOpportunityLifecycle,
-  onOpenAiEvents,
-  onOpenGlobalSearch,
+  onCreateHuddleNote,
+  onInviteMember,
   onOpenOpportunityStep,
-  onOpenPrimaryWorkspace,
-  onNavigateWorkspaceHistory,
-  onPrepareProject,
   onCreateChannelCanvas,
   onCreateChannelList,
   onOpenChannelToolDraft,
   onSelectChannelTab,
-  workspaceHistoryEntries,
-  workspaceHistoryIndex,
 }: {
   activeChannelLifecycleStage: ChannelLifecycleStageKey;
   activeChannelTab: ChannelWorkspaceTabKey;
   activeView: WorkspaceViewKey;
-  activeWorkspaceLabel: string;
-  aiEventCount: number;
   channelWorkspace: ChannelWorkspace;
-  signalHubSearchIndex: SignalHubSearchRecord[];
-  selectedChannel: Channel;
-  selectedIdea: IdeaRecord;
+  memberDirectory: ChannelMember[];
   shouldShowChannelTabs: boolean;
   shouldShowOpportunitySpine: boolean;
   spine: OpportunityLifecycleSpine;
+  onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onAdvanceOpportunityLifecycle: () => void;
-  onOpenAiEvents: () => void;
-  onOpenGlobalSearch: (query?: string) => void;
+  onCreateHuddleNote?: () => string | undefined;
+  onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onOpenOpportunityStep: (view: OpportunityLifecycleTargetView) => void;
-  onOpenPrimaryWorkspace: (workspace: PrimaryWorkspaceKey) => void;
-  onNavigateWorkspaceHistory: (targetIndex: number) => void;
-  onPrepareProject: () => void;
   onCreateChannelCanvas?: () => string | undefined;
   onCreateChannelList?: () => string | undefined;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
-  workspaceHistoryEntries: SlackWorkspaceHistoryEntry[];
-  workspaceHistoryIndex: number;
 }) {
   return (
     <>
-      <Header
-        activeView={activeView}
-        activeWorkspaceLabel={activeWorkspaceLabel}
-        aiEventCount={aiEventCount}
-        isCompactChannelChrome={shouldShowChannelTabs}
-        selectedChannel={selectedChannel}
-        selectedIdea={selectedIdea}
-        signalHubSearchIndex={signalHubSearchIndex}
-        onOpenAiEvents={onOpenAiEvents}
-        onOpenGlobalSearch={onOpenGlobalSearch}
-        onOpenPrimaryWorkspace={onOpenPrimaryWorkspace}
-        onNavigateWorkspaceHistory={onNavigateWorkspaceHistory}
-        onPrepareProject={onPrepareProject}
-        onSelectChannelTab={onSelectChannelTab}
-        workspaceHistoryEntries={workspaceHistoryEntries}
-        workspaceHistoryIndex={workspaceHistoryIndex}
-      />
       {shouldShowChannelTabs && activeView !== 'channels' && (
-        <ChannelWorkspaceTabs
-          activeTab={activeChannelTab}
-          activeLifecycleStage={activeChannelLifecycleStage}
-          smartLinks={channelWorkspace.smartLinks}
+        <ChannelHeaderPanel
+          channelDisplayName={getChannelNavigationLabel(channelWorkspace.channel)}
+          memberDirectory={memberDirectory}
+          tabs={
+            <ChannelWorkspaceTabs
+              activeTab={activeChannelTab}
+              activeLifecycleStage={activeChannelLifecycleStage}
+              smartLinks={channelWorkspace.smartLinks}
+              workspace={channelWorkspace}
+              onCreateCanvas={onCreateChannelCanvas}
+              onCreateList={onCreateChannelList}
+              onOpenToolDraft={onOpenChannelToolDraft}
+              onSelectTab={onSelectChannelTab}
+            />
+          }
           workspace={channelWorkspace}
-          onCreateCanvas={onCreateChannelCanvas}
-          onCreateList={onCreateChannelList}
-          onOpenToolDraft={onOpenChannelToolDraft}
-          onSelectTab={onSelectChannelTab}
+          onAddAiRole={onAddAiRole}
+          onCreateHuddleNote={onCreateHuddleNote}
+          onInviteMember={onInviteMember}
         />
       )}
       {shouldShowOpportunitySpine && (

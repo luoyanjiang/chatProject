@@ -7,6 +7,14 @@ import {
   getChannelCanvasBlockInsertionOrdersBelow,
   getChannelCanvasBlockKindLabel,
 } from './channelCanvasBlockModel';
+import {
+  focusChannelCanvasBlockBodyAtTextOffset,
+  mergeChannelCanvasRichTextBodies,
+  type ChannelCanvasRichTextSplit,
+} from './channelCanvasRichTextSplitModel';
+import { stripChannelCanvasHtmlToText } from './channelCanvasRichTextModel';
+import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
+import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import type { ChannelCanvasBlockPatch } from './channelWorkArtifactTypes';
 
 type ChannelCanvasBlockClipboard = {
@@ -17,11 +25,15 @@ type ChannelCanvasBlockClipboard = {
 const sortChannelCanvasBlocksByOrder = (blocks: ChannelCanvasBlock[]) =>
   [...blocks].sort((first, second) => first.order - second.order);
 
+const isChannelCanvasRichTextNoteBlock = (block: ChannelCanvasBlock) =>
+  block.kind === 'note' && !isChannelCanvasTodoBlock(block) && !isChannelCanvasTableBlock(block);
+
 const createRestorableBlockPatch = (block: ChannelCanvasBlock): ChannelCanvasBlockPatch => ({
   body: block.body,
   kind: block.kind,
   linkedIdeaIds: block.linkedIdeaIds,
   linkedSignalIds: block.linkedSignalIds,
+  noteFormat: block.noteFormat,
   order: block.order,
   sourceRefs: block.sourceRefs,
   title: block.title,
@@ -178,6 +190,68 @@ export function useChannelCanvasBlockOperations({
     );
   };
 
+  const handleSplitBlock = (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => {
+    if (!activeCanvas || block.kind !== 'note') {
+      return false;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (!createdBlockId) {
+      return false;
+    }
+
+    onUpdateBlock(block.id, { body: split.beforeHtml });
+    onUpdateBlock(createdBlockId, {
+      body: split.afterHtml,
+      order: getBlockInsertionOrdersBelow(block, 1)[0],
+      title: '',
+    });
+    selectSingleBlock(createdBlockId);
+    focusChannelCanvasBlockBodyAtTextOffset(createdBlockId, 0);
+    return true;
+  };
+
+  const handleMergeBlockWithPrevious = (block: ChannelCanvasBlock, currentBodyHtml: string) => {
+    if (block.kind !== 'note') {
+      return false;
+    }
+    if (isBlockDeletionLocked(block)) {
+      notifyLockedBlocks();
+      return true;
+    }
+
+    const previousBlock = getAdjacentBlock(block, 'up');
+    if (!previousBlock || previousBlock.kind !== 'note') {
+      return false;
+    }
+
+    const { caretTextOffset, mergedBody } = mergeChannelCanvasRichTextBodies(previousBlock.body, currentBodyHtml);
+    onUpdateBlock(previousBlock.id, { body: mergedBody });
+    onDeleteBlock(block.id);
+    setBlockLineSelectionSegments((current) => current.filter((segment) => segment.blockId !== block.id));
+    selectSingleBlock(previousBlock.id);
+    focusChannelCanvasBlockBodyAtTextOffset(previousBlock.id, caretTextOffset);
+    return true;
+  };
+
+  const handleMoveCaretToAdjacentBlock = (block: ChannelCanvasBlock, direction: 'down' | 'up') => {
+    if (block.kind !== 'note') {
+      return false;
+    }
+
+    const adjacentBlock = getAdjacentBlock(block, direction);
+    if (!adjacentBlock || !isChannelCanvasRichTextNoteBlock(adjacentBlock)) {
+      return false;
+    }
+
+    selectSingleBlock(adjacentBlock.id);
+    focusChannelCanvasBlockBodyAtTextOffset(
+      adjacentBlock.id,
+      direction === 'up' ? stripChannelCanvasHtmlToText(adjacentBlock.body).length : 0,
+    );
+    return true;
+  };
+
   const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
@@ -204,6 +278,10 @@ export function useChannelCanvasBlockOperations({
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       const operationBlocks = getSelectedOperationBlocks(block);
+      if (event.key === 'Backspace' && operationBlocks.length === 1 && operationBlocks[0].kind === 'note') {
+        handleMergeBlockWithPrevious(operationBlocks[0], operationBlocks[0].body);
+        return;
+      }
       if (hasLockedBlocks(operationBlocks)) {
         notifyLockedBlocks();
         return;
@@ -342,8 +420,11 @@ export function useChannelCanvasBlockOperations({
     handleCancelDeleteBlocks: () => setDeleteBlockCandidate(undefined),
     handleDeleteBlocks,
     handleDismissDeletedBlocks: () => setRecentlyDeletedBlocks(undefined),
+    handleMergeBlockWithPrevious,
+    handleMoveCaretToAdjacentBlock,
     handleReorderBlock,
     handleRestoreDeletedBlocks,
+    handleSplitBlock,
     recentlyDeletedBlocks,
     renderBlockOperationToolbar,
   };

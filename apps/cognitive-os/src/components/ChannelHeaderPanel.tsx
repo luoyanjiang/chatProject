@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   Headphones,
+  ListChecks,
   LogOut,
   Mic,
   MonitorUp,
@@ -37,24 +38,33 @@ export interface ChannelAiRoleRequest {
 export function ChannelHeaderPanel({
   channelDisplayName,
   memberDirectory = [],
+  tabs,
   workspace,
   onAddAiRole,
   onCreateHuddleNote,
   onOpenChannelDetails,
   onOpenFilesDirectory,
   onOpenNotifications,
+  onOpenProjectManagementPriority,
   onInviteMember,
   onSelectChannelTool,
   extraActions,
 }: {
   channelDisplayName: string;
   memberDirectory?: ChannelMember[];
+  /** 单行频道头中并入同一行的频道工作区 tabs。 */
+  tabs?: ReactNode;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateHuddleNote?: () => string | undefined;
   onOpenChannelDetails?: () => void;
   onOpenFilesDirectory?: () => void;
   onOpenNotifications?: () => void;
+  /**
+   * 仅在真实项目频道（映射到某个优先级项）传入：从项目频道反向跳回项目管理频道的
+   * 优先级管理排名，闭合「排序表 → 项目频道 → 排序表」的双向导航。
+   */
+  onOpenProjectManagementPriority?: () => void;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onSelectChannelTool?: (tab: ChannelToolKey) => void;
   extraActions?: ReactNode;
@@ -243,16 +253,37 @@ export function ChannelHeaderPanel({
   };
 
   return (
-    <div className="channel-header">
-      <div>
-        <div className="candidate-meta">
-          <Badge tone="accent">{workspace.channel.type}</Badge>
-          <Badge>{workspace.channel.aiMode}</Badge>
-          <Badge>{workspace.channel.status}</Badge>
-        </div>
-        <h2>{channelDisplayName}</h2>
-        <p>{workspace.channel.summary}</p>
+    <div className="channel-header single-row">
+      <div className="channel-header-primary">
+        <button
+          aria-label={`打开 ${channelDisplayName} 频道详情`}
+          className="channel-header-name"
+          onClick={() => {
+            onOpenChannelDetails?.();
+            closeChannelMorePanels();
+            closeHuddlePanels();
+          }}
+          title="打开频道详情"
+          type="button"
+        >
+          <h2>{channelDisplayName}</h2>
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
+        <Badge tone="accent">{workspace.channel.type}</Badge>
+        {onOpenProjectManagementPriority ? (
+          <button
+            aria-label={`从 ${channelDisplayName} 回到优先级管理排名`}
+            className="secondary-action compact channel-header-priority-return"
+            onClick={onOpenProjectManagementPriority}
+            title="回到项目管理频道的优先级管理排名"
+            type="button"
+          >
+            <ListChecks size={14} aria-hidden="true" />
+            回优先级管理
+          </button>
+        ) : null}
       </div>
+      {tabs ? <div className="channel-header-tabs">{tabs}</div> : null}
       <div className="channel-header-actions">
         <div className="avatar-stack" aria-label="频道参与人">
           {workspace.participants.slice(0, 5).map((member) => (
@@ -350,6 +381,9 @@ export function ChannelHeaderPanel({
                   <div>
                     <span>更多频道操作</span>
                     <strong>{`# ${channelDisplayName}`}</strong>
+                    <small className="channel-header-more-meta">
+                      {`${workspace.channel.type} · AI ${workspace.channel.aiMode} · ${workspace.channel.status}`}
+                    </small>
                   </div>
                   <button aria-label="关闭频道更多操作" className="icon-button" onClick={closeChannelMorePanels} type="button">
                     <X size={14} aria-hidden="true" />

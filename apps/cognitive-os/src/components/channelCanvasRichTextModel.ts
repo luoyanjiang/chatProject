@@ -32,10 +32,13 @@ export const sanitizeChannelCanvasRichTextHtml = (html: string) => {
 
   const allowedTags = new Set([
     'B',
+    'BLOCKQUOTE',
     'BR',
     'DIV',
     'EM',
     'FONT',
+    'H3',
+    'H4',
     'I',
     'LI',
     'MARK',

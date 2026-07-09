@@ -12,6 +12,7 @@ import {
 } from '../domain/agentModelSettings';
 
 type AgentModelProviderDraft = {
+  apiKey: string;
   baseUrl: string;
   secretRef: string;
   status: AgentModelCredentialStatus;
@@ -37,7 +38,8 @@ const buildProviderDrafts = (
       return [
         provider.id,
         {
-          baseUrl: provider.defaultBaseUrl,
+          apiKey: credential?.apiKey ?? '',
+          baseUrl: credential?.baseUrl ?? provider.defaultBaseUrl,
           secretRef: credential?.secretRef ?? provider.credentialHint,
           status: credential?.status ?? (provider.kind === 'local' ? 'configured' : 'reference_only'),
         },
@@ -107,11 +109,14 @@ export function SettingsAgentModelPanel({
 
   const saveProviderSettings = (provider: AgentModelProviderCatalogItem) => {
     const draft = providerDrafts[provider.id] ?? {
+      apiKey: '',
       baseUrl: provider.defaultBaseUrl,
       secretRef: provider.credentialHint,
       status: provider.kind === 'local' ? 'configured' : 'reference_only',
     };
     const nextSecretRef = draft.secretRef.trim() || provider.credentialHint;
+    const nextApiKey = draft.apiKey.trim();
+    const nextBaseUrl = draft.baseUrl.trim() || provider.defaultBaseUrl;
     const nextProvider: AgentModelProviderCatalogItem = {
       ...provider,
       credentialHint: nextSecretRef,
@@ -136,6 +141,9 @@ export function SettingsAgentModelPanel({
       secretRef: nextSecretRef,
       serviceAccountId: currentCredential?.serviceAccountId ?? `llm-${provider.id}`,
       status: draft.status,
+      // 前端直连：明文 key + base url（仅在填写时写入；⚠️ 明文存本地）。
+      ...(nextApiKey ? { apiKey: nextApiKey } : {}),
+      baseUrl: nextBaseUrl,
     };
 
     onAgentModelProviderChange(nextProvider);
@@ -178,14 +186,17 @@ export function SettingsAgentModelPanel({
       />
       <div className="agent-model-summary">
         <span>OpenAI-compatible {agentModelProviderSummary.openAiCompatibleCount}</span>
-        <span>密钥只保存 secret ref，不在前端明文保存</span>
-        <span>敏感材料默认可切到本地模型</span>
+        <span>默认只存 secret ref（服务端解析），不落明文</span>
+        <span className="agent-model-summary-warn">
+          ⚠️ 前端直连：填明文 API Key 后浏览器直调网关，密钥明文存本地，仅限自托管/内网可信环境（需网关允许 CORS）
+        </span>
       </div>
       <div className="agent-model-provider-board" aria-label="大模型厂商与 API Key">
         {agentModelProviders.map((provider) => {
           const credential = agentModelCredentialByProviderId.get(provider.id);
           const draft = providerDrafts[provider.id] ?? {
-            baseUrl: provider.defaultBaseUrl,
+            apiKey: credential?.apiKey ?? '',
+            baseUrl: credential?.baseUrl ?? provider.defaultBaseUrl,
             secretRef: credential?.secretRef ?? provider.credentialHint,
             status: credential?.status ?? (provider.kind === 'local' ? 'configured' : 'reference_only'),
           };
@@ -218,6 +229,19 @@ export function SettingsAgentModelPanel({
                     value={draft.secretRef}
                   />
                 </label>
+                {provider.protocol === 'openai-compatible' ? (
+                  <label>
+                    <span>API Key（明文·前端直连）</span>
+                    <input
+                      aria-label={`${provider.displayName} 前端直连 API Key`}
+                      autoComplete="off"
+                      onChange={(event) => updateProviderDraft(provider.id, { apiKey: event.target.value })}
+                      placeholder="sk-…（自托管/内网网关，浏览器直调）"
+                      type="password"
+                      value={draft.apiKey}
+                    />
+                  </label>
+                ) : null}
                 <label>
                   <span>凭证状态</span>
                   <select

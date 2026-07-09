@@ -361,6 +361,11 @@ export function AppSignalHubRoutes({
   };
 
   const handleUpdateChannelDefaultTab = (channelId: string, tab: ChannelWorkspaceTabKey) => {
+    // 「日历」是具体项目频道专属的主 tab，不作为任何频道的默认着陆页。
+    if (tab === 'calendar') {
+      return;
+    }
+
     setChannelRows((current) =>
       current.map((channel) => (channel.id === channelId ? { ...channel, defaultWorkspaceTab: tab } : channel)),
     );

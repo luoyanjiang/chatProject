@@ -58,7 +58,9 @@ describe('App Slack header huddle integration', () => {
     expect(await screen.findByText(/Huddle 预览已确认，会议记录/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: '抱团' }));
+    await userEvent.click(screen.getByRole('button', { name: '打开更多工作区' }));
+    const railMoreMenu = await screen.findByRole('menu', { name: '更多工作区入口' });
+    await userEvent.click(within(railMoreMenu).getByRole('menuitem', { name: '抱团' }));
     const huddleWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
     const huddleNotes = within(huddleWorkspace).getByRole('region', { name: 'Huddle 会议记录' });
     expect(within(huddleNotes).getByRole('heading', { name: '客户 ROI 对齐会' })).toBeTruthy();

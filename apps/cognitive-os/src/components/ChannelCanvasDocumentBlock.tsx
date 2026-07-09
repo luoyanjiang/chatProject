@@ -12,6 +12,7 @@ import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain
 import type { ChannelCanvasComment, ChannelCanvasCommentInput } from './channelCanvasDiscussionModel';
 import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import type { ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
+import type { ChannelCanvasRichTextSplit } from './channelCanvasRichTextSplitModel';
 import type {
   ChannelCanvasBlockPatch,
   ChannelListItemPatch,
@@ -23,6 +24,10 @@ import {
   type ChannelCanvasBlockLineSelectionSegment,
 } from './ChannelCanvasBlockLineSelectionOverlay';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
+import {
+  getChannelCanvasChapterBlockClassName,
+  type ChannelCanvasBlockMarginBadge,
+} from './channelCanvasDocumentTypographyModel';
 import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
 
 export type ChannelCanvasDocumentBlockVariant = 'document' | 'maximized';
@@ -42,6 +47,7 @@ export function ChannelCanvasDocumentBlock({
   lineSelectionSegment,
   listItems,
   lists,
+  marginBadges = [],
   operationToolbar,
   selectedBlockId,
   selectedBlockIds,
@@ -50,6 +56,8 @@ export function ChannelCanvasDocumentBlock({
   variant,
   onAddBlock,
   onAddComment,
+  onApplyCaretSlashCommandOption,
+  onAskAi,
   onBackToBlockTypes,
   onBlockDragEnd,
   onBlockDragHandleMouseDown,
@@ -68,11 +76,15 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashKeyDown,
   onInlineSlashPaste,
   onInviteAgent,
+  onMergeBlockWithPrevious,
+  onMoveCaretToAdjacentBlock,
+  onRequestAiRewrite,
   onSelect,
   onSelectFromEditorFocus,
   onSelectInlineSlashOption,
   onSelectSingleBlock,
   onShortcutKeyDown,
+  onSplitBlock,
   onUpdateBlock,
   onUpdateList,
   onUpdateListItem,
@@ -91,6 +103,8 @@ export function ChannelCanvasDocumentBlock({
   lineSelectionSegment?: ChannelCanvasBlockLineSelectionSegment;
   listItems: ChannelListItem[];
   lists: ChannelList[];
+  /** 角标降噪：页边低调角标（来源 / 评论 hover 现身，锁标默认弱化）。 */
+  marginBadges?: ChannelCanvasBlockMarginBadge[];
   operationToolbar: ReactNode;
   selectedBlockId?: string;
   selectedBlockIds: string[];
@@ -99,6 +113,13 @@ export function ChannelCanvasDocumentBlock({
   variant: ChannelCanvasDocumentBlockVariant;
   onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onAddComment: (comment: ChannelCanvasCommentInput) => ChannelCanvasComment | undefined;
+  onApplyCaretSlashCommandOption?: (
+    block: ChannelCanvasBlock,
+    option: ChannelCanvasSlashCommandOption,
+    context: { remainingBodyHtml: string },
+  ) => void;
+  /** 空行空格唤起 Ask AI：Enter 提交 prompt 交给 AI 预览流。 */
+  onAskAi?: (block: ChannelCanvasBlock, prompt: string) => void;
   onBackToBlockTypes: () => void;
   onBlockDragEnd: () => void;
   onBlockDragHandleMouseDown: (event: MouseEvent<HTMLButtonElement>, block: ChannelCanvasBlock) => void;
@@ -117,11 +138,16 @@ export function ChannelCanvasDocumentBlock({
   onInlineSlashKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
   onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onMergeBlockWithPrevious?: (block: ChannelCanvasBlock, currentBodyHtml: string) => boolean;
+  onMoveCaretToAdjacentBlock?: (block: ChannelCanvasBlock, direction: 'down' | 'up') => boolean;
+  /** 浮栏「AI 改写」：把选区纯文本交给 AI 预览流生成整块改写草案。 */
+  onRequestAiRewrite?: (block: ChannelCanvasBlock, context: { selectedText: string }) => void;
   onSelect: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
   onSelectFromEditorFocus: (blockId: string) => void;
   onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
   onSelectSingleBlock: (blockId?: string) => void;
   onShortcutKeyDown: (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
+  onSplitBlock?: (block: ChannelCanvasBlock, split: ChannelCanvasRichTextSplit) => boolean;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
@@ -129,11 +155,12 @@ export function ChannelCanvasDocumentBlock({
   const isDocumentVariant = variant === 'document';
   const hasLineSelection = Boolean(lineSelectionSegment);
   const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
+  const chapterClassName = getChannelCanvasChapterBlockClassName(block);
   const blockClassName = `${isDocumentVariant ? 'slack-canvas-block-shell' : 'slack-canvas-maximized-block'}${
-    selectedBlockIds.includes(block.id) ? ' selected' : ''
-  }${hasLineSelection ? ' line-selected' : ''}${hasTableLineSelection ? ' table-line-selected' : ''}${
-    isDragging ? ' dragging' : ''
-  }${isDragOver ? ' drag-over' : ''}`;
+    chapterClassName ? ` ${chapterClassName}` : ''
+  }${selectedBlockIds.includes(block.id) ? ' selected' : ''}${hasLineSelection ? ' line-selected' : ''}${
+    hasTableLineSelection ? ' table-line-selected' : ''
+  }${isDragging ? ' dragging' : ''}${isDragOver ? ' drag-over' : ''}`;
 
   return (
     <>
@@ -151,6 +178,15 @@ export function ChannelCanvasDocumentBlock({
         tabIndex={0}
       >
         <ChannelCanvasBlockLineSelectionOverlay blockId={block.id} segment={lineSelectionSegment} />
+        {marginBadges.length > 0 ? (
+          <div aria-label={`块角标：${blockTitle}`} className="slack-canvas-block-marginalia" role="note">
+            {marginBadges.map((badge) => (
+              <span className={badge.className} key={badge.key} title={badge.title}>
+                {badge.label}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {isDocumentVariant ? (
           <div className="slack-canvas-block-controls">
             <button
@@ -190,11 +226,18 @@ export function ChannelCanvasDocumentBlock({
           selectOnTitleFocus={isDocumentVariant}
           showRefs={showRefs}
           onAddComment={onAddComment}
+          onApplyCaretSlashCommandOption={onApplyCaretSlashCommandOption}
+          onAskAi={onAskAi}
           onCreateList={onCreateList}
           onCreateListItem={onCreateListItem}
           onDeleteBlock={onDeleteBlock}
           onExitToInsertLine={onExitToInsertLine}
+          onInviteAgentFromSlashMenu={onInviteAgent}
+          onMergeBlockWithPrevious={onMergeBlockWithPrevious}
+          onMoveCaretToAdjacentBlock={onMoveCaretToAdjacentBlock}
+          onRequestAiRewrite={onRequestAiRewrite}
           onSelect={() => onSelectFromEditorFocus(block.id)}
+          onSplitBlock={onSplitBlock}
           onUpdateBlock={onUpdateBlock}
           onUpdateList={onUpdateList}
           onUpdateListItem={onUpdateListItem}

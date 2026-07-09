@@ -71,7 +71,12 @@ const getSourceGroupKind = (sourceRef: string): ChannelCanvasSourceSummaryGroup[
   if (sourceRef.startsWith('list:') || sourceRef.startsWith('list-item:')) {
     return 'list';
   }
-  if (sourceRef.startsWith('agenthub:') || sourceRef.startsWith('agent-run:') || sourceRef.startsWith('agent:')) {
+  if (
+    sourceRef.startsWith('agenthub:') ||
+    sourceRef.startsWith('agent-run:') ||
+    sourceRef.startsWith('agent-draft:') ||
+    sourceRef.startsWith('agent:')
+  ) {
     return 'agent';
   }
   if (sourceRef.startsWith('channel:')) {

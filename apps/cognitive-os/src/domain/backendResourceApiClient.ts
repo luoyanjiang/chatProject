@@ -13,6 +13,7 @@ import {
   genericResourcePath,
   jiraConnectorValidatePath,
   knowledgeIntegrationQueryPath,
+  ontoCoreResolvePath,
   planeConnectorValidatePath,
   postLaunchReviewPath,
   resourceMutationBatchPath,
@@ -44,6 +45,7 @@ import type {
   CognitiveOsBackendHealth,
   CognitiveOsBackendInnovationOperations,
   CognitiveOsBackendKnowledgeIntegrationQueryResponse,
+  CognitiveOsOntoCoreResolveResult,
   CognitiveOsBackendPostLaunchReviewBundle,
   CognitiveOsBackendReadiness,
   CognitiveOsBackendResourceApi,
@@ -175,6 +177,13 @@ export function createCognitiveOsBackendResourceApi(
         await fetchFn(knowledgeIntegrationQueryPath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(request),
+        }),
+      ),
+    resolveOntoCoreRefs: async (rids) =>
+      readJson<CognitiveOsOntoCoreResolveResult>(
+        await fetchFn(ontoCoreResolvePath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson({ rids }),
         }),
       ),
     querySignalHubSearchAnswer: async (request) =>

@@ -137,7 +137,7 @@ profile. The preview service serves `dist` and proxies `/api` to the API
 service.
 
 ```bash
-docker compose -f ops/docker-compose.production.yml --profile web up -d
+docker compose -f ops/docker-compose.production.yml up -d
 ```
 
 更多细节见 `../../docs/cognitive-os-backend-service.md`。

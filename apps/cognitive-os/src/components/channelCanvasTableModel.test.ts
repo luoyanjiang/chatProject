@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatChannelCanvasTableBody,
+  formatLegacyChannelCanvasTableBodyWithMetadata,
   isChannelCanvasTableBlock,
   normalizeChannelCanvasTableRange,
   parseChannelCanvasTableBody,
@@ -24,8 +25,18 @@ describe('channel canvas table model', () => {
     ]);
   });
 
-  it('formats tables and persists sanitized metadata', () => {
-    const body = formatChannelCanvasTableBody(
+  it('formats tables into clean markdown bodies without hiding style meta comments', () => {
+    const body = formatChannelCanvasTableBody([
+      ['名称', '说明'],
+      ['A|B', '第一行\n第二行'],
+    ]);
+
+    expect(body).toBe('| 名称 | 说明 |\n| --- | --- |\n| A｜B | 第一行<br>第二行 |');
+    expect(body).not.toContain('cognitive-os-table-meta');
+  });
+
+  it('serializes sanitized metadata into the legacy body comment only for migration fixtures', () => {
+    const body = formatLegacyChannelCanvasTableBodyWithMetadata(
       [
         ['名称', '说明'],
         ['A|B', '第一行\n第二行'],
@@ -89,7 +100,7 @@ describe('channel canvas table model', () => {
     ]);
   });
 
-  it('recognizes table blocks by markdown separator rows', () => {
+  it('recognizes table blocks by the explicit note format instead of sniffing the body', () => {
     const block: ChannelCanvasBlock = {
       body: '| 名称 | 说明 |\n| --- | --- |',
       canvasId: 'canvas-1',
@@ -100,6 +111,7 @@ describe('channel canvas table model', () => {
       kind: 'note',
       linkedIdeaIds: [],
       linkedSignalIds: [],
+      noteFormat: 'table',
       order: 1,
       sourceRefs: [],
       title: '表格',
@@ -107,7 +119,9 @@ describe('channel canvas table model', () => {
     };
 
     expect(isChannelCanvasTableBlock(block)).toBe(true);
-    expect(isChannelCanvasTableBlock({ ...block, body: '普通文本' })).toBe(false);
+    expect(isChannelCanvasTableBlock({ ...block, body: '普通文本' })).toBe(true);
+    expect(isChannelCanvasTableBlock({ ...block, noteFormat: undefined })).toBe(false);
+    expect(isChannelCanvasTableBlock({ ...block, noteFormat: 'rich_text' })).toBe(false);
     expect(isChannelCanvasTableBlock({ ...block, kind: 'image' })).toBe(false);
   });
 });

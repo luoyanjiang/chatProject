@@ -36,8 +36,6 @@ const agentHubRequest = (body: string, secret = 'agenthub-secret') =>
     method: 'POST',
   });
 
-const readJson = async <T>(response: Response): Promise<T> => response.json() as Promise<T>;
-
 describe('nexaos webhook router', () => {
   it('deduplicates AgentHub webhook ids before Slack/Jira fan-out', async () => {
     const idempotencyStore = new MemoryWebhookIdempotencyStore();
@@ -71,15 +69,13 @@ describe('nexaos webhook router', () => {
       id: 'evt-agenthub-content-hash',
     });
 
+    // AgentHub webhook 现在做完 Slack/Jira 外发后返回 null 透传给 backendService（由后者渲染
+    // 频道内 ai_insight 卡片，见 554803b）；此处断言透传语义 + 去重后仅一次外发的副作用。
     const first = await handleNexaosWebhookRequest(agentHubRequest(body), config);
     const second = await handleNexaosWebhookRequest(agentHubRequest(body), config);
-    const firstPayload = await readJson<{ received?: boolean }>(first!);
-    const secondPayload = await readJson<{ deduplicated?: boolean; ok?: boolean }>(second!);
 
-    expect(first?.status).toBe(200);
-    expect(firstPayload).toMatchObject({ received: true });
-    expect(second?.status).toBe(200);
-    expect(secondPayload).toEqual({ ok: true, deduplicated: true });
+    expect(first).toBeNull();
+    expect(second).toBeNull();
     expect(idempotencyStore.markedIds).toEqual(['evt-agenthub-content-hash', 'evt-agenthub-content-hash']);
     expect(slackRequests).toHaveLength(1);
   });
@@ -112,10 +108,9 @@ describe('nexaos webhook router', () => {
     });
 
     const response = await handleNexaosWebhookRequest(agentHubRequest(body), config);
-    const payload = await readJson<{ received?: boolean }>(response!);
 
-    expect(response?.status).toBe(200);
-    expect(payload).toMatchObject({ received: true });
+    // 无 id 时跳过幂等检查，但仍返回 null 透传，且外发照常发生。
+    expect(response).toBeNull();
     expect(idempotencyStore.markedIds).toEqual([]);
     expect(slackRequests).toHaveLength(1);
   });

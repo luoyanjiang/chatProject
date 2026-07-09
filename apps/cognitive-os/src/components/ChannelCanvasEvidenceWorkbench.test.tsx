@@ -140,4 +140,55 @@ describe('ChannelCanvasEvidenceWorkbench', () => {
     );
     expect(within(workbench).getByRole('button', { name: '已建 List 项' }).getAttribute('disabled')).not.toBeNull();
   });
+
+  it('resolves ontocore source refs into an entity card on hover', async () => {
+    const user = userEvent.setup();
+    const onResolveOntoCoreRefs = vi.fn(async () => ({
+      configured: true,
+      notFound: [],
+      items: [
+        {
+          rid: 'ri.account-42',
+          objectTypeRid: 'ri.object-type.account',
+          ontologyRid: 'ri.ontology.core',
+          primaryKey: 'account-42',
+          displayName: 'Acme 大客户',
+          summary: '战略客户，年度合同 200 万。',
+          keyProps: [{ label: '区域', value: '华东' }],
+          url: 'https://ontocore.example.com/objects/account-42',
+          asOf: '2026-07-05T00:00:00.000Z',
+          markings: ['pii'],
+        },
+      ],
+    }));
+    render(
+      <ChannelCanvasEvidenceWorkbench
+        blocks={[{ ...evidenceBlock, sourceRefs: ['ontocore:ri.account-42'] }]}
+        canvas={{ ...canvas, sourceRefs: ['ontocore:ri.account-42'] }}
+        messages={[]}
+        onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
+    await user.hover(within(workbench).getByRole('button', { name: /ontocore:ri.account-42/ }));
+
+    const card = await within(workbench).findByRole('tooltip');
+    expect(card.textContent).toContain('Acme 大客户');
+    expect(onResolveOntoCoreRefs).toHaveBeenCalledWith(['ri.account-42']);
+  });
+
+  it('keeps ontocore source refs as a pure badge without a resolver (mock mode)', () => {
+    render(
+      <ChannelCanvasEvidenceWorkbench
+        blocks={[{ ...evidenceBlock, sourceRefs: ['ontocore:ri.account-42'] }]}
+        canvas={{ ...canvas, sourceRefs: ['ontocore:ri.account-42'] }}
+        messages={[]}
+      />,
+    );
+
+    const workbench = screen.getByRole('region', { name: 'Idea 验证文档 证据工作台' });
+    expect(within(workbench).getAllByText('ontocore:ri.account-42').length).toBeGreaterThan(0);
+    expect(within(workbench).queryByRole('button', { name: /ontocore:ri.account-42/ })).toBeNull();
+  });
 });

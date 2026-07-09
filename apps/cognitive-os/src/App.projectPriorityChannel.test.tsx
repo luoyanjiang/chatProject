@@ -6,6 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const openChannelTabsOverflowMenu = async (user: ReturnType<typeof userEvent.setup>, channelTabs: HTMLElement) => {
+  await user.click(within(channelTabs).getByRole('button', { name: '更多标签页' }));
+  return await screen.findByLabelText('更多频道标签页');
+};
+
 describe('App project priority channel integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -65,9 +70,10 @@ describe('App project priority channel integration', () => {
     expect(within(channelWorkspace).getByRole('region', { name: '项目优先级快捷操作' })).toBeTruthy();
     expect(within(channelWorkspace).queryByRole('region', { name: '频道关注事项' })).toBeNull();
     expect(
-      channelWorkspace.querySelector('.channel-toolbar-row .channel-slack-actions[aria-label="项目优先级快捷操作"]'),
+      channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]'),
     ).toBeTruthy();
-    expect(channelWorkspace.querySelector('.channel-header .channel-slack-actions[aria-label="项目优先级快捷操作"]')).toBeNull();
+    expect(channelWorkspace.querySelector('.channel-toolbar-row')).toBeNull();
+    expect(channelWorkspace.querySelector('.channel-utility-bar')).toBeNull();
     expect(channelWorkspace.querySelector('.project-priority-top-action-row')).toBeNull();
 
     const workspaceNav = within(channelWorkspace).getByLabelText('频道工作区导航');
@@ -89,10 +95,13 @@ describe('App project priority channel integration', () => {
     expect(within(channelTree).getByRole('button', { name: '立项管理' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '项目跟进' })).toBeTruthy();
     expect(within(channelTree).getByRole('button', { name: '复盘管理' })).toBeTruthy();
-    await user.click(within(workspaceNav).getByRole('button', { name: '添加工具' }));
+    const overflowMenu = await openChannelTabsOverflowMenu(user, workspaceNav);
+    await user.click(within(overflowMenu).getByRole('button', { name: '添加工具' }));
     expect(await screen.findByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
+    await user.keyboard('{Escape}');
 
-    await user.click(within(workspaceNav).getByRole('button', { name: '频道治理' }));
+    const governanceOverflowMenu = await openChannelTabsOverflowMenu(user, workspaceNav);
+    await user.click(within(governanceOverflowMenu).getByRole('button', { name: '频道治理' }));
     await user.selectOptions(await screen.findByRole('combobox', { name: '项目优先级模型' }), 'wsjf');
 
     await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
@@ -165,8 +174,47 @@ describe('App project priority channel integration', () => {
     const discussionWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
     expect(within(discussionWorkspace).getByRole('heading', { name: '项目管理', level: 2 })).toBeTruthy();
     expect(within(discussionWorkspace).queryByRole('heading', { name: '项目优先级', level: 2 })).toBeNull();
-    expect(within(discussionWorkspace).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
+    expect(within(discussionWorkspace).queryByRole('region', { name: '频道关注事项' })).toBeNull();
+    const sidebarQuickSection = screen.getByRole('navigation', { name: '侧栏快捷区' });
+    expect(within(sidebarQuickSection).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
+  });
+
+  it('shows the resolved project channel handle as an identity cue on the priority row and detail (F4)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const priorityTable = within(workbench).getByRole('table', { name: '项目优先级表' });
+    // F4：优先级行显示解析出的频道 handle（# 频道名），把工作台行与侧栏频道对象绑定为同一项目。
+    const ownedCarRow = within(priorityTable)
+      .getByRole('button', { name: '选择项目：自营收车' })
+      .closest('tr') as HTMLElement;
+    expect(within(ownedCarRow).getByText('# 自营收车')).toBeTruthy();
+
+    // 详情头也带上同一 handle，作为一致的身份线索。
+    await user.click(within(priorityTable).getByRole('button', { name: '选择项目：自营收车' }));
+    const inspector = within(workbench).getByRole('complementary', { name: '项目优先级详情' });
+    expect(within(inspector).getByText('# 自营收车')).toBeTruthy();
   });
 
   it('opens the project channel from the project management overview', async () => {
@@ -204,6 +252,50 @@ describe('App project priority channel integration', () => {
     expect(within(canvasSurface).getByRole('group', { name: '文档块：市场机会' })).toBeTruthy();
     expect(within(canvasSurface).getByRole('group', { name: '文档块：核心假设证据' })).toBeTruthy();
   });
+
+  it('surfaces the canonical priority rank in 项目总览 and cross-links to 优先级管理 (F9)', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T09:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const projectManagementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(projectManagementWorkspace).findByRole('region', {
+      name: '项目优先级工作台',
+    });
+    const portfolioTable = within(workbench).getByRole('table', { name: '项目组合表' });
+
+    // F9：总览行携带来自 rankProjectPriorityItems 的权威优先级排名（与优先级视图同源）。
+    expect(within(portfolioTable).getByText('#1')).toBeTruthy();
+    const ownedCarRankLink = within(portfolioTable).getByRole('button', {
+      name: '在优先级管理查看排序：自营收车',
+    });
+    expect(ownedCarRankLink.textContent).toMatch(/^#\d+$/);
+
+    // 打开总览详情，确认详情也交叉引用同一权威排名并提供跳转优先级管理的入口。
+    await user.click(within(portfolioTable).getByRole('button', { name: '查看项目详情：自营收车' }));
+    const overviewDetail = within(workbench).getByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByText(ownedCarRankLink.textContent as string)).toBeTruthy();
+
+    // 交叉链接复用既有场景切换，切到优先级管理（排序真相来源）。
+    await user.click(within(overviewDetail).getByRole('button', { name: '在优先级管理查看排序' }));
+    expect(await within(workbench).findByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    expect(within(workbench).queryByRole('table', { name: '项目组合表' })).toBeNull();
+  }, 15_000);
 
   it('opens project channels with a pinned default BRD Canvas document', async () => {
     const user = userEvent.setup();
@@ -296,6 +388,44 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过。');
     expect(composer.textContent).toContain('BRD：brd-channel-project-owned-cars v1');
   }, 10_000);
+
+  it('seeds a real initiation snapshot into 立项管理 from a go feasibility candidate', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-24T09:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    // 可行性场景：四维评估 → 对 go 候选一键「生成立项 BRD 草案」。
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    await user.click(within(channelTree).getByRole('button', { name: '可行性' }));
+
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const feasibilityPanel = within(workbench).getByRole('region', { name: '可行性评估工作台' });
+    const generateButtons = within(feasibilityPanel).getAllByRole('button', { name: /^生成立项 BRD 草案：/ });
+    expect(generateButtons.length).toBeGreaterThan(0);
+    const candidateTitle = (generateButtons[0].getAttribute('aria-label') ?? '').replace('生成立项 BRD 草案：', '');
+    await user.click(generateButtons[0]);
+
+    // 走既有立项持久化通道后，草案作为提交快照出现在立项管理的项目频道提交快照里。
+    await user.click(within(channelTree).getByRole('button', { name: '立项管理' }));
+    const intakeWorkbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const submittedSnapshots = await within(intakeWorkbench).findByRole('region', { name: '项目频道提交快照' });
+    expect(within(submittedSnapshots).getByText(candidateTitle)).toBeTruthy();
+  }, 15_000);
 
   it('creates the project requirement List in the project channel after initiation approval', async () => {
     const user = userEvent.setup();
@@ -551,6 +681,66 @@ describe('App project priority channel integration', () => {
     const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
     expect(within(reviewContext).getByText(/结论确认：已收到结论/)).toBeTruthy();
   });
+
+  it('persists a review work-card vote into the discussion poll voter ids and reflects my vote', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T10:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: '立项管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    await user.click(within(intakeCopilot).getByRole('button', { name: '发起评审讨论' }));
+    expect((await screen.findByRole('textbox', { name: '频道消息输入' })).textContent).toContain(
+      '立项评审：门店销售',
+    );
+
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    let submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => {
+      expect((screen.getByRole('textbox', { name: '频道消息输入' }).textContent ?? '').trim()).toBe('');
+    });
+
+    // 通过评审线程工作卡投票（intake 场景），投票落评审消息 poll 的 voterIds。
+    await user.click(screen.getByRole('button', { name: '立项管理' }));
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    let reviewCard = within(submittedSnapshots).getByRole('region', { name: '评审线程工作卡：门店销售' });
+    expect(within(reviewCard).getByRole('button', { name: '投票选项：通过 0 票' })).toBeTruthy();
+    await user.click(within(reviewCard).getByRole('button', { name: '投票选项：通过 0 票' }));
+
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    reviewCard = within(submittedSnapshots).getByRole('region', { name: '评审线程工作卡：门店销售' });
+    await waitFor(() => {
+      expect(within(reviewCard).getByRole('button', { name: '投票选项：通过 1 票' })).toBeTruthy();
+    });
+    expect(within(reviewCard).getByText('我的投票：通过')).toBeTruthy();
+    expect(within(reviewCard).getByText('评审结论：投票：通过 1 票领先')).toBeTruthy();
+
+    // 真值就是讨论区评审消息的 poll：讨论区 radiogroup 反映同一票。
+    submittedSnapshots = within(workbench).getByRole('region', { name: '项目频道提交快照' });
+    await user.click(within(submittedSnapshots).getByRole('button', { name: '进入评审讨论：门店销售' }));
+    const reviewPoll = await screen.findByRole('radiogroup', { name: '立项评审投票' });
+    expect(within(reviewPoll).getByRole('radio', { name: '通过，1 票' })).toBeTruthy();
+  }, 15_000);
 
   it('creates the initial retrospective material as a project-channel Canvas document', async () => {
     const user = userEvent.setup();
@@ -1761,6 +1951,8 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    // #10：频道公告回执归入「概览」子节点。
+    await user.click(within(trackingBoard).getByRole('tab', { name: '概览' }));
     const receiptSummary = within(trackingBoard).getByRole('region', { name: '优先级同步回执' });
 
     expect(within(receiptSummary).getByText('资源有冲突')).toBeTruthy();
@@ -1801,6 +1993,8 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    // #10：频道公告回执归入「概览」子节点。
+    await user.click(within(trackingBoard).getByRole('tab', { name: '概览' }));
     const receiptSummary = within(trackingBoard).getByRole('region', { name: '优先级同步回执' });
 
     await user.click(within(receiptSummary).getByRole('button', { name: '生成 PMO 协调：自营收车' }));
@@ -1825,6 +2019,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(updatedTrackingBoard).getByRole('tab', { name: '概览' }));
     const updatedReceiptSummary = within(updatedTrackingBoard).getByRole('region', { name: '优先级同步回执' });
     expect(within(updatedReceiptSummary).getByText('PMO 协调确认')).toBeTruthy();
     expect(within(updatedReceiptSummary).getByText(/接受调整/)).toBeTruthy();
@@ -1867,4 +2062,132 @@ describe('App project priority channel integration', () => {
     expect(within(domainWorkspace).getByText(/自营收车/)).toBeTruthy();
     expect(within(domainWorkspace).getByText(/加盟商专项/)).toBeTruthy();
   });
+
+  it('returns from a project channel to the project management priority ranking via the header affordance', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T13:00:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'canvas' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-owned-cars',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    // 真实项目频道（映射到某个优先级项）应展示「回优先级管理」入口。
+    const projectWorkspace = await screen.findByRole('region', { name: '自营收车 频道工作区' });
+    const returnControl = within(projectWorkspace).getByRole('button', {
+      name: '从 自营收车 回到优先级管理排名',
+    });
+
+    await user.click(returnControl);
+
+    // 落到项目管理频道的优先级管理排名（priority 场景）。
+    const managementWorkspace = await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    const workbench = await within(managementWorkspace).findByRole('region', { name: '项目优先级工作台' });
+    expect(within(workbench).getByRole('table', { name: '项目优先级表' })).toBeTruthy();
+    // 项目管理频道本身不是项目频道，不应展示回优先级管理入口（可见性按项目频道集合收敛）。
+    expect(within(managementWorkspace).queryByRole('button', { name: /回到优先级管理排名/ })).toBeNull();
+  }, 20_000);
+
+  it('carries the selected project across project management sub-views', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:15:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售，默认选中的是自营收车）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 切到「项目总览」：选择应随之带过来，详情展示门店销售。
+    await user.click(within(channelTree).getByRole('button', { name: '项目总览' }));
+    const overviewDetail = await screen.findByRole('complementary', { name: '项目总览详情' });
+    expect(within(overviewDetail).getByRole('heading', { name: '门店销售' })).toBeTruthy();
+
+    // 在总览里改选自营收车（已立项项目），选择应反向写回统一状态。
+    await user.click(within(workbench).getByRole('button', { name: '查看项目详情：自营收车' }));
+    await waitFor(() =>
+      expect(within(overviewDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy(),
+    );
+
+    // 回到「优先级管理」：详情面板保持自营收车（总览 → 优先级 带过来）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('自营收车'),
+    );
+
+    // 切到「项目跟进」：跟进详情应自动展示自营收车（选择带到跟进视图）。
+    await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
+    const trackingDetail = await screen.findByRole('complementary', { name: '项目跟进详情' });
+    expect(within(trackingDetail).getByRole('heading', { name: '自营收车' })).toBeTruthy();
+  }, 20_000);
+
+  it('keeps the selected project after navigating into a project channel and back', async () => {
+    const user = userEvent.setup();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-23T08:45:00.000Z');
+
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelTab: 'priority' as typeof snapshot.uiState.activeChannelTab,
+          activeView: 'channels',
+          selectedChannelId: 'channel-project-management',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+
+    // 在「优先级管理」里选中一个非默认项目（门店销售）。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    let workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('button', { name: '选择项目：门店销售' }));
+    expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售');
+
+    // 进入某个项目频道（ChannelsView 以 channel.id 为 key，会卸载并重挂工作台）。
+    await user.click(within(channelTree).getByRole('button', { name: '自营收车' }));
+    await screen.findByRole('region', { name: '自营收车 频道工作区' });
+
+    // 回到项目管理的优先级管理排名；跨越重挂后，之前选中的项目应仍被选中。
+    await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
+    await screen.findByRole('region', { name: '项目管理 频道工作区' });
+    workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    await waitFor(() =>
+      expect((within(workbench).getByRole('textbox', { name: '项目名称' }) as HTMLInputElement).value).toBe('门店销售'),
+    );
+  }, 30_000);
 });
