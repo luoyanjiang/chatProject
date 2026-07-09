@@ -19,6 +19,14 @@ services:
       COGNITIVE_OS_ALLOWED_ORIGINS: ${COGNITIVE_OS_ALLOWED_ORIGINS:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://cognitive_os:cognitive_os@postgres:5432/cognitive_os}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      # AgentHub 接入（个人工作区 AI 助理 BFF + 既有 webhook）：从 Consul 渲染的 ops/.env 经
+      # ${} 替换注入容器。此前 env_file 指向被 touch 成空的 ../.env.production，导致这些变量从
+      # 未进容器（助理 503、webhook 空转）——显式列出以确保注入。
+      AGENTHUB_URL: ${AGENTHUB_URL:-}
+      AGENTHUB_API_URL: ${AGENTHUB_API_URL:-}
+      AGENTHUB_SERVICE_JWT: ${AGENTHUB_SERVICE_JWT:-}
+      AGENTHUB_WEBHOOK_SECRET: ${AGENTHUB_WEBHOOK_SECRET:-}
+      SIGNALHUB_WEBHOOK_SECRET: ${SIGNALHUB_WEBHOOK_SECRET:-}
     ports:
       - "${COGNITIVE_OS_API_PORT:-4180}:4180"
     depends_on:
