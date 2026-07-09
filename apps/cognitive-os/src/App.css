@@ -26652,7 +26652,7 @@ button:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border: 1px solid #c8ccf2;
+  border: 1px solid var(--pmw-cc8ccf2);
   border-radius: 7px;
   background: var(--pmw-accent-tint);
   color: var(--pmw-accent);
@@ -26985,7 +26985,7 @@ button:focus-visible {
 
 .project-strategy-attach-project select {
   min-height: 30px;
-  border: 1px solid #d9e0dc;
+  border: 1px solid var(--pmw-cd9e0dc);
   border-radius: 7px;
   padding: 0 8px;
   background: var(--pmw-surface);
@@ -27172,7 +27172,7 @@ button:focus-visible {
 }
 
 .project-roadmap-risk-banner span {
-  color: #7f1d1d;
+  color: var(--pmw-c7f1d1d);
   font-size: 0.74rem;
 }
 
@@ -27349,12 +27349,12 @@ button:focus-visible {
 }
 
 .project-feasibility-gate-status.gate-approved {
-  background: #e3f3ea;
+  background: var(--pmw-ce3f3ea);
   color: var(--pmw-success-strong);
 }
 
 .project-feasibility-gate-status.gate-held {
-  background: #f9efdd;
+  background: var(--pmw-cf9efdd);
   color: var(--pmw-warning-text);
 }
 
@@ -27694,7 +27694,7 @@ button:focus-visible {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: #6366f1;
+  background: var(--pmw-c6366f1);
 }
 
 .project-data-insight-strength em {
@@ -27842,7 +27842,7 @@ button:focus-visible {
   align-items: flex-start;
   gap: 8px;
   padding: 20px;
-  border: 1px dashed #cbd5f5;
+  border: 1px dashed var(--pmw-ccbd5f5);
   border-radius: 12px;
   background: var(--pmw-canvas);
 }
@@ -27868,7 +27868,7 @@ button:focus-visible {
 .project-scenario-advice-sources {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px dashed #cbd5f5;
+  border-top: 1px dashed var(--pmw-ccbd5f5);
 }
 
 .project-scenario-advice-sources-eyebrow {
@@ -27959,7 +27959,7 @@ button:focus-visible {
   border: 1px solid var(--pmw-border2);
   border-left: 3px solid var(--pmw-success);
   border-radius: 8px;
-  background: #f6fbf7;
+  background: var(--pmw-cf6fbf7);
   padding: 10px 14px;
 }
 
@@ -28207,12 +28207,12 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-management-overview-bet-health.health-strong {
-  background: #e3f3ea;
+  background: var(--pmw-ce3f3ea);
   color: var(--pmw-success-strong);
 }
 
 .project-management-overview-bet-health.health-moderate {
-  background: #f9efdd;
+  background: var(--pmw-cf9efdd);
   color: var(--pmw-warning-text);
 }
 
@@ -28731,7 +28731,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-external-mapping-repairs article {
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--pmw-cf59e0b);
   padding-left: 8px;
 }
 
@@ -29094,7 +29094,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-committee-follow-through-lanes button:hover {
   border-color: rgba(124, 58, 237, 0.35);
-  background: #fbf7ff;
+  background: var(--pmw-cfbf7ff);
 }
 
 .project-committee-action-receipt-board {
@@ -29663,7 +29663,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e7edf5;
+  background: var(--pmw-ce7edf5);
 }
 
 .project-management-chart-bars b,
@@ -29692,7 +29692,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-management-chart-bars .pressure-medium b {
-  background: #ca8a04;
+  background: var(--pmw-cca8a04);
 }
 
 .project-management-chart-bars strong {
@@ -29927,7 +29927,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e7edf5;
+  background: var(--pmw-ce7edf5);
 }
 
 .project-progress-cell b {
@@ -29961,7 +29961,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-risk-stars.level-2 {
-  --project-risk-star-color: #65a30d;
+  --project-risk-star-color: var(--pmw-c65a30d);
 }
 
 .project-risk-stars.level-3 {
@@ -30089,7 +30089,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-management-overview-rank-link:hover,
 .project-management-overview-rank-link:focus-visible {
-  border-color: #93c5fd;
+  border-color: var(--pmw-c93c5fd);
   background: var(--pmw-blue-tint);
 }
 
@@ -30215,12 +30215,12 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-tabs button:hover {
-  background: #f1f5fb;
+  background: var(--pmw-cf1f5fb);
   color: var(--pmw-text2);
 }
 
 .project-tracking-tabs button.active {
-  border-color: #c7d8ef;
+  border-color: var(--pmw-cc7d8ef);
   background: var(--pmw-canvas-sky2);
   color: var(--pmw-accent);
 }
@@ -30318,7 +30318,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-kanban-card:hover {
-  border-color: #93b6e0;
+  border-color: var(--pmw-c93b6e0);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
 
@@ -30398,7 +30398,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-timeline-card:hover {
-  border-color: #93b6e0;
+  border-color: var(--pmw-c93b6e0);
 }
 
 .project-tracking-timeline-card-head {
@@ -30414,7 +30414,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-timeline-stage {
-  border: 1px solid #c7d8ef;
+  border: 1px solid var(--pmw-cc7d8ef);
   border-radius: 999px;
   background: var(--pmw-canvas-sky2);
   color: var(--pmw-accent);
@@ -30512,7 +30512,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-resource-summary article.tone-critical {
-  border-color: #fca5a5;
+  border-color: var(--pmw-cfca5a5);
   background: var(--pmw-danger-tint2);
 }
 
@@ -30611,25 +30611,25 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-resource-matrix-scroll td.heat-1 {
-  background: #eaf2fb;
+  background: var(--pmw-ceaf2fb);
 }
 
 .project-tracking-resource-matrix-scroll td.heat-2 {
-  background: #d3e5f8;
+  background: var(--pmw-cd3e5f8);
 }
 
 .project-tracking-resource-matrix-scroll td.heat-3 {
-  background: #b4d2f2;
-  color: #0b3a66;
+  background: var(--pmw-cb4d2f2);
+  color: var(--pmw-c0b3a66);
 }
 
 .project-tracking-resource-matrix-scroll td.heat-4 {
-  background: #8fbdec;
-  color: #0b3a66;
+  background: var(--pmw-c8fbdec);
+  color: var(--pmw-c0b3a66);
 }
 
 .project-tracking-resource-matrix-scroll td.col-at-risk {
-  box-shadow: inset 0 0 0 1px #fca5a5;
+  box-shadow: inset 0 0 0 1px var(--pmw-cfca5a5);
 }
 
 /* #10 项目详情大抽屉（覆盖式，面积更大、跨 tab 可开） */
@@ -31153,8 +31153,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-priority-sync-receipt-list .tone-coordination {
-  border-color: #fbcfe8;
-  background: #fdf2f8;
+  border-color: var(--pmw-cfbcfe8);
+  background: var(--pmw-cfdf2f8);
 }
 
 .project-priority-sync-receipt-list .tone-pending {
@@ -31235,7 +31235,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   border: 1px solid var(--pmw-indigo-border);
   border-radius: 999px;
   background: var(--pmw-accent-tint2);
-  color: #3730a3;
+  color: var(--pmw-c3730a3);
   font-size: 0.7rem;
   font-weight: 850;
   line-height: 1;
@@ -31749,9 +31749,9 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-tracking-requirement-gaps article > div:last-child span {
-  border: 1px solid #fdba74;
+  border: 1px solid var(--pmw-cfdba74);
   border-radius: 999px;
-  background: #ffedd5;
+  background: var(--pmw-cffedd5);
   color: var(--pmw-orange-deep);
   font-size: 0.66rem;
   font-weight: 850;
@@ -31880,7 +31880,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-retrospective-table-section tr.selected td {
-  background: #f2f8ff;
+  background: var(--pmw-cf2f8ff);
 }
 
 .project-retrospective-table-section td:first-child {
@@ -31989,8 +31989,8 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-retrospective-confidence.low {
-  color: #9f1239;
-  background: #ffe4e6;
+  color: var(--pmw-c9f1239);
+  background: var(--pmw-cffe4e6);
 }
 
 .project-retrospective-phase-stepper {
@@ -32067,7 +32067,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-phase.blocked {
   border-left-color: var(--pmw-rose);
-  background: #fff1f2;
+  background: var(--pmw-cfff1f2);
 }
 
 .project-retrospective-phase.blocked .project-retrospective-phase-index {
@@ -32211,7 +32211,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-detail .project-retrospective-acceptance-queue-board {
   border-left-color: var(--pmw-violet);
-  background: #fbf7ff;
+  background: var(--pmw-cfbf7ff);
 }
 
 .project-retrospective-acceptance-queue-heading {
@@ -32484,7 +32484,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-document-prep-heading > span {
   flex: 0 0 auto;
-  border: 1px solid #99f6e4;
+  border: 1px solid var(--pmw-c99f6e4);
   border-radius: 999px;
   background: var(--pmw-surface);
   padding: 3px 7px;
@@ -32663,7 +32663,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-retrospective-learning-impact-heading > span {
   flex: 0 0 auto;
-  border: 1px solid #99f6e4;
+  border: 1px solid var(--pmw-c99f6e4);
   border-radius: 999px;
   background: var(--pmw-surface);
   padding: 3px 7px;
@@ -33112,7 +33112,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-revision-loop-summary strong {
-  color: #7c2d12;
+  color: var(--pmw-c7c2d12);
   font-size: 0.78rem;
   line-height: 1.2;
 }
@@ -33135,7 +33135,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-revision-loop li {
-  color: #7c2d12;
+  color: var(--pmw-c7c2d12);
   font-size: 0.7rem;
   line-height: 1.25;
 }
@@ -33269,7 +33269,7 @@ button.project-management-overview-health-dimension.actionable:hover {
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e5eaf2;
+  background: var(--pmw-ce5eaf2);
 }
 
 .project-intake-benefit b {
@@ -33432,7 +33432,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-initiation-ai-suggestion {
   display: grid;
   gap: 5px;
-  border: 1px solid #f8df9f;
+  border: 1px solid var(--pmw-cf8df9f);
   border-radius: 7px;
   background: var(--pmw-warning-tint);
   padding: 9px 10px;
@@ -33575,10 +33575,10 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-initiation-brd-quality-modules span {
-  border: 1px solid #ddd6fe;
+  border: 1px solid var(--pmw-cddd6fe);
   border-radius: 999px;
   background: var(--pmw-surface);
-  color: #5b21b6;
+  color: var(--pmw-c5b21b6);
   font-size: 0.68rem;
   font-weight: 850;
   line-height: 1;
@@ -33674,7 +33674,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-initiation-decision-rail article.warning {
   border-color: var(--pmw-warning-border);
-  background: #fffdf1;
+  background: var(--pmw-cfffdf1);
 }
 
 .project-initiation-decision-rail article strong {
@@ -33851,7 +33851,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-priority-create-fab,
 .project-priority-workbench.empty button {
-  border: 1px solid #1f6fb7;
+  border: 1px solid var(--pmw-c1f6fb7);
   border-radius: 6px;
   background: var(--pmw-accent);
   color: #ffffff;
@@ -33917,7 +33917,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 
 .project-priority-review-drawer-header > div > span {
   flex: none;
-  border: 1px solid #c7d6ee;
+  border: 1px solid var(--pmw-cc7d6ee);
   border-radius: 999px;
   background: var(--pmw-canvas-sky2);
   color: var(--pmw-accent);
@@ -34679,7 +34679,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-table .project-priority-inline-packet-actions button {
   display: inline-flex;
   width: auto;
-  border: 1px solid #1f6fb7;
+  border: 1px solid var(--pmw-c1f6fb7);
   border-radius: 6px;
   background: var(--pmw-surface);
   color: var(--pmw-accent);
@@ -34813,11 +34813,11 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-quadrant-chart .quadrant-fill.do-now {
-  fill: #e7f4ec;
+  fill: var(--pmw-ce7f4ec);
 }
 
 .project-quadrant-chart .quadrant-fill.schedule {
-  fill: #fdf2e2;
+  fill: var(--pmw-cfdf2e2);
 }
 
 .project-quadrant-chart .quadrant-fill.quick-fill {
@@ -34825,7 +34825,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 }
 
 .project-quadrant-chart .quadrant-fill.avoid {
-  fill: #fdeceb;
+  fill: var(--pmw-cfdeceb);
 }
 
 .project-quadrant-chart .quadrant-corner-label {
@@ -34935,7 +34935,7 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-inspector-section {
   display: grid;
   gap: 10px;
-  border-bottom: 1px solid #e5eaf2;
+  border-bottom: 1px solid var(--pmw-ce5eaf2);
   padding-bottom: 12px;
 }
 
@@ -36295,4 +36295,186 @@ button.project-management-overview-health-dimension.actionable:hover {
   background: var(--pmw-surface);
   border-color: var(--pmw-border);
   color: var(--pmw-text-strong);
+}
+
+/* 项目管理频道工作台 · 深色主题补尾：低频状态 pill 色（浅色恒等）。 */
+:root {
+  --pmw-cfca5a5: #fca5a5;
+  --pmw-cfff1f2: #fff1f2;
+  --pmw-cffe4e6: #ffe4e6;
+  --pmw-cfdeceb: #fdeceb;
+  --pmw-cfdf2f8: #fdf2f8;
+  --pmw-cfbcfe8: #fbcfe8;
+  --pmw-c9f1239: #9f1239;
+  --pmw-c7f1d1d: #7f1d1d;
+  --pmw-cf9efdd: #f9efdd;
+  --pmw-cfffdf1: #fffdf1;
+  --pmw-cffedd5: #ffedd5;
+  --pmw-cfdf2e2: #fdf2e2;
+  --pmw-cfdba74: #fdba74;
+  --pmw-cf8df9f: #f8df9f;
+  --pmw-cf59e0b: #f59e0b;
+  --pmw-cca8a04: #ca8a04;
+  --pmw-c7c2d12: #7c2d12;
+  --pmw-ce3f3ea: #e3f3ea;
+  --pmw-cf6fbf7: #f6fbf7;
+  --pmw-ce7f4ec: #e7f4ec;
+  --pmw-cd9e0dc: #d9e0dc;
+  --pmw-c65a30d: #65a30d;
+  --pmw-c99f6e4: #99f6e4;
+  --pmw-cfbf7ff: #fbf7ff;
+  --pmw-ce7edf5: #e7edf5;
+  --pmw-ce5eaf2: #e5eaf2;
+  --pmw-ccbd5f5: #cbd5f5;
+  --pmw-cc7d8ef: #c7d8ef;
+  --pmw-c93b6e0: #93b6e0;
+  --pmw-c1f6fb7: #1f6fb7;
+  --pmw-c0b3a66: #0b3a66;
+  --pmw-cd3e5f8: #d3e5f8;
+  --pmw-cc8ccf2: #c8ccf2;
+  --pmw-cc7d6ee: #c7d6ee;
+  --pmw-cb4d2f2: #b4d2f2;
+  --pmw-c93c5fd: #93c5fd;
+  --pmw-c8fbdec: #8fbdec;
+  --pmw-cddd6fe: #ddd6fe;
+  --pmw-c6366f1: #6366f1;
+  --pmw-c5b21b6: #5b21b6;
+  --pmw-c3730a3: #3730a3;
+  --pmw-cf2f8ff: #f2f8ff;
+  --pmw-cf1f5fb: #f1f5fb;
+  --pmw-ceaf2fb: #eaf2fb;
+}
+.project-priority-workbench[data-theme='dark'] {
+  --pmw-cfca5a5: #5a2626;
+  --pmw-cfff1f2: #241717;
+  --pmw-cffe4e6: #2a1a1c;
+  --pmw-cfdeceb: #241717;
+  --pmw-cfdf2f8: #241720;
+  --pmw-cfbcfe8: #3a1f2e;
+  --pmw-c9f1239: #f0637e;
+  --pmw-c7f1d1d: #f5908a;
+  --pmw-cf9efdd: #2d2712;
+  --pmw-cfffdf1: #262010;
+  --pmw-cffedd5: #271d10;
+  --pmw-cfdf2e2: #2d2712;
+  --pmw-cfdba74: #4a3416;
+  --pmw-cf8df9f: #4a3d16;
+  --pmw-cf59e0b: #e3b341;
+  --pmw-cca8a04: #d9a520;
+  --pmw-c7c2d12: #f0a868;
+  --pmw-ce3f3ea: #143120;
+  --pmw-cf6fbf7: #10261a;
+  --pmw-ce7f4ec: #143120;
+  --pmw-cd9e0dc: #2a302c;
+  --pmw-c65a30d: #86c53a;
+  --pmw-c99f6e4: #3ba99b;
+  --pmw-cfbf7ff: #1c1830;
+  --pmw-ce7edf5: #15171f;
+  --pmw-ce5eaf2: #15171f;
+  --pmw-ccbd5f5: #2b2f4c;
+  --pmw-cc7d8ef: #1f3c62;
+  --pmw-c93b6e0: #5b8cf5;
+  --pmw-c1f6fb7: #5b8cf5;
+  --pmw-c0b3a66: #6cb6e0;
+  --pmw-cd3e5f8: #172a48;
+  --pmw-cc8ccf2: #2b2f4c;
+  --pmw-cc7d6ee: #1f3c62;
+  --pmw-cb4d2f2: #1f3c62;
+  --pmw-c93c5fd: #2f5c8f;
+  --pmw-c8fbdec: #5b8cf5;
+  --pmw-cddd6fe: #2b2749;
+  --pmw-c6366f1: #8f97ee;
+  --pmw-c5b21b6: #a884f5;
+  --pmw-c3730a3: #8f97ee;
+  --pmw-cf2f8ff: #141822;
+  --pmw-cf1f5fb: #15171f;
+  --pmw-ceaf2fb: #12203a;
+}
+
+/* 项目频道整页深色（opt-in · 仅项目型非 PMO 频道 · 作用域 .channel-main[data-theme="dark"]）。
+   覆盖 index.css 全局 token → 日历 tab 与 token 化内容整体转深；再补讨论/清单/编辑器等
+   硬编码浅色面。安全性靠 JSX 只在项目型非 PMO 频道发射 data-theme（其它频道永不匹配）。 */
+.channel-main[data-theme='dark'] {
+  color-scheme: dark;
+  background: #0d0e11;
+  --app-bg: #0d0e11;
+  --surface: #17181c;
+  --text: #c3c4cb;
+  --text-muted: #9b9ba3;
+  --text-strong: #f2f3f5;
+  --border: #2a2b31;
+  --selected-bg: #22253c;
+  --selected-border: #3a3f63;
+}
+
+/* 硬编码浅色面补深 */
+.channel-main[data-theme='dark'] .channel-utility-bar,
+.channel-main[data-theme='dark'] .channel-discussion-item,
+.channel-main[data-theme='dark'] .message-slack-toolbar {
+  background: #17181c;
+  border-color: #2a2b31;
+}
+
+.channel-main[data-theme='dark'] .channel-list-table th {
+  background: #1e1f24;
+}
+
+.channel-main[data-theme='dark'] .channel-list-table tr.selected {
+  background: #22253c;
+}
+
+.channel-main[data-theme='dark'] .composer {
+  background: #141519;
+  border-color: #2a2b31;
+}
+
+/* 全局动作按钮 / 输入控件（同工作台处理，避免浅色控件浮在深色上） */
+.channel-main[data-theme='dark'] .primary-action {
+  background: #7c85e8;
+  border-color: #7c85e8;
+  color: #ffffff;
+}
+
+.channel-main[data-theme='dark'] .secondary-action {
+  background: #22253c;
+  border-color: #3a3f63;
+  color: #b7bdf5;
+}
+
+.channel-main[data-theme='dark'] .ghost-action,
+.channel-main[data-theme='dark'] .icon-button,
+.channel-main[data-theme='dark'] .event-action,
+.channel-main[data-theme='dark'] .channel-slack-actions button {
+  background: #17181c;
+  border-color: #2a2b31;
+  color: #d2d3d9;
+}
+
+.channel-main[data-theme='dark'] input,
+.channel-main[data-theme='dark'] textarea,
+.channel-main[data-theme='dark'] select {
+  background: #17181c;
+  border-color: #2a2b31;
+  color: #f2f3f5;
+}
+
+.channel-main[data-theme='dark'] .channel-tab.active,
+.channel-main[data-theme='dark'] .channel-tab[aria-selected='true'] {
+  background: #22253c;
+  color: #f2f3f5;
+}
+
+/* 编辑器工具条按钮 hover/active（浅色 #f4edf7）在深色作用域压深。 */
+.channel-main[data-theme='dark'] .composer-format-toolbar button:hover,
+.channel-main[data-theme='dark'] .composer-format-toolbar button:focus-visible,
+.channel-main[data-theme='dark'] .composer-format-toolbar button.active,
+.channel-main[data-theme='dark'] .composer-slack-tools button:hover,
+.channel-main[data-theme='dark'] .composer-slack-tools button:focus-visible,
+.channel-main[data-theme='dark'] .composer-slack-tools button.active,
+.channel-main[data-theme='dark'] .composer-action-left button:hover,
+.channel-main[data-theme='dark'] .composer-action-left button.active,
+.channel-main[data-theme='dark'] .composer-attachment-button:hover,
+.channel-main[data-theme='dark'] .composer-slack-tool-heading button:hover {
+  background: #22253c;
+  color: #f2f3f5;
 }

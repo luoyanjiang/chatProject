@@ -47,6 +47,10 @@ import {
   type FeasibilityGateDecision,
 } from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
+import {
+  persistProjectManagementDarkPreference,
+  readProjectManagementDarkPreference,
+} from '../domain/projectManagementDarkThemePreference';
 import { buildProjectManagementAgentQueue } from '../domain/projectManagementAgentQueue';
 import {
   buildProjectManagementAutomationPreview,
@@ -694,32 +698,6 @@ function ScenarioAdvicePanel({
   );
 }
 
-const PROJECT_WORKBENCH_DARK_STORAGE_KEY = 'signalhub.projectWorkbench.dark';
-
-/** 深色偏好读取：SSR / 隐私模式下 localStorage 不可用时安全降级为浅色。 */
-function readProjectWorkbenchDarkPreference(): boolean {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return false;
-  }
-  try {
-    return window.localStorage.getItem(PROJECT_WORKBENCH_DARK_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** 深色偏好持久化：写入失败（配额/隐私模式）静默忽略——深色仅是视觉偏好，不影响功能。 */
-function persistProjectWorkbenchDarkPreference(next: boolean): void {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return;
-  }
-  try {
-    window.localStorage.setItem(PROJECT_WORKBENCH_DARK_STORAGE_KEY, next ? '1' : '0');
-  } catch {
-    // 忽略写入失败。
-  }
-}
-
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -801,12 +779,12 @@ export function ProjectPriorityWorkbench({
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
   // 深色主题：opt-in 开关，仅作用于本工作台容器（data-theme="dark"），偏好存 localStorage。
   const [isWorkbenchDark, setIsWorkbenchDark] = useState<boolean>(() =>
-    readProjectWorkbenchDarkPreference(),
+    readProjectManagementDarkPreference(),
   );
   const handleToggleWorkbenchDark = () => {
     setIsWorkbenchDark((current) => {
       const next = !current;
-      persistProjectWorkbenchDarkPreference(next);
+      persistProjectManagementDarkPreference(next);
       return next;
     });
   };
