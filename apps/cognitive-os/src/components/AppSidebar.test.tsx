@@ -41,6 +41,7 @@ describe('AppSidebar', () => {
         onChannelSelect={vi.fn()}
         onChannelTreeBranchToggle={vi.fn()}
         onCollapseToggle={vi.fn()}
+        onOpenAssistant={vi.fn()}
         onOpenChannelManagement={vi.fn()}
         onPrimaryWorkspaceSelect={vi.fn()}
       />,
@@ -72,6 +73,7 @@ describe('AppSidebar', () => {
         onChannelSelect={vi.fn()}
         onChannelTreeBranchToggle={vi.fn()}
         onCollapseToggle={vi.fn()}
+        onOpenAssistant={vi.fn()}
         onOpenChannelManagement={vi.fn()}
         onPrimaryWorkspaceSelect={vi.fn()}
       />,

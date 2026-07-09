@@ -4,6 +4,7 @@ import {
   ActionQueueView,
   DailyDiffView,
 } from '../components/ChannelInsightPanels';
+import { AssistantView } from '../components/AssistantView';
 import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
@@ -260,6 +261,53 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  // P2①：把个人助理的结论「引用到频道」——复用 SignalHub 原生 createChannelMessage 写 ai_insight 卡片，
+  // 打通「私域探索 → 公域协作」。backend 模式落库；local 模式退化为乐观本地追加。
+  const handleForwardAssistantMessageToChannel = async (channelId: string, content: string) => {
+    const actorId = models.channelActor?.id ?? 'member-current-user';
+    const sourceRefs = ['assistant:personal-workspace'];
+    if (cognitiveOsResourceApi) {
+      const response = await cognitiveOsResourceApi.createChannelMessage(channelId, {
+        actorId,
+        content,
+        kind: 'ai_insight',
+        sourceRefs,
+      });
+      setChannelMessageRows((current) =>
+        current.some((message) => message.id === response.message.id) ? current : [...current, response.message],
+      );
+      setAuditEvents((current) => [response.auditEvent, ...current]);
+      return;
+    }
+    const now = new Date().toISOString();
+    const messageId = `message-assistant-forward-${Date.now()}`;
+    const message: ChannelMessage = {
+      id: messageId,
+      channelId,
+      authorId: actorId,
+      authorKind: 'ai',
+      authorName: 'AI 助理',
+      authorRole: '个人助理',
+      content,
+      createdAt: now,
+      kind: 'ai_insight',
+      sourceRefs,
+    };
+    setChannelMessageRows((current) => [...current, message]);
+    setAuditEvents((current) => [
+      {
+        id: `audit-assistant-forward-${messageId}`,
+        action: 'channel.message_sent',
+        actor: '我',
+        targetId: messageId,
+        targetType: 'ChannelMessage',
+        summary: '我把个人助理的结论引用到频道',
+        createdAt: now,
+      },
+      ...current,
+    ]);
+  };
+
   const handleUpdateChannelDefaultTab = (channelId: string, tab: ChannelWorkspaceTabKey) => {
     setChannelRows((current) =>
       current.map((channel) => (channel.id === channelId ? { ...channel, defaultWorkspaceTab: tab } : channel)),
@@ -275,6 +323,13 @@ export function AppSignalHubRoutes({
 
   return (
     <>
+      {activeView === 'assistant' && (
+        <AssistantView
+          actorId={models.channelActor?.id ?? 'member-current-user'}
+          channels={channelRows.map((channel) => ({ id: channel.id, name: channel.name }))}
+          onForwardToChannel={handleForwardAssistantMessageToChannel}
+        />
+      )}
       {activeView === 'dms' && (
         <SignalHubDirectMessagesView
           channels={channelRows}

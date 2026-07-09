@@ -173,6 +173,7 @@ export function AppSidebar({
   onChannelSelect,
   onChannelTreeBranchToggle,
   onCollapseToggle,
+  onOpenAssistant,
   onOpenChannelManagement,
   onPrimaryWorkspaceSelect,
 }: {
@@ -186,6 +187,7 @@ export function AppSidebar({
   onChannelSelect: (channelId: string, selection?: ChannelNavigationSelection) => void;
   onChannelTreeBranchToggle: (group: CollapsibleChannelNavigationGroupKey) => void;
   onCollapseToggle: () => void;
+  onOpenAssistant: () => void;
   onOpenChannelManagement: () => void;
   onPrimaryWorkspaceSelect: (workspace: PrimaryWorkspaceKey) => void;
 }) {
@@ -482,6 +484,18 @@ export function AppSidebar({
                                   onOpenSidebarMenu={setSidebarMenu}
                                 />
                               ))}
+                              {groupKey === 'personal' && (
+                                // 个人工作区 AI 助理入口：非频道，打开同步流式对话视图（仅本人可见）
+                                <button
+                                  className="channel-tree-leaf"
+                                  onClick={onOpenAssistant}
+                                  title="AI 助理 · 个人对话（仅本人可见）"
+                                  type="button"
+                                >
+                                  <span aria-hidden="true">🤖</span>
+                                  <span>AI 助理</span>
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>

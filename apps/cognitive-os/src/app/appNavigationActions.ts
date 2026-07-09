@@ -164,6 +164,7 @@ export function createAppNavigationActions({
   ) => {
     if (
       view === 'agents' ||
+      view === 'assistant' ||
       view === 'directory' ||
       view === 'dms' ||
       view === 'huddles' ||

@@ -408,6 +408,7 @@ function App() {
           onChannelSelect={handleSidebarChannelSelect}
           onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
           onCollapseToggle={() => setIsSidebarCollapsed((current) => !current)}
+          onOpenAssistant={() => openWorkspaceView('assistant')}
           onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
           onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
         />

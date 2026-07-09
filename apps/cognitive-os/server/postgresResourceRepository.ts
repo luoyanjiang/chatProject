@@ -34,7 +34,8 @@ export interface PostgresProductionMigration {
     | '011_workflow_outbox_worker_run_operational_counts'
     | '012_connector_worker_run_operational_counts'
     | '013_connector_remediation_records'
-    | '014_enterprise_query_indexes';
+    | '014_enterprise_query_indexes'
+    | '015_assistant_conversations';
   description: string;
   sql: string;
 }
@@ -604,6 +605,40 @@ CREATE INDEX IF NOT EXISTS resource_rows_workflow_run_status_idx
     updated_at DESC
   )
   WHERE table_name = 'channel_workflow_runs';
+      `.trim(),
+    },
+    {
+      id: '015_assistant_conversations',
+      description:
+        'Create per-actor personal AI assistant conversations and messages for the personal-workspace assistant.',
+      sql: `
+CREATE TABLE IF NOT EXISTS assistant_conversations (
+  tenant_id text NOT NULL,
+  actor text NOT NULL,
+  conversation_id text NOT NULL,
+  title text NOT NULL,
+  agent_id text,
+  archived boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  last_message_at timestamptz,
+  PRIMARY KEY (tenant_id, actor, conversation_id)
+);
+CREATE INDEX IF NOT EXISTS assistant_conversations_actor_updated_idx
+  ON assistant_conversations (tenant_id, actor, archived, last_message_at DESC, updated_at DESC);
+CREATE TABLE IF NOT EXISTS assistant_messages (
+  tenant_id text NOT NULL,
+  actor text NOT NULL,
+  conversation_id text NOT NULL,
+  message_id text NOT NULL,
+  role text NOT NULL,
+  content text NOT NULL,
+  execution_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, actor, conversation_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS assistant_messages_conversation_created_idx
+  ON assistant_messages (tenant_id, actor, conversation_id, created_at, message_id);
       `.trim(),
     },
   ];
