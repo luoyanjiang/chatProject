@@ -694,6 +694,32 @@ function ScenarioAdvicePanel({
   );
 }
 
+const PROJECT_WORKBENCH_DARK_STORAGE_KEY = 'signalhub.projectWorkbench.dark';
+
+/** 深色偏好读取：SSR / 隐私模式下 localStorage 不可用时安全降级为浅色。 */
+function readProjectWorkbenchDarkPreference(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(PROJECT_WORKBENCH_DARK_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** 深色偏好持久化：写入失败（配额/隐私模式）静默忽略——深色仅是视觉偏好，不影响功能。 */
+function persistProjectWorkbenchDarkPreference(next: boolean): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(PROJECT_WORKBENCH_DARK_STORAGE_KEY, next ? '1' : '0');
+  } catch {
+    // 忽略写入失败。
+  }
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -773,6 +799,17 @@ export function ProjectPriorityWorkbench({
   const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
   // P2 折叠式精简：优先级右栏详情**默认展开**（评分编辑等功能常在），用户可收起换整宽排名表。
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
+  // 深色主题：opt-in 开关，仅作用于本工作台容器（data-theme="dark"），偏好存 localStorage。
+  const [isWorkbenchDark, setIsWorkbenchDark] = useState<boolean>(() =>
+    readProjectWorkbenchDarkPreference(),
+  );
+  const handleToggleWorkbenchDark = () => {
+    setIsWorkbenchDark((current) => {
+      const next = !current;
+      persistProjectWorkbenchDarkPreference(next);
+      return next;
+    });
+  };
   // ⑤：「加权评分」框架的可编辑权重（场景本地态）。非加权模型忽略权重，故对其它框架无影响；
   // 缺省等权（全 1），与不传权重时行为一致。权重进入统一的 rankedItems，排名表和矩阵随之一起变。
   const [priorityWeights, setPriorityWeights] = useState<ProjectPriorityWeights>(() =>
@@ -7951,7 +7988,11 @@ export function ProjectPriorityWorkbench({
 
   if (!selectedEntry || !selectedItem || !selectedScore) {
     return (
-      <section aria-label="项目优先级工作台" className="project-priority-workbench empty">
+      <section
+        aria-label="项目优先级工作台"
+        className="project-priority-workbench empty"
+        data-theme={isWorkbenchDark ? 'dark' : undefined}
+      >
         <p>当前频道还没有项目立项草案。</p>
         <button onClick={() => handleCreateProject()} type="button">
           新建立项
@@ -8099,7 +8140,11 @@ export function ProjectPriorityWorkbench({
   const focusedAiAssist = resolveFocusedAiAssist();
 
   return (
-    <section aria-label="项目优先级工作台" className="project-priority-workbench">
+    <section
+      aria-label="项目优先级工作台"
+      className="project-priority-workbench"
+      data-theme={isWorkbenchDark ? 'dark' : undefined}
+    >
       <div className="project-management-scenario-shell">
         <div className="project-management-summary-strip" aria-label="项目组合摘要">
           <span>项目 {scenarioModel.summary.total}</span>
@@ -8107,6 +8152,16 @@ export function ProjectPriorityWorkbench({
           <span>待修订 {scenarioModel.summary.blockedOrNeedsRevision}</span>
           <span>已批准 {scenarioModel.summary.approved}</span>
           <span>{scenarioModel.summary.resourcePressureLabel}</span>
+          <button
+            aria-label={isWorkbenchDark ? '切换到浅色主题' : '切换到深色主题'}
+            aria-pressed={isWorkbenchDark}
+            className="project-management-theme-toggle"
+            onClick={handleToggleWorkbenchDark}
+            title={isWorkbenchDark ? '切换到浅色主题' : '切换到深色主题'}
+            type="button"
+          >
+            {isWorkbenchDark ? '☀ 浅色' : '☾ 深色'}
+          </button>
         </div>
         {/*
           飞轮阶段分组（战略/组合/执行/复盘）只落在主导航侧栏。此处是紧凑的 role="tablist" 等宽网格
