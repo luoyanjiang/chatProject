@@ -13,6 +13,26 @@ describe('channelHeaderTabsModel', () => {
     expect(groups.primaryTabs.map((tab) => tab.key)).toEqual(['discussion', 'canvas', 'lists']);
   });
 
+  it('具体项目频道在主 tab 追加「日历」；领域频道与项目管理频道不追加', () => {
+    expect(
+      buildChannelHeaderTabGroups({ channelId: 'channel-project-owned-cars', channelType: '项目型' }).primaryTabs.map(
+        (tab) => tab.key,
+      ),
+    ).toEqual(['discussion', 'canvas', 'lists', 'calendar']);
+
+    expect(
+      buildChannelHeaderTabGroups({ channelId: 'channel-sales', channelType: '领域型' }).primaryTabs.map(
+        (tab) => tab.key,
+      ),
+    ).toEqual(['discussion', 'canvas', 'lists']);
+
+    expect(
+      buildChannelHeaderTabGroups({ channelId: 'channel-project-management', channelType: '项目型' }).primaryTabs.map(
+        (tab) => tab.key,
+      ),
+    ).toEqual(['discussion', 'canvas', 'lists']);
+  });
+
   it('项目频道的「项目阶段」组收进 阶段▾ 下拉（沿用现状：项目频道不含 每日洞察）', () => {
     const groups = buildChannelHeaderTabGroups({
       channelId: 'channel-project-owned-cars',

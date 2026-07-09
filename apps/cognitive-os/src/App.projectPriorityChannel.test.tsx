@@ -1951,6 +1951,8 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    // #10：频道公告回执归入「概览」子节点。
+    await user.click(within(trackingBoard).getByRole('tab', { name: '概览' }));
     const receiptSummary = within(trackingBoard).getByRole('region', { name: '优先级同步回执' });
 
     expect(within(receiptSummary).getByText('资源有冲突')).toBeTruthy();
@@ -1991,6 +1993,8 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const trackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    // #10：频道公告回执归入「概览」子节点。
+    await user.click(within(trackingBoard).getByRole('tab', { name: '概览' }));
     const receiptSummary = within(trackingBoard).getByRole('region', { name: '优先级同步回执' });
 
     await user.click(within(receiptSummary).getByRole('button', { name: '生成 PMO 协调：自营收车' }));
@@ -2015,6 +2019,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '项目跟进' }));
     const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
+    await user.click(within(updatedTrackingBoard).getByRole('tab', { name: '概览' }));
     const updatedReceiptSummary = within(updatedTrackingBoard).getByRole('region', { name: '优先级同步回执' });
     expect(within(updatedReceiptSummary).getByText('PMO 协调确认')).toBeTruthy();
     expect(within(updatedReceiptSummary).getByText(/接受调整/)).toBeTruthy();

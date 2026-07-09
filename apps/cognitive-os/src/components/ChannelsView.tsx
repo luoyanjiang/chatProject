@@ -30,6 +30,7 @@ import {
   ListOrdered,
   Menu,
   Mic,
+  Moon,
   MessageSquareText,
   Paperclip,
   PenLine,
@@ -39,6 +40,7 @@ import {
   Send,
   SlidersHorizontal,
   Smile,
+  Sun,
   Table2,
   Trash2,
   Underline,
@@ -72,6 +74,7 @@ import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './Channe
 import { ChannelGovernancePanel } from './ChannelGovernancePanel';
 import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
+import { ProjectChannelCalendar } from './ProjectChannelCalendar';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
@@ -147,6 +150,10 @@ import {
   type ProjectKnowledgeReturnPayload,
 } from '../domain/projectKnowledgeReturn';
 import { buildChannelDocumentAgentBusinessContext } from '../domain/documentAgentBusinessContextSignals';
+import {
+  persistProjectManagementDarkPreference,
+  readProjectManagementDarkPreference,
+} from '../domain/projectManagementDarkThemePreference';
 import { buildChannelMessageSingleSelectPoll } from '../domain/channelMessages';
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
@@ -945,6 +952,15 @@ export function ChannelsView({
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
   const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
+  // 项目频道整页深色（opt-in，与项目管理工作台共享偏好）；仅项目型非 PMO 频道可用。
+  const [isChannelDark, setIsChannelDark] = useState<boolean>(() => readProjectManagementDarkPreference());
+  const handleToggleChannelDark = () => {
+    setIsChannelDark((current) => {
+      const next = !current;
+      persistProjectManagementDarkPreference(next);
+      return next;
+    });
+  };
   const [isChannelSidePanelOpen, setIsChannelSidePanelOpen] = useState(false);
   const [discussionSidePanelMode, setDiscussionSidePanelMode] = useState<ChannelSidePanelMode>('groups');
   const [auxiliarySidePanelMode, setAuxiliarySidePanelMode] = useState<ChannelSidePanelMode>('overview');
@@ -1652,6 +1668,9 @@ export function ChannelsView({
     [workspace.channel.id],
   );
   const isProjectPriorityView = isProjectGovernanceChannel && activeTab === 'priority';
+  // 深色资格：项目型频道（有日历 tab 的那类）且非 PMO 治理频道；只有这里给深色开关与作用域。
+  const isProjectDarkEligibleChannel = workspace.channel.type === '项目型' && !isProjectGovernanceChannel;
+  const isChannelDarkActive = isProjectDarkEligibleChannel && isChannelDark;
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
   const activeSlackFolderRecord =
@@ -2691,6 +2710,23 @@ export function ChannelsView({
       className={['channel-slack-actions', extraClassName].filter(Boolean).join(' ')}
       aria-label={ariaLabel}
     >
+      {isProjectDarkEligibleChannel ? (
+        <button
+          aria-label={isChannelDark ? '切换到浅色频道' : '切换到深色频道'}
+          aria-pressed={isChannelDark}
+          className={isChannelDark ? 'active' : undefined}
+          onClick={handleToggleChannelDark}
+          title={isChannelDark ? '切换到浅色频道' : '切换到深色频道'}
+          type="button"
+        >
+          {isChannelDark ? (
+            <Sun size={15} aria-hidden="true" />
+          ) : (
+            <Moon size={15} aria-hidden="true" />
+          )}
+          <span className="sr-only">{isChannelDark ? '切换到浅色频道' : '切换到深色频道'}</span>
+        </button>
+      ) : null}
       <button
         aria-label="搜索频道"
         onClick={() => setIsChannelSearchOpen(true)}
@@ -3236,7 +3272,7 @@ export function ChannelsView({
           .filter(Boolean)
           .join(' ')}
       >
-      <div className="channel-main">
+      <div className="channel-main" data-theme={isChannelDarkActive ? 'dark' : undefined}>
         {isSlackFilesWorkspaceFocus ? (
           renderSlackFilesWorkspaceHeader()
         ) : (
@@ -3409,6 +3445,13 @@ export function ChannelsView({
             onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
+          />
+        ) : activeTab === 'calendar' ? (
+          <ProjectChannelCalendar
+            channelId={workspace.channel.id}
+            channelName={channelDisplayName}
+            lists={workspace.lists}
+            listItems={workspace.listItems}
           />
         ) : isFolderToolActive ? (
           <>
