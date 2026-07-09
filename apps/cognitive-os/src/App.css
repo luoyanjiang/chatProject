@@ -32085,3 +32085,34 @@ button:focus-visible {
   opacity: 1;
   background: #f8f4fa;
 }
+
+/* ── AI 助理 P2③：沉淀为文档（确认门控） ─────────────────────────────── */
+.assistant-view-msg-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  align-items: center;
+}
+.assistant-view-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #611f69;
+}
+.assistant-view-confirm button {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #d4c0dd;
+  background: #ffffff;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.assistant-view-confirm-yes {
+  border-color: #611f69 !important;
+  background: #611f69 !important;
+  color: #ffffff !important;
+}

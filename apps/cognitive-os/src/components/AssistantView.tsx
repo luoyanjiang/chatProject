@@ -40,10 +40,12 @@ export function AssistantView({
   actorId,
   channels,
   onForwardToChannel,
+  onCrystallizeToDocument,
 }: {
   actorId: string;
   channels?: AssistantViewChannel[];
   onForwardToChannel?: (channelId: string, content: string) => Promise<void>;
+  onCrystallizeToDocument?: (content: string) => Promise<{ documentTitle: string; channelName: string } | null>;
 }) {
   // base 由 app 层解析（domain 客户端不碰 import.meta）：'backend' 模式才有真实 HTTP 后端。
   const base = cognitiveOsApiMode.mode === 'backend' ? cognitiveOsApiMode.backendBaseUrl ?? '' : null;
@@ -70,6 +72,11 @@ export function AssistantView({
   const canForward = Boolean(onForwardToChannel && channels && channels.length > 0);
   const [forwardChannelId, setForwardChannelId] = useState('');
   const [forwardNote, setForwardNote] = useState<string | null>(null);
+
+  // P2③：沉淀为文档（二次确认）
+  const canCrystallize = Boolean(onCrystallizeToDocument);
+  const [crystallizeConfirmIndex, setCrystallizeConfirmIndex] = useState<number | null>(null);
+  const [crystallizeNote, setCrystallizeNote] = useState<string | null>(null);
   useEffect(() => {
     if (channels && channels.length > 0) {
       setForwardChannelId((current) => current || channels[0].id);
@@ -296,6 +303,23 @@ export function AssistantView({
     }
   };
 
+  const crystallize = async (content: string) => {
+    setCrystallizeConfirmIndex(null);
+    if (!onCrystallizeToDocument || !content.trim()) {
+      return;
+    }
+    try {
+      const result = await onCrystallizeToDocument(content);
+      setCrystallizeNote(
+        result
+          ? `已保存为个人文档「${result.documentTitle}」（在「${result.channelName}」的文档目录，可自行发布到其它频道）`
+          : '未找到你的个人频道，无法沉淀为文档。',
+      );
+    } catch {
+      setCrystallizeNote('沉淀为文档失败，请稍后重试。');
+    }
+  };
+
   if (!available) {
     return (
       <section className="assistant-view" aria-label="AI 助理">
@@ -444,15 +468,40 @@ export function AssistantView({
                       // eslint-disable-next-line react/no-danger -- 已消毒 HTML，与频道消息一致的渲染器
                       dangerouslySetInnerHTML={{ __html: formatChannelMessageRichTextBody(message.content) }}
                     />
-                    {canForward && message.content && (
-                      <button
-                        type="button"
-                        className="assistant-view-forward"
-                        onClick={() => void forwardMessage(message.content)}
-                        title="把这条结论引用到所选频道（团队可见）"
-                      >
-                        ↗ 引用到频道
-                      </button>
+                    {message.content && (canForward || canCrystallize) && (
+                      <span className="assistant-view-msg-actions">
+                        {canForward && (
+                          <button
+                            type="button"
+                            className="assistant-view-forward"
+                            onClick={() => void forwardMessage(message.content)}
+                            title="把这条结论引用到所选频道（团队可见）"
+                          >
+                            ↗ 引用到频道
+                          </button>
+                        )}
+                        {canCrystallize &&
+                          (crystallizeConfirmIndex === index ? (
+                            <span className="assistant-view-confirm">
+                              保存为个人文档？
+                              <button type="button" className="assistant-view-confirm-yes" onClick={() => void crystallize(message.content)}>
+                                确定
+                              </button>
+                              <button type="button" onClick={() => setCrystallizeConfirmIndex(null)}>
+                                取消
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="assistant-view-forward"
+                              onClick={() => setCrystallizeConfirmIndex(index)}
+                              title="保存为你个人频道下的文档（之后可自行发布到其它频道的文档目录）"
+                            >
+                              📄 沉淀为文档
+                            </button>
+                          ))}
+                      </span>
                     )}
                   </>
                 ) : (
@@ -463,6 +512,11 @@ export function AssistantView({
             {forwardNote && (
               <p className="slack-canvas-agent-chat-result" role="status">
                 {forwardNote}
+              </p>
+            )}
+            {crystallizeNote && (
+              <p className="slack-canvas-agent-chat-result" role="status">
+                {crystallizeNote}
               </p>
             )}
             {streaming && (
