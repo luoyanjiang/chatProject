@@ -32116,3 +32116,25 @@ button:focus-visible {
   background: #611f69 !important;
   color: #ffffff !important;
 }
+
+/* ── AI 助理 P2②：带入频道上下文 ─────────────────────────────────────── */
+.assistant-view-context-bar {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 18px;
+}
+.assistant-view-context-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px dashed #c9a9d6;
+  background: #faf6fc;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.assistant-view-context-chip:hover {
+  background: #f1e8f5;
+  border-style: solid;
+}

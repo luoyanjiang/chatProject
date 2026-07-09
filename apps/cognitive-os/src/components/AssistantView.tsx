@@ -41,11 +41,13 @@ export function AssistantView({
   channels,
   onForwardToChannel,
   onCrystallizeToDocument,
+  currentChannelContext,
 }: {
   actorId: string;
   channels?: AssistantViewChannel[];
   onForwardToChannel?: (channelId: string, content: string) => Promise<void>;
   onCrystallizeToDocument?: (content: string) => Promise<{ documentTitle: string; channelName: string } | null>;
+  currentChannelContext?: { channelName: string; contextText: string };
 }) {
   // base 由 app 层解析（domain 客户端不碰 import.meta）：'backend' 模式才有真实 HTTP 后端。
   const base = cognitiveOsApiMode.mode === 'backend' ? cognitiveOsApiMode.backendBaseUrl ?? '' : null;
@@ -303,6 +305,17 @@ export function AssistantView({
     }
   };
 
+  // P2②：带入当前频道最近讨论作为上下文，开一个新会话并预填提示。
+  const bringInChannelContext = () => {
+    if (!currentChannelContext) {
+      return;
+    }
+    startNewConversation();
+    setInput(
+      `【参考频道「${currentChannelContext.channelName}」最近讨论】\n${currentChannelContext.contextText}\n\n请基于以上讨论：`,
+    );
+  };
+
   const crystallize = async (content: string) => {
     setCrystallizeConfirmIndex(null);
     if (!onCrystallizeToDocument || !content.trim()) {
@@ -538,6 +551,18 @@ export function AssistantView({
           </div>
         </div>
 
+        {currentChannelContext && (
+          <div className="assistant-view-context-bar">
+            <button
+              type="button"
+              className="assistant-view-context-chip"
+              onClick={bringInChannelContext}
+              title={`把频道「${currentChannelContext.channelName}」的最近讨论带进新会话再提问`}
+            >
+              ＋ 带入「{currentChannelContext.channelName}」最近讨论
+            </button>
+          </div>
+        )}
         <div className="assistant-view-composer">
           <textarea
             value={input}

@@ -373,6 +373,21 @@ export function AppSignalHubRoutes({
     setPendingChannelListFocusListId(undefined);
   };
 
+  // P2②：把当前所选频道的最近讨论作为上下文带进 AI 助理新会话（"带上下文开问"）。
+  const assistantChannelContext =
+    selectedChannel && channelWorkspace.messages.length > 0
+      ? {
+          channelName: selectedChannel.name,
+          contextText: channelWorkspace.messages
+            .slice(-8)
+            .map((message) => {
+              const trimmed = message.content.length > 200 ? `${message.content.slice(0, 200)}…` : message.content;
+              return `${message.authorName}：${trimmed}`;
+            })
+            .join('\n'),
+        }
+      : undefined;
+
   return (
     <>
       {activeView === 'assistant' && (
@@ -381,6 +396,7 @@ export function AppSignalHubRoutes({
           channels={channelRows.map((channel) => ({ id: channel.id, name: channel.name }))}
           onForwardToChannel={handleForwardAssistantMessageToChannel}
           onCrystallizeToDocument={handleCrystallizeAssistantMessageToDocument}
+          currentChannelContext={assistantChannelContext}
         />
       )}
       {activeView === 'dms' && (
