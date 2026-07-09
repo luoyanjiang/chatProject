@@ -14,6 +14,17 @@ import { PostgresResourceRepository } from './postgresResourceRepository';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 import { handleNexaosWebhookRequest, type NexaosWebhookConfig } from './nexaosWebhooks';
+import {
+  type AssistantServiceConfig,
+  handleAssistantApiRequest,
+  matchAssistantStreamExecutionId,
+  pipeAssistantExecutionStream,
+} from './assistantService';
+import {
+  type AssistantConversationStore,
+  MemoryAssistantConversationStore,
+  PostgresAssistantConversationStore,
+} from './assistantConversationStore';
 
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
@@ -386,6 +397,20 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     },
   };
 
+  // 个人工作区 AI 助理会话持久化仓（P1）：postgres 模式用真库，否则 memory 兜底（本地/演示）。
+  // 会话是按 actor 的个人私有数据，独立于工作区快照，故不进 resourceRepository。
+  const assistantConversationStore: AssistantConversationStore =
+    resourceRepositoryMode === 'postgres' && postgresClient
+      ? new PostgresAssistantConversationStore({ client: postgresClient, tenantId: postgresTenantId, now })
+      : new MemoryAssistantConversationStore({ now });
+
+  // 个人工作区 AI 助理 BFF 配置：复用已有 AgentHub 接入凭证（AGENTHUB_API_URL/URL + SERVICE_JWT）。
+  const assistantConfig: AssistantServiceConfig = {
+    agentHubApiUrl: options.agentHubApiUrl ?? process.env.AGENTHUB_API_URL ?? agentHub.baseUrl,
+    agentHubServiceJwt: agentHub.serviceJwt,
+    store: assistantConversationStore,
+  };
+
   const workerIntervalMs =
     options.workerIntervalMs ?? Number(process.env.BACKEND_WORKER_INTERVAL_MS ?? 0);
   let workerCyclePromise: Promise<unknown> | undefined;
@@ -424,6 +449,27 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       body: requestBody,
     });
 
+    // AI 助理 SSE 流式：必须在下面的 arrayBuffer 缓冲路径之前拦截，直写原始 outgoing 管道透传，
+    // 否则无限流会卡在 response.arrayBuffer() 永不返回。
+    const assistantStreamId = matchAssistantStreamExecutionId(incoming.method, new URL(request.url).pathname);
+    if (assistantStreamId) {
+      const abortController = new AbortController();
+      const abortOnClose = () => abortController.abort();
+      incoming.on('close', abortOnClose);
+      try {
+        await pipeAssistantExecutionStream({
+          request,
+          executionId: assistantStreamId,
+          config: assistantConfig,
+          outgoing,
+          abortSignal: abortController.signal,
+        });
+      } finally {
+        incoming.off('close', abortOnClose);
+      }
+      return;
+    }
+
     const webhookResponse = await handleNexaosWebhookRequest(request.clone(), nexaosWebhookConfig);
     if (webhookResponse) {
       outgoing.statusCode = webhookResponse.status;
@@ -434,7 +480,10 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       return;
     }
 
-    const response = await service.handle(request);
+    // AI 助理 JSON 路由（/api/assistant/*，非流式）：命中即返回 Response，交由下方统一的
+    // CORS + 发送路径处理；未命中返回 null，透传给 service.handle。
+    const assistantResponse = await handleAssistantApiRequest(request.clone(), assistantConfig);
+    const response = assistantResponse ?? (await service.handle(request));
     const responseHeaders = new Headers(response.headers);
 
     applyConfiguredCorsHeaders(

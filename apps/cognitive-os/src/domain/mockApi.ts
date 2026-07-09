@@ -151,6 +151,7 @@ export type CognitiveOsWorkspaceView =
   | 'workOrders'
   | 'jobs'
   | 'agents'
+  | 'assistant'
   | 'settings';
 
 export interface CognitiveOsUiState {

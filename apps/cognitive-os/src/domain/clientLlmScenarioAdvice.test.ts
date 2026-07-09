@@ -114,7 +114,7 @@ describe('resolveClientLlmConnection', () => {
 
 describe('createClientScenarioAdviceApi', () => {
   it('POSTs to {baseUrl}/chat/completions with the key and returns the model advice', async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn(async (_url: string | URL, _init?: RequestInit) =>
       new Response(
         JSON.stringify({ model: 'internal-gpt', choices: [{ message: { content: '模型建议：先补齐覆盖率最低的战役。' } }] }),
         { status: 200 },

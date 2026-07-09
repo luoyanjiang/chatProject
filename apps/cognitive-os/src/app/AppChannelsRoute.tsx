@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { type ComponentProps, useMemo, useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
@@ -591,7 +591,7 @@ export function AppChannelsRoute({
       activeSmartLink={activeChannelSmartLink}
       actions={actions}
       activeToolDraft={activeChannelToolDraft}
-      documentAgentApi={documentAgentApi}
+      documentAgentApi={documentAgentApi as ComponentProps<typeof ChannelsView>['documentAgentApi']}
       documentOfflineSync={runtimeActions.offlineSync}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}

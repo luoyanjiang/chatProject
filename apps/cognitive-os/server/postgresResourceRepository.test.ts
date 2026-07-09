@@ -62,6 +62,7 @@ describe('Postgres resource repository', () => {
       '012_connector_worker_run_operational_counts',
       '013_connector_remediation_records',
       '014_enterprise_query_indexes',
+      '015_assistant_conversations',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -131,13 +132,14 @@ describe('Postgres resource repository', () => {
         '012_connector_worker_run_operational_counts',
         '013_connector_remediation_records',
         '014_enterprise_query_indexes',
+        '015_assistant_conversations',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(13);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(13);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(14);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(14);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -152,7 +154,7 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_remediation_records'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_channel_scope_updated_idx'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('workflow_outbox_items_workspace_status_due_idx'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(13);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(14);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {

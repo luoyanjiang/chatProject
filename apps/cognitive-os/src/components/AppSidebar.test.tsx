@@ -14,6 +14,7 @@ const noopHandlers = {
   onChannelTreeBranchToggle: vi.fn(),
   onCollapseToggle: vi.fn(),
   onOpenAiEvents: vi.fn(),
+  onOpenAssistant: vi.fn(),
   onOpenChannelManagement: vi.fn(),
   onOpenDocumentsWorkspace: vi.fn(),
   onOpenInbox: vi.fn(),

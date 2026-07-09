@@ -491,6 +491,7 @@ function App() {
           onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
           onCollapseToggle={() => setIsSidebarCollapsed((current) => !current)}
           onOpenAiEvents={handleOpenAiEventsPanel}
+          onOpenAssistant={() => openWorkspaceView('assistant')}
           onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
           onOpenDocumentsWorkspace={handleOpenDocumentsWorkspace}
           onOpenInbox={handleOpenInboxFromSidebar}

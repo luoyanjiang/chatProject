@@ -23,6 +23,7 @@ export type WorkspaceViewKey =
   | 'workOrders'
   | 'jobs'
   | 'agents'
+  | 'assistant'
   | 'settings';
 
 export type ChannelWorkspaceTabKey =

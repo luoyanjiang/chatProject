@@ -4,6 +4,7 @@ import {
   ActionQueueView,
   DailyDiffView,
 } from '../components/ChannelInsightPanels';
+import { AssistantView } from '../components/AssistantView';
 import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
@@ -12,12 +13,15 @@ import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import { createManualChannelCanvas } from '../domain/channelWorkArtifacts';
 import type { HuddleFollowUpDraft } from '../domain/channelHuddleNotes';
 import { buildSignalHubSearchSubscriptionAuditEvent } from '../domain/signalHubSearchSubscriptionAudit';
 import { markSignalHubSearchSubscriptionSeen } from '../domain/signalHubSearchSubscriptions';
 import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import type {
   AuditEvent,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelMessage,
 } from '../domain/types';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
@@ -260,6 +264,102 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  // P2①：把个人助理的结论「引用到频道」——复用 SignalHub 原生 createChannelMessage 写 ai_insight 卡片，
+  // 打通「私域探索 → 公域协作」。backend 模式落库；local 模式退化为乐观本地追加。
+  const handleForwardAssistantMessageToChannel = async (channelId: string, content: string) => {
+    const actorId = models.channelActor?.id ?? 'member-current-user';
+    const sourceRefs = ['assistant:personal-workspace'];
+    if (cognitiveOsResourceApi) {
+      const response = await cognitiveOsResourceApi.createChannelMessage(channelId, {
+        actorId,
+        content,
+        kind: 'ai_insight',
+        sourceRefs,
+      });
+      setChannelMessageRows((current) =>
+        current.some((message) => message.id === response.message.id) ? current : [...current, response.message],
+      );
+      setAuditEvents((current) => [response.auditEvent, ...current]);
+      return;
+    }
+    const now = new Date().toISOString();
+    const messageId = `message-assistant-forward-${Date.now()}`;
+    const message: ChannelMessage = {
+      id: messageId,
+      channelId,
+      authorId: actorId,
+      authorKind: 'ai',
+      authorName: 'AI 助理',
+      authorRole: '个人助理',
+      content,
+      createdAt: now,
+      kind: 'ai_insight',
+      sourceRefs,
+    };
+    setChannelMessageRows((current) => [...current, message]);
+    setAuditEvents((current) => [
+      {
+        id: `audit-assistant-forward-${messageId}`,
+        action: 'channel.message_sent',
+        actor: '我',
+        targetId: messageId,
+        targetType: 'ChannelMessage',
+        summary: '我把个人助理的结论引用到频道',
+        createdAt: now,
+      },
+      ...current,
+    ]);
+  };
+
+  // P2③：把个人助理的结论「沉淀为文档」——经用户确认后，在用户【个人频道】新建一篇画布文档
+  // （createManualChannelCanvas + 内容块，upsertResource 落库）。不自动进任何协作频道；用户之后再用
+  // 频道文档目录能力自行发布到目标频道。返回落点信息供 UI 反馈，无个人频道/非 backend 模式则返回 null。
+  const resolvePersonalChannelId = (): string | undefined =>
+    channelRows.find((channel) => channel.id.startsWith('channel-personal-'))?.id ??
+    channelRows.find((channel) => (channel.name ?? '').includes('个人'))?.id;
+
+  const handleCrystallizeAssistantMessageToDocument = async (
+    content: string,
+  ): Promise<{ documentTitle: string; channelName: string } | null> => {
+    if (!cognitiveOsResourceApi) {
+      return null;
+    }
+    const personalChannelId = resolvePersonalChannelId();
+    if (!personalChannelId) {
+      return null;
+    }
+    const actorId = models.channelActor?.id ?? 'member-current-user';
+    const now = new Date().toISOString();
+    const firstLine = content
+      .split('\n')
+      .map((line) => line.trim())
+      .find(Boolean);
+    const documentTitle = firstLine
+      ? firstLine.length > 40
+        ? `${firstLine.slice(0, 40)}…`
+        : firstLine
+      : 'AI 助理文档';
+    const { canvas, firstBlock } = createManualChannelCanvas({ actorId, channelId: personalChannelId, now });
+    const documentCanvas: ChannelCanvas = {
+      ...canvas,
+      title: documentTitle,
+      sourceRefs: [...canvas.sourceRefs, 'assistant:personal-workspace'],
+    };
+    const contentBlock: ChannelCanvasBlock = {
+      ...firstBlock,
+      title: documentTitle,
+      body: content,
+    };
+    await cognitiveOsResourceApi.upsertResource<ChannelCanvas>('channel_canvases', documentCanvas, documentCanvas.id);
+    await cognitiveOsResourceApi.upsertResource<ChannelCanvasBlock>(
+      'channel_canvas_blocks',
+      contentBlock,
+      contentBlock.id,
+    );
+    const channelName = channelRows.find((channel) => channel.id === personalChannelId)?.name ?? '个人频道';
+    return { documentTitle, channelName };
+  };
+
   const handleUpdateChannelDefaultTab = (channelId: string, tab: ChannelWorkspaceTabKey) => {
     // 「日历」是具体项目频道专属的主 tab，不作为任何频道的默认着陆页。
     if (tab === 'calendar') {
@@ -278,8 +378,32 @@ export function AppSignalHubRoutes({
     setPendingChannelListFocusListId(undefined);
   };
 
+  // P2②：把当前所选频道的最近讨论作为上下文带进 AI 助理新会话（"带上下文开问"）。
+  const assistantChannelContext =
+    selectedChannel && channelWorkspace.messages.length > 0
+      ? {
+          channelName: selectedChannel.name,
+          contextText: channelWorkspace.messages
+            .slice(-8)
+            .map((message) => {
+              const trimmed = message.content.length > 200 ? `${message.content.slice(0, 200)}…` : message.content;
+              return `${message.authorName}：${trimmed}`;
+            })
+            .join('\n'),
+        }
+      : undefined;
+
   return (
     <>
+      {activeView === 'assistant' && (
+        <AssistantView
+          actorId={models.channelActor?.id ?? 'member-current-user'}
+          channels={channelRows.map((channel) => ({ id: channel.id, name: channel.name }))}
+          onForwardToChannel={handleForwardAssistantMessageToChannel}
+          onCrystallizeToDocument={handleCrystallizeAssistantMessageToDocument}
+          currentChannelContext={assistantChannelContext}
+        />
+      )}
       {activeView === 'dms' && (
         <SignalHubDirectMessagesView
           channels={channelRows}

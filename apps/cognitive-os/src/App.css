@@ -36478,3 +36478,330 @@ button.project-management-overview-health-dimension.actionable:hover {
   background: #22253c;
   color: #f2f3f5;
 }
+
+/* ── 个人工作区 AI 助理视图（AssistantView.tsx） ───────────────────────── */
+.assistant-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #ffffff;
+}
+.assistant-view-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #ece3f0;
+}
+.assistant-view-title {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.assistant-view-title strong {
+  color: #611f69;
+  font-size: 14px;
+  font-weight: 850;
+}
+.assistant-view-title p {
+  margin: 2px 0 0;
+  color: #7a6b82;
+  font-size: 12px;
+}
+.assistant-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.assistant-view-agent-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #7a6b82;
+}
+.assistant-view-agent-picker select {
+  max-width: 260px;
+  padding: 5px 8px;
+  border: 1px solid #d4c0dd;
+  border-radius: 7px;
+  background: #fbf8fc;
+  font-size: 13px;
+}
+.assistant-view-clear,
+.assistant-view-send,
+.assistant-view-stop {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid #d4c0dd;
+  background: #f8f4fa;
+  color: #611f69;
+  font-weight: 750;
+  font-size: 13px;
+  cursor: pointer;
+}
+.assistant-view-send {
+  border-color: #611f69;
+  background: #611f69;
+  color: #ffffff;
+}
+.assistant-view-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.assistant-view-stop {
+  border-color: #fecaca;
+  background: #fff7f7;
+  color: #b91c1c;
+}
+.assistant-view-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 18px 8px;
+}
+.assistant-view-messages {
+  max-width: 820px;
+  margin: 0 auto;
+  padding-left: 0;
+}
+.assistant-view-hint {
+  color: #7a6b82;
+  font-size: 13px;
+  padding: 24px 4px;
+}
+.assistant-view-rich :is(p, ul, ol) {
+  margin: 4px 0;
+}
+.assistant-view-rich :is(pre, code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+.assistant-view-rich pre {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f4edf7;
+  overflow-x: auto;
+}
+.assistant-view-caret {
+  opacity: 0.5;
+  margin-left: 2px;
+}
+.assistant-view-composer {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 10px 18px 16px;
+}
+.assistant-view-composer textarea {
+  flex: 1;
+  resize: none;
+  min-height: 40px;
+  max-height: 180px;
+  padding: 10px 12px;
+  border: 1px solid #d4c0dd;
+  border-radius: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 1.5;
+}
+.assistant-view-empty {
+  margin: auto;
+  max-width: 420px;
+  text-align: center;
+  color: #7a6b82;
+}
+.assistant-view-empty-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #611f69;
+  margin-bottom: 8px;
+}
+
+/* ── AI 助理 P1：双栏 + 会话列表 ─────────────────────────────────────── */
+.assistant-view-split {
+  flex-direction: row;
+}
+.assistant-view-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.assistant-view-conversations {
+  display: flex;
+  flex-direction: column;
+  width: 248px;
+  flex-shrink: 0;
+  border-right: 1px solid #ece3f0;
+  background: #faf7fb;
+  min-height: 0;
+}
+.assistant-view-conversations-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #ece3f0;
+}
+.assistant-view-conversations-head strong {
+  color: #611f69;
+  font-size: 13px;
+  font-weight: 850;
+}
+.assistant-view-new {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #611f69;
+  background: #611f69;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.assistant-view-conversations-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.assistant-view-conversations-empty {
+  color: #9385a0;
+  font-size: 12px;
+  padding: 12px 6px;
+}
+.assistant-view-conversation {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 2px 4px 2px 8px;
+}
+.assistant-view-conversation:hover {
+  background: #f1e8f5;
+}
+.assistant-view-conversation.active {
+  background: #ecdff2;
+}
+.assistant-view-conversation-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 6px 2px;
+  font-size: 13px;
+  color: #3d2846;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-view-conversation-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid #c9a9d6;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.assistant-view-conversation-actions {
+  display: none;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.assistant-view-conversation:hover .assistant-view-conversation-actions,
+.assistant-view-conversation.active .assistant-view-conversation-actions {
+  display: flex;
+}
+.assistant-view-conversation-actions button {
+  background: none;
+  border: none;
+  padding: 3px 4px;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.assistant-view-conversation-actions button:hover {
+  opacity: 1;
+}
+
+/* ── AI 助理 P2①：引用到频道 ─────────────────────────────────────────── */
+.assistant-view-forward {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #d4c0dd;
+  background: #ffffff;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.assistant-view-forward:hover {
+  opacity: 1;
+  background: #f8f4fa;
+}
+
+/* ── AI 助理 P2③：沉淀为文档（确认门控） ─────────────────────────────── */
+.assistant-view-msg-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  align-items: center;
+}
+.assistant-view-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #611f69;
+}
+.assistant-view-confirm button {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid #d4c0dd;
+  background: #ffffff;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.assistant-view-confirm-yes {
+  border-color: #611f69 !important;
+  background: #611f69 !important;
+  color: #ffffff !important;
+}
+
+/* ── AI 助理 P2②：带入频道上下文 ─────────────────────────────────────── */
+.assistant-view-context-bar {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 18px;
+}
+.assistant-view-context-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px dashed #c9a9d6;
+  background: #faf6fc;
+  color: #611f69;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.assistant-view-context-chip:hover {
+  background: #f1e8f5;
+  border-style: solid;
