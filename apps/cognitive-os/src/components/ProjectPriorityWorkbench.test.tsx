@@ -1216,11 +1216,13 @@ describe('ProjectPriorityWorkbench', () => {
     // 至少有一张卡显示健康徽标（按节奏 / 偏离风险 / 受阻之一）。
     expect(within(panel).getAllByText(/按节奏|偏离风险|受阻/).length).toBeGreaterThan(0);
 
-    // 点选一行 → 复用共享详情栏（F5），呈现进度偏差与告警。
+    // 点开一行 → 内联展开该项目的五维描述（阶段/进展/风险/资源使用/问题），进度对目标口径可见。
     await user.click(healthCards[0]);
-    const rail = within(panel).getByTestId('project-detail-rail');
-    expect(within(rail).getByText(/目标 60%/)).toBeTruthy();
-    expect(within(rail).getByRole('region', { name: '项目告警' })).toBeTruthy();
+    expect(within(panel).getByRole('region', { name: /^进展描述：/ })).toBeTruthy();
+    expect(within(panel).getByRole('region', { name: /^风险描述：/ })).toBeTruthy();
+    expect(within(panel).getByRole('region', { name: /^资源使用：/ })).toBeTruthy();
+    expect(within(panel).getByRole('region', { name: /^问题描述：/ })).toBeTruthy();
+    expect(within(panel).getByText(/目标 60%/)).toBeTruthy();
 
     // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
     const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
@@ -1231,7 +1233,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(handleDraftProjectTrackingSync.mock.calls[0][0].body).toContain('项目跟进同步：');
   });
 
-  it('switches the execution monitor between list and table views of the same data (⑦⑧⑩)', async () => {
+  it('renders the execution monitor as a health ledger with expandable per-project rows', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
@@ -1240,26 +1242,25 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
 
-    // 默认列表视图：有健康卡按钮、无表格。
-    expect(within(panel).queryByRole('table', { name: '执行监控表' })).toBeNull();
-    expect(within(panel).getAllByRole('button', { name: /^查看执行监控：/ }).length).toBeGreaterThan(0);
-
-    // 切到表格视图：同一批数据以表格呈现。
-    const viewswitch = within(panel).getByRole('tablist', { name: '执行监控视图' });
-    await user.click(within(viewswitch).getByRole('tab', { name: '表格' }));
+    // 台账表列头：项目 / 阶段 / 健康 / 进度对目标 / 风险 / 资源使用 / 告警。
     const table = within(panel).getByRole('table', { name: '执行监控表' });
-    for (const column of ['项目', '负责人', '健康', '进度对目标', '风险', '告警']) {
+    for (const column of ['项目', '阶段', '健康', '进度对目标', '风险', '资源使用', '告警']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
 
-    // 表格里仍能点项目打开同一份共享详情栏（F5）。
-    await user.click(within(table).getAllByRole('button', { name: /^查看执行监控：/ })[0]);
-    expect(within(panel).getByRole('complementary', { name: '执行监控详情' })).toBeTruthy();
+    // 默认收起：无展开的描述明细。
+    expect(within(panel).queryByRole('region', { name: /^进展描述：/ })).toBeNull();
 
-    // 切回列表：表格消失，卡片回来。
-    await user.click(within(viewswitch).getByRole('tab', { name: '列表' }));
-    expect(within(panel).queryByRole('table', { name: '执行监控表' })).toBeNull();
-    expect(within(panel).getAllByRole('button', { name: /^查看执行监控：/ }).length).toBeGreaterThan(0);
+    // 点开首行 → 内联展开五维描述（资源使用为「承接口径」代理，不伪造人力）。
+    const rowButtons = within(table).getAllByRole('button', { name: /^查看执行监控：/ });
+    expect(rowButtons.length).toBeGreaterThan(0);
+    await user.click(rowButtons[0]);
+    expect(within(panel).getByRole('region', { name: /^资源使用：/ })).toBeTruthy();
+    expect(within(panel).getByText('承接口径')).toBeTruthy();
+
+    // 再点一次收起。
+    await user.click(within(table).getAllByRole('button', { name: /^查看执行监控：/ })[0]);
+    expect(within(panel).queryByRole('region', { name: /^进展描述：/ })).toBeNull();
   });
 
   it('switches the iteration scenario between list and table views of the same proposals (⑦⑧⑩)', async () => {
