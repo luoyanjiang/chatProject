@@ -33838,6 +33838,252 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   padding-right: 3px;
 }
 
+/* 立项 · 就绪度闸门（A） */
+.project-initiation-gate {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  border-radius: 11px;
+  padding: 12px 15px;
+}
+
+.project-initiation-gate.ready {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+}
+
+.project-initiation-gate-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-initiation-gate-verdict > strong {
+  font-size: 0.95rem;
+  font-weight: 750;
+  color: var(--pmw-warning-text);
+}
+
+.project-initiation-gate.ready .project-initiation-gate-verdict > strong {
+  color: var(--pmw-success-strong);
+}
+
+.project-initiation-gate-verdict > span {
+  font-size: 0.72rem;
+  color: var(--pmw-muted2);
+}
+
+.project-initiation-gate-score {
+  margin-left: auto;
+  text-align: right;
+  flex: none;
+}
+
+.project-initiation-gate-score b {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--pmw-warning-text);
+}
+
+.project-initiation-gate.ready .project-initiation-gate-score b {
+  color: var(--pmw-success-strong);
+}
+
+.project-initiation-gate-score span {
+  display: block;
+  font-size: 0.64rem;
+  color: var(--pmw-muted3);
+}
+
+/* 立项 · 证据清单（B） */
+.project-initiation-checklist {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.project-initiation-checklist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--pmw-border-soft);
+}
+
+.project-initiation-checklist-head span {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.project-initiation-checklist-head strong {
+  font-size: 0.74rem;
+  font-weight: 750;
+  color: var(--pmw-warning-text);
+}
+
+.project-initiation-checklist ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.project-initiation-checklist li {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--pmw-border-soft);
+}
+
+.project-initiation-checklist li:last-child {
+  border-bottom: 0;
+}
+
+.project-initiation-checklist-icon {
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 800;
+  flex: none;
+  margin-top: 1px;
+}
+
+.project-initiation-checklist li.present .project-initiation-checklist-icon {
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-initiation-checklist li.missing .project-initiation-checklist-icon {
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+.project-initiation-checklist-body {
+  min-width: 0;
+}
+
+.project-initiation-checklist-body strong {
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.project-initiation-checklist-body p {
+  margin: 2px 0 0;
+  font-size: 0.7rem;
+  color: var(--pmw-muted3);
+  line-height: 1.4;
+}
+
+.project-initiation-checklist-fix {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 0.7rem;
+  color: var(--pmw-accent);
+}
+
+.project-initiation-checklist-status {
+  font-size: 0.66rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+  height: fit-content;
+  margin-top: 1px;
+}
+
+.project-initiation-checklist li.present .project-initiation-checklist-status {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-initiation-checklist li.missing .project-initiation-checklist-status {
+  color: var(--pmw-danger-alt);
+  background: var(--pmw-danger-tint4);
+}
+
+/* 立项材料明细 抽屉开关 */
+.project-initiation-material-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px dashed var(--pmw-border2);
+  border-radius: 9px;
+  background: var(--pmw-canvas);
+  padding: 9px 13px;
+  color: var(--pmw-muted2);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.project-initiation-material-toggle strong {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--pmw-text);
+}
+
+.project-initiation-material-toggle small {
+  color: var(--pmw-muted3);
+  font-size: 0.68rem;
+}
+
+/* 紧凑「AI 评估」一行 */
+.project-initiation-assess-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--pmw-muted2);
+}
+
+.project-initiation-assess-lb {
+  font-weight: 700;
+  color: var(--pmw-text);
+}
+
+.project-initiation-assess-chip {
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-canvas);
+  color: var(--pmw-muted2);
+}
+
+.project-initiation-assess-chip.hi {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-initiation-assess-chip.mid {
+  border-color: var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+}
+
+.project-initiation-assess-risk {
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+  border: 1px solid var(--pmw-danger-border);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
 .project-initiation-precheck-summary {
   display: grid;
   gap: 6px;
@@ -34998,6 +35244,122 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   max-width: 260px;
   color: var(--pmw-muted3);
   line-height: 1.35;
+}
+
+/* A · 分歧决策台：待校准引导条 + RICE 降为项目名下小字 + AI↔委员会 对比条 + 校准 delta + 分歧行标注。 */
+.project-priority-calibration-callout {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 4px 0 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  border-radius: 8px;
+}
+
+.project-priority-calibration-callout-icon {
+  flex: none;
+  font-size: 0.9rem;
+  color: var(--pmw-warning-text);
+}
+
+.project-priority-calibration-callout p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--pmw-amber-text);
+  line-height: 1.5;
+}
+
+.project-priority-calibration-callout strong {
+  color: var(--pmw-warning-text);
+  font-weight: 800;
+}
+
+.project-priority-rice-line {
+  color: var(--pmw-muted4);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.project-priority-compare-cell {
+  min-width: 190px;
+}
+
+.project-priority-compare {
+  display: grid;
+  gap: 3px;
+}
+
+.project-priority-compare-row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.68rem;
+  color: var(--pmw-muted3);
+}
+
+.project-priority-compare-row em {
+  font-style: normal;
+}
+
+.project-priority-compare-row > i {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pmw-border);
+  overflow: hidden;
+}
+
+.project-priority-compare-row > i > b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pmw-accent);
+}
+
+.project-priority-compare-row.ai > i > b {
+  opacity: 0.45;
+}
+
+.project-priority-compare-row > strong {
+  min-width: 30px;
+  text-align: right;
+  font-size: 0.76rem;
+  font-weight: 750;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-calibration-cell {
+  white-space: nowrap;
+}
+
+.project-priority-delta {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.project-priority-delta.up {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-priority-delta.down {
+  color: var(--pmw-danger-alt);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-priority-delta.flat {
+  color: var(--pmw-muted3);
+  background: var(--pmw-canvas);
+}
+
+.project-priority-table tr.diverge {
+  background: var(--pmw-warning-tint);
 }
 
 .project-priority-table th {
