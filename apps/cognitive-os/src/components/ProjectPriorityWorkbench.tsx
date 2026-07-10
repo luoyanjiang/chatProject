@@ -3020,6 +3020,16 @@ export function ProjectPriorityWorkbench({
       : overviewAttentionItems.length > 0
         ? 'warning'
         : 'healthy';
+    // 需关注收成一行 banner（Design C）：每个受关注项目只出现一次，避免与下方组合表的项目行重复；
+    // 详情（原因 / 下一步）保留在悬浮提示里，点项目名直达项目频道处理。
+    const overviewAttentionProjects: typeof overviewAttentionItems = [];
+    const overviewAttentionSeen = new Set<string>();
+    for (const item of overviewAttentionItems) {
+      if (!overviewAttentionSeen.has(item.projectId)) {
+        overviewAttentionSeen.add(item.projectId);
+        overviewAttentionProjects.push(item);
+      }
+    }
     const renderOverviewRiskStars = (project: ProjectOverviewInput) => {
       const starCount = resolveOverviewRiskStars(project);
 
@@ -3543,33 +3553,42 @@ export function ProjectPriorityWorkbench({
             })}
           </div>
         </section>
-        <section aria-label="需关注" className="project-management-overview-attention">
-          {overviewAttentionItems.length > 0 ? (
-            <ul className="project-management-overview-attention-list">
-              {overviewAttentionItems.map((item) => {
-                const channelId = overviewChannelByProjectId.get(item.projectId);
+        <section aria-label="需关注" className={`project-management-overview-attention-banner tone-${overviewHealthTone}`}>
+          {overviewAttentionProjects.length > 0 ? (
+            <>
+              <span aria-hidden="true" className="project-management-overview-attention-icon">
+                !
+              </span>
+              <strong>{overviewAttentionProjects.length} 个项目需关注</strong>
+              <span className="project-management-overview-attention-names">
+                {overviewAttentionProjects.map((item) => {
+                  const channelId = overviewChannelByProjectId.get(item.projectId);
+                  const hint = `${item.reason} → ${item.nextAction}`;
 
-                return (
-                  <li className={`tone-${item.tone}`} key={`${item.projectId}-${item.reasonCode}`}>
-                    <div className="project-management-overview-attention-body">
-                      <strong>{item.projectTitle}</strong>
-                      <span>{item.reason}</span>
-                      <small>{item.nextAction}</small>
-                    </div>
-                    {channelId ? (
-                      <button
-                        aria-label={`从需关注打开项目频道：${item.projectTitle}`}
-                        className="secondary-action compact"
-                        onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
-                        type="button"
-                      >
-                        打开
-                      </button>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                  return channelId ? (
+                    <button
+                      aria-label={`从需关注打开项目频道：${item.projectTitle}`}
+                      className={`project-management-overview-attention-chip tone-${item.tone}`}
+                      key={`${item.projectId}-${item.reasonCode}`}
+                      onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
+                      title={hint}
+                      type="button"
+                    >
+                      {item.projectTitle}
+                    </button>
+                  ) : (
+                    <span
+                      className={`project-management-overview-attention-chip is-static tone-${item.tone}`}
+                      key={`${item.projectId}-${item.reasonCode}`}
+                      title={hint}
+                    >
+                      {item.projectTitle}
+                    </span>
+                  );
+                })}
+              </span>
+              <small>悬浮看原因 / 下一步，点项目名直达频道处理；明细见下方组合表。</small>
+            </>
           ) : (
             <p className="project-management-overview-attention-empty">
               当前组合健康，无需要 PMO 立即处理的生命周期异常；可直接浏览下方项目组合表。

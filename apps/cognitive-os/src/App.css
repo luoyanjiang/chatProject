@@ -28478,6 +28478,90 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   background: var(--pmw-cf6fbf7);
 }
 
+/* 需关注 一行 banner（Design C）：count + 项目名 chip（点击直达、悬浮看原因），不再铺成多行长条。 */
+.project-management-overview-attention-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  border: 1px solid var(--pmw-warning-border);
+  border-radius: 8px;
+  background: var(--pmw-warning-tint);
+  padding: 9px 13px;
+}
+
+.project-management-overview-attention-banner.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-management-overview-attention-banner.tone-healthy {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+}
+
+.project-management-overview-attention-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--pmw-warning);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 850;
+  flex: none;
+}
+
+.project-management-overview-attention-banner.tone-critical .project-management-overview-attention-icon {
+  background: var(--pmw-danger);
+}
+
+.project-management-overview-attention-banner > strong {
+  color: var(--pmw-text-strong);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.project-management-overview-attention-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.project-management-overview-attention-chip {
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-surface);
+  border-radius: 999px;
+  padding: 2px 10px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.project-management-overview-attention-chip:hover {
+  border-color: var(--pmw-accent);
+  color: var(--pmw-accent);
+}
+
+.project-management-overview-attention-chip.is-static {
+  cursor: default;
+}
+
+.project-management-overview-attention-chip.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  color: var(--pmw-danger-alt);
+}
+
+.project-management-overview-attention-banner > small {
+  margin-left: auto;
+  color: var(--pmw-muted3);
+  font-size: 0.72rem;
+}
+
 .project-management-overview-attention {
   display: grid;
   gap: 8px;
