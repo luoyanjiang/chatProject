@@ -678,6 +678,8 @@ describe('App project priority channel integration', () => {
     const updatedTrackingBoard = await screen.findByRole('region', { name: '项目跟进看板' });
     await user.click(within(updatedTrackingBoard).getByRole('button', { name: '查看项目跟进：门店销售' }));
     const trackingDetail = within(updatedTrackingBoard).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：立项评审来源默认收进「更多指标」，展开后再断言。
+    await user.click(within(trackingDetail).getByRole('button', { name: /更多指标/ }));
     const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
     expect(within(reviewContext).getByText(/结论确认：已收到结论/)).toBeTruthy();
   });

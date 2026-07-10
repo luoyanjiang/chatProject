@@ -1405,6 +1405,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const health = within(detail).getByRole('region', { name: '项目健康摘要' });
 
     for (const label of [
@@ -1452,6 +1454,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const commandBoard = within(detail).getByRole('region', { name: '项目跟进控制台' });
 
     for (const label of [
@@ -1500,6 +1504,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const packet = within(detail).getByRole('region', { name: '项目交付执行包' });
 
     for (const group of ['需求台账', '责任与文档', '流程与协同', '上线与风险', '效果与复盘']) {
@@ -1713,6 +1719,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const health = within(detail).getByRole('region', { name: '项目健康摘要' });
     expect(within(health).getByRole('article', { name: '健康摘要：逾期需求' }).textContent).toContain('1');
     expect(within(health).getByRole('article', { name: '健康摘要：负责人缺失' }).textContent).toContain('1');
@@ -3381,6 +3389,8 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(trackingTable).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();
     expect(within(tracking).getAllByText('需求 7/10').length).toBeGreaterThan(0);
     const trackingDetail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：立项评审来源默认收进「更多指标」，展开后再断言。
+    await user.click(within(trackingDetail).getByRole('button', { name: /更多指标/ }));
     const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
     expect(within(reviewContext).getByText('委员会结论：通过')).toBeTruthy();
     expect(within(reviewContext).getByText('投票摘要：通过 1 票领先')).toBeTruthy();

@@ -787,10 +787,9 @@ export function ProjectPriorityWorkbench({
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
   // P2 折叠式精简：项目生命周期动线**默认展开**（不丢任何默认可见性），用户可自行收起换清爽视图。
-  // 内容优先：通用生命周期动线默认收起成细条，把场景自身内容顶到首屏（可点开）。
-  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(false);
+  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
   // P2 折叠式精简：AI 组合洞察 / 需关注同样**默认展开**、用户可自行收起。
-  const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(false);
+  const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
   // P2 折叠式精简：优先级右栏详情**默认展开**（评分编辑等功能常在），用户可收起换整宽排名表。
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
   // 深色主题：opt-in 开关，仅作用于本工作台容器（data-theme="dark"），偏好存 localStorage。
