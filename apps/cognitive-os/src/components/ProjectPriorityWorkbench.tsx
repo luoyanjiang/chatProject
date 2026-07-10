@@ -543,6 +543,23 @@ const feasibilityGateColumns: Array<{ key: FeasibilityRecommendation; label: str
 const feasibilityDimensionTier = (score: number): 'hi' | 'md' | 'lo' =>
   score >= 70 ? 'hi' : score >= 50 ? 'md' : 'lo';
 
+// 立项管理「就绪度闸门 + 证据清单」：八项立项证据（与 describeMissingProjectFields 的 key 对齐，作为「还差什么」的权威判据）。
+// 缺失时给一句可执行的补齐指引；已具备时预览当前内容。纯 UI 常量，不改判据。
+const INTAKE_READINESS_FIELDS: Array<{ key: string; hint: string; preview: (item: ProjectPriorityItem) => string }> = [
+  { hint: '补市场机会与量级（≥30 字，含来源）', key: '市场机会', preview: (item) => item.marketOpportunity ?? '' },
+  { hint: '补 5+ 目标用户访谈 / 可用性证据', key: '用户调研', preview: (item) => item.userResearch ?? '' },
+  { hint: '固定当前数据基线与可度量口径（含数字）', key: '当前数据分析', preview: (item) => item.currentDataAnalysis ?? '' },
+  { hint: '把问题讲清（≥20 字）', key: '问题定义', preview: (item) => item.problem },
+  { hint: '目标写成可度量指标（含数字）', key: '目标指标', preview: (item) => item.goal },
+  {
+    hint: '列出可验证的核心假设',
+    key: '核心假设',
+    preview: (item) => item.assumptions.filter((assumption) => assumption.trim().length > 0).join('；'),
+  },
+  { hint: '完成标准写成可度量口径（含数字）', key: '完成标准', preview: (item) => item.completionCriteria },
+  { hint: '从讨论 / Canvas / List / 调研补证据引用', key: '证据引用', preview: (item) => item.evidenceRefs.join('、') },
+];
+
 // 项目总览「承接必赢战役」列：demo 项目与必赢战役主题同源时的默认承接关系（按标题匹配当前派生的战役）。
 // 仅当项目未显式关联战役时作为默认生效，可被人工「关联战役」覆盖改写；让战略→组合的落地/缺口在组合表一眼可见。
 const OVERVIEW_DEFAULT_PROJECT_BET_TITLES: Record<string, string> = {
@@ -861,6 +878,8 @@ export function ProjectPriorityWorkbench({
   const [isOverviewGovernanceExpanded, setIsOverviewGovernanceExpanded] = useState(false);
   // 组合表切面：把原先「风险 / 资源」两张条形图并进同一张表的可切换视角（风险切面默认，最可操作）。
   const [overviewFacet, setOverviewFacet] = useState<ProjectOverviewFacetKey>('risk');
+  // 立项详情：过程目标 / 里程碑 / BRD 质量 / 决策信息汇总 收进默认折叠的「立项材料明细」抽屉，突出就绪闸门 + 证据清单。
+  const [isIntakeMaterialExpanded, setIsIntakeMaterialExpanded] = useState(false);
   // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
   // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
   const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
@@ -5719,10 +5738,69 @@ export function ProjectPriorityWorkbench({
             <section aria-label="当前立项任务" className="project-initiation-current-task">
               <div className="project-initiation-task-meta">
                 <span>{selectedItem.title}</span>
-                <strong>{selectedPrecheck?.benefit.score ?? selectedInitiationReview?.readinessScore ?? 0}</strong>
+                <small>{selectedPrecheck?.benefit.expression ?? ''}</small>
               </div>
               {selectedPrecheck ? (
                 <div className="project-initiation-detail-scroll">
+                  {(() => {
+                    // A · 就绪度闸门 + B · 八项立项证据清单（真实 missingFields 判据）。
+                    const missing = selectedIntakeItem?.missingFields ?? [];
+                    const isReady = selectedIntakeItem?.reviewStatus === 'ready';
+                    const readinessScore = selectedInitiationReview?.readinessScore ?? selectedPrecheck.benefit.score;
+                    const presentCount = INTAKE_READINESS_FIELDS.filter((field) => !missing.includes(field.key)).length;
+
+                    return (
+                      <>
+                        <div className={`project-initiation-gate ${isReady ? 'ready' : 'blocked'}`}>
+                          <div className="project-initiation-gate-verdict">
+                            <strong>
+                              {isReady ? '✓ 就绪 · 材料可进入评审池' : `⏸ 阻塞 · 还差 ${missing.length} 项证据`}
+                            </strong>
+                            <span>
+                              {selectedItem.title} · {selectedPrecheck.projectTypeLabels.join('·')}
+                            </span>
+                          </div>
+                          <div className="project-initiation-gate-score">
+                            <b>{readinessScore}</b>
+                            <span>就绪分</span>
+                          </div>
+                        </div>
+                        <section aria-label="立项证据清单" className="project-initiation-checklist">
+                          <div className="project-initiation-checklist-head">
+                            <span>立项证据清单</span>
+                            <strong>
+                              {presentCount}/{INTAKE_READINESS_FIELDS.length} 齐备
+                            </strong>
+                          </div>
+                          <ul>
+                            {INTAKE_READINESS_FIELDS.map((field) => {
+                              const isMissing = missing.includes(field.key);
+                              const preview = field.preview(selectedItem).trim();
+
+                              return (
+                                <li className={isMissing ? 'missing' : 'present'} key={field.key}>
+                                  <span aria-hidden="true" className="project-initiation-checklist-icon">
+                                    {isMissing ? '✕' : '✓'}
+                                  </span>
+                                  <div className="project-initiation-checklist-body">
+                                    <strong>{field.key}</strong>
+                                    {isMissing ? (
+                                      <span className="project-initiation-checklist-fix">→ {field.hint}</span>
+                                    ) : preview ? (
+                                      <p>{preview.length > 82 ? `${preview.slice(0, 82)}…` : preview}</p>
+                                    ) : null}
+                                  </div>
+                                  <span className="project-initiation-checklist-status">
+                                    {isMissing ? '缺失' : '已具备'}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </section>
+                      </>
+                    );
+                  })()}
                   <article className="project-initiation-precheck-summary">
                     <span>AI 立项摘要</span>
                     <strong>{selectedPrecheck.recommendedGate}</strong>
@@ -5779,38 +5857,53 @@ export function ProjectPriorityWorkbench({
                     <small>{selectedInitiationTask?.recommendation}</small>
                     {selectedInitiationTask?.proposedValue ? <small>{selectedInitiationTask.proposedValue}</small> : null}
                   </article>
-                  <section className="project-initiation-roadmap">
-                    <div>
-                      <h3>过程目标</h3>
-                      <span>AI 根据项目类型生成，可编辑</span>
-                    </div>
-                    <ol>
-                      {selectedPrecheck.processGoals.map((goal) => (
-                        <li key={`${goal.stage}-${goal.label}`}>
-                          <strong>{goal.stage}</strong>
-                          <span>{goal.objective}</span>
-                          <em>{goal.label}</em>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                  <section className="project-initiation-roadmap">
-                    <div>
-                      <h3>里程碑计划</h3>
-                      <span>下滑区域，可继续展开原始证据</span>
-                    </div>
-                    <ol>
-                      {selectedPrecheck.milestones.map((milestone) => (
-                        <li key={`${milestone.timeframe}-${milestone.title}`}>
-                          <strong>{milestone.timeframe}</strong>
-                          <span>
-                            {milestone.title}：{milestone.outcome}
-                          </span>
-                          <em>{milestone.owner}</em>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
+                  <button
+                    aria-expanded={isIntakeMaterialExpanded}
+                    aria-label="立项材料明细"
+                    className="project-initiation-material-toggle"
+                    onClick={() => setIsIntakeMaterialExpanded((current) => !current)}
+                    type="button"
+                  >
+                    <span aria-hidden="true">{isIntakeMaterialExpanded ? '▾' : '▸'}</span>
+                    <strong>立项材料明细</strong>
+                    <small>过程目标 · 里程碑计划 · BRD Canvas 质量 · 决策信息汇总，按需展开</small>
+                  </button>
+                  {isIntakeMaterialExpanded ? (
+                    <>
+                      <section className="project-initiation-roadmap">
+                        <div>
+                          <h3>过程目标</h3>
+                          <span>AI 根据项目类型生成，可编辑</span>
+                        </div>
+                        <ol>
+                          {selectedPrecheck.processGoals.map((goal) => (
+                            <li key={`${goal.stage}-${goal.label}`}>
+                              <strong>{goal.stage}</strong>
+                              <span>{goal.objective}</span>
+                              <em>{goal.label}</em>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                      <section className="project-initiation-roadmap">
+                        <div>
+                          <h3>里程碑计划</h3>
+                          <span>下滑区域，可继续展开原始证据</span>
+                        </div>
+                        <ol>
+                          {selectedPrecheck.milestones.map((milestone) => (
+                            <li key={`${milestone.timeframe}-${milestone.title}`}>
+                              <strong>{milestone.timeframe}</strong>
+                              <span>
+                                {milestone.title}：{milestone.outcome}
+                              </span>
+                              <em>{milestone.owner}</em>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                    </>
+                  ) : null}
                 </div>
               ) : (
                 <div className="project-initiation-task-copy">
@@ -5819,6 +5912,7 @@ export function ProjectPriorityWorkbench({
                   <p>{selectedInitiationTask?.question ?? '选择一个候选项目后，AI 会指出下一步要补齐的证据。'}</p>
                 </div>
               )}
+              {isIntakeMaterialExpanded ? (
               <section aria-label="BRD Canvas AI 提案质量" className="project-initiation-brd-quality">
                 <div className="project-initiation-brd-quality-heading">
                   <div>
@@ -5849,6 +5943,7 @@ export function ProjectPriorityWorkbench({
                   </article>
                 </div>
               </section>
+              ) : null}
               <div className="project-initiation-actions">
                 <button
                   className="secondary-action"
@@ -5887,6 +5982,7 @@ export function ProjectPriorityWorkbench({
               </div>
               {isSubmittedToReviewPool ? <strong className="project-initiation-submitted">已进入评审池</strong> : null}
             </section>
+            {isIntakeMaterialExpanded ? (
             <aside aria-label="决策信息汇总" className="project-initiation-decision-rail">
               <>
                 <div className="project-initiation-decision-heading">
@@ -5943,6 +6039,7 @@ export function ProjectPriorityWorkbench({
                 </section>
               </>
             </aside>
+            ) : null}
           </section>
         </section>
       );

@@ -3821,6 +3821,8 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(currentTask).getByText('数据分析')).toBeTruthy();
     expect(within(currentTask).getByText('用户访谈')).toBeTruthy();
     expect(within(currentTask).getByText('竞对调研')).toBeTruthy();
+    // 过程目标 / 里程碑收进默认折叠的「立项材料明细」抽屉，展开后可见。
+    await user.click(within(currentTask).getByRole('button', { name: '立项材料明细' }));
     expect(within(currentTask).getByRole('heading', { name: '过程目标' })).toBeTruthy();
     expect(within(currentTask).getByRole('heading', { name: '里程碑计划' })).toBeTruthy();
   });
@@ -3834,6 +3836,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '立项管理' }));
 
     const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    // BRD Canvas 质量收进「立项材料明细」抽屉，展开后可见。
+    await user.click(within(intakeCopilot).getByRole('button', { name: '立项材料明细' }));
     const quality = within(intakeCopilot).getByRole('region', { name: 'BRD Canvas AI 提案质量' });
     expect(within(quality).getByText('固定 Canvas 模板块')).toBeTruthy();
     expect(within(quality).getByText('AI 补写建议')).toBeTruthy();
@@ -3856,6 +3860,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
     const intakeCopilot = within(workbench).getByRole('region', { name: 'AI 立项协作台' });
+    // 决策信息汇总收进「立项材料明细」抽屉，展开后可见。
+    await user.click(within(intakeCopilot).getByRole('button', { name: '立项材料明细' }));
     const decisionSummary = within(intakeCopilot).getByRole('complementary', { name: '决策信息汇总' });
     expect(within(decisionSummary).getByText('重要决策信息')).toBeTruthy();
     expect(within(decisionSummary).getByText('风险标记')).toBeTruthy();
