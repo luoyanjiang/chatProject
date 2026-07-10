@@ -37126,3 +37126,39 @@ button.project-management-overview-health-dimension.actionable:hover {
   font-size: 0.98rem;
   font-weight: 600;
 }
+
+/* 详情指标卡语气：一眼看出「哪些要跟进 / 要关注」——待办/缺口/高风险高亮，健康项退到背景。 */
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-warning {
+  border-color: var(--pmw-warning-border);
+  border-left: 3px solid var(--pmw-warning);
+  background: var(--pmw-warning-tint);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-warning dd strong {
+  color: var(--pmw-warning-text);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  border-left: 3px solid var(--pmw-danger);
+  background: var(--pmw-danger-tint);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-critical dd strong {
+  color: var(--pmw-danger);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive dd strong {
+  color: var(--pmw-success);
+}
+
+/* 中性/健康项：退到背景，让关注项通过对比凸显。 */
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-neutral,
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive {
+  background: var(--pmw-canvas);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-neutral dt,
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive dt {
+  color: var(--pmw-faint);
+}

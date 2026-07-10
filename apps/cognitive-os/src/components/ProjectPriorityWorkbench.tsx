@@ -698,6 +698,18 @@ function ScenarioAdvicePanel({
   );
 }
 
+/** 详情指标卡语气：待办/缺口/高风险=需关注(critical/warning)，已完成=positive，其余中性。
+ *  让「哪些要跟进 / 要关注」在一堆指标里一眼可辨。 */
+function trackingTileTone(label: string, value: string): 'critical' | 'warning' | 'positive' | 'neutral' {
+  const v = (value ?? '').trim();
+  if (/需协调|优先|高风险/.test(v)) return 'critical';
+  if (label === '风险星级' && Number.parseInt(v, 10) >= 4) return 'critical';
+  if (/待补充|待填写|待补链接|待补证|未到达|待确认|待频道确认/.test(v)) return 'warning';
+  if ((label === '逾期需求' || label.includes('缺口')) && Number.parseInt(v, 10) > 0) return 'warning';
+  if (/^已|可同步|建议生成|接近完成|本期完成|已验收|有上下文/.test(v)) return 'positive';
+  return 'neutral';
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -6777,7 +6789,7 @@ export function ProjectPriorityWorkbench({
                           <span>执行真相</span>
                           <dl>
                             {selectedTrackingCommandModel.sourceRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
@@ -6791,7 +6803,7 @@ export function ProjectPriorityWorkbench({
                           <span>需求门禁</span>
                           <dl>
                             {selectedTrackingCommandModel.gateRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
@@ -6805,7 +6817,7 @@ export function ProjectPriorityWorkbench({
                           <span>下一步动作</span>
                           <dl>
                             {selectedTrackingCommandModel.actionRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
