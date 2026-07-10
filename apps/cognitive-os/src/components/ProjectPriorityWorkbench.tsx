@@ -779,10 +779,9 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingView, setProjectTrackingView] = useState<'list' | 'table'>('table');
   // #10：项目跟进重设计——把原先一条长滚动的板块拆成子节点 tab（列表默认，PMO 的在管项目工作视图）。
   const [projectTrackingTab, setProjectTrackingTab] = useState<ProjectTrackingTabKey>('list');
-  // 项目跟进详情抽屉：左侧 tab 分区，把原来一屏堆砌的十几个模块按人类阅读顺序归组。
-  const [trackingDetailTab, setTrackingDetailTab] = useState<
-    'overview' | 'gates' | 'requirements' | 'risk' | 'delivery'
-  >('overview');
+  // 项目跟进详情抽屉：Linear 主从式（左属性栏 + 右主内容）。繁杂门禁/交付/健康指标默认收进「更多」，
+  // 主视图只保留重点：推荐动作 + 进展 + 需关注 + 风险/效果表单，符合「不摊大饼、突出重点」。
+  const [showAllTrackingMetrics, setShowAllTrackingMetrics] = useState(false);
   // #10：资源（团队视角）二维表的选定周期，默认最近一周；可选周期由排期数据派生。
   const [projectTrackingResourcePeriod, setProjectTrackingResourcePeriod] = useState<string>('2026-W28');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
@@ -6719,28 +6718,62 @@ export function ProjectPriorityWorkbench({
                   onClose={() => setIsTrackingDetailDismissed(true)}
                   title={selectedTrackingItem.title}
                 >
-                  <nav aria-label="项目跟进详情分区" className="project-tracking-detail-tabnav">
-                    {(
-                      [
-                        ['overview', '概览'],
-                        ['gates', '门禁状态'],
-                        ['requirements', '需求 · 上线'],
-                        ['risk', '风险 · 效果'],
-                        ['delivery', '交付 · 来源'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <button
-                        aria-current={trackingDetailTab === key ? 'page' : undefined}
-                        className={trackingDetailTab === key ? 'active' : undefined}
-                        key={key}
-                        onClick={() => setTrackingDetailTab(key)}
-                        type="button"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </nav>
-                  {trackingDetailTab === 'overview' && selectedTrackingNextAction ? (
+                  <div className="project-tracking-detail-split">
+                    <aside aria-label="项目属性" className="project-tracking-detail-props">
+                      <div className="project-tracking-prop-group">状态</div>
+                      <div className="project-tracking-prop">
+                        <span>阶段</span>
+                        <b className="project-tracking-prop-pill stage">{selectedTrackingItem.nextCheckpoint}</b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>需求完成</span>
+                        <b>
+                          {selectedTrackingItem.requirementDone}/{selectedTrackingItem.requirementTotal}
+                        </b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>风险</span>
+                        <b
+                          className={
+                            selectedTrackingItem.riskStars >= 4
+                              ? 'project-tracking-prop-pill warn'
+                              : 'project-tracking-prop-pill ok'
+                          }
+                        >
+                          {selectedTrackingItem.riskStars}/5
+                        </b>
+                      </div>
+                      <div className="project-tracking-prop-group">责任 &amp; 来源</div>
+                      <div className="project-tracking-prop">
+                        <span>Owner</span>
+                        <b>{selectedTrackingItem.owner}</b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>执行源</span>
+                        <b>{selectedTrackingItem.executionSource}</b>
+                      </div>
+                      {selectedTrackingCommandModel
+                        ? (() => {
+                            const todos = selectedTrackingCommandModel.gateRows.filter((row) => {
+                              const t = trackingTileTone(row.label, row.value);
+                              return t === 'warning' || t === 'critical';
+                            });
+                            return todos.length > 0 ? (
+                              <>
+                                <div className="project-tracking-prop-group">待办 {todos.length}</div>
+                                {todos.map((row) => (
+                                  <div className="project-tracking-prop" key={row.label}>
+                                    <span>{row.label}</span>
+                                    <b className="project-tracking-prop-pill warn">{row.value}</b>
+                                  </div>
+                                ))}
+                              </>
+                            ) : null;
+                          })()
+                        : null}
+                    </aside>
+                    <div className="project-tracking-detail-main">
+                  {selectedTrackingNextAction ? (
                     <section aria-label="项目跟进下一步" className="project-tracking-next-action">
                       <article>
                         <span>推荐动作</span>
@@ -6775,7 +6808,17 @@ export function ProjectPriorityWorkbench({
                       </article>
                     </section>
                   ) : null}
-                  {trackingDetailTab === 'gates' && selectedTrackingCommandModel ? (
+                  {selectedTrackingCommandModel ? (
+                    <button
+                      aria-expanded={showAllTrackingMetrics}
+                      className="project-tracking-more-metrics"
+                      onClick={() => setShowAllTrackingMetrics((value) => !value)}
+                      type="button"
+                    >
+                      {showAllTrackingMetrics ? '▾ 收起全部指标' : '▸ 更多指标（门禁 / 交付 / 健康摘要）'}
+                    </button>
+                  ) : null}
+                  {showAllTrackingMetrics && selectedTrackingCommandModel ? (
                     <section aria-label="项目跟进控制台" className="project-tracking-command-board">
                       <div className="project-tracking-command-heading">
                         <div>
@@ -6830,7 +6873,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     </section>
                   ) : null}
-                  {trackingDetailTab === 'delivery' && selectedTrackingDeliveryExecutionPacket.length > 0 ? (
+                  {showAllTrackingMetrics && selectedTrackingDeliveryExecutionPacket.length > 0 ? (
                     <section aria-label="项目交付执行包" className="project-tracking-delivery-packet">
                       <div className="project-tracking-delivery-packet-heading">
                         <div>
@@ -6871,7 +6914,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     </section>
                   ) : null}
-                  {trackingDetailTab === 'overview' && selectedTrackingHealthCards.length > 0 ? (
+                  {showAllTrackingMetrics && selectedTrackingHealthCards.length > 0 ? (
                     <section aria-label="项目健康摘要" className="project-tracking-health-grid">
                       {selectedTrackingHealthCards.map((card) => (
                         <article aria-label={`健康摘要：${card.label}`} key={card.label}>
@@ -6882,7 +6925,7 @@ export function ProjectPriorityWorkbench({
                       ))}
                     </section>
                   ) : null}
-                  {trackingDetailTab === 'delivery' && selectedTrackingReviewContext ? (
+                  {showAllTrackingMetrics && selectedTrackingReviewContext ? (
                     <section aria-label="立项评审来源" className="project-tracking-review-context">
                       <h4>立项评审来源</h4>
                       <p>{selectedTrackingReviewContext.decisionLabel}</p>
@@ -6899,7 +6942,7 @@ export function ProjectPriorityWorkbench({
                       <small>{selectedTrackingReviewContext.milestoneLabel}</small>
                     </section>
                   ) : null}
-                  {trackingDetailTab === 'delivery' ? (
+                  {selectedTrackingItem ? (
                   <section aria-label="项目工作入口" className="project-tracking-execution-surface">
                     <div>
                       <h4>项目工作入口</h4>
@@ -6935,7 +6978,7 @@ export function ProjectPriorityWorkbench({
                     </div>
                   </section>
                   ) : null}
-                  {trackingDetailTab === 'requirements' ? (
+                  {selectedTrackingItem ? (
                   <>
                   <section aria-label="需求完成进展">
                     <h4>需求完成进展</h4>
@@ -6980,7 +7023,7 @@ export function ProjectPriorityWorkbench({
                   </section>
                   </>
                   ) : null}
-                  {trackingDetailTab === 'risk' ? (
+                  {selectedTrackingItem ? (
                   <>
                   <section aria-label="风险评估">
                     <h4>风险评估</h4>
@@ -7074,6 +7117,8 @@ export function ProjectPriorityWorkbench({
                   </section>
                   </>
                   ) : null}
+                    </div>
+                  </div>
                 </ProjectDetailRail>
             </>
           ) : null}

@@ -36961,42 +36961,124 @@ button.project-management-overview-health-dimension.actionable:hover {
   flex-basis: 100%;
 }
 
-/* 项目跟进详情抽屉 · 顶部分区 tab（把一屏堆砌的十几个模块归组，一次看一组）。 */
-.project-tracking-detail-tabnav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: 2px 0 16px;
-  padding: 3px;
-  border: 1px solid var(--pmw-border);
-  border-radius: 9px;
-  background: var(--pmw-canvas);
-  position: sticky;
-  top: 0;
-  z-index: 2;
+/* ============================================================
+   项目跟进详情抽屉 · Design B（Linear issue-style master-detail）：
+   左侧固定属性栏（状态 / 责任来源 / 待办），右侧主区按优先级纵向排布
+   （推荐动作 → 需关注 → 需求进展 → 需求清单），把「一屏平铺十几个模块」
+   收敛成「一眼看重点、细节在两侧分工」。
+   ============================================================ */
+.project-tracking-detail-drawer .project-tracking-detail-split {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 0;
+  margin-top: 2px;
 }
 
-.project-tracking-detail-tabnav button {
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+.project-tracking-detail-props {
+  border-right: 1px solid var(--pmw-border);
+  padding: 2px 16px 8px 0;
+  align-self: start;
+  position: sticky;
+  top: 0;
+}
+
+.project-tracking-prop-group {
+  margin: 15px 0 7px;
+  color: var(--pmw-faint);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.project-tracking-prop-group:first-child {
+  margin-top: 0;
+}
+
+.project-tracking-prop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 0.78rem;
+}
+
+.project-tracking-prop > span {
   color: var(--pmw-muted);
-  font-size: 0.76rem;
-  font-weight: 500;
-  line-height: 1.2;
-  padding: 6px 12px;
-  cursor: pointer;
+  flex: none;
+}
+
+.project-tracking-prop > b {
+  color: var(--pmw-text-strong);
+  font-weight: 600;
+  text-align: right;
+  min-width: 0;
+}
+
+.project-tracking-prop-pill {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.project-tracking-detail-tabnav button:hover {
-  color: var(--pmw-text-strong);
+.project-tracking-prop-pill.stage {
+  color: var(--pmw-accent-deep);
+  background: var(--pmw-accent-tint);
 }
 
-.project-tracking-detail-tabnav button.active {
-  background: var(--pmw-surface);
-  color: var(--pmw-text-strong);
-  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+.project-tracking-prop-pill.ok {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-tracking-prop-pill.warn {
+  color: var(--pmw-warning-text);
+  background: var(--pmw-warning-tint);
+}
+
+.project-tracking-detail-main {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  padding: 2px 0 4px 20px;
+}
+
+/* 「更多指标」折叠开关：低调的纯文字按钮，默认收起把门禁/交付/健康摘要藏起来。 */
+.project-tracking-more-metrics {
+  justify-self: start;
+  border: none;
+  background: transparent;
+  color: var(--pmw-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.project-tracking-more-metrics:hover {
+  color: var(--pmw-accent);
+}
+
+/* 窄视口（抽屉被压窄）时属性栏落到顶部，主区占满整宽。 */
+@media (max-width: 560px) {
+  .project-tracking-detail-drawer .project-tracking-detail-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-tracking-detail-props {
+    border-right: none;
+    border-bottom: 1px solid var(--pmw-border);
+    padding: 0 0 12px;
+    position: static;
+  }
+
+  .project-tracking-detail-main {
+    padding: 14px 0 4px;
+  }
 }
 
 /* ============================================================
