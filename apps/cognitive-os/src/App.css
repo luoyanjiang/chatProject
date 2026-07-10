@@ -37613,3 +37613,236 @@ button.project-management-overview-health-dimension.actionable:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ============================================================
+   可复用甘特图 GanttChart（月/周日历表头 + 细时间条 + SVG 依赖连线 + 今天线）。
+   纯展示，色调由调用方经 toneColors 传入；用 --pmw-* 令牌以适配深浅主题。
+   ============================================================ */
+.gantt-chart {
+  border: 1px solid var(--pmw-border);
+  border-radius: 11px;
+  background: var(--pmw-surface);
+  overflow: hidden;
+}
+
+.gantt-chart-scroll {
+  overflow-x: auto;
+}
+
+.gantt-chart-header {
+  display: grid;
+  border-bottom: 1px solid var(--pmw-border);
+  min-width: 640px;
+}
+
+.gantt-chart-corner {
+  padding: 8px 14px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+  align-self: end;
+}
+
+.gantt-chart-months {
+  display: grid;
+}
+
+.gantt-chart-month {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--pmw-muted);
+  text-align: center;
+  padding: 7px 0 2px;
+  border-left: 1px solid var(--pmw-border);
+}
+
+.gantt-chart-weeks {
+  display: grid;
+}
+
+.gantt-chart-week {
+  font-size: 0.58rem;
+  color: var(--pmw-faint);
+  text-align: center;
+  padding: 2px 0 7px;
+  border-left: 1px dashed var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-empty {
+  margin: 0;
+  padding: 22px 14px;
+  font-size: 0.78rem;
+  color: var(--pmw-faint);
+  text-align: center;
+}
+
+.gantt-chart-body {
+  display: grid;
+  min-width: 640px;
+}
+
+.gantt-chart-name {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-name strong {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pmw-text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-chart-name small {
+  font-size: 0.62rem;
+  color: var(--pmw-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-chart-lane {
+  position: relative;
+}
+
+.gantt-chart-row {
+  position: relative;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-bar {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 15px;
+  border: none;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  cursor: default;
+}
+
+button.gantt-chart-bar {
+  cursor: pointer;
+}
+
+.gantt-chart-bar.selected {
+  outline: 2px solid var(--pmw-accent);
+  outline-offset: 1px;
+}
+
+.gantt-chart-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(201, 56, 46, 0.5);
+  z-index: 3;
+}
+
+.gantt-chart-today b {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: var(--pmw-danger);
+  background: var(--pmw-surface);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+
+.gantt-chart-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.gantt-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 11px 16px 13px;
+  border-top: 1px solid var(--pmw-border);
+  font-size: 0.68rem;
+  color: var(--pmw-muted);
+}
+
+.gantt-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gantt-chart-legend-bar {
+  width: 18px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.gantt-chart-legend-dep {
+  width: 20px;
+  border-top: 2px solid #c99a3a;
+  display: inline-block;
+}
+
+/* 路线图视图切换（季度泳道 / 甘特）+ 甘特视图容器 */
+.project-roadmap-intro-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.project-roadmap-viewswitch {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.project-roadmap-viewswitch button {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pmw-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 5px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.project-roadmap-viewswitch button.active {
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+}
+
+.project-roadmap-gantt-view {
+  min-width: 0;
+}

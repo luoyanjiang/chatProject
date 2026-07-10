@@ -135,6 +135,12 @@ import {
   projectTrackingStageLabel,
 } from '../domain/projectTrackingBoardViews';
 import { buildProjectTrackingAttentionGroups } from '../domain/projectTrackingAttentionGroups';
+import { GanttChart } from './gantt/GanttChart';
+import {
+  ROADMAP_GANTT_LEGEND,
+  ROADMAP_GANTT_TONE_COLORS,
+  buildRoadmapGanttModel,
+} from '../domain/strategyRoadmapGanttModel';
 import { ProjectResourcePlanner } from './project-management/ProjectResourcePlanner';
 import {
   buildProjectManagementSavedViews,
@@ -846,6 +852,8 @@ export function ProjectPriorityWorkbench({
   const [isStrategyStatementEditing, setIsStrategyStatementEditing] = useState(false);
   // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
   const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
+  // 路线图视图：季度泳道（可改期编辑）↔ 甘特·周（日历时间轴 + 依赖连线，只读概览）。
+  const [roadmapView, setRoadmapView] = useState<'lanes' | 'gantt'>('lanes');
   // ②：人工改期覆盖（betId → 目标周期）。就近在泳道上把战役改到别的周期；破坏依赖顺序时该战役转红。
   const [roadmapPeriodOverrides, setRoadmapPeriodOverrides] = useState<Record<string, string>>({});
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
@@ -4292,16 +4300,49 @@ export function ProjectPriorityWorkbench({
           .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId))
           .filter((item): item is (typeof roadmapItems)[number] => Boolean(item))
       : [];
+    // 甘特视图：把路线图战役折算成周区间 + 依赖边（复用 GanttChart）。
+    const roadmapGantt = buildRoadmapGanttModel({
+      alignmentByBetId: Object.fromEntries(strategyBets.map((bet) => [bet.id, bet.alignmentScore])),
+      items: roadmapItems,
+      linkedOpportunityCountByBetId: Object.fromEntries(
+        strategyBets.map((bet) => [bet.id, bet.linkedOpportunityIds.length]),
+      ),
+      nowIso: projectManagementLifecycleProjectionNow,
+      onSelectBet: setSelectedRoadmapBetId,
+      periods: roadmapSummary.periods.map((entry) => entry.period),
+      selectedBetId: selectedRoadmapBetId,
+      statementPeriod: strategyStatement.period,
+    });
 
     return (
       <section aria-label="路线图工作台" className="project-management-scenario-panel project-roadmap">
         <section aria-label="路线图说明" className="project-roadmap-intro">
-          <div className="project-strategy-input-heading">
-            <h3>这些战役怎么排期、依赖是什么？</h3>
-            <p>
-              把战略拆解派生的必赢战役按战略对齐与依赖排进 {roadmapSummary.periods.length}{' '}
-              个周期泳道：对齐更高、更地基的战役排进更早的周期，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
-            </p>
+          <div className="project-roadmap-intro-heading">
+            <div className="project-strategy-input-heading">
+              <h3>这些战役怎么排期、依赖是什么？</h3>
+              <p>
+                把战略拆解派生的必赢战役按战略对齐与依赖排布：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+              </p>
+            </div>
+            <div aria-label="路线图视图" className="project-roadmap-viewswitch" role="tablist">
+              {(
+                [
+                  { key: 'lanes', label: '季度泳道' },
+                  { key: 'gantt', label: '甘特 · 周' },
+                ] as const
+              ).map((view) => (
+                <button
+                  aria-selected={roadmapView === view.key}
+                  className={roadmapView === view.key ? 'active' : undefined}
+                  key={view.key}
+                  onClick={() => setRoadmapView(view.key)}
+                  role="tab"
+                  type="button"
+                >
+                  {view.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div aria-label="路线图排期摘要" className="project-roadmap-summary" role="group">
             {roadmapSummary.periods.map((entry) => (
@@ -4326,16 +4367,31 @@ export function ProjectPriorityWorkbench({
         ) : null}
 
         <div className="project-roadmap-body">
-          <section aria-label="季度泳道" className="project-roadmap-lanes">
-            {roadmapItems.length === 0 ? (
-              renderScenarioEmptyState({
+          {roadmapItems.length === 0 ? (
+            <section aria-label="季度泳道" className="project-roadmap-lanes">
+              {renderScenarioEmptyState({
                 ctaLabel: '去战略拆解拆战役',
                 hint: '先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。',
                 onCta: () => handleSelectScenario('strategy'),
                 title: '路线图还空着',
-              })
-            ) : (
-              roadmapLanes.map((lane) => (
+              })}
+            </section>
+          ) : roadmapView === 'gantt' ? (
+            <section aria-label="路线图甘特" className="project-roadmap-gantt-view">
+              <GanttChart
+                ariaLabel="路线图甘特"
+                legend={ROADMAP_GANTT_LEGEND}
+                months={roadmapGantt.months}
+                rows={roadmapGantt.rows}
+                toneColors={ROADMAP_GANTT_TONE_COLORS}
+                todayWeek={roadmapGantt.todayWeek}
+                weekCount={roadmapGantt.weekCount}
+                weekLabel={(index) => `W${roadmapGantt.baseWeekNumber + index}`}
+              />
+            </section>
+          ) : (
+            <section aria-label="季度泳道" className="project-roadmap-lanes">
+              {roadmapLanes.map((lane) => (
                 <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
                   <header className="project-roadmap-lane-heading">
                     <strong>{lane.period}</strong>
@@ -4420,9 +4476,9 @@ export function ProjectPriorityWorkbench({
                     </div>
                   )}
                 </section>
-              ))
-            )}
-          </section>
+              ))}
+            </section>
+          )}
 
           {selectedRoadmapItem && selectedBet && selectedStatus ? (
             <ProjectDetailRail
