@@ -176,7 +176,6 @@ import {
   type ProjectLifecycleSpineStageKey,
 } from '../domain/projectPrioritySpineFilterModel';
 import {
-  formatCommitteeScore,
   formatEvaluationBreakdown,
   formatEvaluationValue,
   formatInputValue,
@@ -1696,6 +1695,13 @@ export function ProjectPriorityWorkbench({
     () => (priorityFocusView ? orderProjectPriorityEntriesForFocus(spineFilteredRankedItems) : spineFilteredRankedItems),
     [priorityFocusView, spineFilteredRankedItems],
   );
+  // A · 分歧决策台：AI↔委员会 对比条按当前视图最大分归一化；分歧最大的项目（与「校准分歧」同判据）行内标红。
+  const priorityCompareMaxScore = Math.max(
+    1,
+    ...displayedRankedItems.map((entry) => Math.max(entry.score.score, getCommitteeScore(entry))),
+  );
+  const priorityActiveCalibrationGaps = priorityCalibrationGaps.filter((gap) => gap.difference > 0);
+  const priorityCalibrationGapIds = new Set(priorityActiveCalibrationGaps.map((gap) => gap.entry.item.id));
   const projectManagementAgentQueue = useMemo(
     () =>
       buildProjectManagementAgentQueue({
@@ -8633,15 +8639,36 @@ export function ProjectPriorityWorkbench({
                     </button>
                   ))}
                 </div>
+                {priorityActiveCalibrationGaps.length > 0 ? (
+                  <div aria-label="待校准提示" className="project-priority-calibration-callout" role="note">
+                    <span aria-hidden="true" className="project-priority-calibration-callout-icon">
+                      ⚖
+                    </span>
+                    <p>
+                      <strong>{priorityActiveCalibrationGaps.length} 项待校准</strong> —{' '}
+                      {priorityActiveCalibrationGaps.map((gap, index) => {
+                        const delta = Math.round(gap.committeeScore) - Math.round(gap.entry.score.score);
+
+                        return (
+                          <Fragment key={gap.entry.item.id}>
+                            {index > 0 ? '、' : ''}
+                            {gap.entry.item.title}（委员会{delta > 0 ? '上调 +' : '下调 −'}
+                            {Math.abs(delta)}）
+                          </Fragment>
+                        );
+                      })}
+                      ，AI 与委员会分歧最大，先讨论这几项再发布。
+                    </p>
+                  </div>
+                ) : null}
                 <div className="project-priority-table-scroll">
                   <table aria-label="项目优先级表" className="project-priority-table">
                     <thead>
                       <tr>
                         <th>排名</th>
                         <th>项目</th>
-                        <th>评估值</th>
-                        <th>AI 建议分</th>
-                        <th>委员会分</th>
+                        <th>AI 建议分 ↔ 委员会分</th>
+                        <th>校准</th>
                         <th>状态</th>
                         <th>评审</th>
                         <th>直达</th>
@@ -8650,20 +8677,30 @@ export function ProjectPriorityWorkbench({
                     <tbody>
                       {displayedRankedItems.length === 0 ? (
                         <tr className="project-priority-empty-row">
-                          <td colSpan={8}>当前阶段没有匹配的项目，清除过滤后可查看全部排序。</td>
+                          <td colSpan={7}>当前阶段没有匹配的项目，清除过滤后可查看全部排序。</td>
                         </tr>
                       ) : null}
                       {displayedRankedItems.map((entry) => {
                         const isPacketExpanded = expandedPriorityPacketProjectId === entry.item.id;
                         const initiationSnapshot = findInitiationSnapshotForPriorityItem(entry.item);
                         const committeeScore = getCommitteeScore(entry);
+                        // A · 分歧决策台：委员会分与 AI 分之差（用与对比条同一口径的四舍五入值，避免 769−754 显示为 15.1）
+                        // + 是否为分歧最大项（行内标红、行首讨论）。
+                        const calibrationDelta = Math.round(committeeScore) - Math.round(entry.score.score);
+                        const isCalibrationGap = priorityCalibrationGapIds.has(entry.item.id);
                         // F4：解析出的项目频道 handle，作为「此行 = 侧栏该频道」的身份线索。
                         const projectChannelHandle = resolveProjectChannelHandle(entry.item);
+                        const rowClassName = [
+                          entry.item.id === selectedItem.id ? 'selected' : '',
+                          isCalibrationGap ? 'diverge' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ');
 
                         return (
                           <Fragment key={entry.item.id}>
                             <tr
-                              className={entry.item.id === selectedItem.id ? 'selected' : undefined}
+                              className={rowClassName || undefined}
                               onClick={() => togglePriorityPacket(entry.item.id)}
                             >
                               <td className="project-priority-rank-cell">
@@ -8703,13 +8740,41 @@ export function ProjectPriorityWorkbench({
                                       {`# ${projectChannelHandle}`}
                                     </small>
                                   ) : null}
+                                  <small className="project-priority-rice-line">
+                                    {formatEvaluationBreakdown(entry.item, selectedModelId)}
+                                  </small>
                                 </button>
                               </td>
-                              <td className="project-priority-evaluation-values">
-                                {formatEvaluationBreakdown(entry.item, selectedModelId)}
+                              <td className="project-priority-compare-cell">
+                                <span className="project-priority-compare" aria-hidden="true">
+                                  <span className="project-priority-compare-row ai">
+                                    <em>AI</em>
+                                    <i>
+                                      <b style={{ width: `${(entry.score.score / priorityCompareMaxScore) * 100}%` }} />
+                                    </i>
+                                    <strong>{formatScore(entry.score.score)}</strong>
+                                  </span>
+                                  <span className="project-priority-compare-row committee">
+                                    <em>委员会</em>
+                                    <i>
+                                      <b style={{ width: `${(committeeScore / priorityCompareMaxScore) * 100}%` }} />
+                                    </i>
+                                    <strong>{formatScore(committeeScore)}</strong>
+                                  </span>
+                                </span>
+                                <span className="sr-only">
+                                  AI 建议分 {formatScore(entry.score.score)}，委员会分 {formatScore(committeeScore)}
+                                </span>
                               </td>
-                              <td>{formatScore(entry.score.score)}</td>
-                              <td>{formatCommitteeScore(entry)}</td>
+                              <td className="project-priority-calibration-cell">
+                                <span
+                                  aria-label={`校准分差：${calibrationDelta > 0 ? '委员会上调' : calibrationDelta < 0 ? '委员会下调' : '一致'} ${Math.abs(calibrationDelta)}`}
+                                  className={`project-priority-delta ${calibrationDelta > 0 ? 'up' : calibrationDelta < 0 ? 'down' : 'flat'}`}
+                                >
+                                  {calibrationDelta > 0 ? '+' : calibrationDelta < 0 ? '−' : '±'}
+                                  {Math.abs(calibrationDelta)}
+                                </span>
+                              </td>
                               <td>{statusLabelByStatus[entry.item.status]}</td>
                               <td>
                                 <span className={`project-priority-review-pill ${entry.review.status}`}>
@@ -8756,7 +8821,7 @@ export function ProjectPriorityWorkbench({
                             </tr>
                             {isPacketExpanded ? (
                               <tr className="project-priority-packet-row">
-                                <td colSpan={8}>
+                                <td colSpan={7}>
                                   <section
                                     aria-label={`决策包：${entry.item.title}`}
                                     className="project-priority-inline-packet"

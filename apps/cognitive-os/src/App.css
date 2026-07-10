@@ -35000,6 +35000,122 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   line-height: 1.35;
 }
 
+/* A · 分歧决策台：待校准引导条 + RICE 降为项目名下小字 + AI↔委员会 对比条 + 校准 delta + 分歧行标注。 */
+.project-priority-calibration-callout {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 4px 0 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  border-radius: 8px;
+}
+
+.project-priority-calibration-callout-icon {
+  flex: none;
+  font-size: 0.9rem;
+  color: var(--pmw-warning-text);
+}
+
+.project-priority-calibration-callout p {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--pmw-amber-text);
+  line-height: 1.5;
+}
+
+.project-priority-calibration-callout strong {
+  color: var(--pmw-warning-text);
+  font-weight: 800;
+}
+
+.project-priority-rice-line {
+  color: var(--pmw-muted4);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+
+.project-priority-compare-cell {
+  min-width: 190px;
+}
+
+.project-priority-compare {
+  display: grid;
+  gap: 3px;
+}
+
+.project-priority-compare-row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.68rem;
+  color: var(--pmw-muted3);
+}
+
+.project-priority-compare-row em {
+  font-style: normal;
+}
+
+.project-priority-compare-row > i {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pmw-border);
+  overflow: hidden;
+}
+
+.project-priority-compare-row > i > b {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pmw-accent);
+}
+
+.project-priority-compare-row.ai > i > b {
+  opacity: 0.45;
+}
+
+.project-priority-compare-row > strong {
+  min-width: 30px;
+  text-align: right;
+  font-size: 0.76rem;
+  font-weight: 750;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-calibration-cell {
+  white-space: nowrap;
+}
+
+.project-priority-delta {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.project-priority-delta.up {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-priority-delta.down {
+  color: var(--pmw-danger-alt);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-priority-delta.flat {
+  color: var(--pmw-muted3);
+  background: var(--pmw-canvas);
+}
+
+.project-priority-table tr.diverge {
+  background: var(--pmw-warning-tint);
+}
+
 .project-priority-table th {
   color: var(--pmw-muted2);
   font-size: 0.72rem;

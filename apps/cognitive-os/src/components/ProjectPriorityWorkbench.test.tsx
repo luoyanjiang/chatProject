@@ -178,7 +178,10 @@ describe('ProjectPriorityWorkbench', () => {
     expect(screen.queryByRole('heading', { name: '销售增长项目 项目优先级' })).toBeNull();
     expect(screen.queryByRole('heading', { name: '项目优先级表' })).toBeNull();
     expect(within(table).queryByRole('columnheader', { name: 'Model' })).toBeNull();
-    expect(within(table).getByRole('columnheader', { name: '评估值' })).toBeTruthy();
+    // A · 分歧决策台：评估值/AI建议分/委员会分三列并成「AI↔委员会 对比条 + 校准」两列，RICE 降为项目名下小字。
+    expect(within(table).queryByRole('columnheader', { name: '评估值' })).toBeNull();
+    expect(within(table).getByRole('columnheader', { name: 'AI 建议分 ↔ 委员会分' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '校准' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
     expect(screen.getByRole('complementary', { name: '项目优先级详情' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '新建立项' }).className).toContain('project-priority-create-fab');
@@ -1912,7 +1915,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const meetingWorkspace = within(workbench).getByRole('region', { name: '优先级评审会议工作台' });
     const table = within(meetingWorkspace).getByRole('table', { name: '项目优先级表' });
-    for (const column of ['排名', '项目', '评估值', 'AI 建议分', '委员会分', '状态', '评审']) {
+    for (const column of ['排名', '项目', 'AI 建议分 ↔ 委员会分', '校准', '状态', '评审']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(meetingWorkspace).getByRole('region', { name: '项目优先级矩阵' })).toBeTruthy();
