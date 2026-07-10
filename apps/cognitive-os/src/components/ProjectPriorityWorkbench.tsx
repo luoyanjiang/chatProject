@@ -86,7 +86,11 @@ import {
 } from '../domain/strategyDecompositionModel';
 import { projectSnapshotOpportunitiesForStrategy } from '../domain/strategyDecompositionSelectors';
 import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
-import { deriveExecutionMonitor, summarizeExecutionMonitor } from '../domain/executionMonitorModel';
+import {
+  deriveExecutionMonitor,
+  EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT,
+  summarizeExecutionMonitor,
+} from '../domain/executionMonitorModel';
 import { deriveDataAnalysis, summarizeDataAnalysis } from '../domain/dataAnalysisModel';
 import { deriveIterationProposals, summarizeIterations } from '../domain/iterationModel';
 import { ideas as demoIdeaRecords } from '../domain/sampleData';
@@ -824,8 +828,6 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
   const [projectOverviewSavedViewFilter, setProjectOverviewSavedViewFilter] =
     useState<ProjectOverviewSavedViewFilter>('all');
-  // ⑦⑧⑩：执行监控视图模式（Linear「同一份数据多视图」）——列表(分诊) ↔ 表格(批量扫描)，本地记住选择。
-  const [executionMonitorView, setExecutionMonitorView] = useState<'list' | 'table'>('list');
   // ⑩：迭代提案同一份数据的列表(分诊，默认) ↔ 表格(批量扫描)视图，与执行监控同款开关。
   const [iterationView, setIterationView] = useState<'list' | 'table'>('list');
   // ⑦：项目跟进同一份数据的表格(批量扫描，默认——保留既有密表) ↔ 列表(窄屏分诊卡)视图。
@@ -4881,6 +4883,16 @@ export function ProjectPriorityWorkbench({
     setIsMonitoringDetailDismissed(false);
   };
 
+  // 台账行「点开/收起」：已展开的当前行再点一次收起，否则选中并展开该行的健康明细。
+  const toggleExecutionHealthItem = (health: ProjectExecutionHealth) => {
+    if (health.projectId === selectedExecutionHealth?.projectId && !isMonitoringDetailDismissed) {
+      setIsMonitoringDetailDismissed(true);
+      return;
+    }
+
+    handleOpenExecutionHealthItem(health);
+  };
+
   const renderExecutionMonitoringPanel = () => {
     const selectedMonitorTrackingItem = selectedExecutionHealth
       ? projectTrackingItems.find((item) => item.id === selectedExecutionHealth.projectId)
@@ -4937,15 +4949,50 @@ export function ProjectPriorityWorkbench({
       <section aria-label="执行监控工作台" className="project-management-scenario-panel project-execution-monitor">
         <section aria-label="执行监控说明" className="project-execution-monitor-intro">
           <div className="project-strategy-input-heading">
-            <h3>在执行的项目健康吗、偏没偏离目标？</h3>
+            <h3>执行监控 · 健康台账</h3>
             <p>
-              在「项目跟进」已跟踪的项目之上叠一层健康度监控：按逾期、缺 Owner/PRD、风险星级与进度偏差判定
-              on_track / at_risk / blocked，并汇总需要关注的告警。数据来自项目跟进的实时快照。
+              一行一个在执行项目，列出阶段 · 健康 · 进度对目标 · 风险 · 资源使用；点开任意行内联展开该项目的进展 /
+              风险 / 问题描述。数据来自项目跟进的实时快照。
             </p>
           </div>
           <div aria-label="执行监控摘要" className="project-execution-monitor-summary" role="group">
             <span>在执行 {executionMonitorSummary.total}</span>
             <span className="on_track">按节奏 {executionMonitorSummary.onTrack}</span>
+            <span
+              aria-hidden="true"
+              className="project-execution-monitor-summary-bar"
+            >
+              <i
+                className="on_track"
+                style={{
+                  width: `${
+                    executionMonitorSummary.total > 0
+                      ? (executionMonitorSummary.onTrack / executionMonitorSummary.total) * 100
+                      : 0
+                  }%`,
+                }}
+              />
+              <i
+                className="at_risk"
+                style={{
+                  width: `${
+                    executionMonitorSummary.total > 0
+                      ? (executionMonitorSummary.atRisk / executionMonitorSummary.total) * 100
+                      : 0
+                  }%`,
+                }}
+              />
+              <i
+                className="blocked"
+                style={{
+                  width: `${
+                    executionMonitorSummary.total > 0
+                      ? (executionMonitorSummary.blocked / executionMonitorSummary.total) * 100
+                      : 0
+                  }%`,
+                }}
+              />
+            </span>
             <span className={executionMonitorSummary.atRisk > 0 ? 'at_risk' : undefined}>
               偏离风险 {executionMonitorSummary.atRisk}
             </span>
@@ -4955,20 +5002,6 @@ export function ProjectPriorityWorkbench({
             <span className={executionMonitorSummary.atRiskOrBlockedCount > 0 ? 'warning' : undefined}>
               需关注 {executionMonitorSummary.atRiskOrBlockedCount}
             </span>
-          </div>
-          <div aria-label="执行监控视图" className="project-execution-monitor-viewswitch" role="tablist">
-            {(['list', 'table'] as const).map((mode) => (
-              <button
-                aria-selected={executionMonitorView === mode}
-                className={executionMonitorView === mode ? 'active' : undefined}
-                key={mode}
-                onClick={() => setExecutionMonitorView(mode)}
-                role="tab"
-                type="button"
-              >
-                {mode === 'list' ? '列表' : '表格'}
-              </button>
-            ))}
           </div>
         </section>
 
@@ -5015,158 +5048,181 @@ export function ProjectPriorityWorkbench({
         </details>
 
         <div className="project-execution-monitor-body">
-          <section aria-label="项目健康列表" className="project-execution-monitor-list">
-            {executionHealthList.length === 0 ? (
-              renderScenarioEmptyState({
-                ctaLabel: '去项目跟进推进',
-                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
-                onCta: () => handleSelectScenario('handoff'),
-                title: '还没有在执行的项目',
-              })
-            ) : executionMonitorView === 'table' ? (
-              <div className="project-execution-monitor-table-scroll">
-                <table aria-label="执行监控表" className="project-execution-monitor-table">
-                  <thead>
-                    <tr>
-                      <th>项目</th>
-                      <th>负责人</th>
-                      <th>健康</th>
-                      <th>进度对目标</th>
-                      <th>风险</th>
-                      <th>告警</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {executionHealthList.map((health) => (
-                      <tr
-                        className={health.projectId === selectedExecutionHealth?.projectId ? 'selected' : undefined}
-                        key={health.projectId}
-                      >
-                        <td>
-                          <button
-                            aria-label={`查看执行监控：${health.title}`}
-                            className="project-management-project-link"
-                            onClick={() => handleOpenExecutionHealthItem(health)}
-                            type="button"
-                          >
-                            {health.title}
-                          </button>
-                        </td>
-                        <td>{health.owner}</td>
-                        <td>
-                          <span className={`project-execution-health-badge ${health.healthStatus}`}>
-                            {executionHealthStatusLabel[health.healthStatus]}
-                          </span>
-                        </td>
-                        <td>{health.progressVsTargetLabel}</td>
-                        <td>{health.riskLevel}★</td>
-                        <td>{health.alerts.length > 0 ? `${health.alerts.length} 项` : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="project-management-queue">
-                {executionHealthList.map((health) => (
-                  <article
-                    className={
-                      health.projectId === selectedExecutionHealth?.projectId
-                        ? 'project-management-queue-row selected'
-                        : 'project-management-queue-row'
-                    }
-                    key={health.projectId}
-                  >
-                    <button
-                      aria-label={`查看执行监控：${health.title}`}
-                      className="project-management-queue-row-main"
-                      onClick={() => handleOpenExecutionHealthItem(health)}
-                      type="button"
-                    >
-                      <div className="project-intake-card-title">
-                        <span>{health.owner}</span>
-                        <strong>{health.title}</strong>
-                      </div>
-                      <div className="project-execution-monitor-row-meta">
-                        <span
-                          aria-label={`健康状态：${executionHealthStatusLabel[health.healthStatus]}`}
-                          className={`project-execution-health-badge ${health.healthStatus}`}
-                        >
-                          {executionHealthStatusLabel[health.healthStatus]}
-                        </span>
-                        <span>{health.progressVsTargetLabel}</span>
-                        <span>风险 {health.riskLevel}★</span>
-                      </div>
-                      {health.alerts.length > 0 ? (
-                        <ul className="project-execution-monitor-alerts">
-                          {health.alerts.map((alert) => (
-                            <li key={alert}>{alert}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="project-execution-monitor-clear">暂无告警，按节奏推进。</p>
-                      )}
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+          {executionHealthList.length === 0 ? (
+            renderScenarioEmptyState({
+              ctaLabel: '去项目跟进推进',
+              hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+              onCta: () => handleSelectScenario('handoff'),
+              title: '还没有在执行的项目',
+            })
+          ) : (
+            <div className="project-execution-ledger-scroll">
+              <table aria-label="执行监控表" className="project-execution-ledger">
+                <thead>
+                  <tr>
+                    <th>项目</th>
+                    <th>阶段</th>
+                    <th>健康</th>
+                    <th>进度对目标</th>
+                    <th className="num">风险</th>
+                    <th>资源使用</th>
+                    <th className="num">告警</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {executionHealthList.map((health) => {
+                    const track = projectTrackingItems.find((item) => item.id === health.projectId);
+                    const isExpanded =
+                      health.projectId === selectedExecutionHealth?.projectId && !isMonitoringDetailDismissed;
+                    const gap = health.progressPercent - EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT;
+                    const gapLabel = gap > 0 ? `+${gap}pts` : gap < 0 ? `${gap}pts` : '达标';
+                    const remaining = track ? Math.max(track.requirementTotal - track.requirementDone, 0) : 0;
 
-          {selectedExecutionHealth ? (
-            <ProjectDetailRail
-              ariaLabel="执行监控详情"
-              channelHandle={
-                selectedMonitorTrackingItem
-                  ? resolveProjectChannelHandle({
-                      channelId: selectedMonitorTrackingItem.channelId,
-                      id: selectedMonitorTrackingItem.id,
-                      title: selectedMonitorTrackingItem.title,
-                    })
-                  : undefined
-              }
-              className="project-execution-monitor-detail"
-              closeAriaLabel="关闭执行监控详情"
-              eyebrow={selectedExecutionHealth.owner}
-              onClose={() => setIsMonitoringDetailDismissed(true)}
-              title={selectedExecutionHealth.title}
-            >
-              <div className="project-execution-monitor-detail-body">
-                <div className="project-strategy-detail-meta">
-                  <span className={`project-execution-health-badge ${selectedExecutionHealth.healthStatus}`}>
-                    {executionHealthStatusLabel[selectedExecutionHealth.healthStatus]}
-                  </span>
-                  <span>{selectedExecutionHealth.progressVsTargetLabel}</span>
-                  <span>风险 {selectedExecutionHealth.riskLevel}★</span>
-                </div>
-                <section aria-label="项目告警">
-                  <h4>告警（{selectedExecutionHealth.alerts.length}）</h4>
-                  {selectedExecutionHealth.alerts.length > 0 ? (
-                    <ul className="project-execution-monitor-alerts">
-                      {selectedExecutionHealth.alerts.map((alert) => (
-                        <li key={alert}>{alert}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>暂无告警，进度、风险与需求缺口均在健康区间。</p>
-                  )}
-                </section>
-                <section aria-label="执行信号">
-                  <h4>执行信号</h4>
-                  <div className="project-feasibility-signal-chips">
-                    {selectedExecutionHealth.signals.map((signal) => (
-                      <span className="project-intake-tag" key={signal}>
-                        {signal}
-                      </span>
-                    ))}
-                  </div>
-                </section>
-                <p className="project-strategy-detail-hint">
-                  用上方「在讨论区追问 AI」把该项目的健康与偏差带回项目频道跟进（复用项目跟进同步草稿，不伪造 AI）。
-                </p>
-              </div>
-            </ProjectDetailRail>
-          ) : null}
+                    return (
+                      <Fragment key={health.projectId}>
+                        <tr className={isExpanded ? 'project-execution-ledger-row expanded' : 'project-execution-ledger-row'}>
+                          <td className="project-execution-ledger-name">
+                            <button
+                              aria-expanded={isExpanded}
+                              aria-label={`查看执行监控：${health.title}`}
+                              className="project-management-project-link"
+                              onClick={() => toggleExecutionHealthItem(health)}
+                              type="button"
+                            >
+                              <span aria-hidden="true" className="project-execution-ledger-caret">
+                                {isExpanded ? '▾' : '▸'}
+                              </span>
+                              <span className="project-execution-ledger-name-body">
+                                <strong>{health.title}</strong>
+                                <small>
+                                  {health.owner}
+                                  {track ? ` · ${track.executionSource}` : ''}
+                                </small>
+                              </span>
+                            </button>
+                          </td>
+                          <td>
+                            <span className="project-execution-stage-badge">{health.nextCheckpoint}</span>
+                          </td>
+                          <td>
+                            <span className={`project-execution-health-badge ${health.healthStatus}`}>
+                              {executionHealthStatusLabel[health.healthStatus]}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="project-execution-ledger-progress">
+                              <span aria-hidden="true" className="project-execution-ledger-track">
+                                <i style={{ width: `${health.progressPercent}%` }} />
+                                <b style={{ left: `${EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT}%` }} />
+                              </span>
+                              <span className={gap >= 0 ? 'project-execution-ledger-gap ahead' : 'project-execution-ledger-gap behind'}>
+                                {health.progressPercent}% · {gapLabel}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="num">{health.riskLevel}★</td>
+                          <td className="project-execution-ledger-resource">
+                            {track ? `1 Owner · 需求 ${track.requirementTotal}/在途 ${remaining}` : '1 Owner'}
+                          </td>
+                          <td className="num">{health.alerts.length > 0 ? `${health.alerts.length} 项` : '—'}</td>
+                        </tr>
+                        {isExpanded && track ? (
+                          <tr className="project-execution-ledger-detail">
+                            <td colSpan={7}>
+                              <div className="project-execution-detail-grid">
+                                <section aria-label={`进展描述：${health.title}`} className="project-execution-detail-sec full">
+                                  <h4>
+                                    进展描述
+                                    <span className="project-execution-detail-pill ok">{health.nextCheckpoint}</span>
+                                  </h4>
+                                  <p>{track.launchSummary}</p>
+                                  <p className="muted">{health.progressVsTargetLabel}</p>
+                                </section>
+                                <section aria-label={`风险描述：${health.title}`} className="project-execution-detail-sec">
+                                  <h4>
+                                    风险描述
+                                    <span className="project-execution-detail-pill mut">{health.riskLevel}★</span>
+                                  </h4>
+                                  <p>{track.riskSummary}</p>
+                                </section>
+                                <section aria-label={`资源使用：${health.title}`} className="project-execution-detail-sec">
+                                  <h4>
+                                    资源使用
+                                    <span className="project-execution-detail-pill amb">承接口径</span>
+                                  </h4>
+                                  <dl className="project-execution-resource-grid">
+                                    <div>
+                                      <dt>Owner</dt>
+                                      <dd>{health.owner}</dd>
+                                    </div>
+                                    <div>
+                                      <dt>执行载体</dt>
+                                      <dd>{track.executionSource}</dd>
+                                    </div>
+                                    <div>
+                                      <dt>需求规模</dt>
+                                      <dd>
+                                        {track.requirementTotal} · 在途 {remaining}
+                                      </dd>
+                                    </div>
+                                  </dl>
+                                  <small>数据模型暂无人力 / 工时字段，按 Owner + 执行载体 + 需求规模呈现承接口径。</small>
+                                </section>
+                                <section aria-label={`问题描述：${health.title}`} className="project-execution-detail-sec full">
+                                  <h4>
+                                    问题描述
+                                    {health.alerts.length > 0 ? (
+                                      <span className="project-execution-detail-pill warn">{health.alerts.length} 告警</span>
+                                    ) : null}
+                                  </h4>
+                                  <p>
+                                    <span className="project-execution-detail-lead">PRD</span>
+                                    {track.prdIssueSummary}
+                                  </p>
+                                  <p>
+                                    <span className="project-execution-detail-lead">沟通</span>
+                                    {track.communicationIssueSummary}
+                                  </p>
+                                  {health.alerts.length > 0 ? (
+                                    <ul className="project-execution-monitor-alerts">
+                                      {health.alerts.map((alert) => (
+                                        <li key={alert}>{alert}</li>
+                                      ))}
+                                    </ul>
+                                  ) : null}
+                                </section>
+                                <div className="project-execution-detail-actions">
+                                  <button
+                                    aria-label={`打开项目频道：${health.title}`}
+                                    className="secondary-action compact"
+                                    onClick={() => handleOpenProjectChannel(health.title, track.channelId)}
+                                    type="button"
+                                  >
+                                    打开项目频道
+                                  </button>
+                                  <button
+                                    aria-label={`打开需求 List：${health.title}`}
+                                    className="secondary-action compact"
+                                    onClick={() => handleOpenProjectChannel(health.title, track.channelId)}
+                                    type="button"
+                                  >
+                                    需求 List
+                                  </button>
+                                  <span className="project-execution-detail-hint">
+                                    用上方「在讨论区追问 AI」把该项目的健康与偏差带回项目频道跟进（复用项目跟进同步草稿，不伪造 AI）。
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </section>
     );
