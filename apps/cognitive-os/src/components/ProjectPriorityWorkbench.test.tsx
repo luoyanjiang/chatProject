@@ -310,9 +310,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
 
     expect(within(workbench).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
-    expect(
-      within(workbench).getByText('批准后跟进需求完成、上线内容、PRD/沟通问题、风险和效果回收；执行真相仍由项目频道或外部项目系统维护。'),
-    ).toBeTruthy();
+    // 内容优先重构：verbose 说明改为一行内联指标（项数 / 需求完成均值 / 高风险 / 效果回收）。
+    expect(within(workbench).getByText(/项跟进 · 需求完成均值 \d+% · 高风险/)).toBeTruthy();
   });
 
   it('keeps a single header lifecycle spine whose stages filter instead of navigating scenarios', async () => {

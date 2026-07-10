@@ -36805,3 +36805,324 @@ button.project-management-overview-health-dimension.actionable:hover {
 .assistant-view-context-chip:hover {
   background: #f1e8f5;
   border-style: solid;
+}
+
+/* ============================================================
+   项目管理频道工作台 · Linear 版式精修（scoped 到 .project-priority-workbench，
+   浅/深色随 --pmw-* 自适应）。目标：去粗体、增留白、细描边、克制分段控件。
+   exemplar 从「项目跟进」起，共享基元（面板/段标题）顺带惠及全部场景。
+   ============================================================ */
+
+/* 场景面板：更大留白 + 更细描边（共享，惠及 11 场景） */
+.project-priority-workbench .project-management-scenario-panel {
+  gap: 16px;
+  padding: 18px 20px;
+  border-color: var(--pmw-border);
+  border-radius: 10px;
+}
+
+/* 段标题：轻量、克制（共享） */
+.project-priority-workbench .project-priority-section-heading h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-priority-section-heading > div > p {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--pmw-muted);
+  line-height: 1.5;
+}
+
+/* Stat tiles：竖排 label / 大数字 / 细注解，去 900 粗体 */
+.project-priority-workbench .project-tracking-summary-strip {
+  gap: 10px;
+}
+
+.project-priority-workbench .project-tracking-summary-strip article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 0;
+  padding: 13px 15px;
+  border-color: var(--pmw-border);
+  border-radius: 10px;
+}
+
+.project-priority-workbench .project-tracking-summary-strip article span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-summary-strip article strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-summary-strip article small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--pmw-muted);
+}
+
+/* 子 tab：Linear 分段控件（去下划线条，改克制的 segmented） */
+.project-priority-workbench .project-tracking-tabs {
+  gap: 2px;
+  border-bottom: none;
+  padding: 3px;
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  align-self: flex-start;
+  width: fit-content;
+}
+
+.project-priority-workbench .project-tracking-tabs button {
+  border: none;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 6px 13px;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-tabs button:hover {
+  background: transparent;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-tabs button.active {
+  border: none;
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+}
+
+/* 内容优先重构（项目跟进 exemplar）：大数字卡片已删，标题下压成一行内联指标；
+   表格铺满、行密一点，空间利用率拉满。 */
+.project-priority-workbench .project-tracking-heading-metrics {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-board {
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.project-priority-workbench .project-tracking-table-section table th,
+.project-priority-workbench .project-tracking-table-section table td {
+  padding: 9px 12px;
+}
+
+/* 内容优先：顶部通用 chrome 压成一行、去盒子感，消掉上边大片空白。
+   摘要 chip + 生命周期动线开关 + AI 洞察开关同排；展开态各自强制整行。 */
+.project-priority-workbench .project-management-scenario-shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0 0 2px;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.project-priority-workbench .project-lifecycle-spine-shell.collapsed,
+.project-priority-workbench .project-management-ai-insights.collapsed {
+  display: inline-flex;
+  gap: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.project-priority-workbench .project-management-summary-strip {
+  gap: 6px;
+}
+
+.project-priority-workbench .project-lifecycle-spine-shell.expanded,
+.project-priority-workbench .project-management-ai-insights.expanded,
+.project-priority-workbench .project-management-scenario-tabs {
+  flex-basis: 100%;
+}
+
+/* 项目跟进详情抽屉 · 顶部分区 tab（把一屏堆砌的十几个模块归组，一次看一组）。 */
+.project-tracking-detail-tabnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 2px 0 16px;
+  padding: 3px;
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  background: var(--pmw-canvas);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.project-tracking-detail-tabnav button {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pmw-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 6px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.project-tracking-detail-tabnav button:hover {
+  color: var(--pmw-text-strong);
+}
+
+.project-tracking-detail-tabnav button.active {
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+}
+
+/* ============================================================
+   项目跟进详情抽屉 · tab 内内容重排：把「一条条狭长的 label/value 条」
+   改成清爽的指标卡网格（label / 大数值 / 细说明），按人类阅读节奏分组。
+   ============================================================ */
+
+/* 门禁状态：三组不再是三列狭长条 —— 每组自成一段（组标题 + 指标卡自适应网格）。 */
+.project-priority-workbench .project-tracking-command-grid {
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+
+.project-priority-workbench .project-tracking-command-grid article {
+  gap: 9px;
+}
+
+.project-priority-workbench .project-tracking-command-grid article > span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--pmw-text-strong);
+  text-transform: none;
+}
+
+.project-priority-workbench .project-tracking-command-grid dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+  padding: 11px 13px;
+}
+
+.project-priority-workbench .project-tracking-command-grid dt {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-command-grid dd {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.project-priority-workbench .project-tracking-command-grid dd strong {
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-command-grid dd small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+}
+
+/* 概览健康摘要：自适应指标卡网格，值更醒目、卡片更透气。 */
+.project-priority-workbench .project-tracking-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 8px;
+}
+
+.project-priority-workbench .project-tracking-health-grid article {
+  gap: 4px;
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+
+.project-priority-workbench .project-tracking-health-grid article span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-health-grid article strong {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-health-grid article small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+}
+
+/* 概览推荐动作/执行范围：两张卡更透气。 */
+.project-priority-workbench .project-tracking-next-action {
+  gap: 10px;
+}
+
+.project-priority-workbench .project-tracking-next-action article {
+  gap: 6px;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.project-priority-workbench .project-tracking-next-action span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-next-action strong {
+  font-size: 0.98rem;
+  font-weight: 600;
+}
