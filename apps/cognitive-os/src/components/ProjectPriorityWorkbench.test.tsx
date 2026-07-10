@@ -289,7 +289,9 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
     expect(within(workbench).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
     expect(within(workbench).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
-    expect(within(workbench).getByRole('region', { name: '资源压力图' })).toBeTruthy();
+    // 风险 / 资源两张条形图已并进组合表切面（Design C），默认呈现切面切换器而非并列长条。
+    expect(within(workbench).queryByRole('region', { name: '资源压力图' })).toBeNull();
+    expect(within(workbench).getByRole('group', { name: '组合表切面' })).toBeTruthy();
     expect(within(workbench).getByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
     expect(within(workbench).queryByRole('button', { name: '编辑业务方案' })).toBeNull();
 
@@ -2577,7 +2579,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '战略拆解工作台' })).toBeTruthy();
   });
 
-  it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
+  it('renders project overview as a distribution chart plus a faceted portfolio table', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
@@ -2586,11 +2588,16 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(overview).getByRole('region', { name: '项目状态分布图' })).toBeTruthy();
     expect(within(overview).getByRole('img', { name: /项目状态分布/ })).toBeTruthy();
     expect(within(overview).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
-    expect(within(overview).getByRole('region', { name: '风险警示图' })).toBeTruthy();
-    expect(within(overview).getByRole('region', { name: '资源压力图' })).toBeTruthy();
+    // Design C：风险 / 资源两张条形图并进组合表的可切换切面。
+    expect(within(overview).queryByRole('region', { name: '风险警示图' })).toBeNull();
+    expect(within(overview).queryByRole('region', { name: '资源压力图' })).toBeNull();
+    const facets = within(overview).getByRole('group', { name: '组合表切面' });
+    for (const facet of ['分布', '风险', '资源', '进度']) {
+      expect(within(facets).getByRole('button', { name: `按切面查看组合表：${facet}` })).toBeTruthy();
+    }
 
     const table = within(overview).getByRole('table', { name: '项目组合表' });
-    for (const column of ['项目', '阶段', '进度', '风险等级', '资源压力', '操作']) {
+    for (const column of ['项目', '承接必赢战役', '阶段', '进度', '风险等级', '资源压力', '操作']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(table).queryByRole('columnheader', { name: '等级' })).toBeNull();
@@ -2600,6 +2607,12 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).getByLabelText('自营收车 进度 72%')).toBeTruthy();
     expect(within(table).getByLabelText('C2C专项 风险等级 5 星')).toBeTruthy();
     expect(within(table).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' })).toBeTruthy();
+
+    // 承接必赢战役列：自营收车承接「做强自营收车履约效率」，可点回战略拆解；未承接项目置灰。
+    expect(
+      within(table).getByRole('button', { name: '到战略拆解查看承接战役：做强自营收车履约效率' }),
+    ).toBeTruthy();
+    expect(within(table).getAllByText('未承接').length).toBeGreaterThan(0);
 
     await user.click(within(table).getByRole('button', { name: '查看项目详情：C2C专项' }));
 

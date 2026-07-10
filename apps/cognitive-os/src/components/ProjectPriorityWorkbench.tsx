@@ -106,6 +106,7 @@ import type {
   ProjectExecutionHealth,
   ProjectExecutionHealthStatus,
   ProjectManagementTargetSystem,
+  StrategyBet,
   StrategyBetStatus,
 } from '../domain/types';
 import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
@@ -543,6 +544,23 @@ const feasibilityGateColumns: Array<{ key: FeasibilityRecommendation; label: str
 const feasibilityDimensionTier = (score: number): 'hi' | 'md' | 'lo' =>
   score >= 70 ? 'hi' : score >= 50 ? 'md' : 'lo';
 
+// 项目总览「承接必赢战役」列：demo 项目与必赢战役主题同源时的默认承接关系（按标题匹配当前派生的战役）。
+// 仅当项目未显式关联战役时作为默认生效，可被人工「关联战役」覆盖改写；让战略→组合的落地/缺口在组合表一眼可见。
+const OVERVIEW_DEFAULT_PROJECT_BET_TITLES: Record<string, string> = {
+  自营收车: '做强自营收车履约效率',
+  门店销售: '提升门店销售转化',
+  DCN: '建立数据协同网络支撑复盘',
+};
+
+// 项目总览组合表切面：把原先并列的「风险 / 资源」两张条形图并入同一张表的可切换视角（分布沿用状态分布图）。
+type ProjectOverviewFacetKey = 'risk' | 'resource' | 'progress' | 'distribution';
+const projectOverviewFacets: Array<{ key: ProjectOverviewFacetKey; label: string }> = [
+  { key: 'distribution', label: '分布' },
+  { key: 'risk', label: '风险' },
+  { key: 'resource', label: '资源' },
+  { key: 'progress', label: '进度' },
+];
+
 const executionHealthStatusLabel: Record<ProjectExecutionHealthStatus, string> = {
   on_track: '按节奏',
   at_risk: '偏离风险',
@@ -842,6 +860,8 @@ export function ProjectPriorityWorkbench({
   // #5：项目总览默认只答「组合健康 + 现在该关注谁」；PMO 雷达 / 治理节奏 / 会前议程等一大批治理看板
   // 收进这个默认折叠、按需展开的「治理与运营工具」抽屉，避免把整屏铺平成一堆并列长条。
   const [isOverviewGovernanceExpanded, setIsOverviewGovernanceExpanded] = useState(false);
+  // 组合表切面：把原先「风险 / 资源」两张条形图并进同一张表的可切换视角（风险切面默认，最可操作）。
+  const [overviewFacet, setOverviewFacet] = useState<ProjectOverviewFacetKey>('risk');
   // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
   // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
   const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
@@ -1004,6 +1024,33 @@ export function ProjectPriorityWorkbench({
     () => summarizeStrategyCoverage(strategyBets, effectiveStrategyOpportunities),
     [strategyBets, effectiveStrategyOpportunities],
   );
+  // 总览「承接必赢战役」：把主题同源的 demo 项目挂到对应战役（仅当项目未显式关联时生效）。这一份带默认承接的
+  // 项目列表同时喂给组合表列与「必赢战役覆盖」的项目计数，保证列与 roll-up 口径一致（F9）。
+  const priorityItemsWithBetLinks = useMemo(() => {
+    const betByTitle = new Map(strategyBets.map((bet) => [bet.title, bet]));
+    return priorityItems.map((item) => {
+      if (item.linkedBetId) {
+        return item;
+      }
+      const defaultBetTitle = OVERVIEW_DEFAULT_PROJECT_BET_TITLES[item.title];
+      const defaultBet = defaultBetTitle ? betByTitle.get(defaultBetTitle) : undefined;
+      return defaultBet ? { ...item, linkedBetId: defaultBet.id, linkedStrategyId: defaultBet.strategyId } : item;
+    });
+  }, [priorityItems, strategyBets]);
+  const overviewBetByChannelId = useMemo(() => {
+    const betById = new Map(strategyBets.map((bet) => [bet.id, bet]));
+    const map = new Map<string, StrategyBet>();
+    for (const item of priorityItemsWithBetLinks) {
+      const channelId = resolveProjectChannelId(item);
+      if (channelId && item.linkedBetId && !map.has(channelId)) {
+        const bet = betById.get(item.linkedBetId);
+        if (bet) {
+          map.set(channelId, bet);
+        }
+      }
+    }
+    return map;
+  }, [priorityItemsWithBetLinks, strategyBets]);
   const strategyOpportunityById = useMemo(
     () => new Map(effectiveStrategyOpportunities.map((opportunity) => [opportunity.id, opportunity])),
     [effectiveStrategyOpportunities],
@@ -2930,18 +2977,11 @@ export function ProjectPriorityWorkbench({
 
   const renderProjectOverviewPanel = () => {
     const statusEntries = Object.entries(projectOverview.statusDistribution).filter(([, count]) => count > 0);
-    const resourceEntries = (['high', 'medium', 'low'] as ProjectResourcePressure[]).map((pressure) => ({
-      count: projectOverview.resourcePressure[pressure],
-      key: pressure,
-      label: projectResourcePressureLabelByLevel[pressure],
-    }));
     const riskEntries = (['critical', 'warning', 'normal'] as ProjectRiskLevel[]).map((riskLevel) => ({
       count: overviewItems.filter((project) => project.riskLevel === riskLevel).length,
       key: riskLevel,
       label: projectRiskLabelByLevel[riskLevel],
     }));
-    const maxResourceCount = Math.max(1, ...resourceEntries.map((entry) => entry.count));
-    const maxRiskCount = Math.max(1, ...riskEntries.map((entry) => entry.count));
     let distributionCursor = 0;
     const distributionSegments = statusEntries.map(([stage, count], index) => {
       const start = distributionCursor;
@@ -3130,6 +3170,54 @@ export function ProjectPriorityWorkbench({
       projectTrackingItems.reduce((total, item) => total + item.requirementProgress, 0) /
         Math.max(projectTrackingItems.length, 1),
     );
+    // 组合表切面：把当前可见项目按选中切面（风险/资源/进度）再排序；分布切面保留 saved-view 顺序。
+    const overviewPressureWeight: Record<ProjectResourcePressure, number> = { high: 3, medium: 2, low: 1 };
+    const facetSortedOverviewItems =
+      overviewFacet === 'risk'
+        ? [...visibleOverviewItems].sort((a, b) => resolveOverviewRiskStars(b) - resolveOverviewRiskStars(a))
+        : overviewFacet === 'resource'
+          ? [...visibleOverviewItems].sort(
+              (a, b) =>
+                overviewPressureWeight[b.resourcePressure] - overviewPressureWeight[a.resourcePressure] ||
+                b.progressPercent - a.progressPercent,
+            )
+          : overviewFacet === 'progress'
+            ? [...visibleOverviewItems].sort((a, b) => a.progressPercent - b.progressPercent)
+            : visibleOverviewItems;
+    // 切面摘要：一句话给出该视角的关键计数（替代原先并列的风险 / 资源两张条形图）。
+    const criticalRiskCount = riskEntries.find((entry) => entry.key === 'critical')?.count ?? 0;
+    const warningRiskCount = riskEntries.find((entry) => entry.key === 'warning')?.count ?? 0;
+    const overviewFacetSummary: { chips: Array<{ label: string; hot?: boolean }>; note: string } =
+      overviewFacet === 'risk'
+        ? {
+            chips: [
+              { hot: highRiskStarCount > 0, label: `高风险星级 ${highRiskStarCount}` },
+              { label: `风险预警 ${warningRiskCount}` },
+              { label: `阻塞级 ${criticalRiskCount}` },
+            ],
+            note: '表按风险等级降序',
+          }
+        : overviewFacet === 'resource'
+          ? {
+              chips: [
+                { hot: projectOverview.resourcePressure.high > 0, label: `高压力 ${projectOverview.resourcePressure.high}` },
+                { label: `中压力 ${projectOverview.resourcePressure.medium}` },
+                { label: `低压力 ${projectOverview.resourcePressure.low}` },
+              ],
+              note: '表按资源压力降序',
+            }
+          : overviewFacet === 'progress'
+            ? {
+                chips: [
+                  { hot: progressBehindCount > 0, label: `进度落后 ${progressBehindCount}` },
+                  { label: `组合均值 ${averageRequirementProgress}%` },
+                ],
+                note: '表按进度升序（最落后在前）',
+              }
+            : {
+                chips: distributionSegments.map((segment) => ({ label: `${segment.label} ${segment.count}` })),
+                note: '按生命周期阶段聚合',
+              };
     const hasRecordedTrackingEffect = (item: ProjectTrackingItem) => {
       const summary = trackingEffectSummaryByProjectId[item.id] ?? item.effectSummary;
 
@@ -3399,39 +3487,42 @@ export function ProjectPriorityWorkbench({
         </div>
         <section
           aria-label="组合健康"
-          className={`project-management-overview-health tone-${overviewHealthTone}`}
+          className={`project-management-overview-scorecard tone-${overviewHealthTone}`}
         >
-          <p className="project-management-overview-health-headline">
-            {overviewHealthTone === 'healthy'
-              ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
-              : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
-          </p>
-          <dl className="project-management-overview-health-metrics">
-            <div>
-              <dt>在管项目</dt>
-              <dd>{projectOverview.projectCount}</dd>
-            </div>
-            <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
-              <dt>需关注</dt>
-              <dd>{overviewAttentionItems.length}</dd>
-            </div>
-            <div>
-              <dt>风险警示</dt>
-              <dd>{projectOverview.riskCount}</dd>
-            </div>
-            <div>
-              <dt>资源高压</dt>
-              <dd>{projectOverview.resourcePressure.high}</dd>
-            </div>
-          </dl>
-          <div aria-label="健康维度" className="project-management-overview-health-dimensions" role="group">
+          <div className="project-management-overview-scorecard-verdict">
+            <strong>{overviewHealthTone === 'healthy' ? projectOverview.projectCount : overviewAttentionItems.length}</strong>
+            <p className="project-management-overview-scorecard-headline">
+              {overviewHealthTone === 'healthy'
+                ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
+                : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
+            </p>
+            <dl className="project-management-overview-scorecard-metrics">
+              <div>
+                <dt>在管项目</dt>
+                <dd>{projectOverview.projectCount}</dd>
+              </div>
+              <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
+                <dt>需关注</dt>
+                <dd>{overviewAttentionItems.length}</dd>
+              </div>
+              <div>
+                <dt>风险警示</dt>
+                <dd>{projectOverview.riskCount}</dd>
+              </div>
+              <div>
+                <dt>资源高压</dt>
+                <dd>{projectOverview.resourcePressure.high}</dd>
+              </div>
+            </dl>
+          </div>
+          <div aria-label="健康维度" className="project-management-overview-scorecard-dims" role="group">
             {portfolioHealthDimensions.map((dimension) => {
               const label =
                 dimension.key === 'schedule' ? `${dimension.label} ${dimension.count}%` : `${dimension.label} ${dimension.count}`;
 
               return dimension.status === 'good' ? (
                 <span
-                  className={`project-management-overview-health-dimension status-${dimension.status}`}
+                  className={`project-management-overview-scorecard-dim status-${dimension.status}`}
                   key={dimension.key}
                   title={dimension.reason}
                 >
@@ -3440,7 +3531,7 @@ export function ProjectPriorityWorkbench({
               ) : (
                 <button
                   aria-label={`下钻健康维度：${dimension.label}（${dimension.reason}）`}
-                  className={`project-management-overview-health-dimension status-${dimension.status} actionable`}
+                  className={`project-management-overview-scorecard-dim status-${dimension.status} actionable`}
                   key={dimension.key}
                   onClick={() => handleSelectScenario(dimension.drillScenario)}
                   title={dimension.reason}
@@ -3506,7 +3597,7 @@ export function ProjectPriorityWorkbench({
                   <strong>{bet.title}</strong>
                   <span className="project-management-overview-bet-meta">
                     对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount} · 项目{' '}
-                    {countProjectsLinkedToBet(priorityItems, bet.betId)}
+                    {countProjectsLinkedToBet(priorityItemsWithBetLinks, bet.betId)}
                   </span>
                   <span className={`project-management-overview-bet-health health-${bet.health}`}>
                     {bet.health === 'strong' ? '强' : bet.health === 'weak' ? '孤儿' : '中'}
@@ -3755,44 +3846,34 @@ export function ProjectPriorityWorkbench({
             </div>
           </div>
         </section>
-        <section aria-label="风险警示图" className="project-management-overview-chart">
-          <div>
-            <h3>风险警示</h3>
-            <span>把需要委员会或 Owner 处理的问题集中暴露。</span>
-          </div>
-          <div className="project-management-chart-bars">
-            {riskEntries.map((entry) => (
-              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`risk-${entry.key}`} key={entry.key}>
-                <span>{entry.label}</span>
-                <i>
-                  <b style={{ width: `${Math.max(8, (entry.count / maxRiskCount) * 100)}%` }} />
-                </i>
-                <strong>{entry.count}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section aria-label="资源压力图" className="project-management-overview-chart">
-          <div>
-            <h3>资源压力</h3>
-            <span>用于判断本期资源是否被高优项目挤占。</span>
-          </div>
-          <div className="project-management-chart-bars">
-            {resourceEntries.map((entry) => (
-              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`pressure-${entry.key}`} key={entry.key}>
-                <span>{entry.label}</span>
-                <i>
-                  <b style={{ width: `${Math.max(8, (entry.count / maxResourceCount) * 100)}%` }} />
-                </i>
-                <strong>{entry.count}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
         <section aria-label="项目组合表" className="project-management-overview-table-section">
           <div>
-            <h3>S级项目进展 / 项目组合表</h3>
-            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。排序以「优先级管理」为准。</span>
+            <h3>项目组合表</h3>
+            <span>
+              一张表按切面扫描：切换「分布 / 风险 / 资源 / 进度」即重排并高亮对应列；「承接必赢战役」列把每个项目接回战略层。排序权威以「优先级管理」为准。
+            </span>
+          </div>
+          <div aria-label="组合表切面" className="project-management-overview-facets" role="group">
+            {projectOverviewFacets.map((facet) => (
+              <button
+                aria-label={`按切面查看组合表：${facet.label}`}
+                aria-pressed={overviewFacet === facet.key}
+                className={overviewFacet === facet.key ? 'is-active' : undefined}
+                key={facet.key}
+                onClick={() => setOverviewFacet(facet.key)}
+                type="button"
+              >
+                {facet.label}
+              </button>
+            ))}
+            <span className="project-management-overview-facet-note">{overviewFacetSummary.note}</span>
+          </div>
+          <div className="project-management-overview-facet-summary">
+            {overviewFacetSummary.chips.map((chip) => (
+              <span className={chip.hot ? 'hot' : undefined} key={chip.label}>
+                {chip.label}
+              </span>
+            ))}
           </div>
           <ProjectSavedViewBar
             activeViewId={
@@ -3807,22 +3888,25 @@ export function ProjectPriorityWorkbench({
           <div
             className={`project-management-overview-portfolio${selectedOverviewProject ? ' with-detail' : ''}`}
           >
-            <table aria-label="项目组合表">
+            <table aria-label="项目组合表" className={`facet-${overviewFacet}`}>
               <thead>
                 <tr>
                   <th>项目</th>
+                  <th>承接必赢战役</th>
                   <th>优先级</th>
                   <th>阶段</th>
-                  <th>进度</th>
-                  <th>风险等级</th>
-                  <th>资源压力</th>
+                  <th className={overviewFacet === 'progress' ? 'facet-col' : undefined}>进度</th>
+                  <th className={overviewFacet === 'risk' ? 'facet-col' : undefined}>风险等级</th>
+                  <th className={overviewFacet === 'resource' ? 'facet-col' : undefined}>资源压力</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleOverviewItems.map((project) => {
+                {facetSortedOverviewItems.map((project) => {
                   // F9：交叉引用优先级管理的权威排名（同一 rankProjectPriorityItems 结果）。
                   const priorityRank = priorityRankByChannelId[project.projectChannelId];
+                  // 承接必赢战役：把项目接回战略层（linkedBetId 或 demo 默认承接）。
+                  const linkedBet = overviewBetByChannelId.get(project.projectChannelId);
 
                   return (
                   <tr key={project.projectChannelId}>
@@ -3836,6 +3920,23 @@ export function ProjectPriorityWorkbench({
                         <strong>{project.title}</strong>
                         {project.grade === 'S' ? <span>S级</span> : null}
                       </button>
+                    </td>
+                    <td className="project-management-overview-bet-cell">
+                      {linkedBet ? (
+                        <button
+                          aria-label={`到战略拆解查看承接战役：${linkedBet.title}`}
+                          className="project-management-overview-bet-link"
+                          onClick={() => handleSelectScenario('strategy')}
+                          title={linkedBet.title}
+                          type="button"
+                        >
+                          {linkedBet.title}
+                        </button>
+                      ) : (
+                        <span className="project-management-overview-bet-none" title="尚未承接任何必赢战役">
+                          未承接
+                        </span>
+                      )}
                     </td>
                     <td className="project-management-overview-rank-cell">
                       {typeof priorityRank === 'number' ? (
@@ -3855,7 +3956,7 @@ export function ProjectPriorityWorkbench({
                       )}
                     </td>
                     <td>{projectStageLabelByStage[project.stage]}</td>
-                    <td>
+                    <td className={overviewFacet === 'progress' ? 'facet-col' : undefined}>
                       <span className="project-progress-cell">
                         <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
                           <b style={{ width: `${project.progressPercent}%` }} />
@@ -3863,8 +3964,10 @@ export function ProjectPriorityWorkbench({
                         <span>{project.progressPercent}%</span>
                       </span>
                     </td>
-                    <td>{renderOverviewRiskStars(project)}</td>
-                    <td>{projectResourcePressureLabelByLevel[project.resourcePressure]}</td>
+                    <td className={overviewFacet === 'risk' ? 'facet-col' : undefined}>{renderOverviewRiskStars(project)}</td>
+                    <td className={overviewFacet === 'resource' ? 'facet-col' : undefined}>
+                      {projectResourcePressureLabelByLevel[project.resourcePressure]}
+                    </td>
                     <td>
                       <button
                         aria-label={`从项目组合表打开项目频道：${project.title}`}

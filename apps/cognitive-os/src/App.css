@@ -28241,6 +28241,243 @@ button.project-management-overview-health-dimension.actionable:hover {
   filter: brightness(0.97);
 }
 
+/* 项目总览 记分卡（Design C）：verdict 大数 + 一句话 + 4 指标 | 五维命名 tile（可下钻）。 */
+.project-management-overview-scorecard {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  flex-wrap: wrap;
+  border: 1px solid var(--pmw-border2);
+  border-left: 3px solid var(--pmw-success);
+  border-radius: 8px;
+  background: var(--pmw-cf6fbf7);
+  padding: 12px 14px;
+}
+
+.project-management-overview-scorecard.tone-warning {
+  border-left-color: var(--pmw-warning);
+  background: var(--pmw-warning-tint);
+}
+
+.project-management-overview-scorecard.tone-critical {
+  border-left-color: var(--pmw-danger);
+  background: var(--pmw-danger-tint2);
+}
+
+.project-management-overview-scorecard-verdict {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 14px;
+  row-gap: 6px;
+  align-items: center;
+  padding-right: 16px;
+  border-right: 1px solid var(--pmw-border2);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.project-management-overview-scorecard-verdict > strong {
+  grid-row: 1 / 3;
+  font-size: 2.2rem;
+  font-weight: 850;
+  line-height: 1;
+  color: var(--pmw-text-strong);
+}
+
+.tone-warning .project-management-overview-scorecard-verdict > strong {
+  color: var(--pmw-warning-text);
+}
+
+.tone-critical .project-management-overview-scorecard-verdict > strong {
+  color: var(--pmw-danger-alt);
+}
+
+.project-management-overview-scorecard-headline {
+  margin: 0;
+  align-self: end;
+  color: var(--pmw-text-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.project-management-overview-scorecard-metrics {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.project-management-overview-scorecard-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.project-management-overview-scorecard-metrics dt {
+  color: var(--pmw-muted2);
+  font-size: 0.72rem;
+}
+
+.project-management-overview-scorecard-metrics dd {
+  margin: 0;
+  color: var(--pmw-text-strong);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.project-management-overview-scorecard-metrics > div.is-attention dd {
+  color: var(--pmw-amber-text);
+}
+
+.project-management-overview-scorecard-dims {
+  flex: 1 1 300px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 7px;
+  align-content: center;
+}
+
+.project-management-overview-scorecard-dim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 8px;
+  background: var(--pmw-surface);
+  padding: 8px 6px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 750;
+  text-align: center;
+}
+
+.project-management-overview-scorecard-dim.status-good {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-management-overview-scorecard-dim.status-warn {
+  border-color: var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+}
+
+.project-management-overview-scorecard-dim.status-critical {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+button.project-management-overview-scorecard-dim.actionable {
+  cursor: pointer;
+}
+
+button.project-management-overview-scorecard-dim.actionable::after {
+  content: '↗';
+  font-size: 0.66rem;
+  opacity: 0.7;
+  margin-left: 3px;
+}
+
+button.project-management-overview-scorecard-dim.actionable:hover {
+  filter: brightness(0.97);
+}
+
+/* 组合表切面切换器 + 摘要（把风险/资源两张条形图并进同一张表）。 */
+.project-management-overview-facets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.project-management-overview-facets button {
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-surface);
+  border-radius: 7px;
+  padding: 4px 13px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.project-management-overview-facets button.is-active {
+  border-color: var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+  color: var(--pmw-accent);
+}
+
+.project-management-overview-facet-note {
+  margin-left: 8px;
+  color: var(--pmw-muted3);
+  font-size: 0.72rem;
+}
+
+.project-management-overview-facet-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.project-management-overview-facet-summary span {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 999px;
+  background: var(--pmw-surface);
+  color: var(--pmw-text2);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+}
+
+.project-management-overview-facet-summary span.hot {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+/* 承接必赢战役列：把项目接回战略层（可点回战略拆解），未承接置灰。 */
+.project-management-overview-bet-cell {
+  max-width: 190px;
+}
+
+.project-management-overview-bet-link {
+  display: inline-block;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--pmw-accent);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-management-overview-bet-link:hover {
+  text-decoration: underline;
+}
+
+.project-management-overview-bet-none {
+  color: var(--pmw-muted3);
+  font-size: 0.78rem;
+}
+
+.project-management-overview-table-section th.facet-col,
+.project-management-overview-table-section td.facet-col {
+  background: var(--pmw-cf6fbf7);
+}
+
 .project-management-overview-attention {
   display: grid;
   gap: 8px;
