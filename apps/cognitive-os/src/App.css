@@ -27264,29 +27264,33 @@ button:focus-visible {
   gap: 8px;
 }
 
+/* 四维评分条：卡片内竖排，条按分档着色（≥70 绿 / 50-69 蓝 / <50 琥珀）。 */
 .project-feasibility-dimensions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
 }
 
 .project-feasibility-dimension {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
+  gap: 8px;
+  font-size: 0.68rem;
   color: var(--pmw-text);
 }
 
 .project-feasibility-dimension em {
+  flex: none;
+  width: 28px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--pmw-muted);
 }
 
 .project-feasibility-dimension-bar {
-  display: inline-block;
-  width: 44px;
+  flex: 1;
+  display: block;
+  min-width: 0;
   height: 6px;
   border-radius: 999px;
   background: var(--pmw-border);
@@ -27296,12 +27300,185 @@ button:focus-visible {
 .project-feasibility-dimension-bar > span {
   display: block;
   height: 100%;
-  background: var(--pmw-blue);
+  border-radius: 999px;
+  background: var(--pmw-accent);
+}
+
+.project-feasibility-dimension.tier-hi .project-feasibility-dimension-bar > span {
+  background: var(--pmw-success);
+}
+
+.project-feasibility-dimension.tier-md .project-feasibility-dimension-bar > span {
+  background: var(--pmw-accent);
+}
+
+.project-feasibility-dimension.tier-lo .project-feasibility-dimension-bar > span {
+  background: var(--pmw-warning);
 }
 
 .project-feasibility-dimension b {
-  font-size: 0.72rem;
+  flex: none;
+  min-width: 22px;
+  text-align: right;
+  font-size: 0.7rem;
+  font-weight: 600;
   color: var(--pmw-text-ink3);
+}
+
+/* 可行性闸门看板：建议立项 / 暂缓 / 不建议 三列。 */
+.project-feasibility-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.project-feasibility-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 10px;
+  background: var(--pmw-canvas);
+  padding: 9px;
+}
+
+.project-feasibility-colhd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 3px;
+}
+
+.project-feasibility-colhd-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--pmw-text);
+}
+
+.project-feasibility-coldot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pmw-muted);
+}
+
+.project-feasibility-col.col-go .project-feasibility-coldot {
+  background: var(--pmw-success);
+}
+
+.project-feasibility-col.col-hold .project-feasibility-coldot {
+  background: var(--pmw-warning);
+}
+
+.project-feasibility-col.col-no_go .project-feasibility-coldot {
+  background: var(--pmw-danger);
+}
+
+.project-feasibility-colhd-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--pmw-muted);
+}
+
+.project-feasibility-col-empty {
+  margin: 2px 3px 4px;
+  font-size: 0.7rem;
+  color: var(--pmw-muted3);
+}
+
+.project-feasibility-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+}
+
+.project-feasibility-col.col-go .project-feasibility-card {
+  border-color: var(--pmw-success-border);
+}
+
+.project-feasibility-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-feasibility-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  padding: 10px 11px 8px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.project-feasibility-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-feasibility-card-head strong {
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.project-feasibility-card-score {
+  flex: none;
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--pmw-text);
+}
+
+.project-feasibility-card-score.go {
+  color: var(--pmw-success-strong);
+}
+
+.project-feasibility-card-score.hold {
+  color: var(--pmw-warning-text);
+}
+
+.project-feasibility-card-score.no_go {
+  color: var(--pmw-danger-strong);
+}
+
+.project-feasibility-card-kind {
+  align-self: flex-start;
+  margin: 4px 0 2px;
+  border-radius: 999px;
+  background: var(--pmw-accent-tint);
+  color: var(--pmw-accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 1px 7px;
+}
+
+.project-feasibility-card-foot {
+  padding: 0 11px 9px;
+}
+
+.project-feasibility-card-foot .primary-action.compact {
+  width: 100%;
+}
+
+.project-feasibility-card-hint {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--pmw-muted3);
+  line-height: 1.4;
 }
 
 .project-feasibility-recommendation {
@@ -28062,6 +28239,327 @@ button.project-management-overview-health-dimension.actionable::after {
 
 button.project-management-overview-health-dimension.actionable:hover {
   filter: brightness(0.97);
+}
+
+/* 项目总览 记分卡（Design C）：verdict 大数 + 一句话 + 4 指标 | 五维命名 tile（可下钻）。 */
+.project-management-overview-scorecard {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  flex-wrap: wrap;
+  border: 1px solid var(--pmw-border2);
+  border-left: 3px solid var(--pmw-success);
+  border-radius: 8px;
+  background: var(--pmw-cf6fbf7);
+  padding: 12px 14px;
+}
+
+.project-management-overview-scorecard.tone-warning {
+  border-left-color: var(--pmw-warning);
+  background: var(--pmw-warning-tint);
+}
+
+.project-management-overview-scorecard.tone-critical {
+  border-left-color: var(--pmw-danger);
+  background: var(--pmw-danger-tint2);
+}
+
+.project-management-overview-scorecard-verdict {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 14px;
+  row-gap: 6px;
+  align-items: center;
+  padding-right: 16px;
+  border-right: 1px solid var(--pmw-border2);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.project-management-overview-scorecard-verdict > strong {
+  grid-row: 1 / 3;
+  font-size: 2.2rem;
+  font-weight: 850;
+  line-height: 1;
+  color: var(--pmw-text-strong);
+}
+
+.tone-warning .project-management-overview-scorecard-verdict > strong {
+  color: var(--pmw-warning-text);
+}
+
+.tone-critical .project-management-overview-scorecard-verdict > strong {
+  color: var(--pmw-danger-alt);
+}
+
+.project-management-overview-scorecard-headline {
+  margin: 0;
+  align-self: end;
+  color: var(--pmw-text-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.project-management-overview-scorecard-metrics {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.project-management-overview-scorecard-metrics > div {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.project-management-overview-scorecard-metrics dt {
+  color: var(--pmw-muted2);
+  font-size: 0.72rem;
+}
+
+.project-management-overview-scorecard-metrics dd {
+  margin: 0;
+  color: var(--pmw-text-strong);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.project-management-overview-scorecard-metrics > div.is-attention dd {
+  color: var(--pmw-amber-text);
+}
+
+.project-management-overview-scorecard-dims {
+  flex: 1 1 300px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 7px;
+  align-content: center;
+}
+
+.project-management-overview-scorecard-dim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 8px;
+  background: var(--pmw-surface);
+  padding: 8px 6px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 750;
+  text-align: center;
+}
+
+.project-management-overview-scorecard-dim.status-good {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-management-overview-scorecard-dim.status-warn {
+  border-color: var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+}
+
+.project-management-overview-scorecard-dim.status-critical {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+button.project-management-overview-scorecard-dim.actionable {
+  cursor: pointer;
+}
+
+button.project-management-overview-scorecard-dim.actionable::after {
+  content: '↗';
+  font-size: 0.66rem;
+  opacity: 0.7;
+  margin-left: 3px;
+}
+
+button.project-management-overview-scorecard-dim.actionable:hover {
+  filter: brightness(0.97);
+}
+
+/* 组合表切面切换器 + 摘要（把风险/资源两张条形图并进同一张表）。 */
+.project-management-overview-facets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.project-management-overview-facets button {
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-surface);
+  border-radius: 7px;
+  padding: 4px 13px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.project-management-overview-facets button.is-active {
+  border-color: var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+  color: var(--pmw-accent);
+}
+
+.project-management-overview-facet-note {
+  margin-left: 8px;
+  color: var(--pmw-muted3);
+  font-size: 0.72rem;
+}
+
+.project-management-overview-facet-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.project-management-overview-facet-summary span {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 999px;
+  background: var(--pmw-surface);
+  color: var(--pmw-text2);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+}
+
+.project-management-overview-facet-summary span.hot {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+/* 承接必赢战役列：把项目接回战略层（可点回战略拆解），未承接置灰。 */
+.project-management-overview-bet-cell {
+  max-width: 190px;
+}
+
+.project-management-overview-bet-link {
+  display: inline-block;
+  max-width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--pmw-accent);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-management-overview-bet-link:hover {
+  text-decoration: underline;
+}
+
+.project-management-overview-bet-none {
+  color: var(--pmw-muted3);
+  font-size: 0.78rem;
+}
+
+.project-management-overview-table-section th.facet-col,
+.project-management-overview-table-section td.facet-col {
+  background: var(--pmw-cf6fbf7);
+}
+
+/* 需关注 一行 banner（Design C）：count + 项目名 chip（点击直达、悬浮看原因），不再铺成多行长条。 */
+.project-management-overview-attention-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  border: 1px solid var(--pmw-warning-border);
+  border-radius: 8px;
+  background: var(--pmw-warning-tint);
+  padding: 9px 13px;
+}
+
+.project-management-overview-attention-banner.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-management-overview-attention-banner.tone-healthy {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+}
+
+.project-management-overview-attention-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--pmw-warning);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 850;
+  flex: none;
+}
+
+.project-management-overview-attention-banner.tone-critical .project-management-overview-attention-icon {
+  background: var(--pmw-danger);
+}
+
+.project-management-overview-attention-banner > strong {
+  color: var(--pmw-text-strong);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.project-management-overview-attention-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.project-management-overview-attention-chip {
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-surface);
+  border-radius: 999px;
+  padding: 2px 10px;
+  color: var(--pmw-text2);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.project-management-overview-attention-chip:hover {
+  border-color: var(--pmw-accent);
+  color: var(--pmw-accent);
+}
+
+.project-management-overview-attention-chip.is-static {
+  cursor: default;
+}
+
+.project-management-overview-attention-chip.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  color: var(--pmw-danger-alt);
+}
+
+.project-management-overview-attention-banner > small {
+  margin-left: auto;
+  color: var(--pmw-muted3);
+  font-size: 0.72rem;
 }
 
 .project-management-overview-attention {
@@ -36805,3 +37303,1149 @@ button.project-management-overview-health-dimension.actionable:hover {
 .assistant-view-context-chip:hover {
   background: #f1e8f5;
   border-style: solid;
+}
+
+/* ============================================================
+   项目管理频道工作台 · Linear 版式精修（scoped 到 .project-priority-workbench，
+   浅/深色随 --pmw-* 自适应）。目标：去粗体、增留白、细描边、克制分段控件。
+   exemplar 从「项目跟进」起，共享基元（面板/段标题）顺带惠及全部场景。
+   ============================================================ */
+
+/* 场景面板：更大留白 + 更细描边（共享，惠及 11 场景） */
+.project-priority-workbench .project-management-scenario-panel {
+  gap: 16px;
+  padding: 18px 20px;
+  border-color: var(--pmw-border);
+  border-radius: 10px;
+}
+
+/* 段标题：轻量、克制（共享） */
+.project-priority-workbench .project-priority-section-heading h3 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-priority-section-heading > div > p {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--pmw-muted);
+  line-height: 1.5;
+}
+
+/* Stat tiles：竖排 label / 大数字 / 细注解，去 900 粗体 */
+.project-priority-workbench .project-tracking-summary-strip {
+  gap: 10px;
+}
+
+.project-priority-workbench .project-tracking-summary-strip article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 0;
+  padding: 13px 15px;
+  border-color: var(--pmw-border);
+  border-radius: 10px;
+}
+
+.project-priority-workbench .project-tracking-summary-strip article span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-summary-strip article strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-summary-strip article small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--pmw-muted);
+}
+
+/* 子 tab：Linear 分段控件（去下划线条，改克制的 segmented） */
+.project-priority-workbench .project-tracking-tabs {
+  gap: 2px;
+  border-bottom: none;
+  padding: 3px;
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  align-self: flex-start;
+  width: fit-content;
+}
+
+.project-priority-workbench .project-tracking-tabs button {
+  border: none;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 6px 13px;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-tabs button:hover {
+  background: transparent;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-tabs button.active {
+  border: none;
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+}
+
+/* 内容优先重构（项目跟进 exemplar）：大数字卡片已删，标题下压成一行内联指标；
+   表格铺满、行密一点，空间利用率拉满。 */
+.project-priority-workbench .project-tracking-heading-metrics {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-board {
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.project-priority-workbench .project-tracking-table-section table th,
+.project-priority-workbench .project-tracking-table-section table td {
+  padding: 9px 12px;
+}
+
+/* 内容优先：顶部通用 chrome 压成一行、去盒子感，消掉上边大片空白。
+   摘要 chip + 生命周期动线开关 + AI 洞察开关同排；展开态各自强制整行。 */
+.project-priority-workbench .project-management-scenario-shell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0 0 2px;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+}
+
+.project-priority-workbench .project-lifecycle-spine-shell.collapsed,
+.project-priority-workbench .project-management-ai-insights.collapsed {
+  display: inline-flex;
+  gap: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.project-priority-workbench .project-management-summary-strip {
+  gap: 6px;
+}
+
+.project-priority-workbench .project-lifecycle-spine-shell.expanded,
+.project-priority-workbench .project-management-ai-insights.expanded,
+.project-priority-workbench .project-management-scenario-tabs {
+  flex-basis: 100%;
+}
+
+/* ============================================================
+   项目跟进详情抽屉 · Design B（Linear issue-style master-detail）：
+   左侧固定属性栏（状态 / 责任来源 / 待办），右侧主区按优先级纵向排布
+   （推荐动作 → 需关注 → 需求进展 → 需求清单），把「一屏平铺十几个模块」
+   收敛成「一眼看重点、细节在两侧分工」。
+   ============================================================ */
+.project-tracking-detail-drawer .project-tracking-detail-split {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 0;
+  margin-top: 2px;
+}
+
+.project-tracking-detail-props {
+  border-right: 1px solid var(--pmw-border);
+  padding: 2px 16px 8px 0;
+  align-self: start;
+  position: sticky;
+  top: 0;
+}
+
+.project-tracking-prop-group {
+  margin: 15px 0 7px;
+  color: var(--pmw-faint);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.project-tracking-prop-group:first-child {
+  margin-top: 0;
+}
+
+.project-tracking-prop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 0.78rem;
+}
+
+.project-tracking-prop > span {
+  color: var(--pmw-muted);
+  flex: none;
+}
+
+.project-tracking-prop > b {
+  color: var(--pmw-text-strong);
+  font-weight: 600;
+  text-align: right;
+  min-width: 0;
+}
+
+.project-tracking-prop-pill {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.project-tracking-prop-pill.stage {
+  color: var(--pmw-accent-deep);
+  background: var(--pmw-accent-tint);
+}
+
+.project-tracking-prop-pill.ok {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-tracking-prop-pill.warn {
+  color: var(--pmw-warning-text);
+  background: var(--pmw-warning-tint);
+}
+
+.project-tracking-detail-main {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  padding: 2px 0 4px 20px;
+}
+
+/* 「更多指标」折叠开关：低调的纯文字按钮，默认收起把门禁/交付/健康摘要藏起来。 */
+.project-tracking-more-metrics {
+  justify-self: start;
+  border: none;
+  background: transparent;
+  color: var(--pmw-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.project-tracking-more-metrics:hover {
+  color: var(--pmw-accent);
+}
+
+/* 窄视口（抽屉被压窄）时属性栏落到顶部，主区占满整宽。 */
+@media (max-width: 560px) {
+  .project-tracking-detail-drawer .project-tracking-detail-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-tracking-detail-props {
+    border-right: none;
+    border-bottom: 1px solid var(--pmw-border);
+    padding: 0 0 12px;
+    position: static;
+  }
+
+  .project-tracking-detail-main {
+    padding: 14px 0 4px;
+  }
+}
+
+/* ============================================================
+   项目跟进详情抽屉 · tab 内内容重排：把「一条条狭长的 label/value 条」
+   改成清爽的指标卡网格（label / 大数值 / 细说明），按人类阅读节奏分组。
+   ============================================================ */
+
+/* 门禁状态：三组不再是三列狭长条 —— 每组自成一段（组标题 + 指标卡自适应网格）。 */
+.project-priority-workbench .project-tracking-command-grid {
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+
+.project-priority-workbench .project-tracking-command-grid article {
+  gap: 9px;
+}
+
+.project-priority-workbench .project-tracking-command-grid article > span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--pmw-text-strong);
+  text-transform: none;
+}
+
+.project-priority-workbench .project-tracking-command-grid dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+  padding: 11px 13px;
+}
+
+.project-priority-workbench .project-tracking-command-grid dt {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-command-grid dd {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.project-priority-workbench .project-tracking-command-grid dd strong {
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-command-grid dd small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+}
+
+/* 概览健康摘要：自适应指标卡网格，值更醒目、卡片更透气。 */
+.project-priority-workbench .project-tracking-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 8px;
+}
+
+.project-priority-workbench .project-tracking-health-grid article {
+  gap: 4px;
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+
+.project-priority-workbench .project-tracking-health-grid article span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-health-grid article strong {
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pmw-text-strong);
+}
+
+.project-priority-workbench .project-tracking-health-grid article small {
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+}
+
+/* 概览推荐动作/执行范围：两张卡更透气。 */
+.project-priority-workbench .project-tracking-next-action {
+  gap: 10px;
+}
+
+.project-priority-workbench .project-tracking-next-action article {
+  gap: 6px;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.project-priority-workbench .project-tracking-next-action span {
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--pmw-muted);
+}
+
+.project-priority-workbench .project-tracking-next-action strong {
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+/* 详情指标卡语气：一眼看出「哪些要跟进 / 要关注」——待办/缺口/高风险高亮，健康项退到背景。 */
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-warning {
+  border-color: var(--pmw-warning-border);
+  border-left: 3px solid var(--pmw-warning);
+  background: var(--pmw-warning-tint);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-warning dd strong {
+  color: var(--pmw-warning-text);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-critical {
+  border-color: var(--pmw-danger-border2);
+  border-left: 3px solid var(--pmw-danger);
+  background: var(--pmw-danger-tint);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-critical dd strong {
+  color: var(--pmw-danger);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive dd strong {
+  color: var(--pmw-success);
+}
+
+/* 中性/健康项：退到背景，让关注项通过对比凸显。 */
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-neutral,
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive {
+  background: var(--pmw-canvas);
+}
+
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-neutral dt,
+.project-priority-workbench .project-tracking-command-grid dl > div.tone-positive dt {
+  color: var(--pmw-faint);
+}
+
+/* ============================================================
+   项目跟进「概览密表」（列表页重设计：A 分组 + B 密表行）。
+   按「需处理度」把项目分组（需关注 / 跟进中 / 可收尾），共享列头 +
+   密表行 + tone 着色，一眼看出哪些要跟进、哪些要关注。
+   ============================================================ */
+.project-priority-workbench .project-tracking-signal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.project-tracking-signal-table thead th {
+  text-align: left;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--pmw-faint);
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--pmw-border);
+  white-space: nowrap;
+}
+
+/* 组标题行：不同组用不同语气着色，健康组退到中性。 */
+.project-tracking-signal-group-heading td {
+  padding: 10px 14px 6px;
+}
+
+.project-tracking-signal-group-label {
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.project-tracking-signal-group-label em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.68rem;
+  border-radius: 999px;
+  padding: 0 7px;
+  margin-left: 6px;
+}
+
+.project-tracking-signal-group-hint {
+  float: right;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--pmw-faint);
+  padding-top: 2px;
+}
+
+.group-attention .project-tracking-signal-group-label {
+  color: var(--pmw-danger);
+}
+
+.group-attention .project-tracking-signal-group-label em {
+  color: var(--pmw-danger);
+  background: var(--pmw-danger-tint3);
+}
+
+.group-active .project-tracking-signal-group-label,
+.group-finishing .project-tracking-signal-group-label {
+  color: var(--pmw-text-strong);
+}
+
+.group-active .project-tracking-signal-group-label em,
+.group-finishing .project-tracking-signal-group-label em {
+  color: var(--pmw-muted);
+  background: var(--pmw-canvas);
+}
+
+.group-finishing .project-tracking-signal-group-label {
+  color: var(--pmw-success-strong);
+}
+
+.group-finishing .project-tracking-signal-group-label em {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+/* 密表数据行 */
+.project-tracking-signal-row td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+  vertical-align: middle;
+}
+
+.project-tracking-signal-row:hover {
+  background: var(--pmw-canvas2);
+}
+
+.project-tracking-signal-row.selected {
+  background: var(--pmw-accent-tint);
+}
+
+.project-tracking-signal-row.tone-critical td:first-child {
+  box-shadow: inset 3px 0 0 var(--pmw-danger);
+}
+
+.project-tracking-signal-row.tone-warning td:first-child {
+  box-shadow: inset 3px 0 0 var(--pmw-warning);
+}
+
+.project-tracking-signal-row .project-management-project-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.project-tracking-signal-row .project-management-project-link > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--pmw-faint);
+  white-space: nowrap;
+}
+
+.project-tracking-signal-stage {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--pmw-accent-deep);
+  background: var(--pmw-accent-tint);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.project-tracking-signal-todo,
+.project-tracking-signal-effect {
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.project-tracking-signal-todo.tone-critical {
+  color: var(--pmw-danger);
+  font-weight: 650;
+}
+
+.project-tracking-signal-todo.tone-warning,
+.project-tracking-signal-effect.tone-warning {
+  color: var(--pmw-warning-text);
+  font-weight: 600;
+}
+
+.project-tracking-signal-todo.tone-ok,
+.project-tracking-signal-effect.tone-ok {
+  color: var(--pmw-success-strong);
+  font-weight: 600;
+}
+
+.project-tracking-signal-todo.tone-muted,
+.project-tracking-signal-effect.tone-muted {
+  color: var(--pmw-faint);
+}
+
+/* ============================================================
+   战略拆解 · Design B（承诺看板）：一行可编辑战略语句 + 细覆盖条 +
+   候选 / 必赢 / 暂缓 三列看板（战役卡在列间流转，未背书战役琥珀标注）。
+   ============================================================ */
+.project-strategy-statement-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.project-strategy-statement-main {
+  min-width: 0;
+}
+
+.project-strategy-eyebrow {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-statement-text {
+  margin: 3px 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--pmw-text-strong);
+}
+
+/* 细覆盖条：进度条 + 覆盖 / 孤儿 / 战役数一行。 */
+.project-strategy-coverage {
+  align-items: center;
+}
+
+.project-strategy-coverage-bar {
+  flex: 0 0 auto;
+  width: 180px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--pmw-canvas-slate3);
+  overflow: hidden;
+}
+
+.project-strategy-coverage-bar i {
+  display: block;
+  height: 100%;
+  background: var(--pmw-success);
+}
+
+.project-strategy-coverage span b {
+  color: var(--pmw-text-strong);
+  font-weight: 700;
+}
+
+/* 承诺看板 */
+.project-strategy-kanban {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.project-strategy-kanban-column {
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 11px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+}
+
+.project-strategy-kanban-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+
+.project-strategy-kanban-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--pmw-text-strong);
+}
+
+.project-strategy-kanban-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pmw-faint);
+}
+
+.project-strategy-kanban-dot.committed {
+  background: var(--pmw-success);
+}
+
+.project-strategy-kanban-dot.parked {
+  background: var(--pmw-border-strong);
+}
+
+.project-strategy-kanban-count {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-kanban-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.project-strategy-kanban-empty {
+  margin: 0;
+  padding: 14px 8px;
+  font-size: 0.72rem;
+  color: var(--pmw-faint);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.project-strategy-kanban-card {
+  background: var(--pmw-surface);
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  padding: 10px 11px;
+}
+
+.project-strategy-kanban-card.unbacked {
+  border-color: var(--pmw-warning-border);
+  box-shadow: inset 3px 0 0 var(--pmw-warning);
+}
+
+.project-strategy-kanban-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-strategy-kanban-card-main {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.project-strategy-kanban-card-n {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-kanban-card-main strong {
+  display: block;
+  margin: 2px 0 5px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--pmw-text-strong);
+}
+
+.project-strategy-kanban-card-obj {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.project-strategy-kanban-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.project-strategy-kanban-align {
+  font-size: 0.7rem;
+  color: var(--pmw-faint);
+  white-space: nowrap;
+}
+
+.project-strategy-kanban-moves {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.project-strategy-kanban-moves button {
+  font-size: 0.68rem;
+  padding: 3px 8px;
+}
+
+/* 窄视口：看板落成单列。 */
+@media (max-width: 720px) {
+  .project-strategy-kanban {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================
+   可复用甘特图 GanttChart（月/周日历表头 + 细时间条 + SVG 依赖连线 + 今天线）。
+   纯展示，色调由调用方经 toneColors 传入；用 --pmw-* 令牌以适配深浅主题。
+   ============================================================ */
+.gantt-chart {
+  border: 1px solid var(--pmw-border);
+  border-radius: 11px;
+  background: var(--pmw-surface);
+  overflow: hidden;
+}
+
+.gantt-chart-scroll {
+  overflow-x: auto;
+}
+
+.gantt-chart-header {
+  display: grid;
+  border-bottom: 1px solid var(--pmw-border);
+  min-width: 640px;
+}
+
+.gantt-chart-corner {
+  padding: 8px 14px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+  align-self: end;
+}
+
+.gantt-chart-months {
+  display: grid;
+}
+
+.gantt-chart-month {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--pmw-muted);
+  text-align: center;
+  padding: 7px 0 2px;
+  border-left: 1px solid var(--pmw-border);
+}
+
+.gantt-chart-weeks {
+  display: grid;
+}
+
+.gantt-chart-week {
+  font-size: 0.58rem;
+  color: var(--pmw-faint);
+  text-align: center;
+  padding: 2px 0 7px;
+  border-left: 1px dashed var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-empty {
+  margin: 0;
+  padding: 22px 14px;
+  font-size: 0.78rem;
+  color: var(--pmw-faint);
+  text-align: center;
+}
+
+.gantt-chart-body {
+  display: grid;
+  min-width: 640px;
+}
+
+.gantt-chart-name {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-name strong {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--pmw-text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-chart-name small {
+  font-size: 0.62rem;
+  color: var(--pmw-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-chart-lane {
+  position: relative;
+}
+
+.gantt-chart-row {
+  position: relative;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+}
+
+.gantt-chart-bar {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 15px;
+  border: none;
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  cursor: default;
+}
+
+button.gantt-chart-bar {
+  cursor: pointer;
+}
+
+.gantt-chart-bar.selected {
+  outline: 2px solid var(--pmw-accent);
+  outline-offset: 1px;
+}
+
+.gantt-chart-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(201, 56, 46, 0.5);
+  z-index: 3;
+}
+
+.gantt-chart-today b {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: var(--pmw-danger);
+  background: var(--pmw-surface);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+
+.gantt-chart-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.gantt-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 11px 16px 13px;
+  border-top: 1px solid var(--pmw-border);
+  font-size: 0.68rem;
+  color: var(--pmw-muted);
+}
+
+.gantt-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gantt-chart-legend-bar {
+  width: 18px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.gantt-chart-legend-dep {
+  width: 20px;
+  border-top: 2px solid #c99a3a;
+  display: inline-block;
+}
+
+/* 路线图视图切换（季度泳道 / 甘特）+ 甘特视图容器 */
+.project-roadmap-intro-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.project-roadmap-viewswitch {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.project-roadmap-viewswitch button {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pmw-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 5px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.project-roadmap-viewswitch button.active {
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  box-shadow: 0 1px 2px rgba(16, 17, 20, 0.08);
+}
+
+.project-roadmap-gantt-view {
+  min-width: 0;
+}
+
+/* 路线图季度泳道（紧凑卡 + 依赖连线覆盖层） */
+.project-roadmap-lanes-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.project-roadmap-lanes-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(190px, 1fr);
+  gap: 10px;
+}
+
+.project-roadmap-lane-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.project-roadmap-card {
+  position: relative;
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+  padding: 10px 11px;
+}
+
+.project-roadmap-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-roadmap-card.schedule-at-risk {
+  border-color: var(--pmw-danger-border);
+  box-shadow: inset 3px 0 0 var(--pmw-danger);
+}
+
+.project-roadmap-card-main {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.project-roadmap-card-pos {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-roadmap-card-main strong {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--pmw-text-strong);
+}
+
+.project-roadmap-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.68rem;
+  color: var(--pmw-muted);
+}
+
+.project-roadmap-card-dep {
+  display: block;
+  margin-top: 7px;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--pmw-text);
+}
+
+.project-roadmap-card-dep.muted {
+  color: var(--pmw-faint);
+}
+
+.project-roadmap-card-dep.at-risk {
+  color: var(--pmw-danger);
+  font-weight: 600;
+}
+
+.project-roadmap-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.project-roadmap-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}

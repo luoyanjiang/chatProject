@@ -289,7 +289,9 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('tab', { name: '项目总览' }).getAttribute('aria-selected')).toBe('true');
     expect(within(workbench).getByRole('region', { name: '项目组合总览' })).toBeTruthy();
     expect(within(workbench).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
-    expect(within(workbench).getByRole('region', { name: '资源压力图' })).toBeTruthy();
+    // 风险 / 资源两张条形图已并进组合表切面（Design C），默认呈现切面切换器而非并列长条。
+    expect(within(workbench).queryByRole('region', { name: '资源压力图' })).toBeNull();
+    expect(within(workbench).getByRole('group', { name: '组合表切面' })).toBeTruthy();
     expect(within(workbench).getByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
     expect(within(workbench).queryByRole('button', { name: '编辑业务方案' })).toBeNull();
 
@@ -310,9 +312,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
 
     expect(within(workbench).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
-    expect(
-      within(workbench).getByText('批准后跟进需求完成、上线内容、PRD/沟通问题、风险和效果回收；执行真相仍由项目频道或外部项目系统维护。'),
-    ).toBeTruthy();
+    // 内容优先重构：verbose 说明改为一行内联指标（项数 / 需求完成均值 / 高风险 / 效果回收）。
+    expect(within(workbench).getByText(/项跟进 · 需求完成均值 \d+% · 高风险/)).toBeTruthy();
   });
 
   it('keeps a single header lifecycle spine whose stages filter instead of navigating scenarios', async () => {
@@ -366,8 +367,9 @@ describe('ProjectPriorityWorkbench', () => {
       expect(within(workbench).queryByRole('navigation', { name: '项目生命周期动线' })).toBeNull();
     }
 
-    // 回到执行组（项目跟进）→ 动线恢复。
+    // 回到执行组（项目跟进）→ 动线仍在（跟进页默认收成细条，内容优先），展开后动线恢复。
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    await user.click(within(workbench).getByRole('button', { name: '展开项目生命周期动线' }));
     expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
   });
 
@@ -584,7 +586,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
     const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
-    expect(within(table).getByRole('columnheader', { name: '执行来源' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '阶段' })).toBeTruthy();
     expect(within(table).getByRole('row', { name: /自营收车/ }).textContent).toContain('内置 List');
     expect(within(table).getByRole('row', { name: /DCN/ }).textContent).toContain('外接 Jira');
 
@@ -841,6 +843,8 @@ describe('ProjectPriorityWorkbench', () => {
     // 跟进场景：同一入口、同一措辞 → 真实的项目跟进同步草稿下游。
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     const trackingInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    // 跟进页默认收起 AI 组合洞察（内容优先），展开后追问入口恢复。
+    await user.click(within(trackingInsights).getByRole('button', { name: '展开 AI 组合洞察' }));
     const trackingAssist = within(trackingInsights).getByRole('button', { name: '在讨论区追问 AI' });
     expect(trackingAssist.hasAttribute('disabled')).toBe(false);
     await user.click(trackingAssist);
@@ -1406,6 +1410,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const health = within(detail).getByRole('region', { name: '项目健康摘要' });
 
     for (const label of [
@@ -1453,6 +1459,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const commandBoard = within(detail).getByRole('region', { name: '项目跟进控制台' });
 
     for (const label of [
@@ -1501,6 +1509,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const packet = within(detail).getByRole('region', { name: '项目交付执行包' });
 
     for (const group of ['需求台账', '责任与文档', '流程与协同', '上线与风险', '效果与复盘']) {
@@ -1659,7 +1669,7 @@ describe('ProjectPriorityWorkbench', () => {
     const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
     const ownedCarsRow = within(table).getByRole('row', { name: /自营收车/ });
 
-    expect(ownedCarsRow.textContent).toContain('需求 2/3');
+    expect(ownedCarsRow.textContent).toContain('2/3');
     expect(within(ownedCarsRow).getByLabelText('自营收车 需求完成 67%')).toBeTruthy();
 
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
@@ -1714,6 +1724,8 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
 
     const detail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：门禁/交付/健康摘要默认收进「更多指标」，展开后再断言。
+    await user.click(within(detail).getByRole('button', { name: /更多指标/ }));
     const health = within(detail).getByRole('region', { name: '项目健康摘要' });
     expect(within(health).getByRole('article', { name: '健康摘要：逾期需求' }).textContent).toContain('1');
     expect(within(health).getByRole('article', { name: '健康摘要：负责人缺失' }).textContent).toContain('1');
@@ -2567,7 +2579,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(workbench).getByRole('region', { name: '战略拆解工作台' })).toBeTruthy();
   });
 
-  it('renders project overview as a distribution chart plus a progress portfolio table', async () => {
+  it('renders project overview as a distribution chart plus a faceted portfolio table', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
@@ -2576,11 +2588,16 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(overview).getByRole('region', { name: '项目状态分布图' })).toBeTruthy();
     expect(within(overview).getByRole('img', { name: /项目状态分布/ })).toBeTruthy();
     expect(within(overview).queryByRole('region', { name: 'S级项目进展图' })).toBeNull();
-    expect(within(overview).getByRole('region', { name: '风险警示图' })).toBeTruthy();
-    expect(within(overview).getByRole('region', { name: '资源压力图' })).toBeTruthy();
+    // Design C：风险 / 资源两张条形图并进组合表的可切换切面。
+    expect(within(overview).queryByRole('region', { name: '风险警示图' })).toBeNull();
+    expect(within(overview).queryByRole('region', { name: '资源压力图' })).toBeNull();
+    const facets = within(overview).getByRole('group', { name: '组合表切面' });
+    for (const facet of ['分布', '风险', '资源', '进度']) {
+      expect(within(facets).getByRole('button', { name: `按切面查看组合表：${facet}` })).toBeTruthy();
+    }
 
     const table = within(overview).getByRole('table', { name: '项目组合表' });
-    for (const column of ['项目', '阶段', '进度', '风险等级', '资源压力', '操作']) {
+    for (const column of ['项目', '承接必赢战役', '阶段', '进度', '风险等级', '资源压力', '操作']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(table).queryByRole('columnheader', { name: '等级' })).toBeNull();
@@ -2590,6 +2607,12 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(table).getByLabelText('自营收车 进度 72%')).toBeTruthy();
     expect(within(table).getByLabelText('C2C专项 风险等级 5 星')).toBeTruthy();
     expect(within(table).getByRole('button', { name: '从项目组合表打开项目频道：自营收车' })).toBeTruthy();
+
+    // 承接必赢战役列：自营收车承接「做强自营收车履约效率」，可点回战略拆解；未承接项目置灰。
+    expect(
+      within(table).getByRole('button', { name: '到战略拆解查看承接战役：做强自营收车履约效率' }),
+    ).toBeTruthy();
+    expect(within(table).getAllByText('未承接').length).toBeGreaterThan(0);
 
     await user.click(within(table).getByRole('button', { name: '查看项目详情：C2C专项' }));
 
@@ -3376,12 +3399,14 @@ describe('ProjectPriorityWorkbench', () => {
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
     expect(within(tracking).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
     const trackingTable = within(tracking).getByRole('table', { name: '项目跟进项目表' });
-    for (const column of ['项目', '需求完成', '上线内容', 'PRD/沟通问题', '风险', '效果回收']) {
+    for (const column of ['项目', '阶段', '需求完成', '风险', '待办', '效果']) {
       expect(within(trackingTable).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(trackingTable).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();
     expect(within(tracking).getAllByText('需求 7/10').length).toBeGreaterThan(0);
     const trackingDetail = within(tracking).getByRole('complementary', { name: '项目跟进详情' });
+    // Design B：立项评审来源默认收进「更多指标」，展开后再断言。
+    await user.click(within(trackingDetail).getByRole('button', { name: /更多指标/ }));
     const reviewContext = within(trackingDetail).getByRole('region', { name: '立项评审来源' });
     expect(within(reviewContext).getByText('委员会结论：通过')).toBeTruthy();
     expect(within(reviewContext).getByText('投票摘要：通过 1 票领先')).toBeTruthy();

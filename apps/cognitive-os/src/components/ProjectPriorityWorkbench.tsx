@@ -106,6 +106,7 @@ import type {
   ProjectExecutionHealth,
   ProjectExecutionHealthStatus,
   ProjectManagementTargetSystem,
+  StrategyBet,
   StrategyBetStatus,
 } from '../domain/types';
 import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
@@ -134,6 +135,14 @@ import {
   buildProjectTrackingTimeline,
   projectTrackingStageLabel,
 } from '../domain/projectTrackingBoardViews';
+import { buildProjectTrackingAttentionGroups } from '../domain/projectTrackingAttentionGroups';
+import { GanttChart } from './gantt/GanttChart';
+import { RoadmapLanes } from './RoadmapLanes';
+import {
+  ROADMAP_GANTT_LEGEND,
+  ROADMAP_GANTT_TONE_COLORS,
+  buildRoadmapGanttModel,
+} from '../domain/strategyRoadmapGanttModel';
 import { ProjectResourcePlanner } from './project-management/ProjectResourcePlanner';
 import {
   buildProjectManagementSavedViews,
@@ -524,6 +533,34 @@ const feasibilityDimensionOrder: Array<{ key: keyof FeasibilityAssessment['dimen
   { key: 'risk', label: '风险' },
 ];
 
+// 可行性闸门看板：按 go / hold / no-go 建议把候选归入 建议立项 / 暂缓 / 不建议 三闸列。
+const feasibilityGateColumns: Array<{ key: FeasibilityRecommendation; label: string }> = [
+  { key: 'go', label: '建议立项' },
+  { key: 'hold', label: '暂缓' },
+  { key: 'no_go', label: '不建议' },
+];
+
+// 四维评分条着色分档：≥70 达标（绿）/ 50-69 中等（蓝）/ <50 偏低（琥珀），与卡片综合结论对齐。
+const feasibilityDimensionTier = (score: number): 'hi' | 'md' | 'lo' =>
+  score >= 70 ? 'hi' : score >= 50 ? 'md' : 'lo';
+
+// 项目总览「承接必赢战役」列：demo 项目与必赢战役主题同源时的默认承接关系（按标题匹配当前派生的战役）。
+// 仅当项目未显式关联战役时作为默认生效，可被人工「关联战役」覆盖改写；让战略→组合的落地/缺口在组合表一眼可见。
+const OVERVIEW_DEFAULT_PROJECT_BET_TITLES: Record<string, string> = {
+  自营收车: '做强自营收车履约效率',
+  门店销售: '提升门店销售转化',
+  DCN: '建立数据协同网络支撑复盘',
+};
+
+// 项目总览组合表切面：把原先并列的「风险 / 资源」两张条形图并入同一张表的可切换视角（分布沿用状态分布图）。
+type ProjectOverviewFacetKey = 'risk' | 'resource' | 'progress' | 'distribution';
+const projectOverviewFacets: Array<{ key: ProjectOverviewFacetKey; label: string }> = [
+  { key: 'distribution', label: '分布' },
+  { key: 'risk', label: '风险' },
+  { key: 'resource', label: '资源' },
+  { key: 'progress', label: '进度' },
+];
+
 const executionHealthStatusLabel: Record<ProjectExecutionHealthStatus, string> = {
   on_track: '按节奏',
   at_risk: '偏离风险',
@@ -698,6 +735,18 @@ function ScenarioAdvicePanel({
   );
 }
 
+/** 详情指标卡语气：待办/缺口/高风险=需关注(critical/warning)，已完成=positive，其余中性。
+ *  让「哪些要跟进 / 要关注」在一堆指标里一眼可辨。 */
+function trackingTileTone(label: string, value: string): 'critical' | 'warning' | 'positive' | 'neutral' {
+  const v = (value ?? '').trim();
+  if (/需协调|优先|高风险/.test(v)) return 'critical';
+  if (label === '风险星级' && Number.parseInt(v, 10) >= 4) return 'critical';
+  if (/待补充|待填写|待补链接|待补证|未到达|待确认|待频道确认/.test(v)) return 'warning';
+  if ((label === '逾期需求' || label.includes('缺口')) && Number.parseInt(v, 10) > 0) return 'warning';
+  if (/^已|可同步|建议生成|接近完成|本期完成|已验收|有上下文/.test(v)) return 'positive';
+  return 'neutral';
+}
+
 export function ProjectPriorityWorkbench({
   activeScenario: controlledActiveScenario,
   allChannelMessages = [],
@@ -767,14 +816,18 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingView, setProjectTrackingView] = useState<'list' | 'table'>('table');
   // #10：项目跟进重设计——把原先一条长滚动的板块拆成子节点 tab（列表默认，PMO 的在管项目工作视图）。
   const [projectTrackingTab, setProjectTrackingTab] = useState<ProjectTrackingTabKey>('list');
+  // 项目跟进详情抽屉：Linear 主从式（左属性栏 + 右主内容）。繁杂门禁/交付/健康指标默认收进「更多」，
+  // 主视图只保留重点：推荐动作 + 进展 + 需关注 + 风险/效果表单，符合「不摊大饼、突出重点」。
+  const [showAllTrackingMetrics, setShowAllTrackingMetrics] = useState(false);
   // #10：资源（团队视角）二维表的选定周期，默认最近一周；可选周期由排期数据派生。
   const [projectTrackingResourcePeriod, setProjectTrackingResourcePeriod] = useState<string>('2026-W28');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
-  // P2 折叠式精简：项目生命周期动线**默认展开**（不丢任何默认可见性），用户可自行收起换清爽视图。
-  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
-  // P2 折叠式精简：AI 组合洞察 / 需关注同样**默认展开**、用户可自行收起。
-  const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
+  // 生命周期动线 / AI 组合洞察：默认展开（不丢默认可见性），用户可自行收起；
+  // 跟进（handoff）页内容优先——默认收成细条把项目跟进内容顶到首屏（见下方按场景折算）。
+  // null = 未手动切换（跟随场景默认），true/false = 用户显式覆盖。
+  const [lifecycleSpineOverride, setLifecycleSpineOverride] = useState<boolean | null>(null);
+  const [aiInsightsOverride, setAiInsightsOverride] = useState<boolean | null>(null);
   // P2 折叠式精简：优先级右栏详情**默认展开**（评分编辑等功能常在），用户可收起换整宽排名表。
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
   // 深色主题：opt-in 开关，仅作用于本工作台容器（data-theme="dark"），偏好存 localStorage。
@@ -797,10 +850,18 @@ export function ProjectPriorityWorkbench({
     isProjectManagementChannel ? 'overview' : 'priority',
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
+  // 内容优先：跟进（handoff）页把通用生命周期动线 / AI 组合洞察默认收成细条，
+  // 把「项目跟进」本身的内容顶到首屏（去掉顶部大留白）；其他场景默认展开不变。
+  // 用户一旦手动切换（override 非 null）则按用户意图，不再跟随场景默认。
+  const isContentFirstScenario = activeScenario === 'handoff';
+  const isLifecycleSpineExpanded = lifecycleSpineOverride ?? !isContentFirstScenario;
+  const isAiInsightsExpanded = aiInsightsOverride ?? !isContentFirstScenario;
   const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
   // #5：项目总览默认只答「组合健康 + 现在该关注谁」；PMO 雷达 / 治理节奏 / 会前议程等一大批治理看板
   // 收进这个默认折叠、按需展开的「治理与运营工具」抽屉，避免把整屏铺平成一堆并列长条。
   const [isOverviewGovernanceExpanded, setIsOverviewGovernanceExpanded] = useState(false);
+  // 组合表切面：把原先「风险 / 资源」两张条形图并进同一张表的可切换视角（风险切面默认，最可操作）。
+  const [overviewFacet, setOverviewFacet] = useState<ProjectOverviewFacetKey>('risk');
   // F2：仅用于「项目总览里没有对应优先级项（例如尚未通过评审的立项快照）」的兜底展示。
   // 有对应优先级项时统一以 selectedProjectId 派生总览频道；选中真实项目会清空该兜底。
   const [selectedOverviewFallbackChannelId, setSelectedOverviewFallbackChannelId] = useState<string | undefined>();
@@ -819,8 +880,12 @@ export function ProjectPriorityWorkbench({
   const [strategyStatementDraft, setStrategyStatementDraft] = useState(STRATEGY_DECOMPOSITION_DEMO_STATEMENT);
   const [selectedStrategyBetId, setSelectedStrategyBetId] = useState<string | undefined>();
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
+  // 战略语句默认收成一行（内容优先），点「编辑战略」展开输入框。
+  const [isStrategyStatementEditing, setIsStrategyStatementEditing] = useState(false);
   // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
   const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
+  // 路线图视图：季度泳道（可改期编辑）↔ 甘特·周（日历时间轴 + 依赖连线，只读概览）。
+  const [roadmapView, setRoadmapView] = useState<'lanes' | 'gantt'>('lanes');
   // ②：人工改期覆盖（betId → 目标周期）。就近在泳道上把战役改到别的周期；破坏依赖顺序时该战役转红。
   const [roadmapPeriodOverrides, setRoadmapPeriodOverrides] = useState<Record<string, string>>({});
   // 可行性评估门（F11）：选中的候选，以及已生成立项 BRD 草案的候选 → 快照 id 映射（避免重复播种）。
@@ -959,6 +1024,33 @@ export function ProjectPriorityWorkbench({
     () => summarizeStrategyCoverage(strategyBets, effectiveStrategyOpportunities),
     [strategyBets, effectiveStrategyOpportunities],
   );
+  // 总览「承接必赢战役」：把主题同源的 demo 项目挂到对应战役（仅当项目未显式关联时生效）。这一份带默认承接的
+  // 项目列表同时喂给组合表列与「必赢战役覆盖」的项目计数，保证列与 roll-up 口径一致（F9）。
+  const priorityItemsWithBetLinks = useMemo(() => {
+    const betByTitle = new Map(strategyBets.map((bet) => [bet.title, bet]));
+    return priorityItems.map((item) => {
+      if (item.linkedBetId) {
+        return item;
+      }
+      const defaultBetTitle = OVERVIEW_DEFAULT_PROJECT_BET_TITLES[item.title];
+      const defaultBet = defaultBetTitle ? betByTitle.get(defaultBetTitle) : undefined;
+      return defaultBet ? { ...item, linkedBetId: defaultBet.id, linkedStrategyId: defaultBet.strategyId } : item;
+    });
+  }, [priorityItems, strategyBets]);
+  const overviewBetByChannelId = useMemo(() => {
+    const betById = new Map(strategyBets.map((bet) => [bet.id, bet]));
+    const map = new Map<string, StrategyBet>();
+    for (const item of priorityItemsWithBetLinks) {
+      const channelId = resolveProjectChannelId(item);
+      if (channelId && item.linkedBetId && !map.has(channelId)) {
+        const bet = betById.get(item.linkedBetId);
+        if (bet) {
+          map.set(channelId, bet);
+        }
+      }
+    }
+    return map;
+  }, [priorityItemsWithBetLinks, strategyBets]);
   const strategyOpportunityById = useMemo(
     () => new Map(effectiveStrategyOpportunities.map((opportunity) => [opportunity.id, opportunity])),
     [effectiveStrategyOpportunities],
@@ -2691,7 +2783,7 @@ export function ProjectPriorityWorkbench({
           aria-expanded={isLifecycleSpineExpanded}
           aria-label={isLifecycleSpineExpanded ? '收起项目生命周期动线' : '展开项目生命周期动线'}
           className="project-lifecycle-spine-toggle"
-          onClick={() => setIsLifecycleSpineExpanded((current) => !current)}
+          onClick={() => setLifecycleSpineOverride(!isLifecycleSpineExpanded)}
           type="button"
         >
           <span aria-hidden="true">{isLifecycleSpineExpanded ? '▾' : '▸'}</span>
@@ -2885,18 +2977,11 @@ export function ProjectPriorityWorkbench({
 
   const renderProjectOverviewPanel = () => {
     const statusEntries = Object.entries(projectOverview.statusDistribution).filter(([, count]) => count > 0);
-    const resourceEntries = (['high', 'medium', 'low'] as ProjectResourcePressure[]).map((pressure) => ({
-      count: projectOverview.resourcePressure[pressure],
-      key: pressure,
-      label: projectResourcePressureLabelByLevel[pressure],
-    }));
     const riskEntries = (['critical', 'warning', 'normal'] as ProjectRiskLevel[]).map((riskLevel) => ({
       count: overviewItems.filter((project) => project.riskLevel === riskLevel).length,
       key: riskLevel,
       label: projectRiskLabelByLevel[riskLevel],
     }));
-    const maxResourceCount = Math.max(1, ...resourceEntries.map((entry) => entry.count));
-    const maxRiskCount = Math.max(1, ...riskEntries.map((entry) => entry.count));
     let distributionCursor = 0;
     const distributionSegments = statusEntries.map(([stage, count], index) => {
       const start = distributionCursor;
@@ -2935,6 +3020,16 @@ export function ProjectPriorityWorkbench({
       : overviewAttentionItems.length > 0
         ? 'warning'
         : 'healthy';
+    // 需关注收成一行 banner（Design C）：每个受关注项目只出现一次，避免与下方组合表的项目行重复；
+    // 详情（原因 / 下一步）保留在悬浮提示里，点项目名直达项目频道处理。
+    const overviewAttentionProjects: typeof overviewAttentionItems = [];
+    const overviewAttentionSeen = new Set<string>();
+    for (const item of overviewAttentionItems) {
+      if (!overviewAttentionSeen.has(item.projectId)) {
+        overviewAttentionSeen.add(item.projectId);
+        overviewAttentionProjects.push(item);
+      }
+    }
     const renderOverviewRiskStars = (project: ProjectOverviewInput) => {
       const starCount = resolveOverviewRiskStars(project);
 
@@ -3085,6 +3180,54 @@ export function ProjectPriorityWorkbench({
       projectTrackingItems.reduce((total, item) => total + item.requirementProgress, 0) /
         Math.max(projectTrackingItems.length, 1),
     );
+    // 组合表切面：把当前可见项目按选中切面（风险/资源/进度）再排序；分布切面保留 saved-view 顺序。
+    const overviewPressureWeight: Record<ProjectResourcePressure, number> = { high: 3, medium: 2, low: 1 };
+    const facetSortedOverviewItems =
+      overviewFacet === 'risk'
+        ? [...visibleOverviewItems].sort((a, b) => resolveOverviewRiskStars(b) - resolveOverviewRiskStars(a))
+        : overviewFacet === 'resource'
+          ? [...visibleOverviewItems].sort(
+              (a, b) =>
+                overviewPressureWeight[b.resourcePressure] - overviewPressureWeight[a.resourcePressure] ||
+                b.progressPercent - a.progressPercent,
+            )
+          : overviewFacet === 'progress'
+            ? [...visibleOverviewItems].sort((a, b) => a.progressPercent - b.progressPercent)
+            : visibleOverviewItems;
+    // 切面摘要：一句话给出该视角的关键计数（替代原先并列的风险 / 资源两张条形图）。
+    const criticalRiskCount = riskEntries.find((entry) => entry.key === 'critical')?.count ?? 0;
+    const warningRiskCount = riskEntries.find((entry) => entry.key === 'warning')?.count ?? 0;
+    const overviewFacetSummary: { chips: Array<{ label: string; hot?: boolean }>; note: string } =
+      overviewFacet === 'risk'
+        ? {
+            chips: [
+              { hot: highRiskStarCount > 0, label: `高风险星级 ${highRiskStarCount}` },
+              { label: `风险预警 ${warningRiskCount}` },
+              { label: `阻塞级 ${criticalRiskCount}` },
+            ],
+            note: '表按风险等级降序',
+          }
+        : overviewFacet === 'resource'
+          ? {
+              chips: [
+                { hot: projectOverview.resourcePressure.high > 0, label: `高压力 ${projectOverview.resourcePressure.high}` },
+                { label: `中压力 ${projectOverview.resourcePressure.medium}` },
+                { label: `低压力 ${projectOverview.resourcePressure.low}` },
+              ],
+              note: '表按资源压力降序',
+            }
+          : overviewFacet === 'progress'
+            ? {
+                chips: [
+                  { hot: progressBehindCount > 0, label: `进度落后 ${progressBehindCount}` },
+                  { label: `组合均值 ${averageRequirementProgress}%` },
+                ],
+                note: '表按进度升序（最落后在前）',
+              }
+            : {
+                chips: distributionSegments.map((segment) => ({ label: `${segment.label} ${segment.count}` })),
+                note: '按生命周期阶段聚合',
+              };
     const hasRecordedTrackingEffect = (item: ProjectTrackingItem) => {
       const summary = trackingEffectSummaryByProjectId[item.id] ?? item.effectSummary;
 
@@ -3354,39 +3497,42 @@ export function ProjectPriorityWorkbench({
         </div>
         <section
           aria-label="组合健康"
-          className={`project-management-overview-health tone-${overviewHealthTone}`}
+          className={`project-management-overview-scorecard tone-${overviewHealthTone}`}
         >
-          <p className="project-management-overview-health-headline">
-            {overviewHealthTone === 'healthy'
-              ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
-              : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
-          </p>
-          <dl className="project-management-overview-health-metrics">
-            <div>
-              <dt>在管项目</dt>
-              <dd>{projectOverview.projectCount}</dd>
-            </div>
-            <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
-              <dt>需关注</dt>
-              <dd>{overviewAttentionItems.length}</dd>
-            </div>
-            <div>
-              <dt>风险警示</dt>
-              <dd>{projectOverview.riskCount}</dd>
-            </div>
-            <div>
-              <dt>资源高压</dt>
-              <dd>{projectOverview.resourcePressure.high}</dd>
-            </div>
-          </dl>
-          <div aria-label="健康维度" className="project-management-overview-health-dimensions" role="group">
+          <div className="project-management-overview-scorecard-verdict">
+            <strong>{overviewHealthTone === 'healthy' ? projectOverview.projectCount : overviewAttentionItems.length}</strong>
+            <p className="project-management-overview-scorecard-headline">
+              {overviewHealthTone === 'healthy'
+                ? `组合健康：${projectOverview.projectCount} 个在管项目，暂无需要 PMO 立即介入的异常。`
+                : `${overviewAttentionItems.length} 个项目需关注：先处理下方「需关注」清单，再看组合明细。`}
+            </p>
+            <dl className="project-management-overview-scorecard-metrics">
+              <div>
+                <dt>在管项目</dt>
+                <dd>{projectOverview.projectCount}</dd>
+              </div>
+              <div className={overviewAttentionItems.length > 0 ? 'is-attention' : undefined}>
+                <dt>需关注</dt>
+                <dd>{overviewAttentionItems.length}</dd>
+              </div>
+              <div>
+                <dt>风险警示</dt>
+                <dd>{projectOverview.riskCount}</dd>
+              </div>
+              <div>
+                <dt>资源高压</dt>
+                <dd>{projectOverview.resourcePressure.high}</dd>
+              </div>
+            </dl>
+          </div>
+          <div aria-label="健康维度" className="project-management-overview-scorecard-dims" role="group">
             {portfolioHealthDimensions.map((dimension) => {
               const label =
                 dimension.key === 'schedule' ? `${dimension.label} ${dimension.count}%` : `${dimension.label} ${dimension.count}`;
 
               return dimension.status === 'good' ? (
                 <span
-                  className={`project-management-overview-health-dimension status-${dimension.status}`}
+                  className={`project-management-overview-scorecard-dim status-${dimension.status}`}
                   key={dimension.key}
                   title={dimension.reason}
                 >
@@ -3395,7 +3541,7 @@ export function ProjectPriorityWorkbench({
               ) : (
                 <button
                   aria-label={`下钻健康维度：${dimension.label}（${dimension.reason}）`}
-                  className={`project-management-overview-health-dimension status-${dimension.status} actionable`}
+                  className={`project-management-overview-scorecard-dim status-${dimension.status} actionable`}
                   key={dimension.key}
                   onClick={() => handleSelectScenario(dimension.drillScenario)}
                   title={dimension.reason}
@@ -3407,33 +3553,42 @@ export function ProjectPriorityWorkbench({
             })}
           </div>
         </section>
-        <section aria-label="需关注" className="project-management-overview-attention">
-          {overviewAttentionItems.length > 0 ? (
-            <ul className="project-management-overview-attention-list">
-              {overviewAttentionItems.map((item) => {
-                const channelId = overviewChannelByProjectId.get(item.projectId);
+        <section aria-label="需关注" className={`project-management-overview-attention-banner tone-${overviewHealthTone}`}>
+          {overviewAttentionProjects.length > 0 ? (
+            <>
+              <span aria-hidden="true" className="project-management-overview-attention-icon">
+                !
+              </span>
+              <strong>{overviewAttentionProjects.length} 个项目需关注</strong>
+              <span className="project-management-overview-attention-names">
+                {overviewAttentionProjects.map((item) => {
+                  const channelId = overviewChannelByProjectId.get(item.projectId);
+                  const hint = `${item.reason} → ${item.nextAction}`;
 
-                return (
-                  <li className={`tone-${item.tone}`} key={`${item.projectId}-${item.reasonCode}`}>
-                    <div className="project-management-overview-attention-body">
-                      <strong>{item.projectTitle}</strong>
-                      <span>{item.reason}</span>
-                      <small>{item.nextAction}</small>
-                    </div>
-                    {channelId ? (
-                      <button
-                        aria-label={`从需关注打开项目频道：${item.projectTitle}`}
-                        className="secondary-action compact"
-                        onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
-                        type="button"
-                      >
-                        打开
-                      </button>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                  return channelId ? (
+                    <button
+                      aria-label={`从需关注打开项目频道：${item.projectTitle}`}
+                      className={`project-management-overview-attention-chip tone-${item.tone}`}
+                      key={`${item.projectId}-${item.reasonCode}`}
+                      onClick={() => handleOpenProjectChannel(item.projectTitle, channelId)}
+                      title={hint}
+                      type="button"
+                    >
+                      {item.projectTitle}
+                    </button>
+                  ) : (
+                    <span
+                      className={`project-management-overview-attention-chip is-static tone-${item.tone}`}
+                      key={`${item.projectId}-${item.reasonCode}`}
+                      title={hint}
+                    >
+                      {item.projectTitle}
+                    </span>
+                  );
+                })}
+              </span>
+              <small>悬浮看原因 / 下一步，点项目名直达频道处理；明细见下方组合表。</small>
+            </>
           ) : (
             <p className="project-management-overview-attention-empty">
               当前组合健康，无需要 PMO 立即处理的生命周期异常；可直接浏览下方项目组合表。
@@ -3461,7 +3616,7 @@ export function ProjectPriorityWorkbench({
                   <strong>{bet.title}</strong>
                   <span className="project-management-overview-bet-meta">
                     对齐 {bet.alignmentScore} · 机会 {bet.linkedOpportunityCount} · 想法 {bet.linkedIdeaCount} · 项目{' '}
-                    {countProjectsLinkedToBet(priorityItems, bet.betId)}
+                    {countProjectsLinkedToBet(priorityItemsWithBetLinks, bet.betId)}
                   </span>
                   <span className={`project-management-overview-bet-health health-${bet.health}`}>
                     {bet.health === 'strong' ? '强' : bet.health === 'weak' ? '孤儿' : '中'}
@@ -3710,44 +3865,34 @@ export function ProjectPriorityWorkbench({
             </div>
           </div>
         </section>
-        <section aria-label="风险警示图" className="project-management-overview-chart">
-          <div>
-            <h3>风险警示</h3>
-            <span>把需要委员会或 Owner 处理的问题集中暴露。</span>
-          </div>
-          <div className="project-management-chart-bars">
-            {riskEntries.map((entry) => (
-              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`risk-${entry.key}`} key={entry.key}>
-                <span>{entry.label}</span>
-                <i>
-                  <b style={{ width: `${Math.max(8, (entry.count / maxRiskCount) * 100)}%` }} />
-                </i>
-                <strong>{entry.count}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section aria-label="资源压力图" className="project-management-overview-chart">
-          <div>
-            <h3>资源压力</h3>
-            <span>用于判断本期资源是否被高优项目挤占。</span>
-          </div>
-          <div className="project-management-chart-bars">
-            {resourceEntries.map((entry) => (
-              <div aria-label={`${entry.label} ${entry.count} 个项目`} className={`pressure-${entry.key}`} key={entry.key}>
-                <span>{entry.label}</span>
-                <i>
-                  <b style={{ width: `${Math.max(8, (entry.count / maxResourceCount) * 100)}%` }} />
-                </i>
-                <strong>{entry.count}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
         <section aria-label="项目组合表" className="project-management-overview-table-section">
           <div>
-            <h3>S级项目进展 / 项目组合表</h3>
-            <span>进度条、风险星级和资源压力合并扫描；点击项目名称查看风险内容。排序以「优先级管理」为准。</span>
+            <h3>项目组合表</h3>
+            <span>
+              一张表按切面扫描：切换「分布 / 风险 / 资源 / 进度」即重排并高亮对应列；「承接必赢战役」列把每个项目接回战略层。排序权威以「优先级管理」为准。
+            </span>
+          </div>
+          <div aria-label="组合表切面" className="project-management-overview-facets" role="group">
+            {projectOverviewFacets.map((facet) => (
+              <button
+                aria-label={`按切面查看组合表：${facet.label}`}
+                aria-pressed={overviewFacet === facet.key}
+                className={overviewFacet === facet.key ? 'is-active' : undefined}
+                key={facet.key}
+                onClick={() => setOverviewFacet(facet.key)}
+                type="button"
+              >
+                {facet.label}
+              </button>
+            ))}
+            <span className="project-management-overview-facet-note">{overviewFacetSummary.note}</span>
+          </div>
+          <div className="project-management-overview-facet-summary">
+            {overviewFacetSummary.chips.map((chip) => (
+              <span className={chip.hot ? 'hot' : undefined} key={chip.label}>
+                {chip.label}
+              </span>
+            ))}
           </div>
           <ProjectSavedViewBar
             activeViewId={
@@ -3762,22 +3907,25 @@ export function ProjectPriorityWorkbench({
           <div
             className={`project-management-overview-portfolio${selectedOverviewProject ? ' with-detail' : ''}`}
           >
-            <table aria-label="项目组合表">
+            <table aria-label="项目组合表" className={`facet-${overviewFacet}`}>
               <thead>
                 <tr>
                   <th>项目</th>
+                  <th>承接必赢战役</th>
                   <th>优先级</th>
                   <th>阶段</th>
-                  <th>进度</th>
-                  <th>风险等级</th>
-                  <th>资源压力</th>
+                  <th className={overviewFacet === 'progress' ? 'facet-col' : undefined}>进度</th>
+                  <th className={overviewFacet === 'risk' ? 'facet-col' : undefined}>风险等级</th>
+                  <th className={overviewFacet === 'resource' ? 'facet-col' : undefined}>资源压力</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleOverviewItems.map((project) => {
+                {facetSortedOverviewItems.map((project) => {
                   // F9：交叉引用优先级管理的权威排名（同一 rankProjectPriorityItems 结果）。
                   const priorityRank = priorityRankByChannelId[project.projectChannelId];
+                  // 承接必赢战役：把项目接回战略层（linkedBetId 或 demo 默认承接）。
+                  const linkedBet = overviewBetByChannelId.get(project.projectChannelId);
 
                   return (
                   <tr key={project.projectChannelId}>
@@ -3791,6 +3939,23 @@ export function ProjectPriorityWorkbench({
                         <strong>{project.title}</strong>
                         {project.grade === 'S' ? <span>S级</span> : null}
                       </button>
+                    </td>
+                    <td className="project-management-overview-bet-cell">
+                      {linkedBet ? (
+                        <button
+                          aria-label={`到战略拆解查看承接战役：${linkedBet.title}`}
+                          className="project-management-overview-bet-link"
+                          onClick={() => handleSelectScenario('strategy')}
+                          title={linkedBet.title}
+                          type="button"
+                        >
+                          {linkedBet.title}
+                        </button>
+                      ) : (
+                        <span className="project-management-overview-bet-none" title="尚未承接任何必赢战役">
+                          未承接
+                        </span>
+                      )}
                     </td>
                     <td className="project-management-overview-rank-cell">
                       {typeof priorityRank === 'number' ? (
@@ -3810,7 +3975,7 @@ export function ProjectPriorityWorkbench({
                       )}
                     </td>
                     <td>{projectStageLabelByStage[project.stage]}</td>
-                    <td>
+                    <td className={overviewFacet === 'progress' ? 'facet-col' : undefined}>
                       <span className="project-progress-cell">
                         <i aria-label={`${project.title} 进度 ${project.progressPercent}%`}>
                           <b style={{ width: `${project.progressPercent}%` }} />
@@ -3818,8 +3983,10 @@ export function ProjectPriorityWorkbench({
                         <span>{project.progressPercent}%</span>
                       </span>
                     </td>
-                    <td>{renderOverviewRiskStars(project)}</td>
-                    <td>{projectResourcePressureLabelByLevel[project.resourcePressure]}</td>
+                    <td className={overviewFacet === 'risk' ? 'facet-col' : undefined}>{renderOverviewRiskStars(project)}</td>
+                    <td className={overviewFacet === 'resource' ? 'facet-col' : undefined}>
+                      {projectResourcePressureLabelByLevel[project.resourcePressure]}
+                    </td>
                     <td>
                       <button
                         aria-label={`从项目组合表打开项目频道：${project.title}`}
@@ -3915,6 +4082,18 @@ export function ProjectPriorityWorkbench({
 
   const renderStrategyDecompositionPanel = () => {
     const coveragePercent = Math.round(strategyCoverage.coverageRatio * 100);
+    // 承诺看板：把必赢战役按状态分成 候选 / 必赢 / 暂缓 三列（战役编号在全量列表里稳定）。
+    const strategyBetNumberById = new Map(strategyBets.map((bet, index) => [bet.id, index + 1]));
+    const strategyKanbanColumns = (
+      [
+        { key: 'proposed', label: '候选', hint: '待承诺，先补齐关联再决定' },
+        { key: 'committed', label: '必赢', hint: '本季度承诺打赢' },
+        { key: 'parked', label: '暂缓', hint: '本季度不打' },
+      ] as const
+    ).map((column) => ({
+      ...column,
+      bets: strategyBets.filter((bet) => resolveStrategyBetStatus(bet.id, bet.status) === column.key),
+    }));
     const selectedBetStatus = selectedStrategyBet
       ? resolveStrategyBetStatus(selectedStrategyBet.id, selectedStrategyBet.status)
       : undefined;
@@ -3945,15 +4124,24 @@ export function ProjectPriorityWorkbench({
     return (
       <section aria-label="战略拆解工作台" className="project-management-scenario-panel project-strategy-decomposition">
         <section aria-label="战略输入" className="project-strategy-input">
-          <div className="project-strategy-input-heading">
-            <h3>本季度战略拆成哪些必赢战役？</h3>
-            <p>
-              输入一句公司战略 / 季度 OKR（{strategyStatement.period}），系统据此拆出 3–6 个必赢战役，并关联既有机会与想法（top-down 遇上 bottom-up）。
-            </p>
+          <div className="project-strategy-statement-bar">
+            <div className="project-strategy-statement-main">
+              <span className="project-strategy-eyebrow">本季度战略 · {strategyStatement.period}</span>
+              <p className="project-strategy-statement-text">{strategyStatementDraft.trim() || '（未填写战略，点右侧编辑）'}</p>
+            </div>
+            <button
+              aria-expanded={isStrategyStatementEditing}
+              aria-label={isStrategyStatementEditing ? '收起战略编辑' : '编辑战略'}
+              className="secondary-action compact"
+              onClick={() => setIsStrategyStatementEditing((value) => !value)}
+              type="button"
+            >
+              {isStrategyStatementEditing ? '收起' : '✎ 编辑战略'}
+            </button>
           </div>
           <textarea
             aria-label="本季度战略 / OKR"
-            className="project-strategy-textarea"
+            className={isStrategyStatementEditing ? 'project-strategy-textarea' : 'sr-only'}
             onChange={(event) => setStrategyStatementDraft(event.target.value)}
             rows={3}
             value={strategyStatementDraft}
@@ -3963,91 +4151,122 @@ export function ProjectPriorityWorkbench({
         <div className="project-strategy-body">
           <section aria-label="必赢战役" className="project-strategy-bets">
             <div aria-label="战略覆盖摘要" className="project-strategy-coverage" role="group">
+              <div aria-hidden="true" className="project-strategy-coverage-bar">
+                <i style={{ width: `${coveragePercent}%` }} />
+              </div>
               <span>机会 {strategyCoverage.totalOpportunities}</span>
               <span>已覆盖 {strategyCoverage.coveredCount}</span>
               <span className={strategyCoverage.orphanCount > 0 ? 'warning' : undefined}>
                 孤儿 {strategyCoverage.orphanCount}
               </span>
               <span>覆盖率 {coveragePercent}%</span>
+              <span>战役 {strategyBets.length}</span>
             </div>
             {strategyBets.length === 0 ? (
               <p className="project-strategy-empty">先输入一句战略，AI 会把它拆成必赢战役并关联机会。</p>
             ) : (
-              <div className="project-management-queue">
-                {strategyBets.map((bet, index) => {
-                  const status = resolveStrategyBetStatus(bet.id, bet.status);
-                  const linkedOpportunities = bet.linkedOpportunityIds
-                    .map((opportunityId) => strategyOpportunityById.get(opportunityId))
-                    .filter((opportunity): opportunity is Opportunity => Boolean(opportunity));
-                  const linkedIdeas = bet.linkedIdeaIds
-                    .map((ideaId) => strategyIdeaById.get(ideaId))
-                    .filter((idea): idea is IdeaRecord => Boolean(idea));
+              <div className="project-strategy-kanban">
+                {strategyKanbanColumns.map((column) => (
+                  <div className={`project-strategy-kanban-column status-${column.key}`} key={column.key}>
+                    <header className="project-strategy-kanban-heading">
+                      <span className="project-strategy-kanban-title">
+                        <i aria-hidden="true" className={`project-strategy-kanban-dot ${column.key}`} />
+                        {column.label}
+                      </span>
+                      <span className="project-strategy-kanban-count">{column.bets.length}</span>
+                    </header>
+                    <div className="project-strategy-kanban-cards">
+                      {column.bets.length === 0 ? (
+                        <p className="project-strategy-kanban-empty">{column.hint}</p>
+                      ) : (
+                        column.bets.map((bet) => {
+                          const linkedOpportunities = bet.linkedOpportunityIds
+                            .map((opportunityId) => strategyOpportunityById.get(opportunityId))
+                            .filter((opportunity): opportunity is Opportunity => Boolean(opportunity));
+                          const linkedIdeas = bet.linkedIdeaIds
+                            .map((ideaId) => strategyIdeaById.get(ideaId))
+                            .filter((idea): idea is IdeaRecord => Boolean(idea));
+                          const unbacked = linkedOpportunities.length === 0 && linkedIdeas.length === 0;
 
-                  return (
-                    <article
-                      className={
-                        bet.id === selectedStrategyBetId
-                          ? 'project-management-queue-row selected'
-                          : 'project-management-queue-row'
-                      }
-                      key={bet.id}
-                    >
-                      <button
-                        aria-label={`选择必赢战役：${bet.title}`}
-                        className="project-management-queue-row-main"
-                        onClick={() => setSelectedStrategyBetId(bet.id)}
-                        type="button"
-                      >
-                        <div className="project-intake-card-title">
-                          <span>{`战役 ${index + 1}`}</span>
-                          <strong>{bet.title}</strong>
-                        </div>
-                        <small>{bet.objective}</small>
-                        <div className="project-strategy-bet-links">
-                          {linkedOpportunities.map((opportunity) => (
-                            <span className="project-intake-tag" key={opportunity.id} title={opportunity.summary}>
-                              机会 · {opportunity.title}
-                            </span>
-                          ))}
-                          {linkedIdeas.map((idea) => (
-                            <span className="project-intake-tag" key={idea.id} title={idea.summary}>
-                              想法 · {idea.title}
-                            </span>
-                          ))}
-                          {linkedOpportunities.length === 0 && linkedIdeas.length === 0 ? (
-                            <span className="project-intake-tag warning">暂无关联机会 / 想法</span>
-                          ) : null}
-                        </div>
-                        <div className="project-strategy-bet-foot">
-                          <span>对齐 {bet.alignmentScore}</span>
-                          <span className={`project-strategy-status ${status}`}>{strategyBetStatusLabel[status]}</span>
-                        </div>
-                      </button>
-                      <div className="project-strategy-bet-actions">
-                        <button
-                          aria-label={`标记必赢：${bet.title}`}
-                          className="secondary-action compact"
-                          onClick={() =>
-                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'committed' }))
-                          }
-                          type="button"
-                        >
-                          标记必赢
-                        </button>
-                        <button
-                          aria-label={`暂缓战役：${bet.title}`}
-                          className="secondary-action compact"
-                          onClick={() =>
-                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'parked' }))
-                          }
-                          type="button"
-                        >
-                          暂缓
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                          return (
+                            <article
+                              className={`project-strategy-kanban-card${
+                                bet.id === selectedStrategyBetId ? ' selected' : ''
+                              }${unbacked ? ' unbacked' : ''}`}
+                              key={bet.id}
+                            >
+                              <button
+                                aria-label={`选择必赢战役：${bet.title}`}
+                                className="project-strategy-kanban-card-main"
+                                onClick={() => setSelectedStrategyBetId(bet.id)}
+                                type="button"
+                              >
+                                <span className="project-strategy-kanban-card-n">
+                                  战役 {strategyBetNumberById.get(bet.id)}
+                                </span>
+                                <strong>{bet.title}</strong>
+                                <div className="project-strategy-bet-links">
+                                  {linkedOpportunities.map((opportunity) => (
+                                    <span className="project-intake-tag" key={opportunity.id} title={opportunity.summary}>
+                                      机会 · {opportunity.title}
+                                    </span>
+                                  ))}
+                                  {linkedIdeas.map((idea) => (
+                                    <span className="project-intake-tag" key={idea.id} title={idea.summary}>
+                                      想法 · {idea.title}
+                                    </span>
+                                  ))}
+                                  {unbacked ? <span className="project-intake-tag warning">暂无关联</span> : null}
+                                </div>
+                              </button>
+                              <div className="project-strategy-kanban-card-foot">
+                                <span className="project-strategy-kanban-align">对齐 {bet.alignmentScore}</span>
+                                <div className="project-strategy-kanban-moves">
+                                  {column.key !== 'committed' ? (
+                                    <button
+                                      aria-label={`标记必赢：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'committed' }))
+                                      }
+                                      type="button"
+                                    >
+                                      标记必赢
+                                    </button>
+                                  ) : null}
+                                  {column.key !== 'parked' ? (
+                                    <button
+                                      aria-label={`暂缓战役：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'parked' }))
+                                      }
+                                      type="button"
+                                    >
+                                      暂缓
+                                    </button>
+                                  ) : null}
+                                  {column.key !== 'proposed' ? (
+                                    <button
+                                      aria-label={`恢复候选：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'proposed' }))
+                                      }
+                                      type="button"
+                                    >
+                                      恢复候选
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>
@@ -4215,16 +4434,49 @@ export function ProjectPriorityWorkbench({
           .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId))
           .filter((item): item is (typeof roadmapItems)[number] => Boolean(item))
       : [];
+    // 甘特视图：把路线图战役折算成周区间 + 依赖边（复用 GanttChart）。
+    const roadmapGantt = buildRoadmapGanttModel({
+      alignmentByBetId: Object.fromEntries(strategyBets.map((bet) => [bet.id, bet.alignmentScore])),
+      items: roadmapItems,
+      linkedOpportunityCountByBetId: Object.fromEntries(
+        strategyBets.map((bet) => [bet.id, bet.linkedOpportunityIds.length]),
+      ),
+      nowIso: projectManagementLifecycleProjectionNow,
+      onSelectBet: setSelectedRoadmapBetId,
+      periods: roadmapSummary.periods.map((entry) => entry.period),
+      selectedBetId: selectedRoadmapBetId,
+      statementPeriod: strategyStatement.period,
+    });
 
     return (
       <section aria-label="路线图工作台" className="project-management-scenario-panel project-roadmap">
         <section aria-label="路线图说明" className="project-roadmap-intro">
-          <div className="project-strategy-input-heading">
-            <h3>这些战役怎么排期、依赖是什么？</h3>
-            <p>
-              把战略拆解派生的必赢战役按战略对齐与依赖排进 {roadmapSummary.periods.length}{' '}
-              个周期泳道：对齐更高、更地基的战役排进更早的周期，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
-            </p>
+          <div className="project-roadmap-intro-heading">
+            <div className="project-strategy-input-heading">
+              <h3>这些战役怎么排期、依赖是什么？</h3>
+              <p>
+                把战略拆解派生的必赢战役按战略对齐与依赖排布：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+              </p>
+            </div>
+            <div aria-label="路线图视图" className="project-roadmap-viewswitch" role="tablist">
+              {(
+                [
+                  { key: 'lanes', label: '季度泳道' },
+                  { key: 'gantt', label: '甘特 · 周' },
+                ] as const
+              ).map((view) => (
+                <button
+                  aria-selected={roadmapView === view.key}
+                  className={roadmapView === view.key ? 'active' : undefined}
+                  key={view.key}
+                  onClick={() => setRoadmapView(view.key)}
+                  role="tab"
+                  type="button"
+                >
+                  {view.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div aria-label="路线图排期摘要" className="project-roadmap-summary" role="group">
             {roadmapSummary.periods.map((entry) => (
@@ -4249,103 +4501,62 @@ export function ProjectPriorityWorkbench({
         ) : null}
 
         <div className="project-roadmap-body">
-          <section aria-label="季度泳道" className="project-roadmap-lanes">
-            {roadmapItems.length === 0 ? (
-              renderScenarioEmptyState({
+          {roadmapItems.length === 0 ? (
+            <section aria-label="季度泳道" className="project-roadmap-lanes">
+              {renderScenarioEmptyState({
                 ctaLabel: '去战略拆解拆战役',
                 hint: '先在战略拆解里拆出必赢战役，路线图会把它们排进季度泳道。',
                 onCta: () => handleSelectScenario('strategy'),
                 title: '路线图还空着',
-              })
-            ) : (
-              roadmapLanes.map((lane) => (
-                <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
-                  <header className="project-roadmap-lane-heading">
-                    <strong>{lane.period}</strong>
-                    <span>{lane.count} 支战役</span>
-                  </header>
-                  {lane.items.length === 0 ? (
-                    <p className="project-roadmap-lane-empty">本周期暂无战役</p>
-                  ) : (
-                    <div className="project-management-queue">
-                      {lane.items.map((item) => {
-                        const bet = strategyBetById.get(item.betId);
-                        const status = bet ? resolveStrategyBetStatus(bet.id, bet.status) : 'proposed';
-                        const dependencyTitles = item.dependencyBetIds
-                          .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
-                          .filter((title): title is string => Boolean(title));
-
-                        const isAtRisk = item.scheduleStatus === 'at_risk';
-
-                        return (
-                          <article
-                            className={[
-                              'project-management-queue-row',
-                              item.betId === selectedRoadmapBetId ? 'selected' : '',
-                              isAtRisk ? 'schedule-at-risk' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                            key={item.id}
-                          >
-                            <button
-                              aria-label={`选择路线图战役：${item.betTitle}`}
-                              className="project-management-queue-row-main"
-                              onClick={() => setSelectedRoadmapBetId(item.betId)}
-                              type="button"
-                            >
-                              <div className="project-intake-card-title">
-                                <span>{`泳道位 ${item.laneOrder + 1}`}</span>
-                                <strong>{item.betTitle}</strong>
-                              </div>
-                              <div className="project-strategy-bet-foot">
-                                <span>对齐 {bet?.alignmentScore ?? 0}</span>
-                                <span>关联机会 {bet?.linkedOpportunityIds.length ?? 0}</span>
-                                <span className={`project-strategy-status ${status}`}>
-                                  {strategyBetStatusLabel[status]}
-                                </span>
-                              </div>
-                              {dependencyTitles.length > 0 ? (
-                                <p className={`project-roadmap-dependency${isAtRisk ? ' at-risk' : ''}`}>
-                                  依赖：{dependencyTitles.join('、')}
-                                  {isAtRisk ? '（顺序被破坏，需回调周期）' : ''}
-                                </p>
-                              ) : (
-                                <p className="project-roadmap-dependency muted">地基级战役，可最先启动</p>
-                              )}
-                            </button>
-                            <div className="project-roadmap-card-actions">
-                              {isAtRisk ? <span className="project-roadmap-risk-badge">排期风险</span> : null}
-                              {item.isManuallyScheduled ? (
-                                <span className="project-roadmap-manual-badge">已改期</span>
-                              ) : null}
-                              <label className="project-roadmap-reschedule">
-                                <span>改期</span>
-                                <select
-                                  aria-label={`改期：${item.betTitle}`}
-                                  onChange={(event) => {
-                                    const nextPeriod = event.currentTarget.value;
-                                    setRoadmapPeriodOverrides((current) => ({ ...current, [item.betId]: nextPeriod }));
-                                  }}
-                                  value={item.period}
-                                >
-                                  {roadmapSummary.periods.map((entry) => (
-                                    <option key={entry.period} value={entry.period}>
-                                      {entry.period}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              ))
-            )}
-          </section>
+              })}
+            </section>
+          ) : roadmapView === 'gantt' ? (
+            <section aria-label="路线图甘特" className="project-roadmap-gantt-view">
+              <GanttChart
+                ariaLabel="路线图甘特"
+                legend={ROADMAP_GANTT_LEGEND}
+                months={roadmapGantt.months}
+                rows={roadmapGantt.rows}
+                toneColors={ROADMAP_GANTT_TONE_COLORS}
+                todayWeek={roadmapGantt.todayWeek}
+                weekCount={roadmapGantt.weekCount}
+                weekLabel={(index) => `W${roadmapGantt.baseWeekNumber + index}`}
+              />
+            </section>
+          ) : (
+            <RoadmapLanes
+              lanes={roadmapLanes.map((lane) => ({
+                count: lane.count,
+                period: lane.period,
+                cards: lane.items.map((item) => {
+                  const bet = strategyBetById.get(item.betId);
+                  const status = bet ? resolveStrategyBetStatus(bet.id, bet.status) : 'proposed';
+                  return {
+                    alignment: bet?.alignmentScore ?? 0,
+                    betId: item.betId,
+                    dependencyBetIds: item.dependencyBetIds.filter((betId) => roadmapItemByBetId.has(betId)),
+                    dependencyTitles: item.dependencyBetIds
+                      .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
+                      .filter((title): title is string => Boolean(title)),
+                    isAtRisk: item.scheduleStatus === 'at_risk',
+                    isManuallyScheduled: item.isManuallyScheduled,
+                    laneOrder: item.laneOrder,
+                    opportunityCount: bet?.linkedOpportunityIds.length ?? 0,
+                    period: item.period,
+                    statusKey: status,
+                    statusLabel: strategyBetStatusLabel[status],
+                    title: item.betTitle,
+                  };
+                }),
+              }))}
+              onReschedule={(betId, period) =>
+                setRoadmapPeriodOverrides((current) => ({ ...current, [betId]: period }))
+              }
+              onSelect={setSelectedRoadmapBetId}
+              periods={roadmapSummary.periods.map((entry) => entry.period)}
+              selectedBetId={selectedRoadmapBetId}
+            />
+          )}
 
           {selectedRoadmapItem && selectedBet && selectedStatus ? (
             <ProjectDetailRail
@@ -4446,99 +4657,130 @@ export function ProjectPriorityWorkbench({
                 title: '还没有可排序的候选',
               })
             ) : (
-              <div className="project-management-queue">
-                {feasibilityCandidates.map((candidate) => {
-                  const { assessment, subject } = candidate;
-                  const { recommendation } = assessment;
-                  const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
-                  const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
+              <div className="project-feasibility-board">
+                {feasibilityGateColumns.map((column) => {
+                  const columnCandidates = feasibilityCandidates.filter(
+                    (candidate) => candidate.assessment.recommendation === column.key,
+                  );
 
                   return (
-                    <article
-                      className={
-                        subject.id === selectedFeasibilityCandidateId
-                          ? 'project-management-queue-row selected'
-                          : 'project-management-queue-row'
-                      }
-                      key={subject.id}
-                    >
-                      <button
-                        aria-label={`选择可行性候选：${subject.title}`}
-                        className="project-management-queue-row-main"
-                        onClick={() => setSelectedFeasibilityCandidateId(subject.id)}
-                        type="button"
-                      >
-                        <div className="project-intake-card-title">
-                          <span>{feasibilitySubjectKindLabel[subject.kind]}</span>
-                          <strong>{subject.title}</strong>
-                        </div>
-                        <small>{subject.summary}</small>
-                        <div
-                          aria-label={`四维评估：${subject.title}`}
-                          className="project-feasibility-dimensions"
-                          role="group"
-                        >
-                          {feasibilityDimensionOrder.map(({ key, label }) => {
-                            const dimension = assessment.dimensions[key];
-
-                            return (
-                              <span className="project-feasibility-dimension" key={key} title={dimension.rationale}>
-                                <em>{label}</em>
-                                <span aria-hidden="true" className="project-feasibility-dimension-bar">
-                                  <span style={{ width: `${dimension.score}%` }} />
-                                </span>
-                                <b>{dimension.score}</b>
-                              </span>
-                            );
-                          })}
-                        </div>
-                        <div className="project-strategy-bet-foot">
-                          <span>综合 {assessment.overallScore}</span>
-                          <span
-                            aria-label={`建议：${feasibilityRecommendationLabel[recommendation]}`}
-                            className={`project-feasibility-recommendation ${recommendation}`}
-                          >
-                            {feasibilityRecommendationLabel[recommendation]}
-                          </span>
-                        </div>
-                      </button>
-                      <div className="project-strategy-bet-actions">
-                        {recommendation === 'go' ? (
-                          <button
-                            aria-label={`生成立项 BRD 草案：${subject.title}`}
-                            className="primary-action compact"
-                            disabled={Boolean(draftedSnapshotId) || !onUpsertSubmittedInitiation}
-                            onClick={() => handleGenerateInitiationBrdDraftFromFeasibility(candidate)}
-                            type="button"
-                          >
-                            {draftedSnapshotId ? '已生成立项 BRD 草案' : '生成立项 BRD 草案'}
-                          </button>
-                        ) : (
-                          <span className="project-intake-tag warning">
-                            {recommendation === 'hold' ? '补齐证据后再评估' : '暂不建议立项'}
-                          </span>
-                        )}
-                      </div>
-                      <div aria-label={`可行性闸门：${subject.title}`} className="project-feasibility-gate-decision">
-                        <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
-                          门：{feasibilityGateStatusLabel[gateStatus]}
+                    <div className={`project-feasibility-col col-${column.key}`} key={column.key}>
+                      <div className="project-feasibility-colhd">
+                        <span className="project-feasibility-colhd-title">
+                          <span aria-hidden="true" className="project-feasibility-coldot" />
+                          {column.label}
                         </span>
-                        {(['approved', 'held', 'rejected'] as const).map((decision) => (
-                          <button
-                            aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
-                            aria-pressed={gateStatus === decision}
-                            className="secondary-action compact"
-                            key={decision}
-                            onClick={() =>
-                              setFeasibilityGateDecisions((current) => ({ ...current, [subject.id]: decision }))
-                            }
-                            type="button"
-                          >
-                            {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
-                          </button>
-                        ))}
+                        <span className="project-feasibility-colhd-count">{columnCandidates.length}</span>
                       </div>
-                    </article>
+                      {columnCandidates.length === 0 ? (
+                        <p className="project-feasibility-col-empty">本闸暂无候选</p>
+                      ) : (
+                        columnCandidates.map((candidate) => {
+                          const { assessment, subject } = candidate;
+                          const { recommendation } = assessment;
+                          const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
+                          const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
+
+                          return (
+                            <article
+                              className={
+                                subject.id === selectedFeasibilityCandidateId
+                                  ? 'project-feasibility-card selected'
+                                  : 'project-feasibility-card'
+                              }
+                              key={subject.id}
+                            >
+                              <button
+                                aria-label={`选择可行性候选：${subject.title}`}
+                                className="project-feasibility-card-main"
+                                onClick={() => setSelectedFeasibilityCandidateId(subject.id)}
+                                type="button"
+                              >
+                                <div className="project-feasibility-card-head">
+                                  <strong>{subject.title}</strong>
+                                  <b className={`project-feasibility-card-score ${recommendation}`}>
+                                    {assessment.overallScore}
+                                  </b>
+                                </div>
+                                <span className="project-feasibility-card-kind">
+                                  {feasibilitySubjectKindLabel[subject.kind]}
+                                </span>
+                                <div
+                                  aria-label={`四维评估：${subject.title}`}
+                                  className="project-feasibility-dimensions"
+                                  role="group"
+                                >
+                                  {feasibilityDimensionOrder.map(({ key, label }) => {
+                                    const dimension = assessment.dimensions[key];
+                                    const tier = feasibilityDimensionTier(dimension.score);
+
+                                    return (
+                                      <span
+                                        className={`project-feasibility-dimension tier-${tier}`}
+                                        key={key}
+                                        title={dimension.rationale}
+                                      >
+                                        <em>{label}</em>
+                                        <span aria-hidden="true" className="project-feasibility-dimension-bar">
+                                          <span style={{ width: `${dimension.score}%` }} />
+                                        </span>
+                                        <b>{dimension.score}</b>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                                <span
+                                  aria-label={`建议：${feasibilityRecommendationLabel[recommendation]}`}
+                                  className="sr-only"
+                                />
+                              </button>
+                              <div className="project-feasibility-card-foot">
+                                {recommendation === 'go' ? (
+                                  <button
+                                    aria-label={`生成立项 BRD 草案：${subject.title}`}
+                                    className="primary-action compact"
+                                    disabled={Boolean(draftedSnapshotId) || !onUpsertSubmittedInitiation}
+                                    onClick={() => handleGenerateInitiationBrdDraftFromFeasibility(candidate)}
+                                    type="button"
+                                  >
+                                    {draftedSnapshotId ? '已生成立项 BRD 草案' : '生成立项 BRD 草案'}
+                                  </button>
+                                ) : (
+                                  <span className="project-feasibility-card-hint">
+                                    {recommendation === 'hold' ? '补齐证据后再评估' : '本轮不建议立项'}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                aria-label={`可行性闸门：${subject.title}`}
+                                className="project-feasibility-gate-decision"
+                              >
+                                <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
+                                  门：{feasibilityGateStatusLabel[gateStatus]}
+                                </span>
+                                {(['approved', 'held', 'rejected'] as const).map((decision) => (
+                                  <button
+                                    aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
+                                    aria-pressed={gateStatus === decision}
+                                    className="secondary-action compact"
+                                    key={decision}
+                                    onClick={() =>
+                                      setFeasibilityGateDecisions((current) => ({
+                                        ...current,
+                                        [subject.id]: decision,
+                                      }))
+                                    }
+                                    type="button"
+                                  >
+                                    {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
+                                  </button>
+                                ))}
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -6099,6 +6341,11 @@ export function ProjectPriorityWorkbench({
         projectTrackingItems,
         hasRecordedTrackingEffect,
       );
+      // 列表页概览密表：把（筛选后的）在跟进项目按「需处理度」动态分组，重点浮到最上。
+      const projectTrackingAttentionGroups = buildProjectTrackingAttentionGroups(
+        filteredProjectTrackingItems,
+        hasRecordedTrackingEffect,
+      );
       // #10 资源（团队视角）：选定周期的团队 × 项目二维矩阵，团队列合计 >90% 记超载风险。
       const activeResourcePeriod = projectTeamResourcePeriods.includes(projectTrackingResourcePeriod)
         ? projectTrackingResourcePeriod
@@ -6121,44 +6368,25 @@ export function ProjectPriorityWorkbench({
           <div className="project-priority-section-heading">
             <div>
               <h3>项目跟进</h3>
-              <p>批准后跟进需求完成、上线内容、PRD/沟通问题、风险和效果回收；执行真相仍由项目频道或外部项目系统维护。</p>
+              <p className="project-tracking-heading-metrics">
+                {projectTrackingItems.length} 项跟进 · 需求完成均值 {Math.round(averageRequirementProgress)}% · 高风险{' '}
+                {highRiskCount} · 效果已回收 {effectReadyCount}
+              </p>
             </div>
-          </div>
-          <div className="project-tracking-summary-strip">
-            <article>
-              <span>已立项跟进</span>
-              <strong>{projectTrackingItems.length}</strong>
-              <small>仅统计已通过立项评审的项目。</small>
-            </article>
-            <article>
-              <span>需求完成均值</span>
-              <strong>{Math.round(averageRequirementProgress)}%</strong>
-              <small>按项目需求完成数 / 总需求数汇总。</small>
-            </article>
-            <article>
-              <span>高风险项目</span>
-              <strong>{highRiskCount}</strong>
-              <small>4 星及以上需要委员会或资源协调。</small>
-            </article>
-            <article>
-              <span>效果已回收</span>
-              <strong>{effectReadyCount}</strong>
-              <small>Owner 或成员已填写效果内容。</small>
-            </article>
-          </div>
-          <div aria-label="项目跟进视图分区" className="project-tracking-tabs" role="tablist">
-            {projectTrackingTabs.map((tab) => (
-              <button
-                aria-selected={projectTrackingTab === tab.key}
-                className={projectTrackingTab === tab.key ? 'active' : undefined}
-                key={tab.key}
-                onClick={() => setProjectTrackingTab(tab.key)}
-                role="tab"
-                type="button"
-              >
-                {tab.label}
-              </button>
-            ))}
+            <div aria-label="项目跟进视图分区" className="project-tracking-tabs" role="tablist">
+              {projectTrackingTabs.map((tab) => (
+                <button
+                  aria-selected={projectTrackingTab === tab.key}
+                  className={projectTrackingTab === tab.key ? 'active' : undefined}
+                  key={tab.key}
+                  onClick={() => setProjectTrackingTab(tab.key)}
+                  role="tab"
+                  type="button"
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
           {projectTrackingTab === 'kanban' ? (
             <section aria-label="项目跟进看板视图" className="project-tracking-kanban">
@@ -6596,79 +6824,90 @@ export function ProjectPriorityWorkbench({
                     })}
                   </div>
                 ) : (
-                  <table aria-label="项目跟进项目表">
+                  <table aria-label="项目跟进项目表" className="project-tracking-signal-table">
                     <thead>
                       <tr>
                         <th>项目</th>
-                        <th>执行来源</th>
+                        <th>阶段</th>
                         <th>需求完成</th>
-                        <th>上线内容</th>
-                        <th>PRD/沟通问题</th>
                         <th>风险</th>
-                        <th>效果回收</th>
+                        <th>待办</th>
+                        <th>效果</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {filteredProjectTrackingItems.map((trackingItem) => {
-                        const effectSummary = resolveRecordedTrackingEffectSummary(trackingItem);
-                        const isSelected = selectedTrackingItem?.id === trackingItem.id;
+                    {projectTrackingAttentionGroups.map((group) => (
+                      <tbody className={`project-tracking-signal-group group-${group.key}`} key={group.key}>
+                        <tr className="project-tracking-signal-group-heading">
+                          <td colSpan={6}>
+                            <span className="project-tracking-signal-group-label">
+                              {group.label}
+                              <em>{group.rows.length}</em>
+                            </span>
+                            <span className="project-tracking-signal-group-hint">{group.hint}</span>
+                          </td>
+                        </tr>
+                        {group.rows.map(({ item, rowTone, stageLabel, todoLabel, todoTone, effectLabel, effectTone }) => {
+                          const isSelected = selectedTrackingItem?.id === item.id;
 
-                        return (
-                          <tr className={isSelected ? 'selected' : undefined} key={trackingItem.id}>
-                            <td>
-                              <button
-                                aria-label={`查看项目跟进：${trackingItem.title}`}
-                                className="project-management-project-link"
-                                onClick={() => handleOpenProjectTrackingItem(trackingItem)}
-                                type="button"
-                              >
-                                <strong>{trackingItem.title}</strong>
-                                <span>{trackingItem.nextCheckpoint}</span>
-                              </button>
-                            </td>
-                            <td>
-                              <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
-                            </td>
-                            <td>
-                              <span className="project-progress-cell">
-                                <i aria-label={`${trackingItem.title} 需求完成 ${trackingItem.requirementProgress}%`}>
-                                  <b style={{ width: `${trackingItem.requirementProgress}%` }} />
-                                </i>
-                                <span>
-                                  需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
-                                </span>
-                              </span>
-                            </td>
-                            <td>{trackingItem.launchSummary}</td>
-                            <td>
-                              <span className="project-tracking-issue-cell">
-                                <strong>PRD</strong>
-                                <span>{trackingItem.prdIssueSummary}</span>
-                                <strong>沟通</strong>
-                                <span>{trackingItem.communicationIssueSummary}</span>
-                              </span>
-                            </td>
-                            <td>
-                              <span
-                                aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
-                                className={`project-risk-stars level-${trackingItem.riskStars}`}
-                              >
-                                {Array.from({ length: 5 }).map((_, index) => (
-                                  <span
-                                    aria-hidden="true"
-                                    className={index < trackingItem.riskStars ? 'active' : undefined}
-                                    key={index}
-                                  >
-                                    ★
+                          return (
+                            <tr
+                              className={`project-tracking-signal-row tone-${rowTone}${isSelected ? ' selected' : ''}`}
+                              key={item.id}
+                            >
+                              <td>
+                                <button
+                                  aria-label={`查看项目跟进：${item.title}`}
+                                  className="project-management-project-link"
+                                  onClick={() => handleOpenProjectTrackingItem(item)}
+                                  type="button"
+                                >
+                                  <strong>{item.title}</strong>
+                                  <span>
+                                    <span className="project-tracking-source-badge">{item.executionSource}</span>
+                                    {item.owner}
                                   </span>
-                                ))}
-                              </span>
-                            </td>
-                            <td>{effectSummary ? '已填写' : '待填写'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
+                                </button>
+                              </td>
+                              <td>
+                                <span className="project-tracking-signal-stage">{stageLabel}</span>
+                              </td>
+                              <td>
+                                <span className="project-progress-cell">
+                                  <i aria-label={`${item.title} 需求完成 ${item.requirementProgress}%`}>
+                                    <b style={{ width: `${item.requirementProgress}%` }} />
+                                  </i>
+                                  <span>
+                                    {item.requirementDone}/{item.requirementTotal}
+                                  </span>
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  aria-label={`${item.title} 风险 ${item.riskStars} 星`}
+                                  className={`project-risk-stars level-${item.riskStars}`}
+                                >
+                                  {Array.from({ length: 5 }).map((_, index) => (
+                                    <span
+                                      aria-hidden="true"
+                                      className={index < item.riskStars ? 'active' : undefined}
+                                      key={index}
+                                    >
+                                      ★
+                                    </span>
+                                  ))}
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`project-tracking-signal-todo tone-${todoTone}`}>{todoLabel}</span>
+                              </td>
+                              <td>
+                                <span className={`project-tracking-signal-effect tone-${effectTone}`}>{effectLabel}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    ))}
                   </table>
                 )}
               </section>
@@ -6721,6 +6960,61 @@ export function ProjectPriorityWorkbench({
                   onClose={() => setIsTrackingDetailDismissed(true)}
                   title={selectedTrackingItem.title}
                 >
+                  <div className="project-tracking-detail-split">
+                    <aside aria-label="项目属性" className="project-tracking-detail-props">
+                      <div className="project-tracking-prop-group">状态</div>
+                      <div className="project-tracking-prop">
+                        <span>阶段</span>
+                        <b className="project-tracking-prop-pill stage">{selectedTrackingItem.nextCheckpoint}</b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>需求完成</span>
+                        <b>
+                          {selectedTrackingItem.requirementDone}/{selectedTrackingItem.requirementTotal}
+                        </b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>风险</span>
+                        <b
+                          className={
+                            selectedTrackingItem.riskStars >= 4
+                              ? 'project-tracking-prop-pill warn'
+                              : 'project-tracking-prop-pill ok'
+                          }
+                        >
+                          {selectedTrackingItem.riskStars}/5
+                        </b>
+                      </div>
+                      <div className="project-tracking-prop-group">责任 &amp; 来源</div>
+                      <div className="project-tracking-prop">
+                        <span>Owner</span>
+                        <b>{selectedTrackingItem.owner}</b>
+                      </div>
+                      <div className="project-tracking-prop">
+                        <span>执行源</span>
+                        <b>{selectedTrackingItem.executionSource}</b>
+                      </div>
+                      {selectedTrackingCommandModel
+                        ? (() => {
+                            const todos = selectedTrackingCommandModel.gateRows.filter((row) => {
+                              const t = trackingTileTone(row.label, row.value);
+                              return t === 'warning' || t === 'critical';
+                            });
+                            return todos.length > 0 ? (
+                              <>
+                                <div className="project-tracking-prop-group">待办 {todos.length}</div>
+                                {todos.map((row) => (
+                                  <div className="project-tracking-prop" key={row.label}>
+                                    <span>{row.label}</span>
+                                    <b className="project-tracking-prop-pill warn">{row.value}</b>
+                                  </div>
+                                ))}
+                              </>
+                            ) : null;
+                          })()
+                        : null}
+                    </aside>
+                    <div className="project-tracking-detail-main">
                   {selectedTrackingNextAction ? (
                     <section aria-label="项目跟进下一步" className="project-tracking-next-action">
                       <article>
@@ -6757,6 +7051,16 @@ export function ProjectPriorityWorkbench({
                     </section>
                   ) : null}
                   {selectedTrackingCommandModel ? (
+                    <button
+                      aria-expanded={showAllTrackingMetrics}
+                      className="project-tracking-more-metrics"
+                      onClick={() => setShowAllTrackingMetrics((value) => !value)}
+                      type="button"
+                    >
+                      {showAllTrackingMetrics ? '▾ 收起全部指标' : '▸ 更多指标（门禁 / 交付 / 健康摘要）'}
+                    </button>
+                  ) : null}
+                  {showAllTrackingMetrics && selectedTrackingCommandModel ? (
                     <section aria-label="项目跟进控制台" className="project-tracking-command-board">
                       <div className="project-tracking-command-heading">
                         <div>
@@ -6770,7 +7074,7 @@ export function ProjectPriorityWorkbench({
                           <span>执行真相</span>
                           <dl>
                             {selectedTrackingCommandModel.sourceRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
@@ -6784,7 +7088,7 @@ export function ProjectPriorityWorkbench({
                           <span>需求门禁</span>
                           <dl>
                             {selectedTrackingCommandModel.gateRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
@@ -6798,7 +7102,7 @@ export function ProjectPriorityWorkbench({
                           <span>下一步动作</span>
                           <dl>
                             {selectedTrackingCommandModel.actionRows.map((row) => (
-                              <div key={row.label}>
+                              <div className={`tone-${trackingTileTone(row.label, row.value)}`} key={row.label}>
                                 <dt>{row.label}</dt>
                                 <dd>
                                   <strong>{row.value}</strong>
@@ -6811,7 +7115,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     </section>
                   ) : null}
-                  {selectedTrackingDeliveryExecutionPacket.length > 0 ? (
+                  {showAllTrackingMetrics && selectedTrackingDeliveryExecutionPacket.length > 0 ? (
                     <section aria-label="项目交付执行包" className="project-tracking-delivery-packet">
                       <div className="project-tracking-delivery-packet-heading">
                         <div>
@@ -6852,7 +7156,7 @@ export function ProjectPriorityWorkbench({
                       </div>
                     </section>
                   ) : null}
-                  {selectedTrackingHealthCards.length > 0 ? (
+                  {showAllTrackingMetrics && selectedTrackingHealthCards.length > 0 ? (
                     <section aria-label="项目健康摘要" className="project-tracking-health-grid">
                       {selectedTrackingHealthCards.map((card) => (
                         <article aria-label={`健康摘要：${card.label}`} key={card.label}>
@@ -6863,7 +7167,7 @@ export function ProjectPriorityWorkbench({
                       ))}
                     </section>
                   ) : null}
-                  {selectedTrackingReviewContext ? (
+                  {showAllTrackingMetrics && selectedTrackingReviewContext ? (
                     <section aria-label="立项评审来源" className="project-tracking-review-context">
                       <h4>立项评审来源</h4>
                       <p>{selectedTrackingReviewContext.decisionLabel}</p>
@@ -6880,6 +7184,7 @@ export function ProjectPriorityWorkbench({
                       <small>{selectedTrackingReviewContext.milestoneLabel}</small>
                     </section>
                   ) : null}
+                  {selectedTrackingItem ? (
                   <section aria-label="项目工作入口" className="project-tracking-execution-surface">
                     <div>
                       <h4>项目工作入口</h4>
@@ -6914,6 +7219,9 @@ export function ProjectPriorityWorkbench({
                       </button>
                     </div>
                   </section>
+                  ) : null}
+                  {selectedTrackingItem ? (
+                  <>
                   <section aria-label="需求完成进展">
                     <h4>需求完成进展</h4>
                     <div className="project-tracking-progress-large">
@@ -6955,6 +7263,10 @@ export function ProjectPriorityWorkbench({
                     <p>{selectedTrackingItem.prdIssueSummary}</p>
                     <p>{selectedTrackingItem.communicationIssueSummary}</p>
                   </section>
+                  </>
+                  ) : null}
+                  {selectedTrackingItem ? (
+                  <>
                   <section aria-label="风险评估">
                     <h4>风险评估</h4>
                     <p>{selectedTrackingItem.riskSummary}</p>
@@ -7045,6 +7357,10 @@ export function ProjectPriorityWorkbench({
                       </div>
                     ) : null}
                   </section>
+                  </>
+                  ) : null}
+                    </div>
+                  </div>
                 </ProjectDetailRail>
             </>
           ) : null}
@@ -8176,7 +8492,7 @@ export function ProjectPriorityWorkbench({
             aria-expanded={isAiInsightsExpanded}
             aria-label={isAiInsightsExpanded ? '收起 AI 组合洞察' : '展开 AI 组合洞察'}
             className="project-management-ai-insights-toggle"
-            onClick={() => setIsAiInsightsExpanded((current) => !current)}
+            onClick={() => setAiInsightsOverride(!isAiInsightsExpanded)}
             type="button"
           >
             <span aria-hidden="true">{isAiInsightsExpanded ? '▾' : '▸'}</span>
