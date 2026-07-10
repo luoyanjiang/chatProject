@@ -45,6 +45,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
         if: steps.creds.outputs.configured == 'true'
+        with:
+          # Harbor 在 registry.lan:8088 走 HTTP；setup-buildx 起的独立 buildkit 不继承 docker
+          # 守护进程的 insecure-registries，默认按 HTTPS 推会 "server gave HTTP response to
+          # HTTPS client" 而失败（CI 长期推不上镜像的根因之一）。显式声明该 registry 为 http。
+          buildkitd-config-inline: |
+            [registry."registry.lan:8088"]
+              http = true
 
       - name: Prepare compose env file
         if: steps.creds.outputs.configured == 'true'
@@ -65,6 +72,19 @@ jobs:
         run: |
           SHORT_TAG="${TAG::7}"
           REGISTRY="$REGISTRY" TAG="$SHORT_TAG" \
+            docker buildx bake -f "$COMPOSE_FILE" \
+              --allow=fs.read=.. \
+              --set "*.platform=linux/amd64,linux/arm64" \
+              --push
+
+      # main → 再打 :latest 推一轮（命中上一步构建缓存，仅打 tag 并推）。
+      # compose 的镜像引用是 ${TAG:-latest}，不带 tag 的部署会拉 :latest；若 CI 只推短 SHA，
+      # :latest 会一直停留在某次陈旧构建上，导致默认部署把线上打回旧版（已被坑过两次）。
+      - name: Tag and push :latest (main only)
+        if: steps.creds.outputs.configured == 'true' && github.ref == 'refs/heads/main'
+        working-directory: apps/cognitive-os/ops
+        run: |
+          REGISTRY="$REGISTRY" TAG=latest \
             docker buildx bake -f "$COMPOSE_FILE" \
               --allow=fs.read=.. \
               --set "*.platform=linux/amd64,linux/arm64" \
