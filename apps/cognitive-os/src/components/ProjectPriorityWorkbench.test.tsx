@@ -3815,14 +3815,18 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(queue).getAllByText(/高收益/).length).toBeGreaterThan(0);
 
     const currentTask = within(intakeCopilot).getByRole('region', { name: '当前立项任务' });
+    // 常驻可见：紧凑「AI 评估」一行（战略支撑 / 假设证据 / 风险 chip）。
+    expect(within(currentTask).getByText('AI 评估')).toBeTruthy();
+    expect(within(currentTask).getByText(/战略支撑/)).toBeTruthy();
+    expect(within(currentTask).getByText(/假设证据/)).toBeTruthy();
+    // 详细 AI 立项摘要 / 战略业绩 / 证据明细、过程目标 / 里程碑收进默认折叠的「立项材料明细」抽屉，展开后可见。
+    await user.click(within(currentTask).getByRole('button', { name: '立项材料明细' }));
     expect(within(currentTask).getByText('AI 立项摘要')).toBeTruthy();
     expect(within(currentTask).getByText('战略 / 业绩支撑')).toBeTruthy();
     expect(within(currentTask).getByText('假设支撑证据')).toBeTruthy();
     expect(within(currentTask).getByText('数据分析')).toBeTruthy();
     expect(within(currentTask).getByText('用户访谈')).toBeTruthy();
     expect(within(currentTask).getByText('竞对调研')).toBeTruthy();
-    // 过程目标 / 里程碑收进默认折叠的「立项材料明细」抽屉，展开后可见。
-    await user.click(within(currentTask).getByRole('button', { name: '立项材料明细' }));
     expect(within(currentTask).getByRole('heading', { name: '过程目标' })).toBeTruthy();
     expect(within(currentTask).getByRole('heading', { name: '里程碑计划' })).toBeTruthy();
   });

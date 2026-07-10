@@ -34037,6 +34037,53 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   font-size: 0.68rem;
 }
 
+/* 紧凑「AI 评估」一行 */
+.project-initiation-assess-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--pmw-muted2);
+}
+
+.project-initiation-assess-lb {
+  font-weight: 700;
+  color: var(--pmw-text);
+}
+
+.project-initiation-assess-chip {
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+  border: 1px solid var(--pmw-border2);
+  background: var(--pmw-canvas);
+  color: var(--pmw-muted2);
+}
+
+.project-initiation-assess-chip.hi {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-initiation-assess-chip.mid {
+  border-color: var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+}
+
+.project-initiation-assess-risk {
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+  border: 1px solid var(--pmw-danger-border);
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
 .project-initiation-precheck-summary {
   display: grid;
   gap: 6px;

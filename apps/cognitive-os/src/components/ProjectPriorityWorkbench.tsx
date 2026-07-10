@@ -5673,6 +5673,13 @@ export function ProjectPriorityWorkbench({
 
       return (
         <section aria-label="立项审核池" className="project-management-scenario-panel">
+          <div className="project-strategy-input-heading">
+            <h3>立项管理 · 就绪度闸门 + 证据清单</h3>
+            <p>
+              一屏答：过没过预审门（就绪分 + 一键提交）→ 八项立项证据逐项核对（差什么、怎么补）→ 过程目标 / 里程碑 / BRD
+              收进抽屉。
+            </p>
+          </div>
           {renderSubmittedInitiationSnapshots()}
           <section aria-label="AI 立项协作台" className="project-initiation-copilot">
             <aside aria-label="AI 预审队列" className="project-initiation-candidate-rail">
@@ -5765,6 +5772,33 @@ export function ProjectPriorityWorkbench({
                             <span>就绪分</span>
                           </div>
                         </div>
+                        <div className="project-initiation-assess-line">
+                          <span className="project-initiation-assess-lb">AI 评估</span>
+                          <span
+                            className={`project-initiation-assess-chip ${
+                              selectedPrecheck.strategicSupport.levelLabel === '高' ||
+                              selectedPrecheck.strategicSupport.levelLabel === '中高'
+                                ? 'hi'
+                                : 'mid'
+                            }`}
+                          >
+                            战略支撑 {selectedPrecheck.strategicSupport.levelLabel} · 对齐
+                            {selectedPrecheck.strategicSupport.strategyScore}/业绩
+                            {selectedPrecheck.strategicSupport.performanceScore}
+                          </span>
+                          <span
+                            className={`project-initiation-assess-chip ${
+                              selectedPrecheck.evidenceSupport.levelLabel === '强' ? 'hi' : 'mid'
+                            }`}
+                          >
+                            假设证据 {selectedPrecheck.evidenceSupport.levelLabel}
+                          </span>
+                          {selectedPrecheck.riskFlags.map((flag) => (
+                            <span className="project-initiation-assess-risk" key={flag}>
+                              ⚠ {flag}
+                            </span>
+                          ))}
+                        </div>
                         <section aria-label="立项证据清单" className="project-initiation-checklist">
                           <div className="project-initiation-checklist-head">
                             <span>立项证据清单</span>
@@ -5801,55 +5835,6 @@ export function ProjectPriorityWorkbench({
                       </>
                     );
                   })()}
-                  <article className="project-initiation-precheck-summary">
-                    <span>AI 立项摘要</span>
-                    <strong>{selectedPrecheck.recommendedGate}</strong>
-                    <p>{selectedPrecheck.decisionSummary}</p>
-                  </article>
-                  <div className="project-initiation-assessment-grid">
-                    <article>
-                      <div>
-                        <span>战略 / 业绩支撑</span>
-                        <strong>{selectedPrecheck.strategicSupport.levelLabel}</strong>
-                      </div>
-                      <p>{selectedPrecheck.strategicSupport.summary}</p>
-                      <dl>
-                        <div>
-                          <dt>战略对齐</dt>
-                          <dd>{selectedPrecheck.strategicSupport.strategyScore}</dd>
-                        </div>
-                        <div>
-                          <dt>业绩贡献</dt>
-                          <dd>{selectedPrecheck.strategicSupport.performanceScore}</dd>
-                        </div>
-                      </dl>
-                    </article>
-                    <article>
-                      <div>
-                        <span>假设支撑证据</span>
-                        <strong>{selectedPrecheck.evidenceSupport.levelLabel}</strong>
-                      </div>
-                      <p>{selectedPrecheck.evidenceSupport.summary}</p>
-                      <dl>
-                        <div>
-                          <dt>数据分析</dt>
-                          <dd>{selectedPrecheck.evidenceSupport.dataAnalysisLabel}</dd>
-                        </div>
-                        <div>
-                          <dt>市场调研</dt>
-                          <dd>{selectedPrecheck.evidenceSupport.marketResearchLabel}</dd>
-                        </div>
-                        <div>
-                          <dt>用户访谈</dt>
-                          <dd>{selectedPrecheck.evidenceSupport.userInterviewLabel}</dd>
-                        </div>
-                        <div>
-                          <dt>竞对调研</dt>
-                          <dd>{selectedPrecheck.evidenceSupport.competitorResearchLabel}</dd>
-                        </div>
-                      </dl>
-                    </article>
-                  </div>
                   <article className="project-initiation-ai-suggestion">
                     <span>当前 AI 协作任务</span>
                     <h3>{selectedInitiationTask?.title ?? '等待选择项目'}</h3>
@@ -5870,6 +5855,55 @@ export function ProjectPriorityWorkbench({
                   </button>
                   {isIntakeMaterialExpanded ? (
                     <>
+                      <article className="project-initiation-precheck-summary">
+                        <span>AI 立项摘要</span>
+                        <strong>{selectedPrecheck.recommendedGate}</strong>
+                        <p>{selectedPrecheck.decisionSummary}</p>
+                      </article>
+                      <div className="project-initiation-assessment-grid">
+                        <article>
+                          <div>
+                            <span>战略 / 业绩支撑</span>
+                            <strong>{selectedPrecheck.strategicSupport.levelLabel}</strong>
+                          </div>
+                          <p>{selectedPrecheck.strategicSupport.summary}</p>
+                          <dl>
+                            <div>
+                              <dt>战略对齐</dt>
+                              <dd>{selectedPrecheck.strategicSupport.strategyScore}</dd>
+                            </div>
+                            <div>
+                              <dt>业绩贡献</dt>
+                              <dd>{selectedPrecheck.strategicSupport.performanceScore}</dd>
+                            </div>
+                          </dl>
+                        </article>
+                        <article>
+                          <div>
+                            <span>假设支撑证据</span>
+                            <strong>{selectedPrecheck.evidenceSupport.levelLabel}</strong>
+                          </div>
+                          <p>{selectedPrecheck.evidenceSupport.summary}</p>
+                          <dl>
+                            <div>
+                              <dt>数据分析</dt>
+                              <dd>{selectedPrecheck.evidenceSupport.dataAnalysisLabel}</dd>
+                            </div>
+                            <div>
+                              <dt>市场调研</dt>
+                              <dd>{selectedPrecheck.evidenceSupport.marketResearchLabel}</dd>
+                            </div>
+                            <div>
+                              <dt>用户访谈</dt>
+                              <dd>{selectedPrecheck.evidenceSupport.userInterviewLabel}</dd>
+                            </div>
+                            <div>
+                              <dt>竞对调研</dt>
+                              <dd>{selectedPrecheck.evidenceSupport.competitorResearchLabel}</dd>
+                            </div>
+                          </dl>
+                        </article>
+                      </div>
                       <section className="project-initiation-roadmap">
                         <div>
                           <h3>过程目标</h3>
