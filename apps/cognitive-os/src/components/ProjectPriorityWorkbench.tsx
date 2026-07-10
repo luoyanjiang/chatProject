@@ -842,6 +842,8 @@ export function ProjectPriorityWorkbench({
   const [strategyStatementDraft, setStrategyStatementDraft] = useState(STRATEGY_DECOMPOSITION_DEMO_STATEMENT);
   const [selectedStrategyBetId, setSelectedStrategyBetId] = useState<string | undefined>();
   const [strategyBetStatusOverrides, setStrategyBetStatusOverrides] = useState<Record<string, StrategyBetStatus>>({});
+  // 战略语句默认收成一行（内容优先），点「编辑战略」展开输入框。
+  const [isStrategyStatementEditing, setIsStrategyStatementEditing] = useState(false);
   // 路线图（排期）：选中的路线图战役（用于共享详情栏 F5）。
   const [selectedRoadmapBetId, setSelectedRoadmapBetId] = useState<string | undefined>();
   // ②：人工改期覆盖（betId → 目标周期）。就近在泳道上把战役改到别的周期；破坏依赖顺序时该战役转红。
@@ -3938,6 +3940,18 @@ export function ProjectPriorityWorkbench({
 
   const renderStrategyDecompositionPanel = () => {
     const coveragePercent = Math.round(strategyCoverage.coverageRatio * 100);
+    // 承诺看板：把必赢战役按状态分成 候选 / 必赢 / 暂缓 三列（战役编号在全量列表里稳定）。
+    const strategyBetNumberById = new Map(strategyBets.map((bet, index) => [bet.id, index + 1]));
+    const strategyKanbanColumns = (
+      [
+        { key: 'proposed', label: '候选', hint: '待承诺，先补齐关联再决定' },
+        { key: 'committed', label: '必赢', hint: '本季度承诺打赢' },
+        { key: 'parked', label: '暂缓', hint: '本季度不打' },
+      ] as const
+    ).map((column) => ({
+      ...column,
+      bets: strategyBets.filter((bet) => resolveStrategyBetStatus(bet.id, bet.status) === column.key),
+    }));
     const selectedBetStatus = selectedStrategyBet
       ? resolveStrategyBetStatus(selectedStrategyBet.id, selectedStrategyBet.status)
       : undefined;
@@ -3968,15 +3982,24 @@ export function ProjectPriorityWorkbench({
     return (
       <section aria-label="战略拆解工作台" className="project-management-scenario-panel project-strategy-decomposition">
         <section aria-label="战略输入" className="project-strategy-input">
-          <div className="project-strategy-input-heading">
-            <h3>本季度战略拆成哪些必赢战役？</h3>
-            <p>
-              输入一句公司战略 / 季度 OKR（{strategyStatement.period}），系统据此拆出 3–6 个必赢战役，并关联既有机会与想法（top-down 遇上 bottom-up）。
-            </p>
+          <div className="project-strategy-statement-bar">
+            <div className="project-strategy-statement-main">
+              <span className="project-strategy-eyebrow">本季度战略 · {strategyStatement.period}</span>
+              <p className="project-strategy-statement-text">{strategyStatementDraft.trim() || '（未填写战略，点右侧编辑）'}</p>
+            </div>
+            <button
+              aria-expanded={isStrategyStatementEditing}
+              aria-label={isStrategyStatementEditing ? '收起战略编辑' : '编辑战略'}
+              className="secondary-action compact"
+              onClick={() => setIsStrategyStatementEditing((value) => !value)}
+              type="button"
+            >
+              {isStrategyStatementEditing ? '收起' : '✎ 编辑战略'}
+            </button>
           </div>
           <textarea
             aria-label="本季度战略 / OKR"
-            className="project-strategy-textarea"
+            className={isStrategyStatementEditing ? 'project-strategy-textarea' : 'sr-only'}
             onChange={(event) => setStrategyStatementDraft(event.target.value)}
             rows={3}
             value={strategyStatementDraft}
@@ -3986,91 +4009,122 @@ export function ProjectPriorityWorkbench({
         <div className="project-strategy-body">
           <section aria-label="必赢战役" className="project-strategy-bets">
             <div aria-label="战略覆盖摘要" className="project-strategy-coverage" role="group">
+              <div aria-hidden="true" className="project-strategy-coverage-bar">
+                <i style={{ width: `${coveragePercent}%` }} />
+              </div>
               <span>机会 {strategyCoverage.totalOpportunities}</span>
               <span>已覆盖 {strategyCoverage.coveredCount}</span>
               <span className={strategyCoverage.orphanCount > 0 ? 'warning' : undefined}>
                 孤儿 {strategyCoverage.orphanCount}
               </span>
               <span>覆盖率 {coveragePercent}%</span>
+              <span>战役 {strategyBets.length}</span>
             </div>
             {strategyBets.length === 0 ? (
               <p className="project-strategy-empty">先输入一句战略，AI 会把它拆成必赢战役并关联机会。</p>
             ) : (
-              <div className="project-management-queue">
-                {strategyBets.map((bet, index) => {
-                  const status = resolveStrategyBetStatus(bet.id, bet.status);
-                  const linkedOpportunities = bet.linkedOpportunityIds
-                    .map((opportunityId) => strategyOpportunityById.get(opportunityId))
-                    .filter((opportunity): opportunity is Opportunity => Boolean(opportunity));
-                  const linkedIdeas = bet.linkedIdeaIds
-                    .map((ideaId) => strategyIdeaById.get(ideaId))
-                    .filter((idea): idea is IdeaRecord => Boolean(idea));
+              <div className="project-strategy-kanban">
+                {strategyKanbanColumns.map((column) => (
+                  <div className={`project-strategy-kanban-column status-${column.key}`} key={column.key}>
+                    <header className="project-strategy-kanban-heading">
+                      <span className="project-strategy-kanban-title">
+                        <i aria-hidden="true" className={`project-strategy-kanban-dot ${column.key}`} />
+                        {column.label}
+                      </span>
+                      <span className="project-strategy-kanban-count">{column.bets.length}</span>
+                    </header>
+                    <div className="project-strategy-kanban-cards">
+                      {column.bets.length === 0 ? (
+                        <p className="project-strategy-kanban-empty">{column.hint}</p>
+                      ) : (
+                        column.bets.map((bet) => {
+                          const linkedOpportunities = bet.linkedOpportunityIds
+                            .map((opportunityId) => strategyOpportunityById.get(opportunityId))
+                            .filter((opportunity): opportunity is Opportunity => Boolean(opportunity));
+                          const linkedIdeas = bet.linkedIdeaIds
+                            .map((ideaId) => strategyIdeaById.get(ideaId))
+                            .filter((idea): idea is IdeaRecord => Boolean(idea));
+                          const unbacked = linkedOpportunities.length === 0 && linkedIdeas.length === 0;
 
-                  return (
-                    <article
-                      className={
-                        bet.id === selectedStrategyBetId
-                          ? 'project-management-queue-row selected'
-                          : 'project-management-queue-row'
-                      }
-                      key={bet.id}
-                    >
-                      <button
-                        aria-label={`选择必赢战役：${bet.title}`}
-                        className="project-management-queue-row-main"
-                        onClick={() => setSelectedStrategyBetId(bet.id)}
-                        type="button"
-                      >
-                        <div className="project-intake-card-title">
-                          <span>{`战役 ${index + 1}`}</span>
-                          <strong>{bet.title}</strong>
-                        </div>
-                        <small>{bet.objective}</small>
-                        <div className="project-strategy-bet-links">
-                          {linkedOpportunities.map((opportunity) => (
-                            <span className="project-intake-tag" key={opportunity.id} title={opportunity.summary}>
-                              机会 · {opportunity.title}
-                            </span>
-                          ))}
-                          {linkedIdeas.map((idea) => (
-                            <span className="project-intake-tag" key={idea.id} title={idea.summary}>
-                              想法 · {idea.title}
-                            </span>
-                          ))}
-                          {linkedOpportunities.length === 0 && linkedIdeas.length === 0 ? (
-                            <span className="project-intake-tag warning">暂无关联机会 / 想法</span>
-                          ) : null}
-                        </div>
-                        <div className="project-strategy-bet-foot">
-                          <span>对齐 {bet.alignmentScore}</span>
-                          <span className={`project-strategy-status ${status}`}>{strategyBetStatusLabel[status]}</span>
-                        </div>
-                      </button>
-                      <div className="project-strategy-bet-actions">
-                        <button
-                          aria-label={`标记必赢：${bet.title}`}
-                          className="secondary-action compact"
-                          onClick={() =>
-                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'committed' }))
-                          }
-                          type="button"
-                        >
-                          标记必赢
-                        </button>
-                        <button
-                          aria-label={`暂缓战役：${bet.title}`}
-                          className="secondary-action compact"
-                          onClick={() =>
-                            setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'parked' }))
-                          }
-                          type="button"
-                        >
-                          暂缓
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                          return (
+                            <article
+                              className={`project-strategy-kanban-card${
+                                bet.id === selectedStrategyBetId ? ' selected' : ''
+                              }${unbacked ? ' unbacked' : ''}`}
+                              key={bet.id}
+                            >
+                              <button
+                                aria-label={`选择必赢战役：${bet.title}`}
+                                className="project-strategy-kanban-card-main"
+                                onClick={() => setSelectedStrategyBetId(bet.id)}
+                                type="button"
+                              >
+                                <span className="project-strategy-kanban-card-n">
+                                  战役 {strategyBetNumberById.get(bet.id)}
+                                </span>
+                                <strong>{bet.title}</strong>
+                                <div className="project-strategy-bet-links">
+                                  {linkedOpportunities.map((opportunity) => (
+                                    <span className="project-intake-tag" key={opportunity.id} title={opportunity.summary}>
+                                      机会 · {opportunity.title}
+                                    </span>
+                                  ))}
+                                  {linkedIdeas.map((idea) => (
+                                    <span className="project-intake-tag" key={idea.id} title={idea.summary}>
+                                      想法 · {idea.title}
+                                    </span>
+                                  ))}
+                                  {unbacked ? <span className="project-intake-tag warning">暂无关联</span> : null}
+                                </div>
+                              </button>
+                              <div className="project-strategy-kanban-card-foot">
+                                <span className="project-strategy-kanban-align">对齐 {bet.alignmentScore}</span>
+                                <div className="project-strategy-kanban-moves">
+                                  {column.key !== 'committed' ? (
+                                    <button
+                                      aria-label={`标记必赢：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'committed' }))
+                                      }
+                                      type="button"
+                                    >
+                                      标记必赢
+                                    </button>
+                                  ) : null}
+                                  {column.key !== 'parked' ? (
+                                    <button
+                                      aria-label={`暂缓战役：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'parked' }))
+                                      }
+                                      type="button"
+                                    >
+                                      暂缓
+                                    </button>
+                                  ) : null}
+                                  {column.key !== 'proposed' ? (
+                                    <button
+                                      aria-label={`恢复候选：${bet.title}`}
+                                      className="ghost-action compact"
+                                      onClick={() =>
+                                        setStrategyBetStatusOverrides((current) => ({ ...current, [bet.id]: 'proposed' }))
+                                      }
+                                      type="button"
+                                    >
+                                      恢复候选
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>

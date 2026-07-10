@@ -37401,3 +37401,215 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-tracking-signal-effect.tone-muted {
   color: var(--pmw-faint);
 }
+
+/* ============================================================
+   战略拆解 · Design B（承诺看板）：一行可编辑战略语句 + 细覆盖条 +
+   候选 / 必赢 / 暂缓 三列看板（战役卡在列间流转，未背书战役琥珀标注）。
+   ============================================================ */
+.project-strategy-statement-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.project-strategy-statement-main {
+  min-width: 0;
+}
+
+.project-strategy-eyebrow {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-statement-text {
+  margin: 3px 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--pmw-text-strong);
+}
+
+/* 细覆盖条：进度条 + 覆盖 / 孤儿 / 战役数一行。 */
+.project-strategy-coverage {
+  align-items: center;
+}
+
+.project-strategy-coverage-bar {
+  flex: 0 0 auto;
+  width: 180px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--pmw-canvas-slate3);
+  overflow: hidden;
+}
+
+.project-strategy-coverage-bar i {
+  display: block;
+  height: 100%;
+  background: var(--pmw-success);
+}
+
+.project-strategy-coverage span b {
+  color: var(--pmw-text-strong);
+  font-weight: 700;
+}
+
+/* 承诺看板 */
+.project-strategy-kanban {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.project-strategy-kanban-column {
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 11px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+}
+
+.project-strategy-kanban-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+
+.project-strategy-kanban-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--pmw-text-strong);
+}
+
+.project-strategy-kanban-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pmw-faint);
+}
+
+.project-strategy-kanban-dot.committed {
+  background: var(--pmw-success);
+}
+
+.project-strategy-kanban-dot.parked {
+  background: var(--pmw-border-strong);
+}
+
+.project-strategy-kanban-count {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-kanban-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.project-strategy-kanban-empty {
+  margin: 0;
+  padding: 14px 8px;
+  font-size: 0.72rem;
+  color: var(--pmw-faint);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.project-strategy-kanban-card {
+  background: var(--pmw-surface);
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  padding: 10px 11px;
+}
+
+.project-strategy-kanban-card.unbacked {
+  border-color: var(--pmw-warning-border);
+  box-shadow: inset 3px 0 0 var(--pmw-warning);
+}
+
+.project-strategy-kanban-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-strategy-kanban-card-main {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.project-strategy-kanban-card-n {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-strategy-kanban-card-main strong {
+  display: block;
+  margin: 2px 0 5px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--pmw-text-strong);
+}
+
+.project-strategy-kanban-card-obj {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--pmw-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.project-strategy-kanban-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.project-strategy-kanban-align {
+  font-size: 0.7rem;
+  color: var(--pmw-faint);
+  white-space: nowrap;
+}
+
+.project-strategy-kanban-moves {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.project-strategy-kanban-moves button {
+  font-size: 0.68rem;
+  padding: 3px 8px;
+}
+
+/* 窄视口：看板落成单列。 */
+@media (max-width: 720px) {
+  .project-strategy-kanban {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
