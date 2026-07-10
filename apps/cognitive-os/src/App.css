@@ -37244,3 +37244,160 @@ button.project-management-overview-health-dimension.actionable:hover {
 .project-priority-workbench .project-tracking-command-grid dl > div.tone-positive dt {
   color: var(--pmw-faint);
 }
+
+/* ============================================================
+   项目跟进「概览密表」（列表页重设计：A 分组 + B 密表行）。
+   按「需处理度」把项目分组（需关注 / 跟进中 / 可收尾），共享列头 +
+   密表行 + tone 着色，一眼看出哪些要跟进、哪些要关注。
+   ============================================================ */
+.project-priority-workbench .project-tracking-signal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.project-tracking-signal-table thead th {
+  text-align: left;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--pmw-faint);
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--pmw-border);
+  white-space: nowrap;
+}
+
+/* 组标题行：不同组用不同语气着色，健康组退到中性。 */
+.project-tracking-signal-group-heading td {
+  padding: 10px 14px 6px;
+}
+
+.project-tracking-signal-group-label {
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.project-tracking-signal-group-label em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.68rem;
+  border-radius: 999px;
+  padding: 0 7px;
+  margin-left: 6px;
+}
+
+.project-tracking-signal-group-hint {
+  float: right;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--pmw-faint);
+  padding-top: 2px;
+}
+
+.group-attention .project-tracking-signal-group-label {
+  color: var(--pmw-danger);
+}
+
+.group-attention .project-tracking-signal-group-label em {
+  color: var(--pmw-danger);
+  background: var(--pmw-danger-tint3);
+}
+
+.group-active .project-tracking-signal-group-label,
+.group-finishing .project-tracking-signal-group-label {
+  color: var(--pmw-text-strong);
+}
+
+.group-active .project-tracking-signal-group-label em,
+.group-finishing .project-tracking-signal-group-label em {
+  color: var(--pmw-muted);
+  background: var(--pmw-canvas);
+}
+
+.group-finishing .project-tracking-signal-group-label {
+  color: var(--pmw-success-strong);
+}
+
+.group-finishing .project-tracking-signal-group-label em {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+/* 密表数据行 */
+.project-tracking-signal-row td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--pmw-canvas-slate3);
+  vertical-align: middle;
+}
+
+.project-tracking-signal-row:hover {
+  background: var(--pmw-canvas2);
+}
+
+.project-tracking-signal-row.selected {
+  background: var(--pmw-accent-tint);
+}
+
+.project-tracking-signal-row.tone-critical td:first-child {
+  box-shadow: inset 3px 0 0 var(--pmw-danger);
+}
+
+.project-tracking-signal-row.tone-warning td:first-child {
+  box-shadow: inset 3px 0 0 var(--pmw-warning);
+}
+
+.project-tracking-signal-row .project-management-project-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.project-tracking-signal-row .project-management-project-link > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--pmw-faint);
+  white-space: nowrap;
+}
+
+.project-tracking-signal-stage {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--pmw-accent-deep);
+  background: var(--pmw-accent-tint);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.project-tracking-signal-todo,
+.project-tracking-signal-effect {
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.project-tracking-signal-todo.tone-critical {
+  color: var(--pmw-danger);
+  font-weight: 650;
+}
+
+.project-tracking-signal-todo.tone-warning,
+.project-tracking-signal-effect.tone-warning {
+  color: var(--pmw-warning-text);
+  font-weight: 600;
+}
+
+.project-tracking-signal-todo.tone-ok,
+.project-tracking-signal-effect.tone-ok {
+  color: var(--pmw-success-strong);
+  font-weight: 600;
+}
+
+.project-tracking-signal-todo.tone-muted,
+.project-tracking-signal-effect.tone-muted {
+  color: var(--pmw-faint);
+}

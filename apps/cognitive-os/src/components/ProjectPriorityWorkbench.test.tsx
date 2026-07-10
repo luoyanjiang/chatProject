@@ -365,8 +365,9 @@ describe('ProjectPriorityWorkbench', () => {
       expect(within(workbench).queryByRole('navigation', { name: '项目生命周期动线' })).toBeNull();
     }
 
-    // 回到执行组（项目跟进）→ 动线恢复。
+    // 回到执行组（项目跟进）→ 动线仍在（跟进页默认收成细条，内容优先），展开后动线恢复。
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    await user.click(within(workbench).getByRole('button', { name: '展开项目生命周期动线' }));
     expect(within(workbench).getByRole('navigation', { name: '项目生命周期动线' })).toBeTruthy();
   });
 
@@ -583,7 +584,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
     const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
-    expect(within(table).getByRole('columnheader', { name: '执行来源' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '阶段' })).toBeTruthy();
     expect(within(table).getByRole('row', { name: /自营收车/ }).textContent).toContain('内置 List');
     expect(within(table).getByRole('row', { name: /DCN/ }).textContent).toContain('外接 Jira');
 
@@ -840,6 +841,8 @@ describe('ProjectPriorityWorkbench', () => {
     // 跟进场景：同一入口、同一措辞 → 真实的项目跟进同步草稿下游。
     await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     const trackingInsights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
+    // 跟进页默认收起 AI 组合洞察（内容优先），展开后追问入口恢复。
+    await user.click(within(trackingInsights).getByRole('button', { name: '展开 AI 组合洞察' }));
     const trackingAssist = within(trackingInsights).getByRole('button', { name: '在讨论区追问 AI' });
     expect(trackingAssist.hasAttribute('disabled')).toBe(false);
     await user.click(trackingAssist);
@@ -1664,7 +1667,7 @@ describe('ProjectPriorityWorkbench', () => {
     const table = within(tracking).getByRole('table', { name: '项目跟进项目表' });
     const ownedCarsRow = within(table).getByRole('row', { name: /自营收车/ });
 
-    expect(ownedCarsRow.textContent).toContain('需求 2/3');
+    expect(ownedCarsRow.textContent).toContain('2/3');
     expect(within(ownedCarsRow).getByLabelText('自营收车 需求完成 67%')).toBeTruthy();
 
     await user.click(within(tracking).getByRole('button', { name: '查看项目跟进：自营收车' }));
@@ -3383,7 +3386,7 @@ describe('ProjectPriorityWorkbench', () => {
     const tracking = within(workbench).getByRole('region', { name: '项目跟进看板' });
     expect(within(tracking).getByRole('heading', { name: '项目跟进', level: 3 })).toBeTruthy();
     const trackingTable = within(tracking).getByRole('table', { name: '项目跟进项目表' });
-    for (const column of ['项目', '需求完成', '上线内容', 'PRD/沟通问题', '风险', '效果回收']) {
+    for (const column of ['项目', '阶段', '需求完成', '风险', '待办', '效果']) {
       expect(within(trackingTable).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(trackingTable).getByRole('row', { name: /AI定价专项/ })).toBeTruthy();

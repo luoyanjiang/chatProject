@@ -134,6 +134,7 @@ import {
   buildProjectTrackingTimeline,
   projectTrackingStageLabel,
 } from '../domain/projectTrackingBoardViews';
+import { buildProjectTrackingAttentionGroups } from '../domain/projectTrackingAttentionGroups';
 import { ProjectResourcePlanner } from './project-management/ProjectResourcePlanner';
 import {
   buildProjectManagementSavedViews,
@@ -786,10 +787,11 @@ export function ProjectPriorityWorkbench({
   const [projectTrackingResourcePeriod, setProjectTrackingResourcePeriod] = useState<string>('2026-W28');
   // ④⑤⑧：优先级表排序视图——「排名」（委员会权威名次）↔「Focus」（Linear 式「现在最该动手」：就绪优先）。
   const [priorityFocusView, setPriorityFocusView] = useState(false);
-  // P2 折叠式精简：项目生命周期动线**默认展开**（不丢任何默认可见性），用户可自行收起换清爽视图。
-  const [isLifecycleSpineExpanded, setIsLifecycleSpineExpanded] = useState(true);
-  // P2 折叠式精简：AI 组合洞察 / 需关注同样**默认展开**、用户可自行收起。
-  const [isAiInsightsExpanded, setIsAiInsightsExpanded] = useState(true);
+  // 生命周期动线 / AI 组合洞察：默认展开（不丢默认可见性），用户可自行收起；
+  // 跟进（handoff）页内容优先——默认收成细条把项目跟进内容顶到首屏（见下方按场景折算）。
+  // null = 未手动切换（跟随场景默认），true/false = 用户显式覆盖。
+  const [lifecycleSpineOverride, setLifecycleSpineOverride] = useState<boolean | null>(null);
+  const [aiInsightsOverride, setAiInsightsOverride] = useState<boolean | null>(null);
   // P2 折叠式精简：优先级右栏详情**默认展开**（评分编辑等功能常在），用户可收起换整宽排名表。
   const [isInspectorExpanded, setIsInspectorExpanded] = useState(true);
   // 深色主题：opt-in 开关，仅作用于本工作台容器（data-theme="dark"），偏好存 localStorage。
@@ -812,6 +814,12 @@ export function ProjectPriorityWorkbench({
     isProjectManagementChannel ? 'overview' : 'priority',
   );
   const activeScenario = controlledActiveScenario ?? uncontrolledActiveScenario;
+  // 内容优先：跟进（handoff）页把通用生命周期动线 / AI 组合洞察默认收成细条，
+  // 把「项目跟进」本身的内容顶到首屏（去掉顶部大留白）；其他场景默认展开不变。
+  // 用户一旦手动切换（override 非 null）则按用户意图，不再跟随场景默认。
+  const isContentFirstScenario = activeScenario === 'handoff';
+  const isLifecycleSpineExpanded = lifecycleSpineOverride ?? !isContentFirstScenario;
+  const isAiInsightsExpanded = aiInsightsOverride ?? !isContentFirstScenario;
   const [isOverviewDetailDismissed, setIsOverviewDetailDismissed] = useState(true);
   // #5：项目总览默认只答「组合健康 + 现在该关注谁」；PMO 雷达 / 治理节奏 / 会前议程等一大批治理看板
   // 收进这个默认折叠、按需展开的「治理与运营工具」抽屉，避免把整屏铺平成一堆并列长条。
@@ -2706,7 +2714,7 @@ export function ProjectPriorityWorkbench({
           aria-expanded={isLifecycleSpineExpanded}
           aria-label={isLifecycleSpineExpanded ? '收起项目生命周期动线' : '展开项目生命周期动线'}
           className="project-lifecycle-spine-toggle"
-          onClick={() => setIsLifecycleSpineExpanded((current) => !current)}
+          onClick={() => setLifecycleSpineOverride(!isLifecycleSpineExpanded)}
           type="button"
         >
           <span aria-hidden="true">{isLifecycleSpineExpanded ? '▾' : '▸'}</span>
@@ -6114,6 +6122,11 @@ export function ProjectPriorityWorkbench({
         projectTrackingItems,
         hasRecordedTrackingEffect,
       );
+      // 列表页概览密表：把（筛选后的）在跟进项目按「需处理度」动态分组，重点浮到最上。
+      const projectTrackingAttentionGroups = buildProjectTrackingAttentionGroups(
+        filteredProjectTrackingItems,
+        hasRecordedTrackingEffect,
+      );
       // #10 资源（团队视角）：选定周期的团队 × 项目二维矩阵，团队列合计 >90% 记超载风险。
       const activeResourcePeriod = projectTeamResourcePeriods.includes(projectTrackingResourcePeriod)
         ? projectTrackingResourcePeriod
@@ -6592,79 +6605,90 @@ export function ProjectPriorityWorkbench({
                     })}
                   </div>
                 ) : (
-                  <table aria-label="项目跟进项目表">
+                  <table aria-label="项目跟进项目表" className="project-tracking-signal-table">
                     <thead>
                       <tr>
                         <th>项目</th>
-                        <th>执行来源</th>
+                        <th>阶段</th>
                         <th>需求完成</th>
-                        <th>上线内容</th>
-                        <th>PRD/沟通问题</th>
                         <th>风险</th>
-                        <th>效果回收</th>
+                        <th>待办</th>
+                        <th>效果</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {filteredProjectTrackingItems.map((trackingItem) => {
-                        const effectSummary = resolveRecordedTrackingEffectSummary(trackingItem);
-                        const isSelected = selectedTrackingItem?.id === trackingItem.id;
+                    {projectTrackingAttentionGroups.map((group) => (
+                      <tbody className={`project-tracking-signal-group group-${group.key}`} key={group.key}>
+                        <tr className="project-tracking-signal-group-heading">
+                          <td colSpan={6}>
+                            <span className="project-tracking-signal-group-label">
+                              {group.label}
+                              <em>{group.rows.length}</em>
+                            </span>
+                            <span className="project-tracking-signal-group-hint">{group.hint}</span>
+                          </td>
+                        </tr>
+                        {group.rows.map(({ item, rowTone, stageLabel, todoLabel, todoTone, effectLabel, effectTone }) => {
+                          const isSelected = selectedTrackingItem?.id === item.id;
 
-                        return (
-                          <tr className={isSelected ? 'selected' : undefined} key={trackingItem.id}>
-                            <td>
-                              <button
-                                aria-label={`查看项目跟进：${trackingItem.title}`}
-                                className="project-management-project-link"
-                                onClick={() => handleOpenProjectTrackingItem(trackingItem)}
-                                type="button"
-                              >
-                                <strong>{trackingItem.title}</strong>
-                                <span>{trackingItem.nextCheckpoint}</span>
-                              </button>
-                            </td>
-                            <td>
-                              <span className="project-tracking-source-badge">{trackingItem.executionSource}</span>
-                            </td>
-                            <td>
-                              <span className="project-progress-cell">
-                                <i aria-label={`${trackingItem.title} 需求完成 ${trackingItem.requirementProgress}%`}>
-                                  <b style={{ width: `${trackingItem.requirementProgress}%` }} />
-                                </i>
-                                <span>
-                                  需求 {trackingItem.requirementDone}/{trackingItem.requirementTotal}
-                                </span>
-                              </span>
-                            </td>
-                            <td>{trackingItem.launchSummary}</td>
-                            <td>
-                              <span className="project-tracking-issue-cell">
-                                <strong>PRD</strong>
-                                <span>{trackingItem.prdIssueSummary}</span>
-                                <strong>沟通</strong>
-                                <span>{trackingItem.communicationIssueSummary}</span>
-                              </span>
-                            </td>
-                            <td>
-                              <span
-                                aria-label={`${trackingItem.title} 风险 ${trackingItem.riskStars} 星`}
-                                className={`project-risk-stars level-${trackingItem.riskStars}`}
-                              >
-                                {Array.from({ length: 5 }).map((_, index) => (
-                                  <span
-                                    aria-hidden="true"
-                                    className={index < trackingItem.riskStars ? 'active' : undefined}
-                                    key={index}
-                                  >
-                                    ★
+                          return (
+                            <tr
+                              className={`project-tracking-signal-row tone-${rowTone}${isSelected ? ' selected' : ''}`}
+                              key={item.id}
+                            >
+                              <td>
+                                <button
+                                  aria-label={`查看项目跟进：${item.title}`}
+                                  className="project-management-project-link"
+                                  onClick={() => handleOpenProjectTrackingItem(item)}
+                                  type="button"
+                                >
+                                  <strong>{item.title}</strong>
+                                  <span>
+                                    <span className="project-tracking-source-badge">{item.executionSource}</span>
+                                    {item.owner}
                                   </span>
-                                ))}
-                              </span>
-                            </td>
-                            <td>{effectSummary ? '已填写' : '待填写'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
+                                </button>
+                              </td>
+                              <td>
+                                <span className="project-tracking-signal-stage">{stageLabel}</span>
+                              </td>
+                              <td>
+                                <span className="project-progress-cell">
+                                  <i aria-label={`${item.title} 需求完成 ${item.requirementProgress}%`}>
+                                    <b style={{ width: `${item.requirementProgress}%` }} />
+                                  </i>
+                                  <span>
+                                    {item.requirementDone}/{item.requirementTotal}
+                                  </span>
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  aria-label={`${item.title} 风险 ${item.riskStars} 星`}
+                                  className={`project-risk-stars level-${item.riskStars}`}
+                                >
+                                  {Array.from({ length: 5 }).map((_, index) => (
+                                    <span
+                                      aria-hidden="true"
+                                      className={index < item.riskStars ? 'active' : undefined}
+                                      key={index}
+                                    >
+                                      ★
+                                    </span>
+                                  ))}
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`project-tracking-signal-todo tone-${todoTone}`}>{todoLabel}</span>
+                              </td>
+                              <td>
+                                <span className={`project-tracking-signal-effect tone-${effectTone}`}>{effectLabel}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    ))}
                   </table>
                 )}
               </section>
@@ -8249,7 +8273,7 @@ export function ProjectPriorityWorkbench({
             aria-expanded={isAiInsightsExpanded}
             aria-label={isAiInsightsExpanded ? '收起 AI 组合洞察' : '展开 AI 组合洞察'}
             className="project-management-ai-insights-toggle"
-            onClick={() => setIsAiInsightsExpanded((current) => !current)}
+            onClick={() => setAiInsightsOverride(!isAiInsightsExpanded)}
             type="button"
           >
             <span aria-hidden="true">{isAiInsightsExpanded ? '▾' : '▸'}</span>
