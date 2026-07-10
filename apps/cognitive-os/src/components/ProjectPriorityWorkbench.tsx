@@ -532,6 +532,17 @@ const feasibilityDimensionOrder: Array<{ key: keyof FeasibilityAssessment['dimen
   { key: 'risk', label: '风险' },
 ];
 
+// 可行性闸门看板：按 go / hold / no-go 建议把候选归入 建议立项 / 暂缓 / 不建议 三闸列。
+const feasibilityGateColumns: Array<{ key: FeasibilityRecommendation; label: string }> = [
+  { key: 'go', label: '建议立项' },
+  { key: 'hold', label: '暂缓' },
+  { key: 'no_go', label: '不建议' },
+];
+
+// 四维评分条着色分档：≥70 达标（绿）/ 50-69 中等（蓝）/ <50 偏低（琥珀），与卡片综合结论对齐。
+const feasibilityDimensionTier = (score: number): 'hi' | 'md' | 'lo' =>
+  score >= 70 ? 'hi' : score >= 50 ? 'md' : 'lo';
+
 const executionHealthStatusLabel: Record<ProjectExecutionHealthStatus, string> = {
   on_track: '按节奏',
   at_risk: '偏离风险',
@@ -4524,99 +4535,130 @@ export function ProjectPriorityWorkbench({
                 title: '还没有可排序的候选',
               })
             ) : (
-              <div className="project-management-queue">
-                {feasibilityCandidates.map((candidate) => {
-                  const { assessment, subject } = candidate;
-                  const { recommendation } = assessment;
-                  const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
-                  const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
+              <div className="project-feasibility-board">
+                {feasibilityGateColumns.map((column) => {
+                  const columnCandidates = feasibilityCandidates.filter(
+                    (candidate) => candidate.assessment.recommendation === column.key,
+                  );
 
                   return (
-                    <article
-                      className={
-                        subject.id === selectedFeasibilityCandidateId
-                          ? 'project-management-queue-row selected'
-                          : 'project-management-queue-row'
-                      }
-                      key={subject.id}
-                    >
-                      <button
-                        aria-label={`选择可行性候选：${subject.title}`}
-                        className="project-management-queue-row-main"
-                        onClick={() => setSelectedFeasibilityCandidateId(subject.id)}
-                        type="button"
-                      >
-                        <div className="project-intake-card-title">
-                          <span>{feasibilitySubjectKindLabel[subject.kind]}</span>
-                          <strong>{subject.title}</strong>
-                        </div>
-                        <small>{subject.summary}</small>
-                        <div
-                          aria-label={`四维评估：${subject.title}`}
-                          className="project-feasibility-dimensions"
-                          role="group"
-                        >
-                          {feasibilityDimensionOrder.map(({ key, label }) => {
-                            const dimension = assessment.dimensions[key];
-
-                            return (
-                              <span className="project-feasibility-dimension" key={key} title={dimension.rationale}>
-                                <em>{label}</em>
-                                <span aria-hidden="true" className="project-feasibility-dimension-bar">
-                                  <span style={{ width: `${dimension.score}%` }} />
-                                </span>
-                                <b>{dimension.score}</b>
-                              </span>
-                            );
-                          })}
-                        </div>
-                        <div className="project-strategy-bet-foot">
-                          <span>综合 {assessment.overallScore}</span>
-                          <span
-                            aria-label={`建议：${feasibilityRecommendationLabel[recommendation]}`}
-                            className={`project-feasibility-recommendation ${recommendation}`}
-                          >
-                            {feasibilityRecommendationLabel[recommendation]}
-                          </span>
-                        </div>
-                      </button>
-                      <div className="project-strategy-bet-actions">
-                        {recommendation === 'go' ? (
-                          <button
-                            aria-label={`生成立项 BRD 草案：${subject.title}`}
-                            className="primary-action compact"
-                            disabled={Boolean(draftedSnapshotId) || !onUpsertSubmittedInitiation}
-                            onClick={() => handleGenerateInitiationBrdDraftFromFeasibility(candidate)}
-                            type="button"
-                          >
-                            {draftedSnapshotId ? '已生成立项 BRD 草案' : '生成立项 BRD 草案'}
-                          </button>
-                        ) : (
-                          <span className="project-intake-tag warning">
-                            {recommendation === 'hold' ? '补齐证据后再评估' : '暂不建议立项'}
-                          </span>
-                        )}
-                      </div>
-                      <div aria-label={`可行性闸门：${subject.title}`} className="project-feasibility-gate-decision">
-                        <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
-                          门：{feasibilityGateStatusLabel[gateStatus]}
+                    <div className={`project-feasibility-col col-${column.key}`} key={column.key}>
+                      <div className="project-feasibility-colhd">
+                        <span className="project-feasibility-colhd-title">
+                          <span aria-hidden="true" className="project-feasibility-coldot" />
+                          {column.label}
                         </span>
-                        {(['approved', 'held', 'rejected'] as const).map((decision) => (
-                          <button
-                            aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
-                            aria-pressed={gateStatus === decision}
-                            className="secondary-action compact"
-                            key={decision}
-                            onClick={() =>
-                              setFeasibilityGateDecisions((current) => ({ ...current, [subject.id]: decision }))
-                            }
-                            type="button"
-                          >
-                            {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
-                          </button>
-                        ))}
+                        <span className="project-feasibility-colhd-count">{columnCandidates.length}</span>
                       </div>
-                    </article>
+                      {columnCandidates.length === 0 ? (
+                        <p className="project-feasibility-col-empty">本闸暂无候选</p>
+                      ) : (
+                        columnCandidates.map((candidate) => {
+                          const { assessment, subject } = candidate;
+                          const { recommendation } = assessment;
+                          const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
+                          const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
+
+                          return (
+                            <article
+                              className={
+                                subject.id === selectedFeasibilityCandidateId
+                                  ? 'project-feasibility-card selected'
+                                  : 'project-feasibility-card'
+                              }
+                              key={subject.id}
+                            >
+                              <button
+                                aria-label={`选择可行性候选：${subject.title}`}
+                                className="project-feasibility-card-main"
+                                onClick={() => setSelectedFeasibilityCandidateId(subject.id)}
+                                type="button"
+                              >
+                                <div className="project-feasibility-card-head">
+                                  <strong>{subject.title}</strong>
+                                  <b className={`project-feasibility-card-score ${recommendation}`}>
+                                    {assessment.overallScore}
+                                  </b>
+                                </div>
+                                <span className="project-feasibility-card-kind">
+                                  {feasibilitySubjectKindLabel[subject.kind]}
+                                </span>
+                                <div
+                                  aria-label={`四维评估：${subject.title}`}
+                                  className="project-feasibility-dimensions"
+                                  role="group"
+                                >
+                                  {feasibilityDimensionOrder.map(({ key, label }) => {
+                                    const dimension = assessment.dimensions[key];
+                                    const tier = feasibilityDimensionTier(dimension.score);
+
+                                    return (
+                                      <span
+                                        className={`project-feasibility-dimension tier-${tier}`}
+                                        key={key}
+                                        title={dimension.rationale}
+                                      >
+                                        <em>{label}</em>
+                                        <span aria-hidden="true" className="project-feasibility-dimension-bar">
+                                          <span style={{ width: `${dimension.score}%` }} />
+                                        </span>
+                                        <b>{dimension.score}</b>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                                <span
+                                  aria-label={`建议：${feasibilityRecommendationLabel[recommendation]}`}
+                                  className="sr-only"
+                                />
+                              </button>
+                              <div className="project-feasibility-card-foot">
+                                {recommendation === 'go' ? (
+                                  <button
+                                    aria-label={`生成立项 BRD 草案：${subject.title}`}
+                                    className="primary-action compact"
+                                    disabled={Boolean(draftedSnapshotId) || !onUpsertSubmittedInitiation}
+                                    onClick={() => handleGenerateInitiationBrdDraftFromFeasibility(candidate)}
+                                    type="button"
+                                  >
+                                    {draftedSnapshotId ? '已生成立项 BRD 草案' : '生成立项 BRD 草案'}
+                                  </button>
+                                ) : (
+                                  <span className="project-feasibility-card-hint">
+                                    {recommendation === 'hold' ? '补齐证据后再评估' : '本轮不建议立项'}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                aria-label={`可行性闸门：${subject.title}`}
+                                className="project-feasibility-gate-decision"
+                              >
+                                <span className={`project-feasibility-gate-status gate-${gateStatus}`}>
+                                  门：{feasibilityGateStatusLabel[gateStatus]}
+                                </span>
+                                {(['approved', 'held', 'rejected'] as const).map((decision) => (
+                                  <button
+                                    aria-label={`${feasibilityGateStatusLabel[decision]}：${subject.title}`}
+                                    aria-pressed={gateStatus === decision}
+                                    className="secondary-action compact"
+                                    key={decision}
+                                    onClick={() =>
+                                      setFeasibilityGateDecisions((current) => ({
+                                        ...current,
+                                        [subject.id]: decision,
+                                      }))
+                                    }
+                                    type="button"
+                                  >
+                                    {decision === 'approved' ? '通过门' : decision === 'held' ? '暂缓' : '否决'}
+                                  </button>
+                                ))}
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
                   );
                 })}
               </div>

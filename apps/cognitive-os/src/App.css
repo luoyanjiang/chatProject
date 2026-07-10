@@ -27264,29 +27264,33 @@ button:focus-visible {
   gap: 8px;
 }
 
+/* 四维评分条：卡片内竖排，条按分档着色（≥70 绿 / 50-69 蓝 / <50 琥珀）。 */
 .project-feasibility-dimensions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
 }
 
 .project-feasibility-dimension {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.7rem;
+  gap: 8px;
+  font-size: 0.68rem;
   color: var(--pmw-text);
 }
 
 .project-feasibility-dimension em {
+  flex: none;
+  width: 28px;
   font-style: normal;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--pmw-muted);
 }
 
 .project-feasibility-dimension-bar {
-  display: inline-block;
-  width: 44px;
+  flex: 1;
+  display: block;
+  min-width: 0;
   height: 6px;
   border-radius: 999px;
   background: var(--pmw-border);
@@ -27296,12 +27300,185 @@ button:focus-visible {
 .project-feasibility-dimension-bar > span {
   display: block;
   height: 100%;
-  background: var(--pmw-blue);
+  border-radius: 999px;
+  background: var(--pmw-accent);
+}
+
+.project-feasibility-dimension.tier-hi .project-feasibility-dimension-bar > span {
+  background: var(--pmw-success);
+}
+
+.project-feasibility-dimension.tier-md .project-feasibility-dimension-bar > span {
+  background: var(--pmw-accent);
+}
+
+.project-feasibility-dimension.tier-lo .project-feasibility-dimension-bar > span {
+  background: var(--pmw-warning);
 }
 
 .project-feasibility-dimension b {
-  font-size: 0.72rem;
+  flex: none;
+  min-width: 22px;
+  text-align: right;
+  font-size: 0.7rem;
+  font-weight: 600;
   color: var(--pmw-text-ink3);
+}
+
+/* 可行性闸门看板：建议立项 / 暂缓 / 不建议 三列。 */
+.project-feasibility-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.project-feasibility-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 10px;
+  background: var(--pmw-canvas);
+  padding: 9px;
+}
+
+.project-feasibility-colhd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 3px;
+}
+
+.project-feasibility-colhd-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--pmw-text);
+}
+
+.project-feasibility-coldot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pmw-muted);
+}
+
+.project-feasibility-col.col-go .project-feasibility-coldot {
+  background: var(--pmw-success);
+}
+
+.project-feasibility-col.col-hold .project-feasibility-coldot {
+  background: var(--pmw-warning);
+}
+
+.project-feasibility-col.col-no_go .project-feasibility-coldot {
+  background: var(--pmw-danger);
+}
+
+.project-feasibility-colhd-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--pmw-muted);
+}
+
+.project-feasibility-col-empty {
+  margin: 2px 3px 4px;
+  font-size: 0.7rem;
+  color: var(--pmw-muted3);
+}
+
+.project-feasibility-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+}
+
+.project-feasibility-col.col-go .project-feasibility-card {
+  border-color: var(--pmw-success-border);
+}
+
+.project-feasibility-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-feasibility-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  padding: 10px 11px 8px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.project-feasibility-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.project-feasibility-card-head strong {
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.project-feasibility-card-score {
+  flex: none;
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--pmw-text);
+}
+
+.project-feasibility-card-score.go {
+  color: var(--pmw-success-strong);
+}
+
+.project-feasibility-card-score.hold {
+  color: var(--pmw-warning-text);
+}
+
+.project-feasibility-card-score.no_go {
+  color: var(--pmw-danger-strong);
+}
+
+.project-feasibility-card-kind {
+  align-self: flex-start;
+  margin: 4px 0 2px;
+  border-radius: 999px;
+  background: var(--pmw-accent-tint);
+  color: var(--pmw-accent);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 1px 7px;
+}
+
+.project-feasibility-card-foot {
+  padding: 0 11px 9px;
+}
+
+.project-feasibility-card-foot .primary-action.compact {
+  width: 100%;
+}
+
+.project-feasibility-card-hint {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--pmw-muted3);
+  line-height: 1.4;
 }
 
 .project-feasibility-recommendation {
