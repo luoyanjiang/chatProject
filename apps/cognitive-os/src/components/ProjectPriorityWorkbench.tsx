@@ -136,6 +136,7 @@ import {
 } from '../domain/projectTrackingBoardViews';
 import { buildProjectTrackingAttentionGroups } from '../domain/projectTrackingAttentionGroups';
 import { GanttChart } from './gantt/GanttChart';
+import { RoadmapLanes } from './RoadmapLanes';
 import {
   ROADMAP_GANTT_LEGEND,
   ROADMAP_GANTT_TONE_COLORS,
@@ -4390,94 +4391,38 @@ export function ProjectPriorityWorkbench({
               />
             </section>
           ) : (
-            <section aria-label="季度泳道" className="project-roadmap-lanes">
-              {roadmapLanes.map((lane) => (
-                <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
-                  <header className="project-roadmap-lane-heading">
-                    <strong>{lane.period}</strong>
-                    <span>{lane.count} 支战役</span>
-                  </header>
-                  {lane.items.length === 0 ? (
-                    <p className="project-roadmap-lane-empty">本周期暂无战役</p>
-                  ) : (
-                    <div className="project-management-queue">
-                      {lane.items.map((item) => {
-                        const bet = strategyBetById.get(item.betId);
-                        const status = bet ? resolveStrategyBetStatus(bet.id, bet.status) : 'proposed';
-                        const dependencyTitles = item.dependencyBetIds
-                          .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
-                          .filter((title): title is string => Boolean(title));
-
-                        const isAtRisk = item.scheduleStatus === 'at_risk';
-
-                        return (
-                          <article
-                            className={[
-                              'project-management-queue-row',
-                              item.betId === selectedRoadmapBetId ? 'selected' : '',
-                              isAtRisk ? 'schedule-at-risk' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                            key={item.id}
-                          >
-                            <button
-                              aria-label={`选择路线图战役：${item.betTitle}`}
-                              className="project-management-queue-row-main"
-                              onClick={() => setSelectedRoadmapBetId(item.betId)}
-                              type="button"
-                            >
-                              <div className="project-intake-card-title">
-                                <span>{`泳道位 ${item.laneOrder + 1}`}</span>
-                                <strong>{item.betTitle}</strong>
-                              </div>
-                              <div className="project-strategy-bet-foot">
-                                <span>对齐 {bet?.alignmentScore ?? 0}</span>
-                                <span>关联机会 {bet?.linkedOpportunityIds.length ?? 0}</span>
-                                <span className={`project-strategy-status ${status}`}>
-                                  {strategyBetStatusLabel[status]}
-                                </span>
-                              </div>
-                              {dependencyTitles.length > 0 ? (
-                                <p className={`project-roadmap-dependency${isAtRisk ? ' at-risk' : ''}`}>
-                                  依赖：{dependencyTitles.join('、')}
-                                  {isAtRisk ? '（顺序被破坏，需回调周期）' : ''}
-                                </p>
-                              ) : (
-                                <p className="project-roadmap-dependency muted">地基级战役，可最先启动</p>
-                              )}
-                            </button>
-                            <div className="project-roadmap-card-actions">
-                              {isAtRisk ? <span className="project-roadmap-risk-badge">排期风险</span> : null}
-                              {item.isManuallyScheduled ? (
-                                <span className="project-roadmap-manual-badge">已改期</span>
-                              ) : null}
-                              <label className="project-roadmap-reschedule">
-                                <span>改期</span>
-                                <select
-                                  aria-label={`改期：${item.betTitle}`}
-                                  onChange={(event) => {
-                                    const nextPeriod = event.currentTarget.value;
-                                    setRoadmapPeriodOverrides((current) => ({ ...current, [item.betId]: nextPeriod }));
-                                  }}
-                                  value={item.period}
-                                >
-                                  {roadmapSummary.periods.map((entry) => (
-                                    <option key={entry.period} value={entry.period}>
-                                      {entry.period}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              ))}
-            </section>
+            <RoadmapLanes
+              lanes={roadmapLanes.map((lane) => ({
+                count: lane.count,
+                period: lane.period,
+                cards: lane.items.map((item) => {
+                  const bet = strategyBetById.get(item.betId);
+                  const status = bet ? resolveStrategyBetStatus(bet.id, bet.status) : 'proposed';
+                  return {
+                    alignment: bet?.alignmentScore ?? 0,
+                    betId: item.betId,
+                    dependencyBetIds: item.dependencyBetIds.filter((betId) => roadmapItemByBetId.has(betId)),
+                    dependencyTitles: item.dependencyBetIds
+                      .map((dependencyBetId) => roadmapItemByBetId.get(dependencyBetId)?.betTitle)
+                      .filter((title): title is string => Boolean(title)),
+                    isAtRisk: item.scheduleStatus === 'at_risk',
+                    isManuallyScheduled: item.isManuallyScheduled,
+                    laneOrder: item.laneOrder,
+                    opportunityCount: bet?.linkedOpportunityIds.length ?? 0,
+                    period: item.period,
+                    statusKey: status,
+                    statusLabel: strategyBetStatusLabel[status],
+                    title: item.betTitle,
+                  };
+                }),
+              }))}
+              onReschedule={(betId, period) =>
+                setRoadmapPeriodOverrides((current) => ({ ...current, [betId]: period }))
+              }
+              onSelect={setSelectedRoadmapBetId}
+              periods={roadmapSummary.periods.map((entry) => entry.period)}
+              selectedBetId={selectedRoadmapBetId}
+            />
           )}
 
           {selectedRoadmapItem && selectedBet && selectedStatus ? (

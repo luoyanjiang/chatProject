@@ -37846,3 +37846,108 @@ button.gantt-chart-bar {
 .project-roadmap-gantt-view {
   min-width: 0;
 }
+
+/* 路线图季度泳道（紧凑卡 + 依赖连线覆盖层） */
+.project-roadmap-lanes-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.project-roadmap-lanes-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(190px, 1fr);
+  gap: 10px;
+}
+
+.project-roadmap-lane-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.project-roadmap-card {
+  position: relative;
+  border: 1px solid var(--pmw-border);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+  padding: 10px 11px;
+}
+
+.project-roadmap-card.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+}
+
+.project-roadmap-card.schedule-at-risk {
+  border-color: var(--pmw-danger-border);
+  box-shadow: inset 3px 0 0 var(--pmw-danger);
+}
+
+.project-roadmap-card-main {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.project-roadmap-card-pos {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--pmw-faint);
+}
+
+.project-roadmap-card-main strong {
+  display: block;
+  margin: 2px 0 6px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--pmw-text-strong);
+}
+
+.project-roadmap-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.68rem;
+  color: var(--pmw-muted);
+}
+
+.project-roadmap-card-dep {
+  display: block;
+  margin-top: 7px;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--pmw-text);
+}
+
+.project-roadmap-card-dep.muted {
+  color: var(--pmw-faint);
+}
+
+.project-roadmap-card-dep.at-risk {
+  color: var(--pmw-danger);
+  font-weight: 600;
+}
+
+.project-roadmap-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.project-roadmap-connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
