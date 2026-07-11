@@ -2515,7 +2515,7 @@ describe('ProjectPriorityWorkbench', () => {
     }
 
     const table = within(overview).getByRole('table', { name: '项目组合表' });
-    for (const column of ['项目', '承接必赢战役', '阶段', '进度', '风险等级', '资源压力', '操作']) {
+    for (const column of ['项目', '承接必赢战役', '阶段', '进度', '风险等级', '资源压力', 'AI 建议', '操作']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
     }
     expect(within(table).queryByRole('columnheader', { name: '等级' })).toBeNull();
