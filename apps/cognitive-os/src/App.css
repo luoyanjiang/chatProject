@@ -26717,17 +26717,43 @@ button:focus-visible {
 
 /* V2 · 内联召唤：本环节 Agent 协作面板 */
 .stage-agent-collab {
-  flex-basis: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 11px 13px;
-  margin-bottom: 2px;
   border: 1px solid var(--pmw-border);
   border-radius: 10px;
   background: var(--pmw-canvas);
 }
-.sac-head { display: flex; align-items: center; gap: 8px; }
+/* 默认收起：只占一行紧凑入口，不平铺整条。 */
+.stage-agent-collab.collapsed {
+  align-self: flex-start;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.stage-agent-collab.expanded {
+  flex-basis: 100%;
+  padding: 11px 13px;
+  margin-bottom: 2px;
+}
+.sac-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  color: var(--pmw-text-strong);
+}
+.stage-agent-collab.collapsed .sac-toggle {
+  border-color: var(--pmw-border);
+  background: var(--pmw-canvas);
+}
+.sac-toggle:hover { background: var(--pmw-canvas); }
+.sac-caret { font-size: 0.7rem; color: var(--pmw-muted); }
+.sac-toggle-name { font-size: 0.78rem; font-weight: 600; color: var(--pmw-text-strong); }
 .sac-title {
   font-size: 0.72rem;
   font-weight: 700;
