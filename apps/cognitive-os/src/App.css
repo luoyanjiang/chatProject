@@ -27193,6 +27193,44 @@ button:focus-visible {
   letter-spacing: 0.02em;
 }
 
+/* 「全部 AI 建议」跨频道常驻浮动入口：ChannelsView 之外、固定右下角。 */
+.project-ai-hint-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  width: min(360px, calc(100vw - 40px));
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+}
+.project-ai-hint-dock .project-ai-hint-digest {
+  flex-basis: auto;
+  background: var(--pmw-surface);
+  border-color: var(--pmw-border-strong);
+}
+.project-ai-hint-dock.collapsed .project-ai-hint-digest {
+  border-radius: 999px;
+}
+.project-ai-hint-dock.collapsed .project-ai-hint-digest-toggle {
+  padding: 9px 16px;
+}
+.project-ai-hint-dock.expanded {
+  display: flex;
+  flex-direction: column;
+  max-height: min(72vh, 660px);
+}
+.project-ai-hint-dock.expanded .project-ai-hint-digest {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(72vh, 660px);
+  overflow: hidden;
+}
+.project-ai-hint-dock.expanded .project-ai-hint-digest-groups {
+  overflow-y: auto;
+  min-height: 0;
+}
+
 .project-management-ai-insights,
 .project-management-ai-focus {
   display: grid;

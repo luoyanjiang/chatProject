@@ -1,4 +1,13 @@
-import { Fragment, useMemo, useReducer, useState, type CSSProperties, type ChangeEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type CSSProperties,
+  type ChangeEvent,
+  type ReactNode,
+} from 'react';
 import {
   buildProjectInitiationBrief,
   buildProjectManagementScenarioModel,
@@ -50,7 +59,8 @@ import { buildProjectManagementActionPackets } from '../domain/projectManagement
 import { resolveProjectStageAgent } from '../domain/projectStageAgents';
 import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
 import { ProjectAiHintCell, type ProjectAiHintView } from './project-management/ProjectAiHintCell';
-import { ProjectAiHintDigest, type ProjectAiHintDigestEntry } from './project-management/ProjectAiHintDigest';
+import type { ProjectAiHintDigestEntry } from './project-management/ProjectAiHintDigest';
+import { setProjectAiHints } from './project-management/projectAiHintsStore';
 import {
   buildIntakeMaterialHint,
   buildMonitoringAlertHint,
@@ -1857,9 +1867,11 @@ export function ProjectPriorityWorkbench({
     retrospectiveItems,
     scenarioModel.intakeQueue,
   ]);
-  // 「全部 AI 建议」统一入口默认收起，只显示条数；可切换只看 P0/高风险。
-  const [isAllHintsExpanded, setIsAllHintsExpanded] = useState(false);
-  const [isAllHintsHighPriorityOnly, setIsAllHintsHighPriorityOnly] = useState(false);
+  // 「全部 AI 建议」跨频道常驻：把聚合结果发布到模块级 store，供 ChannelsView 之外的常驻入口订阅。
+  // 工作台仍是唯一计算源（含未保存的本地编辑），不在此就地渲染，避免与常驻入口重复。
+  useEffect(() => {
+    setProjectAiHints(allProjectAiHints);
+  }, [allProjectAiHints]);
   const projectManagementActionPackets = useMemo(
     () =>
       buildProjectManagementActionPackets({
@@ -8663,14 +8675,6 @@ export function ProjectPriorityWorkbench({
         ) : null}
         {renderProjectLifecycleSpine()}
         {stageAgent ? <StageAgentCollab askInDiscussion={focusedAiAssist} resolved={stageAgent} /> : null}
-        <ProjectAiHintDigest
-          entries={allProjectAiHints}
-          expanded={isAllHintsExpanded}
-          highPriorityOnly={isAllHintsHighPriorityOnly}
-          onOpen={(entry) => handleSelectScenario(entry.hint.scenarioKey as ProjectManagementScenarioKey)}
-          onToggle={() => setIsAllHintsExpanded((open) => !open)}
-          onToggleHighPriorityOnly={() => setIsAllHintsHighPriorityOnly((only) => !only)}
-        />
         <section
           aria-label="AI 项目组合洞察"
           className={
