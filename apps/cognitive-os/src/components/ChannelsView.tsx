@@ -168,6 +168,9 @@ import {
 } from '../domain/projectPriority';
 import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
 import { resolveProjectDashboardModel } from '../domain/projectDashboardFixture';
+import { resolveProjectDashboardEditPermission } from '../domain/projectDashboardPermission';
+import { getAllProjectDashboardOverrides } from '../domain/projectDashboardStore';
+import { cognitiveOsApi } from '../app/appRuntime';
 import { ProjectDashboard } from './project-management/ProjectDashboard';
 import {
   channelRightPanelEntries,
@@ -3332,6 +3335,18 @@ export function ChannelsView({
             <div className="project-dashboard-main-scroll">
               <ProjectDashboard
                 model={projectDashboardModel}
+                permission={resolveProjectDashboardEditPermission(channelMembersById.get(currentActorId))}
+                onPersistOverride={async () => {
+                  // 显式后端保存：把当前项目仪表盘覆盖层 patch 到 CognitiveOsSnapshot（走 client/backend API）。
+                  try {
+                    await cognitiveOsApi.patchSnapshot({
+                      projectDashboardOverrides: getAllProjectDashboardOverrides(),
+                    });
+                    return true;
+                  } catch {
+                    return false;
+                  }
+                }}
                 onOpenRelation={
                   isMappedProjectChannel && onOpenProjectManagementPriority
                     ? (relationKey) => {

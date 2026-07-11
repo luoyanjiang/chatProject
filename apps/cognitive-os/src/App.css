@@ -39879,6 +39879,39 @@ button.gantt-chart-bar {
 .project-dashboard-health.tone-neutral {
   color: var(--pmw-muted);
 }
+.project-dashboard-perm,
+.project-dashboard-savestatus {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 11px;
+  border: 1px solid var(--pmw-border);
+  white-space: nowrap;
+}
+.project-dashboard-perm.can-edit {
+  color: var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+  border-color: color-mix(in srgb, var(--pmw-accent) 26%, transparent);
+}
+.project-dashboard-perm.read-only {
+  color: var(--pmw-muted);
+  background: var(--pmw-canvas);
+}
+.project-dashboard-savestatus.status-saving {
+  color: var(--pmw-muted);
+  background: var(--pmw-canvas);
+}
+.project-dashboard-savestatus.status-saved {
+  color: var(--pmw-success);
+  background: var(--pmw-success-tint);
+  border-color: var(--pmw-success-border);
+}
+.project-dashboard-savestatus.status-error {
+  color: var(--pmw-danger);
+  background: var(--pmw-danger-tint);
+  border-color: var(--pmw-danger-border);
+}
 
 /* KPI strip */
 .project-dashboard-kpis {
