@@ -168,7 +168,8 @@ import {
 } from '../domain/projectPriority';
 import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
 import { resolveProjectDashboardModel } from '../domain/projectDashboardFixture';
-import { resolveProjectDashboardEditPermission } from '../domain/projectDashboardPermission';
+import { resolveProjectDashboardEditPermissionFromPolicy } from '../domain/projectDashboardPermission';
+import { buildProjectDashboardSaveAuditEvent } from '../domain/projectDashboardAudit';
 import { getAllProjectDashboardOverrides } from '../domain/projectDashboardStore';
 import { cognitiveOsApi } from '../app/appRuntime';
 import { ProjectDashboard } from './project-management/ProjectDashboard';
@@ -205,6 +206,7 @@ import type {
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
   ChannelWorkspace,
+  AuditEvent,
   ContextSignalProjection,
   ContextSnapshotProjection,
   ExternalInformationScanDigest,
@@ -643,6 +645,7 @@ export function ChannelsView({
   onOpenToolDraft,
   onOpenProjectChannel,
   onOpenProjectManagementPriority,
+  onAppendAuditEvent,
   onCreateProjectRetrospectiveDocument,
   onPersistProjectKnowledgeReturn,
   onSelectTab,
@@ -818,6 +821,7 @@ export function ChannelsView({
   onOpenWorkflowDraft?: (workflowDraftId?: string) => void;
   onOpenProjectChannel?: (channelId: string, tab?: ChannelWorkspaceTabKey) => void;
   onOpenProjectManagementPriority?: () => void;
+  onAppendAuditEvent?: (event: AuditEvent) => void;
   onCreateProjectRetrospectiveDocument?: (draft: ProjectRetrospectiveNoteDraft) => void;
   onPersistProjectKnowledgeReturn?: (payload: ProjectKnowledgeReturnPayload) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
@@ -3335,10 +3339,29 @@ export function ChannelsView({
             <div className="project-dashboard-main-scroll">
               <ProjectDashboard
                 model={projectDashboardModel}
-                permission={resolveProjectDashboardEditPermission(channelMembersById.get(currentActorId))}
-                onPersistOverride={async () => {
-                  // 显式后端保存：把当前项目仪表盘覆盖层 patch 到 CognitiveOsSnapshot（走 client/backend API）。
+                permission={resolveProjectDashboardEditPermissionFromPolicy(
+                  governancePolicy,
+                  currentActorId,
+                  channelMembersById.get(currentActorId),
+                )}
+                onPersistOverride={async (changeLabel) => {
+                  // 保存写审计事件（谁、在哪个项目、改了哪一块、何时），再把覆盖层 patch 到后端快照。
+                  const member = channelMembersById.get(currentActorId);
+                  const auditEvent = buildProjectDashboardSaveAuditEvent({
+                    actorId: currentActorId,
+                    actorName: member?.name ?? currentActorLabel,
+                    projectId: projectDashboardModel.projectId,
+                    projectTitle: projectDashboardModel.title,
+                    channelId: workspace.channel.id,
+                    changeLabel,
+                    timestamp: new Date().toISOString(),
+                  });
+                  // 先更新前端审计状态（实时反映在 AI 事件面板），再把审计事件与覆盖层落库。
+                  onAppendAuditEvent?.(auditEvent);
                   try {
+                    // 审计事件走 appendAuditEvent（按 id 去重、并入快照 auditEvents），
+                    // 覆盖层走 patchSnapshot；两者顺序 await，避免整快照读改写互相覆盖。
+                    await cognitiveOsApi.appendAuditEvent(auditEvent);
                     await cognitiveOsApi.patchSnapshot({
                       projectDashboardOverrides: getAllProjectDashboardOverrides(),
                     });

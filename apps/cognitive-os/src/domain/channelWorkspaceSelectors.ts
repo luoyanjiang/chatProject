@@ -32,6 +32,7 @@ import type {
   TransitionResult,
 } from './types';
 import { normalizeChannelMessageAttachments } from './channelMessageAttachments';
+import { canRoleEditProjectDashboard } from './projectDashboardPermission';
 
 const makeAuditEvent = (
   action: TransitionResult<unknown>['auditEvent']['action'],
@@ -681,6 +682,11 @@ export function buildChannelGovernancePolicy(
       canApproveHighRiskActions: assignment.canApproveHighRiskActions,
       canProposeKnowledge: assignment.canProposeKnowledge,
       canRecommendCrossChannelContent: isAdmin,
+      canEditProjectDashboard: canRoleEditProjectDashboard({
+        kind: assignment.kind,
+        role: assignment.role,
+        isAdmin,
+      }),
     };
   });
 

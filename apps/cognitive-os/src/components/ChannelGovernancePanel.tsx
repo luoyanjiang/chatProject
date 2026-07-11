@@ -29,6 +29,7 @@ export function ChannelGovernancePanel({
     ['高风险', 'canApproveHighRiskActions'],
     ['提议知识', 'canProposeKnowledge'],
     ['跨频道推荐', 'canRecommendCrossChannelContent'],
+    ['仪表盘编辑', 'canEditProjectDashboard'],
   ] as const;
   const selectedProjectPriorityModel = projectPriorityModelId
     ? getProjectPriorityModel(projectPriorityModelId)
