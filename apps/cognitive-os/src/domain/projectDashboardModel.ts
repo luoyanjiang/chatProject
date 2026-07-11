@@ -152,8 +152,18 @@ const OWNER_ACCENT = '#5e6ad2';
 const PARTNER_ACCENTS = ['#0e8f8f', '#c07f1a', '#2563eb'];
 const MEMBER_ACCENTS = ['#2563eb', '#7c5cff', '#0e8f8f', '#c9382e', '#2f9e44', '#5e6ad2'];
 
-function initialOf(name: string): string {
+/** 首字母头像取字（供仪表盘 roster 编辑复用）。 */
+export function dashboardInitial(name: string): string {
   return name.trim().charAt(0) || '·';
+}
+
+/** 按序号取一个团队成员头像色（编辑新增成员时复用同一调色板）。 */
+export function dashboardMemberAccent(index: number): string {
+  return MEMBER_ACCENTS[((index % MEMBER_ACCENTS.length) + MEMBER_ACCENTS.length) % MEMBER_ACCENTS.length];
+}
+
+function initialOf(name: string): string {
+  return dashboardInitial(name);
 }
 
 function toMember(
