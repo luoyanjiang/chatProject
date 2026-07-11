@@ -1981,7 +1981,8 @@ describe('App channel collaboration suite', () => {
         'text/markdown;charset=utf-8',
       ]);
       expect(revokeObjectUrl).toHaveBeenCalledTimes(4);
-    });
+      // 四种导出里 DOCX/PDF 生成较重，慢容器满并发下需要更久才落齐，放宽 waitFor 窗口。
+    }, { timeout: 15000 });
 
     // 每次导出都记 channel_canvas.exported 审计并带 format metadata。
     await waitFor(() => {

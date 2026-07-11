@@ -356,6 +356,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     test: {
       setupFiles: ['./src/test/setupEnv.ts'],
+      // 整页 App 集成用例要渲染整个 App 并驱动大量 userEvent；vitest 默认 5s 在 CI/容器
+      // 满并发跑全套时会因 CPU 争用而误超时（断言错误仍会快速抛出，不受影响）。给更宽的基线。
+      testTimeout: 20000,
+      hookTimeout: 20000,
     },
     preview: {
       allowedHosts,
