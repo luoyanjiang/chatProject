@@ -1,0 +1,51 @@
+import { formatScore } from '../../domain/projectPriorityCommitteeScoreModel';
+import { getStageAgentByTask, projectManagementAgentTaskLabel } from '../../domain/projectStageAgents';
+import type { ProjectAiHintView } from './ProjectAiHintCell';
+
+/**
+ * 立项管理 · 缺材料：只有当立项项目还差证据（missingFields 非空）时才生成一条 AI 提示，
+ * 归因到「BRD 评审」环节主理（项目转译员），说明还差哪些证据 + 🔒 人工放行前提。
+ * 内容全部来自确定性判据（真实 missingFields），不新增 AI、不伪造建议。
+ */
+export function buildIntakeMaterialHint(item: { missingFields: string[] }): ProjectAiHintView | undefined {
+  if (item.missingFields.length === 0) {
+    return undefined;
+  }
+  const agent = getStageAgentByTask('brd_review');
+  if (!agent) {
+    return undefined;
+  }
+  return {
+    roleId: agent.primary.id,
+    scenarioKey: agent.assignment.scenarioKey,
+    taskLabel: projectManagementAgentTaskLabel.brd_review,
+    title: `还差 ${item.missingFields.length} 项证据：${item.missingFields.join('、')} · 🔒 Owner 或评委确认 BRD 可评审后才能进入立项池投票。`,
+  };
+}
+
+/**
+ * 优先级管理 · 分歧：只有 AI 建议分与委员会分有差异（difference > 0）时才生成一条 AI 提示，
+ * 归因到「优先级参数建议」环节主理（项目转译员），展示两侧分数与差异 + 🔒 人工放行前提。
+ * 分数直接取确定性模型 / 委员会读数，不新增 AI、不伪造建议。
+ */
+export function buildPriorityCalibrationHint(gap: {
+  aiScore: number;
+  committeeScore: number;
+  difference: number;
+}): ProjectAiHintView | undefined {
+  if (gap.difference <= 0) {
+    return undefined;
+  }
+  const agent = getStageAgentByTask('priority_parameter_suggestion');
+  if (!agent) {
+    return undefined;
+  }
+  // 与优先级表「校准」列同口径：先四舍五入两侧分数再求差，避免 769−754 显示成 15.1。
+  const roundedDelta = Math.abs(Math.round(gap.committeeScore) - Math.round(gap.aiScore));
+  return {
+    roleId: agent.primary.id,
+    scenarioKey: agent.assignment.scenarioKey,
+    taskLabel: projectManagementAgentTaskLabel.priority_parameter_suggestion,
+    title: `AI ${formatScore(gap.aiScore)} ↔ 委员会 ${formatScore(gap.committeeScore)}，差异 ${roundedDelta}，建议复核参数 · 🔒 委员会确认参数后才能发布最新项目优先级。`,
+  };
+}

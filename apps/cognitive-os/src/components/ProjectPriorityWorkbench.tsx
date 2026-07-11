@@ -54,6 +54,7 @@ import {
 } from '../domain/projectStageAgents';
 import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
 import { ProjectAiHintCell, type ProjectAiHintView } from './project-management/ProjectAiHintCell';
+import { buildIntakeMaterialHint, buildPriorityCalibrationHint } from './project-management/projectAiHints';
 import { StageAgentCollab } from './project-management/StageAgentCollab';
 import {
   persistProjectManagementDarkPreference,
@@ -5656,6 +5657,15 @@ export function ProjectPriorityWorkbench({
                         </i>
                       </div>
                     </button>
+                    {(() => {
+                      // 立项 · 缺材料才冒 AI 提示：材料齐全的项目不显示。
+                      const materialHint = buildIntakeMaterialHint(item);
+                      return materialHint ? (
+                        <div className="project-intake-ai-hint">
+                          <ProjectAiHintCell hint={materialHint} onOpen={() => selectProject(item.id)} />
+                        </div>
+                      ) : null;
+                    })()}
                     <button
                       aria-label={`从立项池打开项目频道：${item.title}`}
                       className="secondary-action compact"
@@ -9004,36 +9014,52 @@ export function ProjectPriorityWorkbench({
                   content: (
                     <section aria-label="委员会校准分歧" className="project-priority-calibration-queue">
                       <div className="project-priority-calibration-queue-list">
-                        {priorityCalibrationGaps.map(({ committeeScore, difference, entry }) => (
-                          <article aria-label={`校准分歧：${entry.item.title}`} key={entry.item.id}>
-                            <div>
-                              <h4>{entry.item.title}</h4>
-                              <span>{reviewLabelByStatus[entry.review.status]}</span>
-                            </div>
-                            <dl>
+                        {priorityCalibrationGaps.map(({ committeeScore, difference, entry }) => {
+                          // 优先级 · 有分歧才冒 AI 提示：AI 分与委员会分一致的项目不显示。
+                          const calibrationHint = buildPriorityCalibrationHint({
+                            aiScore: entry.score.score,
+                            committeeScore,
+                            difference,
+                          });
+                          return (
+                            <article aria-label={`校准分歧：${entry.item.title}`} key={entry.item.id}>
                               <div>
-                                <dt>AI</dt>
-                                <dd>{formatScore(entry.score.score)}</dd>
+                                <h4>{entry.item.title}</h4>
+                                <span>{reviewLabelByStatus[entry.review.status]}</span>
                               </div>
-                              <div>
-                                <dt>委员会</dt>
-                                <dd>{formatScore(committeeScore)}</dd>
-                              </div>
-                              <div>
-                                <dt>差异</dt>
-                                <dd>{formatScore(difference)}</dd>
-                              </div>
-                            </dl>
-                            <button
-                              aria-label={`讨论校准分歧：${entry.item.title}`}
-                              className="secondary-action compact"
-                              onClick={() => selectProject(entry.item.id)}
-                              type="button"
-                            >
-                              讨论校准
-                            </button>
-                          </article>
-                        ))}
+                              <dl>
+                                <div>
+                                  <dt>AI</dt>
+                                  <dd>{formatScore(entry.score.score)}</dd>
+                                </div>
+                                <div>
+                                  <dt>委员会</dt>
+                                  <dd>{formatScore(committeeScore)}</dd>
+                                </div>
+                                <div>
+                                  <dt>差异</dt>
+                                  <dd>{formatScore(difference)}</dd>
+                                </div>
+                              </dl>
+                              {calibrationHint ? (
+                                <div className="project-priority-calibration-ai-hint">
+                                  <ProjectAiHintCell
+                                    hint={calibrationHint}
+                                    onOpen={() => selectProject(entry.item.id)}
+                                  />
+                                </div>
+                              ) : null}
+                              <button
+                                aria-label={`讨论校准分歧：${entry.item.title}`}
+                                className="secondary-action compact"
+                                onClick={() => selectProject(entry.item.id)}
+                                type="button"
+                              >
+                                讨论校准
+                              </button>
+                            </article>
+                          );
+                        })}
                       </div>
                     </section>
                   ),
