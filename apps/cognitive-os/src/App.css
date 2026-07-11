@@ -26986,6 +26986,42 @@ button:focus-visible {
   .aoc-row-head { display: none; }
 }
 
+/* 项目组合表「AI 建议」列：只有有队列任务（=有问题）的项目行才冒头，无问题留「—」。 */
+.project-ai-hint-cell { white-space: nowrap; }
+.project-ai-hint-none { color: var(--pmw-muted2); font-variant-numeric: tabular-nums; }
+.project-ai-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px 3px 4px;
+  border: 1px solid var(--pmw-border-strong);
+  border-radius: 999px;
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.project-ai-hint:hover {
+  background: var(--pmw-surface);
+  border-color: var(--pmw-accent);
+}
+.project-ai-hint-av {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--psab-role, var(--pmw-accent));
+}
+.project-ai-hint-label { overflow: hidden; text-overflow: ellipsis; }
+
 .project-management-ai-insights,
 .project-management-ai-focus {
   display: grid;

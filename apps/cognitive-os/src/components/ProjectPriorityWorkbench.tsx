@@ -47,8 +47,13 @@ import {
   type FeasibilityGateDecision,
 } from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
-import { resolveProjectStageAgent } from '../domain/projectStageAgents';
+import {
+  getStageAgentByTask,
+  projectManagementAgentTaskLabel,
+  resolveProjectStageAgent,
+} from '../domain/projectStageAgents';
 import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
+import { ProjectAiHintCell, type ProjectAiHintView } from './project-management/ProjectAiHintCell';
 import { StageAgentCollab } from './project-management/StageAgentCollab';
 import {
   persistProjectManagementDarkPreference,
@@ -1773,6 +1778,11 @@ export function ProjectPriorityWorkbench({
         projects: projectManagementLifecycleFacts,
       }),
     [projectManagementLifecycleFacts],
+  );
+  // 「AI 建议」列：按项目标题索引队列任务——有任务=有问题，才在项目行冒头。
+  const agentHintByProjectTitle = useMemo(
+    () => new Map(projectManagementAgentQueue.items.map((item) => [item.projectTitle, item])),
+    [projectManagementAgentQueue.items],
   );
   const projectManagementActionPackets = useMemo(
     () =>
@@ -3988,6 +3998,7 @@ export function ProjectPriorityWorkbench({
                   <th className={overviewFacet === 'progress' ? 'facet-col' : undefined}>进度</th>
                   <th className={overviewFacet === 'risk' ? 'facet-col' : undefined}>风险等级</th>
                   <th className={overviewFacet === 'resource' ? 'facet-col' : undefined}>资源压力</th>
+                  <th>AI 建议</th>
                   <th>操作</th>
                 </tr>
               </thead>
@@ -3997,6 +4008,37 @@ export function ProjectPriorityWorkbench({
                   const priorityRank = priorityRankByChannelId[project.projectChannelId];
                   // 承接必赢战役：把项目接回战略层（linkedBetId 或 demo 默认承接）。
                   const linkedBet = overviewBetByChannelId.get(project.projectChannelId);
+                  // 「AI 建议」按例外触发：只有被判为「有问题」的项目才在该行冒头——沿用应用既有
+                  // 「受阻」口径（风险≥4 星 / 风险等级非 normal / 高资源压力），或队列已为其排了跟进
+                  // 风险评审；其余项目留白，避免把 Agent 结果平铺到每一行。
+                  const queueHint = agentHintByProjectTitle.get(project.title);
+                  const overviewRiskStars = resolveOverviewRiskStars(project);
+                  const hasQueuedRiskReview = queueHint?.task === 'tracking_risk_review';
+                  const isProjectAtRisk =
+                    overviewRiskStars >= 4 ||
+                    project.riskLevel !== 'normal' ||
+                    project.resourcePressure === 'high' ||
+                    hasQueuedRiskReview;
+                  // 统一按「跟进风险评审」（反方审查员）归因，与相邻「风险等级」列口径一致：有队列风险
+                  // 任务就用它的真实原因/放行前提，否则用本行可见的风险事实兜底——均为确定性文本，不新增 AI。
+                  const riskReviewer = getStageAgentByTask('tracking_risk_review');
+                  const projectAiHint: ProjectAiHintView | undefined =
+                    isProjectAtRisk && riskReviewer
+                      ? {
+                          roleId: riskReviewer.primary.id,
+                          scenarioKey: riskReviewer.assignment.scenarioKey,
+                          taskLabel: projectManagementAgentTaskLabel.tracking_risk_review,
+                          title: `${
+                            hasQueuedRiskReview && queueHint
+                              ? queueHint.reason
+                              : `风险 ${overviewRiskStars} 星 · ${projectResourcePressureLabelByLevel[project.resourcePressure]}`
+                          } · 🔒 ${
+                            hasQueuedRiskReview && queueHint
+                              ? queueHint.expectedHumanConfirmation
+                              : 'PMO 确认风险动作后再写入项目频道或外部系统。'
+                          }`,
+                        }
+                      : undefined;
 
                   return (
                   <tr key={project.projectChannelId}>
@@ -4057,6 +4099,14 @@ export function ProjectPriorityWorkbench({
                     <td className={overviewFacet === 'risk' ? 'facet-col' : undefined}>{renderOverviewRiskStars(project)}</td>
                     <td className={overviewFacet === 'resource' ? 'facet-col' : undefined}>
                       {projectResourcePressureLabelByLevel[project.resourcePressure]}
+                    </td>
+                    <td className="project-ai-hint-cell">
+                      <ProjectAiHintCell
+                        hint={projectAiHint}
+                        onOpen={(hint) =>
+                          handleSelectScenario(hint.scenarioKey as ProjectManagementScenarioKey)
+                        }
+                      />
                     </td>
                     <td>
                       <button
