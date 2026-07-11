@@ -1242,7 +1242,7 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
 
-    // 台账表列头：项目 / 阶段 / 健康 / 进度对目标 / 风险 / 资源使用 / 告警。
+    // 台账表列头：项目 / 阶段 / 健康 / 进度对目标 / 风险 / 资源使用 / 告警（告警列有告警时冒 AI 提示）。
     const table = within(panel).getByRole('table', { name: '执行监控表' });
     for (const column of ['项目', '阶段', '健康', '进度对目标', '风险', '资源使用', '告警']) {
       expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();

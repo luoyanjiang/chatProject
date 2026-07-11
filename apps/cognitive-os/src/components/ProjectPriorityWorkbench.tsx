@@ -54,7 +54,12 @@ import {
 } from '../domain/projectStageAgents';
 import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
 import { ProjectAiHintCell, type ProjectAiHintView } from './project-management/ProjectAiHintCell';
-import { buildIntakeMaterialHint, buildPriorityCalibrationHint } from './project-management/projectAiHints';
+import {
+  buildIntakeMaterialHint,
+  buildMonitoringAlertHint,
+  buildPriorityCalibrationHint,
+  buildRetrospectiveEvidenceHint,
+} from './project-management/projectAiHints';
 import { StageAgentCollab } from './project-management/StageAgentCollab';
 import {
   persistProjectManagementDarkPreference,
@@ -5161,7 +5166,7 @@ export function ProjectPriorityWorkbench({
                     <th>进度对目标</th>
                     <th className="num">风险</th>
                     <th>资源使用</th>
-                    <th className="num">告警</th>
+                    <th>告警</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -5219,7 +5224,23 @@ export function ProjectPriorityWorkbench({
                           <td className="project-execution-ledger-resource">
                             {track ? `1 Owner · 需求 ${track.requirementTotal}/在途 ${remaining}` : '1 Owner'}
                           </td>
-                          <td className="num">{health.alerts.length > 0 ? `${health.alerts.length} 项` : '—'}</td>
+                          <td className="project-execution-alert-cell">
+                            {health.alerts.length > 0 ? (
+                              // 执行监控 · 有告警才冒 AI 提示：无告警的项目留白。
+                              <ProjectAiHintCell
+                                hint={buildMonitoringAlertHint(health)}
+                                onOpen={() => {
+                                  if (!isExpanded) {
+                                    toggleExecutionHealthItem(health);
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <span aria-hidden="true" className="project-ai-hint-none">
+                                —
+                              </span>
+                            )}
+                          </td>
                         </tr>
                         {isExpanded && track ? (
                           <tr className="project-execution-ledger-detail">
@@ -7551,23 +7572,33 @@ export function ProjectPriorityWorkbench({
               待复盘 <strong>{retrospectiveItems.length}</strong>
             </div>
             <div className="project-retrospective-project-list">
-              {retrospectiveItems.map((item) => (
-                <button
-                  aria-label={`查看项目复盘：${item.title}`}
-                  className={
-                    selectedRetrospectiveItem?.id === item.id
-                      ? 'project-retrospective-project selected'
-                      : 'project-retrospective-project'
-                  }
-                  key={item.id}
-                  onClick={() => selectProject(item.id)}
-                  type="button"
-                >
-                  <strong>{item.title}</strong>
-                  <small>{item.project.owner}</small>
-                  <span>{item.aiJudgement}</span>
-                </button>
-              ))}
+              {retrospectiveItems.map((item) => {
+                // 复盘 · 缺效果证据才冒 AI 提示：效果读数齐全的项目不显示。
+                const evidenceHint = buildRetrospectiveEvidenceHint(item);
+                return (
+                  <div className="project-retrospective-project-cell" key={item.id}>
+                    <button
+                      aria-label={`查看项目复盘：${item.title}`}
+                      className={
+                        selectedRetrospectiveItem?.id === item.id
+                          ? 'project-retrospective-project selected'
+                          : 'project-retrospective-project'
+                      }
+                      onClick={() => selectProject(item.id)}
+                      type="button"
+                    >
+                      <strong>{item.title}</strong>
+                      <small>{item.project.owner}</small>
+                      <span>{item.aiJudgement}</span>
+                    </button>
+                    {evidenceHint ? (
+                      <div className="project-retrospective-ai-hint">
+                        <ProjectAiHintCell hint={evidenceHint} onOpen={() => selectProject(item.id)} />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </section>
           {selectedRetrospectiveItem ? (

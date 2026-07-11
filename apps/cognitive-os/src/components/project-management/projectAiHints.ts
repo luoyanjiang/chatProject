@@ -1,5 +1,9 @@
 import { formatScore } from '../../domain/projectPriorityCommitteeScoreModel';
-import { getStageAgentByTask, projectManagementAgentTaskLabel } from '../../domain/projectStageAgents';
+import {
+  getStageAgentByTask,
+  projectManagementAgentTaskLabel,
+  resolveProjectStageAgent,
+} from '../../domain/projectStageAgents';
 import type { ProjectAiHintView } from './ProjectAiHintCell';
 
 /**
@@ -47,5 +51,56 @@ export function buildPriorityCalibrationHint(gap: {
     scenarioKey: agent.assignment.scenarioKey,
     taskLabel: projectManagementAgentTaskLabel.priority_parameter_suggestion,
     title: `AI ${formatScore(gap.aiScore)} ↔ 委员会 ${formatScore(gap.committeeScore)}，差异 ${roundedDelta}，建议复核参数 · 🔒 委员会确认参数后才能发布最新项目优先级。`,
+  };
+}
+
+/**
+ * 执行监控 · 告警：只有当项目有实时告警（alerts 非空）时才冒一条 AI 提示，
+ * 归因到执行监控环节主理（反方审查员），列出告警条数与内容 + 🔒 人工放行前提。
+ * 告警文本直接来自确定性执行监控模型，不新增 AI、不伪造建议。
+ */
+export function buildMonitoringAlertHint(health: { alerts: string[] }): ProjectAiHintView | undefined {
+  if (health.alerts.length === 0) {
+    return undefined;
+  }
+  const agent = resolveProjectStageAgent('monitoring');
+  if (!agent) {
+    return undefined;
+  }
+  return {
+    roleId: agent.primary.id,
+    scenarioKey: agent.assignment.scenarioKey,
+    taskLabel: '告警巡检',
+    title: `${health.alerts.length} 项告警：${health.alerts.join(
+      '、',
+    )} · 🔒 PMO 确认告警处置后再写入项目频道或外部系统。`,
+  };
+}
+
+/**
+ * 复盘管理 · 缺效果证据：只有当项目上线效果证据不足（无效果读数 / 数据需补充 / 需要复盘讨论）时
+ * 才冒一条 AI 提示，归因到复盘环节主理（复盘教练），提示先补齐效果读数 + 🔒 人工放行前提。
+ * 判据与工作台既有 isEffectBlocked 口径一致，不新增 AI、不伪造建议。
+ */
+export function buildRetrospectiveEvidenceHint(item: {
+  effectRecapSummary?: string;
+  effectRecapConfirmation?: { statusLabel: string };
+}): ProjectAiHintView | undefined {
+  const isEffectBlocked =
+    !item.effectRecapSummary ||
+    item.effectRecapConfirmation?.statusLabel === '数据需补充' ||
+    item.effectRecapConfirmation?.statusLabel === '需要复盘讨论';
+  if (!isEffectBlocked) {
+    return undefined;
+  }
+  const agent = resolveProjectStageAgent('learning');
+  if (!agent) {
+    return undefined;
+  }
+  return {
+    roleId: agent.primary.id,
+    scenarioKey: agent.assignment.scenarioKey,
+    taskLabel: '待补效果证据',
+    title: '上线效果证据不足，需先补齐效果读数再综合复盘 · 🔒 复盘人确认事实和经验边界后才能进入知识回流。',
   };
 }
