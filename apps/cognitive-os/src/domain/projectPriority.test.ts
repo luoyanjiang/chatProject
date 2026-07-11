@@ -350,8 +350,6 @@ describe('project management scenario grouping', () => {
       'portfolio',
       'execution',
       'execution',
-      'execution',
-      'execution',
       'retrospective',
     ]);
   });
@@ -379,15 +377,15 @@ describe('project management scenario grouping', () => {
     expect(grouped.map((group) => group.tabs.map((tab) => tab.key))).toEqual([
       ['strategy', 'roadmap', 'feasibility'],
       ['overview', 'priority', 'intake'],
-      ['handoff', 'monitoring', 'analysis', 'iteration'],
+      ['handoff', 'monitoring'],
       ['learning'],
     ]);
 
-    // Every one of the 11 scenarios is covered exactly once, and the flattened order
+    // Every scenario is covered exactly once, and the flattened order
     // equals the original flat tab order (grouping adds boundaries, it does not reorder).
     const flattenedKeys = grouped.flatMap((group) => group.tabs.map((tab) => tab.key));
     expect(flattenedKeys).toEqual(projectManagementScenarioTabs.map((tab) => tab.key));
     expect(new Set(flattenedKeys).size).toBe(projectManagementScenarioTabs.length);
-    expect(flattenedKeys).toHaveLength(11);
+    expect(flattenedKeys).toHaveLength(projectManagementScenarioTabs.length);
   });
 });

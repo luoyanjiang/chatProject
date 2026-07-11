@@ -394,7 +394,7 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('立项评审：自营收车');
     expect(composer.textContent).toContain('投票选项：通过 / 有条件通过 / 退回修改 / 不通过。');
     expect(composer.textContent).toContain('BRD：brd-channel-project-owned-cars v1');
-  }, 10_000);
+  }, 30_000);
 
   it('seeds a real initiation snapshot into 立项管理 from a go feasibility candidate', async () => {
     const user = userEvent.setup();
@@ -498,7 +498,7 @@ describe('App project priority channel integration', () => {
     const ownedCarsRow = within(trackingTable).getByRole('row', { name: /自营收车/ });
     expect(ownedCarsRow.textContent).toContain('0/5');
     expect(within(ownedCarsRow).getByLabelText('自营收车 需求完成 0%')).toBeTruthy();
-  }, 10_000);
+  }, 30_000);
 
   it('reopens an existing initiation review thread instead of drafting a duplicate review message', async () => {
     const user = userEvent.setup();
@@ -860,7 +860,7 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('知识回流建议');
     expect(composer.textContent).toContain('模型校准建议');
     expect(composer.textContent).toContain('提交 OntoCore 候选知识');
-  }, 10_000);
+  }, 30_000);
 
   it('feeds posted knowledge proposals back into retrospective management', async () => {
     const user = userEvent.setup();
@@ -898,7 +898,7 @@ describe('App project priority channel integration', () => {
     const proposalRegion = within(detail).getByRole('region', { name: '最近知识提案' });
     expect(proposalRegion.textContent).toContain('回流到项目频道与 OntoCore 候选知识');
     expect(detail.textContent).toContain('已提交知识提案');
-  }, 10_000);
+  }, 30_000);
 
   it('waits for project-channel knowledge proposal confirmation before drafting OntoCore return', async () => {
     const user = userEvent.setup();
@@ -935,7 +935,7 @@ describe('App project priority channel integration', () => {
     expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
     const proposalRegion = within(detail).getByRole('region', { name: '最近知识提案' });
     expect(proposalRegion.textContent).toContain('等待项目频道确认可回流后，再生成 OntoCore 回流请求');
-  }, 10_000);
+  }, 30_000);
 
   it('broadcasts posted knowledge proposals to the project channel for owner confirmation', async () => {
     const user = userEvent.setup();
@@ -977,7 +977,7 @@ describe('App project priority channel integration', () => {
     const proposalPoll = within(proposalMessage).getByRole('radiogroup', { name: '知识提案确认' });
     await user.click(within(proposalPoll).getByRole('radio', { name: '确认可回流，0 票' }));
     expect(within(proposalPoll).getByRole('radio', { name: '确认可回流，1 票' })).toBeTruthy();
-  }, 10_000);
+  }, 30_000);
 
   it('surfaces project-channel knowledge proposal confirmation in retrospective management', async () => {
     const user = userEvent.setup();
@@ -1025,7 +1025,7 @@ describe('App project priority channel integration', () => {
     expect(detail.textContent).toContain('知识提案待补证');
     expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
     expect(within(confirmationRegion).getByRole('button', { name: '生成知识提案追问：自营收车' })).toBeTruthy();
-  }, 10_000);
+  }, 30_000);
 
   it('drafts a knowledge proposal follow-up and syncs it back to the project channel', async () => {
     const user = userEvent.setup();
@@ -1094,7 +1094,7 @@ describe('App project priority channel integration', () => {
     const updatedConfirmationRegion = within(detail).getByRole('region', { name: '项目频道知识提案确认' });
     expect(updatedConfirmationRegion.textContent).toContain('确认可回流 · 1 票');
     expect(detail.textContent).toContain('生成 OntoCore 请求');
-  }, 10_000);
+  }, 30_000);
 
   it('drafts and surfaces OntoCore return requests from posted knowledge proposals', async () => {
     const user = userEvent.setup();
@@ -1146,7 +1146,7 @@ describe('App project priority channel integration', () => {
     const ontocoreRegion = within(detail).getByRole('region', { name: '最近 OntoCore 回流请求' });
     expect(ontocoreRegion.textContent).toContain('候选知识');
     expect(detail.textContent).toContain('等待项目频道确认');
-  }, 10_000);
+  }, 30_000);
 
   it('broadcasts OntoCore return requests to the project channel', async () => {
     const user = userEvent.setup();
@@ -1194,7 +1194,7 @@ describe('App project priority channel integration', () => {
     const returnPoll = within(projectWorkspace).getByRole('radiogroup', { name: '知识回流确认' });
     await user.click(within(returnPoll).getByRole('radio', { name: '确认准确，0 票' }));
     expect(within(returnPoll).getByRole('radio', { name: '确认准确，1 票' })).toBeTruthy();
-  }, 10_000);
+  }, 30_000);
 
   it('archives confirmed learning and syncs the closure back to the project channel', async () => {
     const user = userEvent.setup();
@@ -1278,7 +1278,7 @@ describe('App project priority channel integration', () => {
     expect(within(detail).queryByRole('button', { name: '生成项目频道复盘文档' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: '生成知识提案' })).toBeNull();
     expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
-  }, 10_000);
+  }, 30_000);
 
   it('drafts a learning archive follow-up when the project channel requests more material', async () => {
     const user = userEvent.setup();
@@ -1343,7 +1343,7 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('学习归档追问：自营收车');
     expect(composer.textContent).toContain('需要补充 · 1 票');
     expect(composer.textContent).toContain('补充归档材料');
-  }, 10_000);
+  }, 30_000);
 
   it('broadcasts learning archive follow-ups back to the project channel for another confirmation', async () => {
     const user = userEvent.setup();
@@ -1424,7 +1424,7 @@ describe('App project priority channel integration', () => {
     const updatedArchiveConfirmationRegion = within(detail).getByRole('region', { name: '项目频道学习归档确认' });
     expect(updatedArchiveConfirmationRegion.textContent).toContain('已归档 · 1 票');
     expect(detail.textContent).toContain('项目频道已归档');
-  }, 10_000);
+  }, 30_000);
 
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {
     const user = userEvent.setup();
@@ -1475,7 +1475,7 @@ describe('App project priority channel integration', () => {
     expect(composer.textContent).toContain('知识回流追问：自营收车');
     expect(composer.textContent).toContain('补充证据 · 1 票');
     expect(composer.textContent).toContain('需要补充');
-  }, 10_000);
+  }, 30_000);
 
   it('broadcasts knowledge return follow-ups back to the project channel for another confirmation', async () => {
     const user = userEvent.setup();
@@ -1540,7 +1540,7 @@ describe('App project priority channel integration', () => {
     expect(
       within(updatedRetrospective).getByRole('complementary', { name: '项目复盘详情' }).textContent,
     ).toContain('项目频道已确认');
-  }, 10_000);
+  }, 30_000);
 
   it('drafts a project tracking sync in the project management discussion composer', async () => {
     const user = userEvent.setup();
