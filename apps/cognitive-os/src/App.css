@@ -40367,6 +40367,36 @@ button.gantt-chart-bar {
   background: var(--pmw-accent);
   color: #fff;
 }
+.project-dashboard-edit-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+}
+.project-dashboard-btn-save,
+.project-dashboard-btn-cancel {
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 3px 11px;
+  cursor: pointer;
+}
+.project-dashboard-btn-save {
+  color: #fff;
+  background: var(--pmw-accent);
+  border: 1px solid var(--pmw-accent);
+}
+.project-dashboard-btn-save:hover {
+  background: var(--pmw-accent-hover, var(--pmw-accent-deep, var(--pmw-accent)));
+}
+.project-dashboard-btn-cancel {
+  color: var(--pmw-muted);
+  background: var(--pmw-surface);
+  border: 1px solid var(--pmw-border);
+}
+.project-dashboard-btn-cancel:hover {
+  color: var(--pmw-text-ink, var(--pmw-text));
+  border-color: var(--pmw-border-strong, var(--pmw-border));
+}
 .project-dashboard-input {
   font: inherit;
   font-size: 11px;

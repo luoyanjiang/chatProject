@@ -3334,7 +3334,22 @@ export function ChannelsView({
                 model={projectDashboardModel}
                 onOpenRelation={
                   isMappedProjectChannel && onOpenProjectManagementPriority
-                    ? () => onOpenProjectManagementPriority()
+                    ? (relationKey) => {
+                        // 关联卡按 key 深链到项目管理频道对应场景，并聚焦当前项目：
+                        // 战役→战略拆解、成效盘→项目跟进、健康→执行监控、复盘→复盘管理。
+                        const scenarioByRelation: Partial<Record<string, ProjectManagementScenarioKey>> = {
+                          bet: 'strategy',
+                          analysis: 'handoff',
+                          monitoring: 'monitoring',
+                          learning: 'learning',
+                        };
+                        onOpenProjectManagementPriority();
+                        const scenario = scenarioByRelation[relationKey];
+                        if (scenario) {
+                          handleProjectManagementScenarioChange(scenario);
+                        }
+                        handleProjectManagementSelectedProjectIdChange(projectDashboardModel.projectId);
+                      }
                     : undefined
                 }
               />
