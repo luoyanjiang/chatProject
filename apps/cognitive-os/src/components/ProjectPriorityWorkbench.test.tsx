@@ -1316,20 +1316,23 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '数据分析' }));
     const panel = within(workbench).getByRole('region', { name: '数据分析工作台' });
 
-    // 组合摘要：分类计数 + 组合平均进度 + 需关注计数（数据整体说明了什么）。
+    // 战役达成摘要：必赢战役数 + 假设验证/证伪计数（站在战役达成角度看数据）。
     const summary = within(panel).getByRole('group', { name: '数据分析摘要' });
-    expect(within(summary).getByText(/组合均值/)).toBeTruthy();
-    expect(within(summary).getByText(/需关注/)).toBeTruthy();
+    expect(within(summary).getByText(/必赢战役/)).toBeTruthy();
+    expect(within(summary).getByText(/假设验证/)).toBeTruthy();
 
-    // 每条洞察一张卡片（同源于项目跟进 + 执行健康的实时数据，非 demo），带分类徽标与信号强度。
-    const insightCards = within(panel).getAllByRole('button', { name: /^查看数据洞察：/ });
-    expect(insightCards.length).toBeGreaterThanOrEqual(1);
-    expect(within(panel).getAllByText(/效果|偏差|风险|趋势/).length).toBeGreaterThan(0);
+    // 项目按承接的必赢战役归组——真实项目自营收车挂在「做强自营收车履约效率」下。
+    expect(within(panel).getByRole('region', { name: '战役达成：做强自营收车履约效率' })).toBeTruthy();
 
-    // 点选一条洞察 → 复用共享详情栏（F5）。
-    await user.click(insightCards[0]);
+    // 演示项目带「演示」标，四类维度满态可评估（含假设证伪）；真实在执行项目诚实呈现「效果未回收 / 待验证」。
+    expect(within(panel).getAllByText('演示').length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText(/证伪/).length).toBeGreaterThan(0);
+
+    // 点开真实项目自营收车 → 共享详情栏（F5）：业务目标达成进展 + 假设验证台账。
+    await user.click(within(panel).getByRole('button', { name: '查看项目成效：自营收车' }));
     const rail = within(panel).getByTestId('project-detail-rail');
-    expect(within(rail).getByText(/信号强度/)).toBeTruthy();
+    expect(within(rail).getByRole('region', { name: '业务目标达成进展' })).toBeTruthy();
+    expect(within(rail).getByRole('region', { name: '假设验证台账' })).toBeTruthy();
 
     // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
     const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });

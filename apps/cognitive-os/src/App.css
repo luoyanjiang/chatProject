@@ -28200,6 +28200,435 @@ button:focus-visible {
   font-size: 0.8rem;
 }
 
+/* 数据分析 · 战役达成成效盘：项目按承接的必赢战役归组，逐项目看 数据效果 / 业务目标达成 / 假设验证证伪。 */
+.project-winbattle {
+  align-content: start;
+}
+
+.project-winbattle-intro {
+  display: grid;
+  gap: 8px;
+}
+
+.project-winbattle-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-winbattle-summary span {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 999px;
+  background: var(--pmw-surface);
+  color: var(--pmw-text2);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 10px;
+}
+
+.project-winbattle-summary span.good {
+  border-color: var(--pmw-success-border);
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-winbattle-summary span.bad {
+  border-color: var(--pmw-danger-border);
+  background: var(--pmw-danger-tint2);
+  color: var(--pmw-danger-strong);
+}
+
+.project-winbattle-summary span.demo {
+  margin-left: auto;
+  border-color: var(--pmw-warning-border);
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+}
+
+.project-winbattle-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+
+.project-winbattle-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.project-winbattle-bet {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.project-winbattle-bet-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  background: var(--pmw-accent-tint);
+  border-bottom: 1px solid var(--pmw-border2);
+}
+
+.project-winbattle-bet-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--pmw-accent);
+  flex: none;
+}
+
+.project-winbattle-bet-title strong {
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.project-winbattle-bet-title span {
+  display: block;
+  margin-top: 1px;
+  font-size: 0.68rem;
+  color: var(--pmw-muted2);
+}
+
+.project-winbattle-bet-roll {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-winbattle-bet-goal {
+  font-size: 0.68rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: var(--pmw-surface);
+  border: 1px solid var(--pmw-border2);
+  color: var(--pmw-muted2);
+}
+
+.project-winbattle-assumption-counts {
+  display: flex;
+  gap: 4px;
+}
+
+.project-winbattle-assumption-counts b {
+  font-size: 0.66rem;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.project-winbattle-assumption-counts b.validated {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-winbattle-assumption-counts b.invalidated {
+  color: var(--pmw-danger-alt);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-winbattle-assumption-counts b.pending {
+  color: var(--pmw-muted2);
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border2);
+}
+
+.project-winbattle-table-scroll {
+  overflow-x: auto;
+}
+
+.project-winbattle-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 640px;
+  font-size: 0.76rem;
+}
+
+.project-winbattle-table thead th {
+  text-align: left;
+  padding: 8px 14px;
+  background: var(--pmw-canvas);
+  border-bottom: 1px solid var(--pmw-border2);
+  color: var(--pmw-muted2);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.project-winbattle-table tbody td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--pmw-canvas-slate2);
+  color: var(--pmw-text2);
+  vertical-align: top;
+}
+
+.project-winbattle-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.project-winbattle-table tbody tr.selected td {
+  background: var(--pmw-accent-tint);
+}
+
+.project-winbattle-name .project-management-project-link {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.project-winbattle-name .project-management-project-link strong,
+.project-winbattle-name .project-management-project-link > span:first-child {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.project-winbattle-name small {
+  color: var(--pmw-muted3);
+  font-size: 0.66rem;
+}
+
+.project-winbattle-demo {
+  font-style: normal;
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: var(--pmw-warning-text);
+  background: var(--pmw-warning-tint);
+  border: 1px solid var(--pmw-warning-border);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: 5px;
+}
+
+.project-winbattle-effect .ok {
+  color: var(--pmw-success-strong);
+  font-weight: 700;
+}
+
+.project-winbattle-effect .wait {
+  color: var(--pmw-muted3);
+  font-weight: 600;
+}
+
+.project-winbattle-effect p {
+  margin: 3px 0 0;
+  font-size: 0.7rem;
+  color: var(--pmw-muted2);
+  line-height: 1.4;
+}
+
+.project-winbattle-goal-label {
+  font-size: 0.7rem;
+  color: var(--pmw-muted2);
+}
+
+.project-winbattle-goal-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--pmw-canvas-slate2);
+  overflow: hidden;
+  margin: 5px 0 4px;
+}
+
+.project-winbattle-goal-track i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.project-winbattle-goal-track.good i {
+  background: var(--pmw-success-strong);
+}
+
+.project-winbattle-goal-track.mid i,
+.project-winbattle-goal-track.behind i {
+  background: var(--pmw-warning-text);
+}
+
+.project-winbattle-goal-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.project-winbattle-goal-status.good {
+  color: var(--pmw-success-strong);
+}
+
+.project-winbattle-goal-status.mid,
+.project-winbattle-goal-status.behind {
+  color: var(--pmw-warning-text);
+}
+
+.project-winbattle-detail {
+  flex: 0 0 320px;
+  max-width: 320px;
+}
+
+.project-winbattle-detail-body {
+  display: grid;
+  gap: 12px;
+}
+
+.project-winbattle-detail-body h4 {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--pmw-muted2);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.project-winbattle-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.7rem;
+  color: var(--pmw-muted2);
+}
+
+.project-winbattle-detail-big {
+  font-size: 1.5rem;
+  font-weight: 850;
+  color: var(--pmw-success-strong);
+  line-height: 1;
+}
+
+.project-winbattle-detail-big small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--pmw-muted2);
+}
+
+.project-winbattle-detail-big.wait {
+  font-size: 0.95rem;
+  color: var(--pmw-muted3);
+}
+
+.project-winbattle-detail-effect p {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--pmw-text);
+}
+
+.project-winbattle-detail-effect small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.66rem;
+  color: var(--pmw-muted3);
+}
+
+.project-winbattle-ledger-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-winbattle-ledger-head h4 {
+  margin: 0;
+}
+
+.project-winbattle-ledger-head .project-winbattle-assumption-counts {
+  margin-left: auto;
+}
+
+.project-winbattle-ledger ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.project-winbattle-ledger li {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 9px;
+  align-items: start;
+}
+
+.project-winbattle-ledger-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 800;
+  flex: none;
+  margin-top: 1px;
+}
+
+.project-winbattle-ledger li.validated .project-winbattle-ledger-icon {
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+}
+
+.project-winbattle-ledger li.invalidated .project-winbattle-ledger-icon {
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+}
+
+.project-winbattle-ledger li.pending .project-winbattle-ledger-icon {
+  background: var(--pmw-canvas);
+  color: var(--pmw-muted3);
+  border: 1px solid var(--pmw-border2);
+}
+
+.project-winbattle-ledger li strong {
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.project-winbattle-ledger li p {
+  margin: 2px 0 0;
+  font-size: 0.68rem;
+  color: var(--pmw-muted2);
+  line-height: 1.4;
+}
+
+.project-winbattle-ledger-status {
+  font-size: 0.64rem;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  height: fit-content;
+}
+
+.project-winbattle-ledger li.validated .project-winbattle-ledger-status {
+  color: var(--pmw-success-strong);
+  background: var(--pmw-success-tint);
+}
+
+.project-winbattle-ledger li.invalidated .project-winbattle-ledger-status {
+  color: var(--pmw-danger-alt);
+  background: var(--pmw-danger-tint4);
+}
+
+.project-winbattle-ledger li.pending .project-winbattle-ledger-status {
+  color: var(--pmw-muted2);
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border2);
+}
+
+.project-winbattle-ledger-empty {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  color: var(--pmw-muted3);
+}
+
 /* 迭代（从数据分析洞察提炼下一步动作、反哺更早阶段）：复用卡片/队列/详情栏视觉语言，补齐提案类型徽标与闭环动作。 */
 .project-iteration {
   align-content: start;
