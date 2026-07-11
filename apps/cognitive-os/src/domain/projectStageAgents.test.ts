@@ -3,6 +3,8 @@ import { buildAgentRoleTemplates } from './agentRoleSelectors';
 import { projectManagementScenarioTabs } from './projectPriority';
 import {
   getProjectStageAgentAssignment,
+  getStageAgentByTask,
+  projectManagementAgentTaskLabel,
   projectStageAgentAssignments,
   resolveProjectStageAgent,
 } from './projectStageAgents';
@@ -67,5 +69,23 @@ describe('projectStageAgents（角色 → 环节映射底座）', () => {
   it('未知场景返回 undefined，不抛错', () => {
     // @ts-expect-error 故意传入非法 key 验证兜底
     expect(resolveProjectStageAgent('not-a-scenario')).toBeUndefined();
+  });
+
+  it('getStageAgentByTask 把 PM Agent 队列任务反查到负责角色（编排台）', () => {
+    expect(getStageAgentByTask('tracking_risk_review')?.primary.name).toBe('反方审查员');
+    expect(getStageAgentByTask('brd_review')?.primary.name).toBe('项目转译员');
+    expect(getStageAgentByTask('priority_parameter_suggestion')?.primary.name).toBe('项目转译员');
+    expect(getStageAgentByTask('retrospective_synthesis')?.primary.name).toBe('复盘教练');
+  });
+
+  it('每个 PM Agent 任务都有中文标签', () => {
+    for (const task of [
+      'brd_review',
+      'priority_parameter_suggestion',
+      'tracking_risk_review',
+      'retrospective_synthesis',
+    ] as const) {
+      expect(projectManagementAgentTaskLabel[task]).toBeTruthy();
+    }
   });
 });

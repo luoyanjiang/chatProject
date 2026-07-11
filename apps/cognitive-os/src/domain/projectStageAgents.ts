@@ -165,3 +165,20 @@ export function resolveProjectStageAgent(
   const support = assignment.supportRoleId ? templateById.get(assignment.supportRoleId) : undefined;
   return { assignment, primary, support };
 }
+
+/** PM Agent 队列任务的中文短标签（编排台展示用）。 */
+export const projectManagementAgentTaskLabel: Record<ProjectManagementAgentTask, string> = {
+  brd_review: 'BRD 评审',
+  priority_parameter_suggestion: '优先级参数建议',
+  tracking_risk_review: '跟进风险评审',
+  retrospective_synthesis: '复盘综合回流',
+};
+
+/**
+ * 编排台：把一条 PM Agent 队列任务反查到负责它的环节主理 Agent。
+ * 一个任务可能对应多个环节（如 tracking_risk_review 同时在跟进 / 数据分析），取首个（主环节）。
+ */
+export function getStageAgentByTask(task: ProjectManagementAgentTask): ResolvedProjectStageAgent | undefined {
+  const assignment = ASSIGNMENTS.find((item) => item.linkedAgentTask === task);
+  return assignment ? resolveProjectStageAgent(assignment.scenarioKey) : undefined;
+}

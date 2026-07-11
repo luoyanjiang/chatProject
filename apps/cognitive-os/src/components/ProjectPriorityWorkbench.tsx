@@ -48,6 +48,7 @@ import {
 } from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { resolveProjectStageAgent } from '../domain/projectStageAgents';
+import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
 import { StageAgentCollab } from './project-management/StageAgentCollab';
 import {
   persistProjectManagementDarkPreference,
@@ -3831,6 +3832,7 @@ export function ProjectPriorityWorkbench({
             </section>
           </div>
         </section>
+        <AgentOrchestrationConsole queue={projectManagementAgentQueue} />
         <section aria-label="项目 P2 运营交接" className="project-management-p2-handoff">
           <div className="project-management-p2-handoff-heading">
             <div>
