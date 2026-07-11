@@ -6,6 +6,7 @@ import {
   DatabaseZap,
   FileText,
   Folder,
+  Gauge,
   GitBranch,
   LayoutDashboard,
   Lightbulb,
@@ -34,6 +35,7 @@ import {
 
 const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   workbench: LayoutDashboard,
+  dashboard: Gauge,
   discussion: MessageSquareText,
   summary: FileText,
   canvas: FileText,
@@ -467,10 +469,11 @@ export function ChannelWorkspaceTabs({
       aria-label="频道工作区导航"
     >
       {tabGroups.primaryTabs
-        .filter((tab) => tab.key === 'discussion')
+        .filter((tab) => tab.key === 'dashboard' || tab.key === 'discussion')
         .map((tab) => {
           const Icon = channelTabIconByKey[tab.key];
-          const isTabActive = activeTab === tab.key && !isFolderToolActive;
+          const isTabActive =
+            tab.key === 'discussion' ? activeTab === tab.key && !isFolderToolActive : activeTab === tab.key;
 
           return (
             <button
@@ -488,7 +491,7 @@ export function ChannelWorkspaceTabs({
         })}
       <section className="channel-tool-inline-group" aria-label="频道工具">
         {tabGroups.primaryTabs
-          .filter((tab) => tab.key !== 'discussion')
+          .filter((tab) => tab.key !== 'dashboard' && tab.key !== 'discussion')
           .map((tab) => {
             const Icon = channelTabIconByKey[tab.key];
             const count = toolCounts[tab.key];

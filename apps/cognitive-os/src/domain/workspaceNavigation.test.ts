@@ -86,6 +86,7 @@ describe('workspace navigation model', () => {
   it('keeps a compatibility list for resolving channel surfaces', () => {
     expect(channelWorkspaceTabs.map((item) => item.label)).toEqual([
       '工作台',
+      '项目仪表盘',
       '讨论',
       '每日洞察',
       '文档',
@@ -103,6 +104,7 @@ describe('workspace navigation model', () => {
     ]);
 
     expect(channelWorkspaceTabs.map((item) => item.view)).toEqual([
+      'channels',
       'channels',
       'channels',
       'channels',

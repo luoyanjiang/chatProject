@@ -28,6 +28,7 @@ export type WorkspaceViewKey =
 
 export type ChannelWorkspaceTabKey =
   | 'workbench'
+  | 'dashboard'
   | 'discussion'
   | 'summary'
   | 'canvas'
@@ -48,7 +49,7 @@ export type ChannelToolDraftKey = 'folder' | 'workflow';
 export type ChannelRightPanelEntryKey = 'context';
 export type ChannelLifecycleStageKey = Exclude<
   ChannelWorkspaceTabKey,
-  'workbench' | 'discussion' | 'calendar' | ChannelToolKey | 'governance'
+  'workbench' | 'dashboard' | 'discussion' | 'calendar' | ChannelToolKey | 'governance'
 >;
 export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
@@ -138,6 +139,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     key: 'workbench',
     label: '工作台',
     description: '频道运行概览、待处理事项、最近文档、Lists、工作流和抱团 follow-up。',
+    view: 'channels',
+  },
+  {
+    key: 'dashboard',
+    label: '项目仪表盘',
+    description: '项目整体进度、目标、里程碑、待办、团队与例会机制的一屏总览。',
     view: 'channels',
   },
   {

@@ -32,10 +32,12 @@ export function buildChannelHeaderTabGroups({
 }: ChannelHeaderTabGroupsInput): ChannelHeaderTabGroups {
   const isProjectChannel = channelType === '项目型';
   const isProjectManagementChannel = channelId === 'channel-project-management';
-  // 具体项目频道（项目型、非项目管理频道）在讨论/文档/Lists 之后多一个「日历」主 tab；
-  // 领域/部门频道与项目管理频道保持现状，不显示日历。
+  // 具体项目频道（项目型、非项目管理频道）把「项目仪表盘」作为最左侧主 tab，并在讨论/文档/Lists
+  // 之后多一个「日历」主 tab；领域/部门频道与项目管理频道保持现状，不显示仪表盘与日历。
   const primaryTabKeysForChannel =
-    isProjectChannel && !isProjectManagementChannel ? [...primaryTabKeys, 'calendar' as const] : primaryTabKeys;
+    isProjectChannel && !isProjectManagementChannel
+      ? (['dashboard' as const, ...primaryTabKeys, 'calendar' as const])
+      : primaryTabKeys;
   const primaryTabs = primaryTabKeysForChannel
     .map((key) => channelWorkspaceTabs.find((tab) => tab.key === key))
     .filter((tab): tab is ChannelWorkspaceTab => Boolean(tab));
