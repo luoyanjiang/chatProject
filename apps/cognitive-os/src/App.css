@@ -4,6 +4,14 @@
 :root {
   --pmw-surface: #ffffff;
   --pmw-accent: #5e6ad2;
+  /* AgentHub 角色识别色（V1 主理条起用，后续内联卡 / 编排台复用同一套）。 */
+  --psab-observer: #2f6fd6;
+  --psab-researcher: #0f8f8f;
+  --psab-advocate: #c93b3b;
+  --psab-ontology: #7c53d6;
+  --psab-facilitator: #5e6ad2;
+  --psab-translator: #b0790a;
+  --psab-coach: #1f8f63;
   --pmw-muted2: #6f6e77;
   --pmw-text-strong: #172033;
   --pmw-border: #e2e8f0;
@@ -26698,6 +26706,96 @@ button:focus-visible {
   font-size: 0.66rem;
 }
 
+/* V1 · 常驻阶段主理 Agent 条 */
+.psab-role-opportunity-observer { --psab-role: var(--psab-observer); }
+.psab-role-researcher { --psab-role: var(--psab-researcher); }
+.psab-role-devils-advocate { --psab-role: var(--psab-advocate); }
+.psab-role-ontology-liaison { --psab-role: var(--psab-ontology); }
+.psab-role-facilitator { --psab-role: var(--psab-facilitator); }
+.psab-role-project-translator { --psab-role: var(--psab-translator); }
+.psab-role-review-coach { --psab-role: var(--psab-coach); }
+
+.project-stage-agent-banner {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  margin-bottom: 2px;
+  border: 1px solid var(--pmw-border);
+  border-radius: 10px;
+  background: var(--pmw-canvas);
+}
+.project-stage-agent-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--psab-role, var(--pmw-accent));
+}
+.project-stage-agent-body { min-width: 0; flex: 1; }
+.project-stage-agent-line1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.project-stage-agent-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--pmw-text-strong);
+}
+.project-stage-agent-mode {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.project-stage-agent-tag {
+  font-size: 0.7rem;
+  color: var(--pmw-muted);
+}
+.project-stage-agent-support {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  color: var(--pmw-muted2);
+}
+.project-stage-agent-support-av {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--psab-role, var(--pmw-muted));
+}
+.project-stage-agent-desc {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--pmw-text);
+}
+.project-stage-agent-boundary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 5px 0 0;
+  font-size: 0.68rem;
+  color: var(--pmw-muted);
+}
+
 .project-management-ai-insights,
 .project-management-ai-focus {
   display: grid;
@@ -37982,6 +38080,13 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   color-scheme: dark;
   --pmw-surface: #17181c;
   --pmw-accent: #7c85e8;
+  --psab-observer: #6fa0f0;
+  --psab-researcher: #4fd0c8;
+  --psab-advocate: #ef6a6a;
+  --psab-ontology: #a78bfa;
+  --psab-facilitator: #7c85e8;
+  --psab-translator: #e3b341;
+  --psab-coach: #4ec08a;
   --pmw-muted2: #9b9ba3;
   --pmw-text-strong: #f2f3f5;
   --pmw-border: #2a2b31;
