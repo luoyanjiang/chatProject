@@ -91,7 +91,14 @@ import {
   EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT,
   summarizeExecutionMonitor,
 } from '../domain/executionMonitorModel';
-import { deriveDataAnalysis, summarizeDataAnalysis } from '../domain/dataAnalysisModel';
+import { deriveDataAnalysis } from '../domain/dataAnalysisModel';
+import {
+  deriveWinBattleAchievements,
+  summarizeWinBattleAchievements,
+  type WinBattleBetDescriptor,
+  type WinBattleProjectAchievement,
+} from '../domain/winBattleAchievementModel';
+import { buildWinBattleDemoProjects } from '../domain/winBattleDemoFixture';
 import { deriveIterationProposals, summarizeIterations } from '../domain/iterationModel';
 import { ideas as demoIdeaRecords } from '../domain/sampleData';
 import type {
@@ -105,8 +112,6 @@ import type {
   IterationProposal,
   IterationProposalKind,
   Opportunity,
-  ProjectDataInsight,
-  ProjectDataInsightCategory,
   ProjectExecutionHealth,
   ProjectExecutionHealthStatus,
   ProjectManagementTargetSystem,
@@ -587,11 +592,10 @@ const executionHealthStatusLabel: Record<ProjectExecutionHealthStatus, string> =
   blocked: '受阻',
 };
 
-const dataInsightCategoryLabel: Record<ProjectDataInsightCategory, string> = {
-  effect: '效果',
-  deviation: '偏差',
-  risk: '风险',
-  trend: '趋势',
+const winBattleAssumptionLabel: Record<'validated' | 'invalidated' | 'pending', string> = {
+  validated: '已验证',
+  invalidated: '已证伪',
+  pending: '待验证',
 };
 
 const iterationKindLabel: Record<IterationProposalKind, string> = {
@@ -822,7 +826,7 @@ export function ProjectPriorityWorkbench({
   const [isTrackingDetailDismissed, setIsTrackingDetailDismissed] = useState(true);
   const [isMonitoringDetailDismissed, setIsMonitoringDetailDismissed] = useState(true);
   const [isAnalysisDetailDismissed, setIsAnalysisDetailDismissed] = useState(true);
-  const [selectedDataInsightId, setSelectedDataInsightId] = useState<string | undefined>(undefined);
+  const [selectedWinBattleProjectId, setSelectedWinBattleProjectId] = useState<string | undefined>(undefined);
   const [isIterationDetailDismissed, setIsIterationDetailDismissed] = useState(true);
   const [selectedIterationProposalId, setSelectedIterationProposalId] = useState<string | undefined>(undefined);
   const [projectTrackingViewFilter, setProjectTrackingViewFilter] = useState<ProjectTrackingViewFilter>('all');
@@ -1420,17 +1424,84 @@ export function ProjectPriorityWorkbench({
       }),
     [executionHealthList, projectTrackingItems],
   );
-  const dataAnalysisSummary = useMemo(
-    () => summarizeDataAnalysis(dataAnalysisInsights, executionHealthList),
-    [dataAnalysisInsights, executionHealthList],
+  // 数据分析 · 战役达成成效盘：把在执行项目按承接的必赢战役归组，逐项目算「数据效果 / 业务目标达成 /
+  // 假设验证证伪」。真实来源＝战役关联（linkedBetId）+ 效果（effectSummary）+ 目标/假设文本；业务目标数值达成
+  // 与假设验证状态工作台模型上没有字段，用 winBattleDemoFixture 的演示项目补齐（isDemo=true，UI 打「演示」标），
+  // 真实在执行项目（如自营收车，尚未回收效果）按诚实的「进行中 / 待验证」呈现。
+  const winBattleAchievements = useMemo(() => {
+    const priorityById = new Map(priorityItemsWithBetLinks.map((item) => [item.id, item]));
+    const betIdByTitle = new Map(strategyBets.map((bet) => [bet.title, bet.id]));
+
+    const realProjects = projectTrackingItems.flatMap<WinBattleProjectAchievement>((tracking) => {
+      const priority = priorityById.get(tracking.id);
+      const betId = priority?.linkedBetId;
+
+      if (!betId) {
+        return [];
+      }
+
+      const effectRecovered = !isPlaceholderProjectEffectSummary(tracking.effectSummary);
+      const deliveryPercent = tracking.requirementProgress;
+
+      return [
+        {
+          projectId: tracking.id,
+          betId,
+          title: tracking.title,
+          owner: tracking.owner,
+          isDemo: false,
+          requirementDone: tracking.requirementDone,
+          requirementTotal: tracking.requirementTotal,
+          riskStars: tracking.riskStars,
+          effectRecovered,
+          effectSummary: tracking.effectSummary,
+          evidenceRefs: priority?.evidenceRefs ?? [],
+          goal: {
+            goalLabel: priority?.goal?.trim() || '待补充业务目标',
+            targetLabel: effectRecovered ? '已回收' : '待回收',
+            actualLabel: effectRecovered ? '效果已回收' : '效果未回收',
+            achievedPercent: null,
+            deliveryPercent,
+            status: effectRecovered ? 'achieved' : 'pending',
+            statusLabel: effectRecovered ? '效果已回收' : `交付 ${deliveryPercent}% · 效果未回收`,
+          },
+          assumptions: (priority?.assumptions ?? []).map((statement) => ({
+            statement,
+            outcome: 'pending' as const,
+            note: '待项目上线后由效果数据验证。',
+          })),
+        },
+      ];
+    });
+
+    const bets: WinBattleBetDescriptor[] = strategyBets.map((bet) => ({
+      id: bet.id,
+      title: bet.title,
+      objective: bet.objective,
+      strategyLabel: bet.objective,
+      alignmentScore: bet.alignmentScore,
+    }));
+
+    return deriveWinBattleAchievements(
+      [...realProjects, ...buildWinBattleDemoProjects(betIdByTitle)],
+      bets,
+    );
+  }, [priorityItemsWithBetLinks, projectTrackingItems, strategyBets]);
+  const winBattleSummary = useMemo(
+    () => summarizeWinBattleAchievements(winBattleAchievements),
+    [winBattleAchievements],
   );
-  const selectedDataInsight = useMemo(
-    () =>
-      isAnalysisDetailDismissed
+  const selectedWinBattleContext = useMemo(() => {
+    const achievement =
+      isAnalysisDetailDismissed || !selectedWinBattleProjectId
         ? undefined
-        : dataAnalysisInsights.find((insight) => insight.id === selectedDataInsightId),
-    [dataAnalysisInsights, isAnalysisDetailDismissed, selectedDataInsightId],
-  );
+        : winBattleAchievements.find((entry) =>
+            entry.projects.some((project) => project.projectId === selectedWinBattleProjectId),
+          );
+    const project = achievement?.projects.find((entry) => entry.projectId === selectedWinBattleProjectId);
+
+    return achievement && project ? { achievement, project } : undefined;
+  }, [isAnalysisDetailDismissed, selectedWinBattleProjectId, winBattleAchievements]);
   // 迭代（E3 · 闭环）：读同一批实时执行健康 + 数据分析洞察（真实工作台数据，非 demo），经纯领域模型
   // deriveIterationProposals 折算出「反哺飞轮更早阶段」的迭代提案，回答「下一步怎么调？」。
   const iterationProposals = useMemo(
@@ -5228,129 +5299,235 @@ export function ProjectPriorityWorkbench({
     );
   };
 
-  const handleOpenDataInsight = (insight: ProjectDataInsight) => {
-    // F2：统一选择入口——写入统一的 selectedProjectId，让选择在各子视图之间自动带过来。
-    selectProject(insight.projectId);
-    setSelectedDataInsightId(insight.id);
+  const handleOpenWinBattleProject = (project: WinBattleProjectAchievement) => {
+    // F2：真实项目写入统一 selectedProjectId 让选择跨视图带过来；演示项目 id 非真实频道，不污染统一选择。
+    if (!project.isDemo) {
+      selectProject(project.projectId);
+    }
+    setSelectedWinBattleProjectId(project.projectId);
     setIsAnalysisDetailDismissed(false);
   };
 
+  const renderWinBattleGoalBar = (goal: WinBattleProjectAchievement['goal']) => {
+    const tone = goal.status === 'achieved' ? 'good' : goal.status === 'behind' ? 'behind' : 'mid';
+    const width = goal.achievedPercent ?? goal.deliveryPercent;
+
+    return (
+      <div className="project-winbattle-goal">
+        <div className="project-winbattle-goal-label">目标：{goal.goalLabel}</div>
+        <div aria-hidden="true" className={`project-winbattle-goal-track ${tone}`}>
+          <i style={{ width: `${Math.max(0, Math.min(100, width))}%` }} />
+        </div>
+        <span className={`project-winbattle-goal-status ${tone}`}>{goal.statusLabel}</span>
+      </div>
+    );
+  };
+
+  const renderWinBattleAssumptionCounts = (assumptions: WinBattleProjectAchievement['assumptions']) => {
+    const validated = assumptions.filter((entry) => entry.outcome === 'validated').length;
+    const invalidated = assumptions.filter((entry) => entry.outcome === 'invalidated').length;
+    const pending = assumptions.filter((entry) => entry.outcome === 'pending').length;
+
+    return (
+      <div className="project-winbattle-assumption-counts">
+        {validated > 0 ? <b className="validated">验证 {validated}</b> : null}
+        {invalidated > 0 ? <b className="invalidated">证伪 {invalidated}</b> : null}
+        {pending > 0 ? <b className="pending">待验证 {pending}</b> : null}
+        {assumptions.length === 0 ? <b className="pending">暂无假设</b> : null}
+      </div>
+    );
+  };
+
   const renderDataAnalysisPanel = () => {
-    const selectedInsightTrackingItem = selectedDataInsight
-      ? projectTrackingItems.find((item) => item.id === selectedDataInsight.projectId)
+    const selectedWinBattleTrackingItem = selectedWinBattleContext
+      ? projectTrackingItems.find((item) => item.id === selectedWinBattleContext.project.projectId)
       : undefined;
 
     return (
-      <section aria-label="数据分析工作台" className="project-management-scenario-panel project-data-analysis">
-        <section aria-label="数据分析说明" className="project-data-analysis-intro">
+      <section aria-label="数据分析工作台" className="project-management-scenario-panel project-winbattle">
+        <section aria-label="数据分析说明" className="project-winbattle-intro">
           <div className="project-strategy-input-heading">
-            <h3>数据说明了什么？</h3>
+            <h3>数据分析 · 战役达成成效盘</h3>
             <p>
-              读同一批在执行项目的健康度（执行监控）与项目跟进的效果、进度偏差，折算出效果归因、偏差趋势、风险与
-              组合级信号——迭代与复盘将要处理的原料。全部由执行数据模板化派生，不伪造结论。数据来自项目跟进的实时快照。
+              站在必赢战役达成的角度看每个项目：数据效果、业务目标达成进展、假设验证 / 证伪了多少。项目按承接的必赢战役归组，向上汇总到战役达成。
             </p>
           </div>
-          <div aria-label="数据分析摘要" className="project-data-analysis-summary" role="group">
-            <span>洞察 {dataAnalysisSummary.total}</span>
-            <span className="effect">效果 {dataAnalysisSummary.countByCategory.effect}</span>
-            <span className="deviation">偏差 {dataAnalysisSummary.countByCategory.deviation}</span>
-            <span className="risk">风险 {dataAnalysisSummary.countByCategory.risk}</span>
-            <span className="trend">趋势 {dataAnalysisSummary.countByCategory.trend}</span>
-            <span>组合均值 {dataAnalysisSummary.averageProgressPercent}%</span>
-            <span className={dataAnalysisSummary.attentionInsightCount > 0 ? 'warning' : undefined}>
-              需关注 {dataAnalysisSummary.attentionInsightCount}
+          <div aria-label="数据分析摘要" className="project-winbattle-summary" role="group">
+            <span>必赢战役 {winBattleSummary.betCount}</span>
+            <span>在推进项目 {winBattleSummary.projectCount}</span>
+            <span className="good">效果已回收 {winBattleSummary.effectRecoveredCount}</span>
+            <span className="good">假设验证 {winBattleSummary.assumptionCounts.validated}</span>
+            <span className={winBattleSummary.assumptionCounts.invalidated > 0 ? 'bad' : undefined}>
+              证伪 {winBattleSummary.assumptionCounts.invalidated}
             </span>
+            <span>待验证 {winBattleSummary.assumptionCounts.pending}</span>
+            {winBattleSummary.demoProjectCount > 0 ? (
+              <span className="demo">含 {winBattleSummary.demoProjectCount} 个演示项目（标注 演示）</span>
+            ) : null}
           </div>
         </section>
 
-        <div className="project-data-analysis-body">
-          <section aria-label="数据洞察列表" className="project-data-analysis-list">
-            {dataAnalysisInsights.length === 0 ? (
+        <div className="project-winbattle-body">
+          <section aria-label="战役达成列表" className="project-winbattle-list">
+            {winBattleAchievements.length === 0 ? (
               renderScenarioEmptyState({
                 ctaLabel: '去项目跟进推进',
-                hint: '先在项目跟进里推进已批准的项目，这里会自动跟上它们的健康度、数据与迭代信号。',
+                hint: '先在项目跟进里推进已批准、已关联必赢战役的项目，这里会按战役汇总它们的数据效果与达成。',
                 onCta: () => handleSelectScenario('handoff'),
-                title: '还没有在执行的项目',
+                title: '还没有承接战役的在推进项目',
               })
             ) : (
-              <div className="project-management-queue">
-                {dataAnalysisInsights.map((insight) => (
-                  <article
-                    className={
-                      insight.id === selectedDataInsight?.id
-                        ? 'project-management-queue-row selected'
-                        : 'project-management-queue-row'
-                    }
-                    key={insight.id}
-                  >
-                    <button
-                      aria-label={`查看数据洞察：${insight.title}`}
-                      className="project-management-queue-row-main"
-                      onClick={() => handleOpenDataInsight(insight)}
-                      type="button"
-                    >
-                      <div className="project-intake-card-title">
-                        <span className={`project-data-insight-badge ${insight.category}`}>
-                          {dataInsightCategoryLabel[insight.category]}
-                        </span>
-                        <strong>{insight.title}</strong>
-                      </div>
-                      <p className="project-data-insight-headline">{insight.headline}</p>
-                      <div className="project-data-insight-strength" aria-label={`信号强度 ${insight.signalStrength}`}>
-                        <span>信号强度</span>
-                        <i>
-                          <b style={{ width: `${insight.signalStrength}%` }} />
-                        </i>
-                        <em>{insight.signalStrength}</em>
-                      </div>
-                    </button>
-                  </article>
-                ))}
-              </div>
+              winBattleAchievements.map((achievement) => (
+                <section
+                  aria-label={`战役达成：${achievement.betTitle}`}
+                  className="project-winbattle-bet"
+                  key={achievement.betId}
+                >
+                  <header className="project-winbattle-bet-head">
+                    <span aria-hidden="true" className="project-winbattle-bet-dot" />
+                    <div className="project-winbattle-bet-title">
+                      <strong>{achievement.betTitle}</strong>
+                      <span>
+                        {achievement.objective} · 承接 {achievement.projectCount} 项目 · 对齐分{' '}
+                        {achievement.alignmentScore}
+                      </span>
+                    </div>
+                    <div className="project-winbattle-bet-roll">
+                      <span className="project-winbattle-bet-goal">目标达成 {achievement.goalStatusLabel}</span>
+                      {renderWinBattleAssumptionCounts(achievement.projects.flatMap((project) => project.assumptions))}
+                    </div>
+                  </header>
+                  <div className="project-winbattle-table-scroll">
+                    <table aria-label={`战役项目成效：${achievement.betTitle}`} className="project-winbattle-table">
+                      <thead>
+                        <tr>
+                          <th>项目</th>
+                          <th>数据效果</th>
+                          <th>业务目标达成进展</th>
+                          <th>假设验证</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {achievement.projects.map((project) => (
+                          <tr
+                            className={
+                              project.projectId === selectedWinBattleContext?.project.projectId ? 'selected' : undefined
+                            }
+                            key={project.projectId}
+                          >
+                            <td className="project-winbattle-name">
+                              <button
+                                aria-label={`查看项目成效：${project.title}`}
+                                className="project-management-project-link"
+                                onClick={() => handleOpenWinBattleProject(project)}
+                                type="button"
+                              >
+                                <span>
+                                  {project.title}
+                                  {project.isDemo ? <em className="project-winbattle-demo">演示</em> : null}
+                                </span>
+                                <small>
+                                  {project.owner} · 交付 {project.requirementDone}/{project.requirementTotal}
+                                </small>
+                              </button>
+                            </td>
+                            <td className="project-winbattle-effect">
+                              {project.effectRecovered ? (
+                                <span className="ok">✓ 效果已回收</span>
+                              ) : (
+                                <span className="wait">效果待回收</span>
+                              )}
+                              <p>{project.effectSummary}</p>
+                            </td>
+                            <td>{renderWinBattleGoalBar(project.goal)}</td>
+                            <td>{renderWinBattleAssumptionCounts(project.assumptions)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))
             )}
           </section>
 
-          {selectedDataInsight ? (
+          {selectedWinBattleContext ? (
             <ProjectDetailRail
-              ariaLabel="数据洞察详情"
+              ariaLabel="项目成效详情"
               channelHandle={
-                selectedInsightTrackingItem
+                selectedWinBattleTrackingItem
                   ? resolveProjectChannelHandle({
-                      channelId: selectedInsightTrackingItem.channelId,
-                      id: selectedInsightTrackingItem.id,
-                      title: selectedInsightTrackingItem.title,
+                      channelId: selectedWinBattleTrackingItem.channelId,
+                      id: selectedWinBattleTrackingItem.id,
+                      title: selectedWinBattleTrackingItem.title,
                     })
                   : undefined
               }
-              className="project-data-analysis-detail"
-              closeAriaLabel="关闭数据洞察详情"
-              eyebrow={dataInsightCategoryLabel[selectedDataInsight.category]}
+              className="project-winbattle-detail"
+              closeAriaLabel="关闭项目成效详情"
+              eyebrow={`必赢战役 · ${selectedWinBattleContext.achievement.betTitle}`}
               onClose={() => setIsAnalysisDetailDismissed(true)}
-              title={selectedDataInsight.title}
+              title={selectedWinBattleContext.project.title}
             >
-              <div className="project-data-analysis-detail-body">
-                <div className="project-strategy-detail-meta">
-                  <span className={`project-data-insight-badge ${selectedDataInsight.category}`}>
-                    {dataInsightCategoryLabel[selectedDataInsight.category]}
+              <div className="project-winbattle-detail-body">
+                <div className="project-winbattle-detail-meta">
+                  {selectedWinBattleContext.project.isDemo ? (
+                    <span className="project-winbattle-demo">演示</span>
+                  ) : null}
+                  <span>
+                    {selectedWinBattleContext.project.owner} · 交付 {selectedWinBattleContext.project.requirementDone}/
+                    {selectedWinBattleContext.project.requirementTotal}
                   </span>
-                  <span>{selectedDataInsight.headline}</span>
                 </div>
-                <div
-                  className="project-data-insight-strength"
-                  aria-label={`信号强度 ${selectedDataInsight.signalStrength}`}
-                >
-                  <span>信号强度</span>
-                  <i>
-                    <b style={{ width: `${selectedDataInsight.signalStrength}%` }} />
-                  </i>
-                  <em>{selectedDataInsight.signalStrength}</em>
-                </div>
-                <section aria-label="数据解读">
-                  <h4>数据解读</h4>
-                  <p>{selectedDataInsight.detail}</p>
+                <section aria-label="业务目标达成进展" className="project-winbattle-detail-goal">
+                  <h4>业务目标达成进展</h4>
+                  {selectedWinBattleContext.project.goal.achievedPercent !== null ? (
+                    <strong className="project-winbattle-detail-big">
+                      {selectedWinBattleContext.project.goal.actualLabel}
+                      <small> / 目标 {selectedWinBattleContext.project.goal.targetLabel}</small>
+                    </strong>
+                  ) : (
+                    <strong className="project-winbattle-detail-big wait">
+                      {selectedWinBattleContext.project.goal.actualLabel}
+                    </strong>
+                  )}
+                  {renderWinBattleGoalBar(selectedWinBattleContext.project.goal)}
+                </section>
+                <section aria-label="数据效果" className="project-winbattle-detail-effect">
+                  <h4>数据效果</h4>
+                  <p>{selectedWinBattleContext.project.effectSummary}</p>
+                  {selectedWinBattleContext.project.evidenceRefs.length > 0 ? (
+                    <small>证据：{selectedWinBattleContext.project.evidenceRefs.join('、')}</small>
+                  ) : null}
+                </section>
+                <section aria-label="假设验证台账" className="project-winbattle-ledger">
+                  <div className="project-winbattle-ledger-head">
+                    <h4>假设验证台账</h4>
+                    {renderWinBattleAssumptionCounts(selectedWinBattleContext.project.assumptions)}
+                  </div>
+                  {selectedWinBattleContext.project.assumptions.length === 0 ? (
+                    <p className="project-winbattle-ledger-empty">该项目尚未登记核心假设。</p>
+                  ) : (
+                    <ul>
+                      {selectedWinBattleContext.project.assumptions.map((assumption) => (
+                        <li className={assumption.outcome} key={assumption.statement}>
+                          <span aria-hidden="true" className="project-winbattle-ledger-icon">
+                            {assumption.outcome === 'validated' ? '✓' : assumption.outcome === 'invalidated' ? '✗' : '·'}
+                          </span>
+                          <div>
+                            <strong>{assumption.statement}</strong>
+                            <p>{assumption.note}</p>
+                          </div>
+                          <span className="project-winbattle-ledger-status">
+                            {winBattleAssumptionLabel[assumption.outcome]}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
                 <p className="project-strategy-detail-hint">
-                  用上方「在讨论区追问 AI」把该项目的效果与偏差读数带回项目频道（复用项目跟进同步草稿，不伪造 AI）。
+                  用上方「在讨论区追问 AI」把该项目对战役的达成与假设结论带回项目频道（复用项目跟进同步草稿，不伪造 AI）。
                 </p>
               </div>
             </ProjectDetailRail>
