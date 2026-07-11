@@ -27022,6 +27022,10 @@ button:focus-visible {
 }
 .project-ai-hint-label { overflow: hidden; text-overflow: ellipsis; }
 
+/* 立项预审卡 / 优先级校准分歧卡里的「AI 建议」提示：按例外冒头，留一点上间距。 */
+.project-intake-ai-hint { margin-top: 6px; }
+.project-priority-calibration-ai-hint { margin-top: 8px; }
+
 .project-management-ai-insights,
 .project-management-ai-focus {
   display: grid;
