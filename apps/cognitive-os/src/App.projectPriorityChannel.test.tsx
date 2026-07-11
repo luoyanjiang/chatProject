@@ -6,6 +6,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+// 本文件是整页 App 集成用例：每个用例都要渲染整个 App 并驱动大量 userEvent 交互，
+// 默认 5s 超时在较慢的 CI/容器里不够（断言失败仍会在 ~1s 快速抛错，这里只给真正的慢用例更多时间）。
+vi.setConfig({ testTimeout: 20_000 });
+
 const openChannelTabsOverflowMenu = async (user: ReturnType<typeof userEvent.setup>, channelTabs: HTMLElement) => {
   await user.click(within(channelTabs).getByRole('button', { name: '更多标签页' }));
   return await screen.findByLabelText('更多频道标签页');
@@ -105,7 +109,8 @@ describe('App project priority channel integration', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: '项目优先级模型' }), 'wsjf');
 
     await user.click(within(channelTree).getByRole('button', { name: '优先级管理' }));
-    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' });
+    // 项目优先级工作台是惰性加载的大组件，首次挂载需转译，放宽等待避免首个用例竞态。
+    const workbench = await screen.findByRole('region', { name: '项目优先级工作台' }, { timeout: 20_000 });
     expect(within(workbench).queryByRole('tablist', { name: '项目管理场景' })).toBeNull();
     expect(within(workbench).queryByText('频道管理模型：WSJF')).toBeNull();
     expect(within(workbench).queryByText('SignalHub Project Priority')).toBeNull();
@@ -123,7 +128,7 @@ describe('App project priority channel integration', () => {
     expect(within(workbench).getByRole('table', { name: '项目优先级表' }).querySelector('thead tr')?.textContent).not.toContain(
       'Model',
     );
-  }, 10_000);
+  }, 30_000);
 
   it('uses the project management channel default page and lets governance change it', async () => {
     const user = userEvent.setup();
@@ -155,6 +160,8 @@ describe('App project priority channel integration', () => {
     expect(within(projectWorkspaceNav).queryByRole('button', { name: '项目跟进' })).toBeNull();
     expect(within(projectWorkspaceNav).queryByRole('button', { name: '复盘管理' })).toBeNull();
     expect(within(projectWorkspace).queryByRole('tablist', { name: '项目管理场景' })).toBeNull();
+    // 项目优先级工作台是惰性加载的大组件，等它挂载完成再断言其内部的总览区域，避免与懒加载竞态。
+    await within(projectWorkspace).findByRole('region', { name: '项目优先级工作台' }, { timeout: 20_000 });
     expect(await within(projectWorkspace).findByRole('region', { name: '项目组合总览' })).toBeTruthy();
     expect(await within(projectWorkspace).findByRole('region', { name: 'AI 项目组合洞察' })).toBeTruthy();
 
@@ -178,7 +185,7 @@ describe('App project priority channel integration', () => {
     const sidebarQuickSection = screen.getByRole('navigation', { name: '侧栏快捷区' });
     expect(within(sidebarQuickSection).getByRole('region', { name: '频道关注事项' })).toBeTruthy();
     expect(within(discussionWorkspace).getByRole('region', { name: '频道讨论' })).toBeTruthy();
-  });
+  }, 30_000);
 
   it('shows the resolved project channel handle as an identity cue on the priority row and detail (F4)', async () => {
     const user = userEvent.setup();
