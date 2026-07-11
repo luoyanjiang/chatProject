@@ -5,6 +5,22 @@ import type { AgentRoleParticipationMode, AgentRoleTemplate } from './types';
 
 export type AgentRoleTemplateId = AgentRoleTemplate['id'];
 
+/** AgentHub 角色的单字标识（观/研/反/本/主/译/盘）——供各版 Agent UI（主理条 / 内联召唤 / 编排台）复用。 */
+export const stageAgentMonogram: Record<AgentRoleTemplateId, string> = {
+  'agent-role-opportunity-observer': '观',
+  'agent-role-researcher': '研',
+  'agent-role-devils-advocate': '反',
+  'agent-role-ontology-liaison': '本',
+  'agent-role-facilitator': '主',
+  'agent-role-project-translator': '译',
+  'agent-role-review-coach': '盘',
+};
+
+/** 角色识别色的 CSS class（配合 App.css 的 --psab-role token）。 */
+export function stageAgentRoleClass(roleId: string): string {
+  return `psab-role-${roleId.replace('agent-role-', '')}`;
+}
+
 /**
  * 「角色 → 环节」映射底座：把 AgentHub 的角色模板（agentRoleSelectors.ts 的 7 个 persona）
  * 指派到项目管理的各个环节（projectPriority.ts 的场景），并落到已存在的真实动作 / PM Agent 队列任务。
