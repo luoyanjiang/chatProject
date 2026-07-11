@@ -7712,6 +7712,19 @@ export function ProjectPriorityWorkbench({
                     queue={selectedRetrospectiveAcceptanceQueue}
                   />
                 ) : null}
+              <button
+                aria-expanded={isRetrospectiveMaterialExpanded}
+                aria-label="复盘材料明细"
+                className="project-retrospective-material-toggle"
+                onClick={() => setIsRetrospectiveMaterialExpanded((current) => !current)}
+                type="button"
+              >
+                <span aria-hidden="true">{isRetrospectiveMaterialExpanded ? '▾' : '▸'}</span>
+                <strong>复盘材料明细</strong>
+                <small>验收控制台 · 复盘材料包（20 项）· 项目频道复盘文档准备，按需展开</small>
+              </button>
+              {isRetrospectiveMaterialExpanded ? (
+                <>
               {(() => {
                 const acceptanceModel = buildProjectRetrospectiveAcceptanceModel(selectedRetrospectiveItem);
 
@@ -7780,19 +7793,6 @@ export function ProjectPriorityWorkbench({
                   </section>
                 );
               })()}
-              <button
-                aria-expanded={isRetrospectiveMaterialExpanded}
-                aria-label="复盘材料明细"
-                className="project-retrospective-material-toggle"
-                onClick={() => setIsRetrospectiveMaterialExpanded((current) => !current)}
-                type="button"
-              >
-                <span aria-hidden="true">{isRetrospectiveMaterialExpanded ? '▾' : '▸'}</span>
-                <strong>复盘材料明细</strong>
-                <small>复盘材料包（20 项）· 项目频道复盘文档准备，按需展开</small>
-              </button>
-              {isRetrospectiveMaterialExpanded ? (
-                <>
               <section aria-label="项目复盘材料包" className="project-retrospective-material-packet">
                 <div className="project-retrospective-material-packet-heading">
                   <div>

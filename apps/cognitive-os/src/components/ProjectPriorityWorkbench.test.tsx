@@ -3941,6 +3941,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    // 验收控制台收进「复盘材料明细」抽屉，展开后可见（验收队列常驻主区）。
+    await user.click(within(detail).getByRole('button', { name: '复盘材料明细' }));
     const acceptanceBoard = within(detail).getByRole('region', { name: '复盘验收控制台' });
 
     for (const label of [
