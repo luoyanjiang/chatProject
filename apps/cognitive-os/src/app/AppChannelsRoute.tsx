@@ -1,6 +1,7 @@
 import { type ComponentProps, useMemo, useState } from 'react';
 import { ChannelsView, type ChannelComposerDraftRequest } from '../components/ChannelsView';
 import type { ProjectRetrospectiveNoteDraft } from '../components/ProjectPriorityWorkbench';
+import { ProjectAiHintDigestDock } from '../components/project-management/ProjectAiHintDigestDock';
 import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import {
   createClientScenarioAdviceApi,
@@ -585,6 +586,7 @@ export function AppChannelsRoute({
   }
 
   return (
+    <>
     <ChannelsView
       activeTab={activeChannelTab}
       activeLifecycleStage={activeChannelLifecycleStage}
@@ -760,5 +762,13 @@ export function AppChannelsRoute({
       onThreadFocusSettled={onThreadFocusSettled}
       showTabbar
     />
+    {/* 「全部 AI 建议」跨频道常驻入口：浮在 ChannelsView（key={channel.id}）之外，切频道不重挂。 */}
+    <ProjectAiHintDigestDock
+      onOpenEntry={(entry) => {
+        onOpenProjectManagementPriority?.();
+        onProjectManagementScenarioChange?.(entry.hint.scenarioKey as ProjectManagementScenarioKey);
+      }}
+    />
+    </>
   );
 }
