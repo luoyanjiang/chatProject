@@ -227,6 +227,9 @@ export function useAppSnapshotState() {
   const [workOrderStatusFilter, setWorkOrderStatusFilter] = useState<ProductionWorkOrderStatus | 'all'>('all');
   const [workOrderOverrides, setWorkOrderOverrides] =
     useState<Record<string, ProductionWorkOrder>>(initialSnapshot.workOrderOverrides);
+  const [projectDashboardOverrides, setProjectDashboardOverrides] = useState<
+    CognitiveOsSnapshot['projectDashboardOverrides']
+  >(initialSnapshot.projectDashboardOverrides);
   const [learningEntryOverrides, setLearningEntryOverrides] =
     useState<Record<string, WorkOrderLearningEntry>>(initialSnapshot.learningEntryOverrides);
   const [promotedReviewActionIds, setPromotedReviewActionIds] =
@@ -373,6 +376,7 @@ export function useAppSnapshotState() {
     projectStatuses,
     handoffStatuses,
     workOrderOverrides,
+    projectDashboardOverrides,
     learningEntryOverrides,
     promotedReviewActionIds,
     channelKnowledgePacketStatuses,
@@ -467,6 +471,7 @@ export function useAppSnapshotState() {
     opportunityRows,
     personalAgentSubmissionReceipts,
     personalAgentWorkflowDrafts,
+    projectDashboardOverrides,
     projectStatuses,
     promotedReviewActionIds,
     roleBindings,
@@ -515,6 +520,7 @@ export function useAppSnapshotState() {
       setProjectStatuses(snapshot.projectStatuses);
       setHandoffStatuses(snapshot.handoffStatuses);
       setWorkOrderOverrides(snapshot.workOrderOverrides);
+      setProjectDashboardOverrides(snapshot.projectDashboardOverrides);
       setLearningEntryOverrides(snapshot.learningEntryOverrides);
       setPromotedReviewActionIds(snapshot.promotedReviewActionIds);
       setChannelKnowledgePacketStatuses(snapshot.channelKnowledgePacketStatuses);
@@ -829,5 +835,8 @@ export function useAppSnapshotState() {
     workflowReliabilityRecords,
     workOrderOverrides,
     workOrderStatusFilter,
+    isSnapshotLoaded,
+    projectDashboardOverrides,
+    setProjectDashboardOverrides,
   };
 }

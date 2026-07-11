@@ -40507,6 +40507,106 @@ button.gantt-chart-bar {
   grid-column: 1 / -1;
 }
 
+/* goal editing */
+.project-dashboard-textarea {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pmw-text-ink, var(--pmw-text));
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 100%;
+  resize: vertical;
+}
+.project-dashboard-textarea:focus-visible {
+  outline: 2px solid var(--pmw-accent);
+  outline-offset: 1px;
+  border-color: var(--pmw-accent);
+}
+.project-dashboard-metric-edit {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 62px auto 22px;
+  gap: 6px;
+  align-items: center;
+}
+.project-dashboard-input.pct {
+  text-align: right;
+}
+.project-dashboard-measured {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--pmw-muted);
+  white-space: nowrap;
+}
+.project-dashboard-measured input {
+  accent-color: var(--pmw-accent);
+}
+
+/* milestone list control */
+.project-dashboard-milestone-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pmw-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.project-dashboard-milestone-row {
+  display: grid;
+  grid-template-columns: 1.7fr 0.85fr 1fr 0.75fr;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-top: 1px solid var(--pmw-border2);
+  font-size: 12px;
+}
+.project-dashboard-milestone-row:first-child {
+  border-top: 0;
+}
+.project-dashboard-milestone-row.head {
+  background: var(--pmw-canvas);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--pmw-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.project-dashboard-milestone-row.edit {
+  grid-template-columns: 1.7fr 0.85fr 1fr 0.75fr 22px;
+}
+.project-dashboard-milestone-row.head:has(+ .project-dashboard-milestone-row.edit),
+.project-dashboard-milestone-table:has(.project-dashboard-milestone-row.edit) .project-dashboard-milestone-row.head {
+  grid-template-columns: 1.7fr 0.85fr 1fr 0.75fr 22px;
+}
+.project-dashboard-milestone-cell-title {
+  font-weight: 650;
+  color: var(--pmw-text-ink, var(--pmw-text));
+}
+.project-dashboard-milestone-cell-meta {
+  color: var(--pmw-muted);
+  font-variant-numeric: tabular-nums;
+}
+.project-dashboard-milestone-table .project-dashboard-empty {
+  padding: 12px;
+}
+.project-dashboard-select {
+  font: inherit;
+  font-size: 11px;
+  color: var(--pmw-text-ink, var(--pmw-text));
+  background: var(--pmw-canvas);
+  border: 1px solid var(--pmw-border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.project-dashboard-select:focus-visible {
+  outline: 2px solid var(--pmw-accent);
+  outline-offset: 1px;
+}
+
 @media (max-width: 900px) {
   .project-dashboard-kpis {
     grid-template-columns: 1fr 1fr;

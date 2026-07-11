@@ -142,6 +142,32 @@ const MILESTONE_STATUS_LABEL: Record<ProjectDashboardMilestoneStatus, string> = 
   at_risk: '风险',
 };
 
+/** 里程碑状态标签（供 list 控件的状态列复用）。 */
+export function milestoneStatusLabel(status: ProjectDashboardMilestoneStatus): string {
+  return MILESTONE_STATUS_LABEL[status];
+}
+
+/** 里程碑状态下拉选项（list 控件编辑态）。 */
+export const PROJECT_DASHBOARD_MILESTONE_STATUS_OPTIONS: Array<{
+  value: ProjectDashboardMilestoneStatus;
+  label: string;
+}> = (['upcoming', 'in_progress', 'done', 'at_risk'] as const).map((value) => ({
+  value,
+  label: MILESTONE_STATUS_LABEL[value],
+}));
+
+/**
+ * 项目仪表盘可编辑覆盖层：例会 / 团队成员 / 里程碑 / 业务目标陈述 / 目标 KR。
+ * 持久化进 CognitiveOsSnapshot；均为可 JSON 序列化的纯对象。未编辑的维度留空、回落到 seed。
+ */
+export interface ProjectDashboardOverride {
+  meetings?: ProjectDashboardMeeting[];
+  members?: ProjectDashboardTeamMember[];
+  milestones?: ProjectDashboardMilestone[];
+  goalStatement?: string;
+  goalMetrics?: ProjectDashboardGoalMetric[];
+}
+
 const ASSUMPTION_OUTCOME_LABEL: Record<ProjectDashboardAssumptionOutcome, string> = {
   validated: '已验证',
   invalidated: '已证伪',

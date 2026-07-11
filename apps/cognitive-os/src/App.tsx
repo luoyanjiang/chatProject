@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import './App.css';
+import {
+  getAllProjectDashboardOverrides,
+  hydrateProjectDashboardOverrides,
+  subscribeProjectDashboardOverrides,
+} from './domain/projectDashboardStore';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
 import { AppKnowledgeRoute } from './app/AppKnowledgeRoute';
@@ -45,6 +50,26 @@ import { resolvePrimaryWorkspaceFromView } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
+  // 项目仪表盘编辑覆盖层 ↔ localStorage 快照层双向桥：加载后 hydrate 到模块 store，
+  // 之后每次编辑回写 CognitiveOsSnapshot.projectDashboardOverrides（既有持久化 effect 落 localStorage），
+  // 因此仪表盘的例会/成员/里程碑/目标编辑跨刷新保留。
+  const { isSnapshotLoaded: isDashboardSnapshotLoaded, setProjectDashboardOverrides } = snapshotState;
+  const projectDashboardOverridesRef = useRef(snapshotState.projectDashboardOverrides);
+  // 保持 ref 指向最新的持久化覆盖层（在 effect 里同步，避免在 render 期间写 ref）。
+  useEffect(() => {
+    projectDashboardOverridesRef.current = snapshotState.projectDashboardOverrides;
+  });
+  useEffect(() => {
+    if (!isDashboardSnapshotLoaded) {
+      return;
+    }
+
+    hydrateProjectDashboardOverrides(projectDashboardOverridesRef.current);
+
+    return subscribeProjectDashboardOverrides(() => {
+      setProjectDashboardOverrides(getAllProjectDashboardOverrides());
+    });
+  }, [isDashboardSnapshotLoaded, setProjectDashboardOverrides]);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
