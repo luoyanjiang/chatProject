@@ -45,6 +45,7 @@ import {
 import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
+import type { ProjectDashboardOverride } from './projectDashboardModel';
 import {
   buildAgentModelProviderCatalog,
   buildDefaultAgentModelRoutes,
@@ -202,6 +203,7 @@ export interface CognitiveOsSnapshot {
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
   handoffStatuses: Record<string, ProjectHandoffPayload['status']>;
   workOrderOverrides: Record<string, ProductionWorkOrder>;
+  projectDashboardOverrides: Record<string, ProjectDashboardOverride>;
   learningEntryOverrides: Record<string, WorkOrderLearningEntry>;
   promotedReviewActionIds: Record<string, boolean>;
   channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
@@ -694,6 +696,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     projectStatuses: {},
     handoffStatuses: {},
     workOrderOverrides: {},
+    projectDashboardOverrides: {},
     learningEntryOverrides: {},
     promotedReviewActionIds: {},
     channelKnowledgePacketStatuses: {},
@@ -788,6 +791,10 @@ export function normalizeCognitiveOsSnapshot(
     projectStatuses: recordOr<ProjectInitiationPackage['status']>(input.projectStatuses, base.projectStatuses),
     handoffStatuses: recordOr<ProjectHandoffPayload['status']>(input.handoffStatuses, base.handoffStatuses),
     workOrderOverrides: recordOr<ProductionWorkOrder>(input.workOrderOverrides, base.workOrderOverrides),
+    projectDashboardOverrides: recordOr<ProjectDashboardOverride>(
+      input.projectDashboardOverrides,
+      base.projectDashboardOverrides,
+    ),
     learningEntryOverrides: recordOr<WorkOrderLearningEntry>(input.learningEntryOverrides, base.learningEntryOverrides),
     promotedReviewActionIds: recordOr<boolean>(input.promotedReviewActionIds, base.promotedReviewActionIds),
     channelKnowledgePacketStatuses: recordOr<ChannelKnowledgePacket['reviewStatus']>(
