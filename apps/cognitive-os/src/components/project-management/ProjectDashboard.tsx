@@ -9,6 +9,7 @@ import {
   type ProjectDashboardTeamMember,
   type ProjectDashboardTone,
 } from '../../domain/projectDashboardModel';
+import type { ProjectDashboardEditPermission } from '../../domain/projectDashboardPermission';
 import {
   createProjectDashboardGoalMetric,
   createProjectDashboardMeeting,
@@ -74,18 +75,24 @@ function useEditableSection<T>(committed: T, commit: (value: T) => void): Editab
 }
 
 function SectionControls({
+  canEdit,
   editing,
   label,
   onBegin,
   onSave,
   onCancel,
 }: {
+  canEdit: boolean;
   editing: boolean;
   label: string;
   onBegin: () => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
+  if (!canEdit) {
+    return null;
+  }
+
   if (!editing) {
     return (
       <button className="project-dashboard-edit-toggle" onClick={onBegin} type="button">
@@ -129,12 +136,24 @@ function PersonRow({ member }: { member: ProjectDashboardTeamMember }) {
   );
 }
 
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+const SAVE_STATUS_LABEL: Record<Exclude<SaveStatus, 'idle'>, string> = {
+  saving: '保存中…',
+  saved: '已保存到后端',
+  error: '后端保存失败 · 已本地保留',
+};
+
 export function ProjectDashboard({
   model,
   onOpenRelation,
+  permission = { canEdit: true, roleLabel: '', reason: '' },
+  onPersistOverride,
 }: {
   model: ProjectDashboardModel;
   onOpenRelation?: (relationKey: string) => void;
+  permission?: ProjectDashboardEditPermission;
+  onPersistOverride?: () => Promise<boolean>;
 }) {
   const override = useProjectDashboardOverride(model.projectId);
   const committedMeetings = override?.meetings ?? model.meetings;
@@ -161,6 +180,26 @@ export function ProjectDashboard({
   );
 
   const [memberPage, setMemberPage] = useState(0);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+
+  // 显式保存 → 提交草稿到 store（本地/快照持久化）后，再调用后端 API 落库并回显状态。
+  const persistToBackend = async () => {
+    if (!onPersistOverride) {
+      return;
+    }
+
+    setSaveStatus('saving');
+    try {
+      const ok = await onPersistOverride();
+      setSaveStatus(ok ? 'saved' : 'error');
+    } catch {
+      setSaveStatus('error');
+    }
+  };
+  const saveSection = (section: { save: () => void }) => () => {
+    section.save();
+    void persistToBackend();
+  };
 
   // display values: draft while editing that section, else committed
   const meetings = meetingsSection.editing ? meetingsSection.draft : committedMeetings;
@@ -244,6 +283,17 @@ export function ProjectDashboard({
           <span className="project-dashboard-handle"># {model.handle}</span>
           {model.betTitle ? <span className="project-dashboard-bet">承接战役 · {model.betTitle}</span> : null}
         </div>
+        {saveStatus !== 'idle' ? (
+          <span className={`project-dashboard-savestatus status-${saveStatus}`}>{SAVE_STATUS_LABEL[saveStatus]}</span>
+        ) : permission.canEdit ? (
+          <span className="project-dashboard-perm can-edit" title={permission.reason}>
+            ✎ 可编辑 · {permission.roleLabel}
+          </span>
+        ) : (
+          <span className="project-dashboard-perm read-only" title={permission.reason}>
+            🔒 只读 · {permission.reason}
+          </span>
+        )}
         <span className={`project-dashboard-health tone-${model.healthTone}`}>
           ● {model.stageLabel} · {model.healthLabel}
         </span>
@@ -300,11 +350,12 @@ export function ProjectDashboard({
             <h4>
               项目目标
               <SectionControls
+                canEdit={permission.canEdit}
                 editing={goalSection.editing}
                 label="编辑目标"
                 onBegin={goalSection.begin}
                 onCancel={goalSection.cancel}
-                onSave={goalSection.save}
+                onSave={saveSection(goalSection)}
               />
             </h4>
             <div className="project-dashboard-card-in">
@@ -419,11 +470,12 @@ export function ProjectDashboard({
                 {milestones.length > 0 ? `${milestones.length} · 已完成 ${doneMilestoneCount}` : '尚未规划'}
               </span>
               <SectionControls
+                canEdit={permission.canEdit}
                 editing={milestonesSection.editing}
                 label="编辑里程碑"
                 onBegin={milestonesSection.begin}
                 onCancel={milestonesSection.cancel}
-                onSave={milestonesSection.save}
+                onSave={saveSection(milestonesSection)}
               />
             </h4>
             <div className="project-dashboard-card-in">
@@ -533,11 +585,12 @@ export function ProjectDashboard({
             <h4>
               项目团队
               <SectionControls
+                canEdit={permission.canEdit}
                 editing={membersSection.editing}
                 label="编辑成员"
                 onBegin={membersSection.begin}
                 onCancel={membersSection.cancel}
-                onSave={membersSection.save}
+                onSave={saveSection(membersSection)}
               />
             </h4>
             <div className="project-dashboard-card-in people">
@@ -645,11 +698,12 @@ export function ProjectDashboard({
             <h4>
               例会机制
               <SectionControls
+                canEdit={permission.canEdit}
                 editing={meetingsSection.editing}
                 label="编辑例会"
                 onBegin={meetingsSection.begin}
                 onCancel={meetingsSection.cancel}
-                onSave={meetingsSection.save}
+                onSave={saveSection(meetingsSection)}
               />
             </h4>
             <div className="project-dashboard-card-in">
