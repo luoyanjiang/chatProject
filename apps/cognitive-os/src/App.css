@@ -26992,15 +26992,16 @@ button:focus-visible {
 .project-ai-hint {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   max-width: 100%;
-  padding: 3px 9px 3px 4px;
+  padding: 1px 7px 1px 2px;
   border: 1px solid var(--pmw-border-strong);
   border-radius: 999px;
   background: var(--pmw-warning-tint);
   color: var(--pmw-warning-text);
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   font-weight: 600;
+  line-height: 1.5;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
@@ -27010,12 +27011,12 @@ button:focus-visible {
 }
 .project-ai-hint-av {
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
   display: inline-grid;
   place-items: center;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 700;
   color: #fff;
   background: var(--psab-role, var(--pmw-accent));
@@ -27032,6 +27033,90 @@ button:focus-visible {
 
 /* 执行监控台账「告警」列：有告警时冒 AI 提示，无告警留白（右对齐同数字列）。 */
 .project-execution-alert-cell { text-align: right; white-space: nowrap; }
+
+/* 「全部 AI 建议」统一入口：把 5 个环节的例外提示收进一个可折叠列表。 */
+.project-ai-hint-digest {
+  flex-basis: 100%;
+  border: 1px solid var(--pmw-border);
+  border-radius: 8px;
+  background: var(--pmw-surface);
+}
+.project-ai-hint-digest-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--pmw-text-strong);
+}
+.project-ai-hint-digest-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pmw-warning-tint);
+  color: var(--pmw-warning-text);
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.project-ai-hint-digest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.project-ai-hint-digest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--pmw-border);
+  border-radius: 6px;
+  background: var(--pmw-canvas);
+  cursor: pointer;
+  font-size: 0.72rem;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.project-ai-hint-digest-row:hover {
+  border-color: var(--pmw-accent);
+  background: var(--pmw-surface);
+}
+.project-ai-hint-digest-env {
+  flex: 0 0 auto;
+  min-width: 52px;
+  font-size: 0.64rem;
+  color: var(--pmw-muted);
+}
+.project-ai-hint-digest-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--pmw-text-strong);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-ai-hint-digest-task {
+  flex: 0 0 auto;
+  color: var(--pmw-warning-text);
+  font-weight: 600;
+}
+.project-ai-hint-digest-empty {
+  margin: 0;
+  padding: 4px 12px 10px;
+  font-size: 0.72rem;
+  color: var(--pmw-muted);
+}
 
 .project-management-ai-insights,
 .project-management-ai-focus {

@@ -47,16 +47,14 @@ import {
   type FeasibilityGateDecision,
 } from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
-import {
-  getStageAgentByTask,
-  projectManagementAgentTaskLabel,
-  resolveProjectStageAgent,
-} from '../domain/projectStageAgents';
+import { resolveProjectStageAgent } from '../domain/projectStageAgents';
 import { AgentOrchestrationConsole } from './project-management/AgentOrchestrationConsole';
 import { ProjectAiHintCell, type ProjectAiHintView } from './project-management/ProjectAiHintCell';
+import { ProjectAiHintDigest, type ProjectAiHintDigestEntry } from './project-management/ProjectAiHintDigest';
 import {
   buildIntakeMaterialHint,
   buildMonitoringAlertHint,
+  buildOverviewRiskHint,
   buildPriorityCalibrationHint,
   buildRetrospectiveEvidenceHint,
 } from './project-management/projectAiHints';
@@ -1790,6 +1788,65 @@ export function ProjectPriorityWorkbench({
     () => new Map(projectManagementAgentQueue.items.map((item) => [item.projectTitle, item])),
     [projectManagementAgentQueue.items],
   );
+  // 「全部 AI 建议」统一入口的数据源：把 5 个环节按例外冒出的提示聚合成一个列表。
+  // 复用各环节同一套构造器，判据/口径与就地冒头的徽标完全一致，不新增 AI、不重复计算。
+  const allProjectAiHints = useMemo<ProjectAiHintDigestEntry[]>(() => {
+    const entries: ProjectAiHintDigestEntry[] = [];
+    const push = (id: string, projectTitle: string, environmentLabel: string, hint?: ProjectAiHintView) => {
+      if (hint) {
+        entries.push({ environmentLabel, hint, id, projectTitle });
+      }
+    };
+    for (const project of overviewItems) {
+      const queueHint = agentHintByProjectTitle.get(project.title);
+      push(
+        `overview-${project.projectChannelId}`,
+        project.title,
+        '项目总览',
+        buildOverviewRiskHint({
+          resourcePressure: project.resourcePressure,
+          resourcePressureLabel: projectResourcePressureLabelByLevel[project.resourcePressure],
+          riskLevel: project.riskLevel,
+          riskStars: resolveOverviewRiskStars(project),
+          queueRiskReview:
+            queueHint?.task === 'tracking_risk_review'
+              ? { confirmation: queueHint.expectedHumanConfirmation, reason: queueHint.reason }
+              : undefined,
+        }),
+      );
+    }
+    for (const item of scenarioModel.intakeQueue) {
+      push(`intake-${item.id}`, item.title, '立项管理', buildIntakeMaterialHint(item));
+    }
+    for (const gap of priorityActiveCalibrationGaps) {
+      push(
+        `priority-${gap.entry.item.id}`,
+        gap.entry.item.title,
+        '优先级管理',
+        buildPriorityCalibrationHint({
+          aiScore: gap.entry.score.score,
+          committeeScore: gap.committeeScore,
+          difference: gap.difference,
+        }),
+      );
+    }
+    for (const health of executionHealthList) {
+      push(`monitor-${health.projectId}`, health.title, '执行监控', buildMonitoringAlertHint(health));
+    }
+    for (const item of retrospectiveItems) {
+      push(`retro-${item.id}`, item.title, '复盘管理', buildRetrospectiveEvidenceHint(item));
+    }
+    return entries;
+  }, [
+    agentHintByProjectTitle,
+    executionHealthList,
+    overviewItems,
+    priorityActiveCalibrationGaps,
+    retrospectiveItems,
+    scenarioModel.intakeQueue,
+  ]);
+  // 「全部 AI 建议」统一入口默认收起，只显示条数。
+  const [isAllHintsExpanded, setIsAllHintsExpanded] = useState(false);
   const projectManagementActionPackets = useMemo(
     () =>
       buildProjectManagementActionPackets({
@@ -4018,33 +4075,17 @@ export function ProjectPriorityWorkbench({
                   // 「受阻」口径（风险≥4 星 / 风险等级非 normal / 高资源压力），或队列已为其排了跟进
                   // 风险评审；其余项目留白，避免把 Agent 结果平铺到每一行。
                   const queueHint = agentHintByProjectTitle.get(project.title);
-                  const overviewRiskStars = resolveOverviewRiskStars(project);
-                  const hasQueuedRiskReview = queueHint?.task === 'tracking_risk_review';
-                  const isProjectAtRisk =
-                    overviewRiskStars >= 4 ||
-                    project.riskLevel !== 'normal' ||
-                    project.resourcePressure === 'high' ||
-                    hasQueuedRiskReview;
-                  // 统一按「跟进风险评审」（反方审查员）归因，与相邻「风险等级」列口径一致：有队列风险
-                  // 任务就用它的真实原因/放行前提，否则用本行可见的风险事实兜底——均为确定性文本，不新增 AI。
-                  const riskReviewer = getStageAgentByTask('tracking_risk_review');
-                  const projectAiHint: ProjectAiHintView | undefined =
-                    isProjectAtRisk && riskReviewer
-                      ? {
-                          roleId: riskReviewer.primary.id,
-                          scenarioKey: riskReviewer.assignment.scenarioKey,
-                          taskLabel: projectManagementAgentTaskLabel.tracking_risk_review,
-                          title: `${
-                            hasQueuedRiskReview && queueHint
-                              ? queueHint.reason
-                              : `风险 ${overviewRiskStars} 星 · ${projectResourcePressureLabelByLevel[project.resourcePressure]}`
-                          } · 🔒 ${
-                            hasQueuedRiskReview && queueHint
-                              ? queueHint.expectedHumanConfirmation
-                              : 'PMO 确认风险动作后再写入项目频道或外部系统。'
-                          }`,
-                        }
-                      : undefined;
+                  // 统一按「跟进风险评审」（反方审查员）归因，与相邻「风险等级」列口径一致——见 buildOverviewRiskHint。
+                  const projectAiHint = buildOverviewRiskHint({
+                    riskStars: resolveOverviewRiskStars(project),
+                    riskLevel: project.riskLevel,
+                    resourcePressure: project.resourcePressure,
+                    resourcePressureLabel: projectResourcePressureLabelByLevel[project.resourcePressure],
+                    queueRiskReview:
+                      queueHint?.task === 'tracking_risk_review'
+                        ? { reason: queueHint.reason, confirmation: queueHint.expectedHumanConfirmation }
+                        : undefined,
+                  });
 
                   return (
                   <tr key={project.projectChannelId}>
@@ -8609,6 +8650,12 @@ export function ProjectPriorityWorkbench({
         ) : null}
         {renderProjectLifecycleSpine()}
         {stageAgent ? <StageAgentCollab askInDiscussion={focusedAiAssist} resolved={stageAgent} /> : null}
+        <ProjectAiHintDigest
+          entries={allProjectAiHints}
+          expanded={isAllHintsExpanded}
+          onOpen={(entry) => handleSelectScenario(entry.hint.scenarioKey as ProjectManagementScenarioKey)}
+          onToggle={() => setIsAllHintsExpanded((open) => !open)}
+        />
         <section
           aria-label="AI 项目组合洞察"
           className={

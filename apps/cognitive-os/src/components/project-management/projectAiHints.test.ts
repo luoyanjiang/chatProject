@@ -3,9 +3,50 @@ import { describe, expect, it } from 'vitest';
 import {
   buildIntakeMaterialHint,
   buildMonitoringAlertHint,
+  buildOverviewRiskHint,
   buildPriorityCalibrationHint,
   buildRetrospectiveEvidenceHint,
 } from './projectAiHints';
+
+describe('buildOverviewRiskHint（项目总览 · 有风险才冒提示）', () => {
+  it('无风险（低星 / normal / 非高压 / 无队列风险任务）时不冒提示', () => {
+    expect(
+      buildOverviewRiskHint({
+        riskStars: 2,
+        riskLevel: 'normal',
+        resourcePressure: 'medium',
+        resourcePressureLabel: '中压力',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('风险≥4 星时冒提示，归因到跟进风险评审（反方审查员），兜底用可见风险事实', () => {
+    const hint = buildOverviewRiskHint({
+      riskStars: 5,
+      riskLevel: 'normal',
+      resourcePressure: 'high',
+      resourcePressureLabel: '高压力',
+    });
+    expect(hint?.roleId).toBe('agent-role-devils-advocate');
+    expect(hint?.taskLabel).toBe('跟进风险评审');
+    expect(hint?.scenarioKey).toBe('handoff');
+    expect(hint?.title).toContain('风险 5 星 · 高压力');
+    expect(hint?.title).toContain('🔒');
+  });
+
+  it('有队列风险任务时用它的真实原因与放行前提', () => {
+    const hint = buildOverviewRiskHint({
+      riskStars: 2,
+      riskLevel: 'normal',
+      resourcePressure: 'medium',
+      resourcePressureLabel: '中压力',
+      queueRiskReview: { reason: '项目已有进度但缺少上线效果回收。', confirmation: 'PMO 确认后再落库。' },
+    });
+    expect(hint).toBeDefined();
+    expect(hint?.title).toContain('缺少上线效果回收');
+    expect(hint?.title).toContain('PMO 确认后再落库');
+  });
+});
 
 describe('buildIntakeMaterialHint（立项 · 缺材料才冒提示）', () => {
   it('材料齐全（missingFields 为空）时不冒提示', () => {
