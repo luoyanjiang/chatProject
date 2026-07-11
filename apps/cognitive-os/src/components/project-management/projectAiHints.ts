@@ -7,6 +7,44 @@ import {
 import type { ProjectAiHintView } from './ProjectAiHintCell';
 
 /**
+ * 项目总览 · 有风险：项目被判为「有问题」（风险≥4 星 / 风险等级非 normal / 高资源压力，
+ * 或队列已排跟进风险评审）时生成一条 AI 提示，归因到「跟进风险评审」环节主理（反方审查员）。
+ * 有队列风险任务就用它的真实原因 / 放行前提，否则用可见的风险星级 + 资源压力兜底，均为确定性文本。
+ */
+export function buildOverviewRiskHint(input: {
+  riskStars: number;
+  riskLevel: string;
+  resourcePressure: string;
+  resourcePressureLabel: string;
+  queueRiskReview?: { reason: string; confirmation: string };
+}): ProjectAiHintView | undefined {
+  const isAtRisk =
+    input.riskStars >= 4 ||
+    input.riskLevel !== 'normal' ||
+    input.resourcePressure === 'high' ||
+    Boolean(input.queueRiskReview);
+  if (!isAtRisk) {
+    return undefined;
+  }
+  const agent = getStageAgentByTask('tracking_risk_review');
+  if (!agent) {
+    return undefined;
+  }
+  const reason = input.queueRiskReview
+    ? input.queueRiskReview.reason
+    : `风险 ${input.riskStars} 星 · ${input.resourcePressureLabel}`;
+  const confirmation = input.queueRiskReview
+    ? input.queueRiskReview.confirmation
+    : 'PMO 确认风险动作后再写入项目频道或外部系统。';
+  return {
+    roleId: agent.primary.id,
+    scenarioKey: agent.assignment.scenarioKey,
+    taskLabel: projectManagementAgentTaskLabel.tracking_risk_review,
+    title: `${reason} · 🔒 ${confirmation}`,
+  };
+}
+
+/**
  * 立项管理 · 缺材料：只有当立项项目还差证据（missingFields 非空）时才生成一条 AI 提示，
  * 归因到「BRD 评审」环节主理（项目转译员），说明还差哪些证据 + 🔒 人工放行前提。
  * 内容全部来自确定性判据（真实 missingFields），不新增 AI、不伪造建议。
