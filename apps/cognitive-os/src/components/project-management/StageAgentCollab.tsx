@@ -36,6 +36,7 @@ export function StageAgentCollab({
   askInDiscussion: StageAgentDiscussionAction;
 }) {
   const allRoles = buildAgentRoleTemplates();
+  const [expanded, setExpanded] = useState(false);
   const [summonedIds, setSummonedIds] = useState<string[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -79,12 +80,29 @@ export function StageAgentCollab({
   ];
 
   return (
-    <section aria-label="本环节 Agent 协作" className="stage-agent-collab">
-      <div className="sac-head">
-        <span className="sac-title">本环节 Agent 协作</span>
+    <section
+      aria-label="本环节 Agent 协作"
+      className={expanded ? 'stage-agent-collab expanded' : 'stage-agent-collab collapsed'}
+    >
+      <button
+        aria-expanded={expanded}
+        className="sac-toggle"
+        onClick={() => setExpanded((open) => !open)}
+        type="button"
+      >
+        <span aria-hidden="true" className="sac-caret">
+          {expanded ? '▾' : '▸'}
+        </span>
+        <span className="sac-title">本环节 Agent</span>
+        <span aria-hidden="true" className={`sac-avatar-sm ${stageAgentRoleClass(resolved.primary.id)}`}>
+          {stageAgentMonogram[resolved.primary.id] ?? 'AI'}
+        </span>
+        <span className="sac-toggle-name">{resolved.primary.name}</span>
         <span className="sac-count">{cards.length}</span>
-      </div>
+      </button>
 
+      {expanded ? (
+        <>
       <div className="sac-cards">
         {cards.map(({ role, kind, mode, action }) => (
           <article
@@ -160,6 +178,8 @@ export function StageAgentCollab({
           </div>
         ) : null}
       </div>
+        </>
+      ) : null}
     </section>
   );
 }
