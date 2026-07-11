@@ -160,12 +160,15 @@ import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import type { ChannelCanvasDocumentWidthKey } from '../domain/channelCanvasDocumentWidthModel';
 import { isProjectBrdCanvas, type ChannelCanvasTemplateId } from '../domain/channelCanvasTemplates';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import type {
-  ProjectManagementScenarioKey,
-  ProjectPriorityModelId,
-  RankedProjectPriorityItem,
+import {
+  createDemoProjectPriorityItems,
+  type ProjectManagementScenarioKey,
+  type ProjectPriorityModelId,
+  type RankedProjectPriorityItem,
 } from '../domain/projectPriority';
 import { projectChannelIdByTitle } from '../domain/projectPriorityDisplayModel';
+import { resolveProjectDashboardModel } from '../domain/projectDashboardFixture';
+import { ProjectDashboard } from './project-management/ProjectDashboard';
 import {
   channelRightPanelEntries,
   isChannelToolTab,
@@ -1018,6 +1021,12 @@ export function ChannelsView({
         workspace,
       }),
     [currentActorId, workflowDrafts, workflowOutboxItems, workflowRuns, workspace],
+  );
+  // 项目仪表盘：由稳定的 projectChannelIdById 反查当前项目频道对应的项目项，合并执行快照。
+  // 非项目频道解析为 null（仪表盘 tab 也不会出现在这些频道）。
+  const projectDashboardModel = useMemo(
+    () => resolveProjectDashboardModel(workspace.channel.id, createDemoProjectPriorityItems('channel-project-management')),
+    [workspace.channel.id],
   );
   const handleOpenListFromWorkbench = (listId: string) => {
     setLocalPendingListFocusListId(listId);
@@ -3318,7 +3327,22 @@ export function ChannelsView({
           />
         )}
 
-        {activeTab === 'workbench' ? (
+        {activeTab === 'dashboard' ? (
+          projectDashboardModel ? (
+            <div className="project-dashboard-main-scroll">
+              <ProjectDashboard
+                model={projectDashboardModel}
+                onOpenRelation={
+                  isMappedProjectChannel && onOpenProjectManagementPriority
+                    ? () => onOpenProjectManagementPriority()
+                    : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="channel-main-loading">此频道暂无项目仪表盘数据。</div>
+          )
+        ) : activeTab === 'workbench' ? (
           <ChannelWorkbenchOverview
             model={channelWorkbenchModel}
             onCreateCanvas={() => {

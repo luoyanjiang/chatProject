@@ -13,12 +13,12 @@ describe('channelHeaderTabsModel', () => {
     expect(groups.primaryTabs.map((tab) => tab.key)).toEqual(['discussion', 'canvas', 'lists']);
   });
 
-  it('具体项目频道在主 tab 追加「日历」；领域频道与项目管理频道不追加', () => {
+  it('具体项目频道主 tab 以「项目仪表盘」打头并追加「日历」；领域频道与项目管理频道不追加', () => {
     expect(
       buildChannelHeaderTabGroups({ channelId: 'channel-project-owned-cars', channelType: '项目型' }).primaryTabs.map(
         (tab) => tab.key,
       ),
-    ).toEqual(['discussion', 'canvas', 'lists', 'calendar']);
+    ).toEqual(['dashboard', 'discussion', 'canvas', 'lists', 'calendar']);
 
     expect(
       buildChannelHeaderTabGroups({ channelId: 'channel-sales', channelType: '领域型' }).primaryTabs.map(

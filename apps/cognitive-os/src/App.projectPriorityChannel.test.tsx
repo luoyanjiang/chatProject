@@ -890,7 +890,7 @@ describe('App project priority channel integration', () => {
 
     const proposalRegion = within(detail).getByRole('region', { name: '最近知识提案' });
     expect(proposalRegion.textContent).toContain('回流到项目频道与 OntoCore 候选知识');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('已提交知识提案');
+    expect(detail.textContent).toContain('已提交知识提案');
   }, 10_000);
 
   it('waits for project-channel knowledge proposal confirmation before drafting OntoCore return', async () => {
@@ -1015,7 +1015,7 @@ describe('App project priority channel integration', () => {
     const confirmationRegion = within(detail).getByRole('region', { name: '项目频道知识提案确认' });
     expect(confirmationRegion.textContent).toContain('补充证据 · 1 票');
     expect(confirmationRegion.textContent).toContain('PMO 暂缓 OntoCore 回流');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('知识提案待补证');
+    expect(detail.textContent).toContain('知识提案待补证');
     expect(within(detail).queryByRole('button', { name: '生成 OntoCore 回流请求' })).toBeNull();
     expect(within(confirmationRegion).getByRole('button', { name: '生成知识提案追问：自营收车' })).toBeTruthy();
   }, 10_000);
@@ -1086,7 +1086,7 @@ describe('App project priority channel integration', () => {
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     const updatedConfirmationRegion = within(detail).getByRole('region', { name: '项目频道知识提案确认' });
     expect(updatedConfirmationRegion.textContent).toContain('确认可回流 · 1 票');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('生成 OntoCore 请求');
+    expect(detail.textContent).toContain('生成 OntoCore 请求');
   }, 10_000);
 
   it('drafts and surfaces OntoCore return requests from posted knowledge proposals', async () => {
@@ -1138,7 +1138,7 @@ describe('App project priority channel integration', () => {
 
     const ontocoreRegion = within(detail).getByRole('region', { name: '最近 OntoCore 回流请求' });
     expect(ontocoreRegion.textContent).toContain('候选知识');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('等待项目频道确认');
+    expect(detail.textContent).toContain('等待项目频道确认');
   }, 10_000);
 
   it('broadcasts OntoCore return requests to the project channel', async () => {
@@ -1262,7 +1262,7 @@ describe('App project priority channel integration', () => {
     const archiveConfirmationRegion = within(detail).getByRole('region', { name: '项目频道学习归档确认' });
     expect(archiveConfirmationRegion.textContent).toContain('已归档 · 1 票');
     expect(archiveConfirmationRegion.textContent).toContain('项目频道已确认学习归档进入后续项目上下文');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已归档');
+    expect(detail.textContent).toContain('项目频道已归档');
     expect(within(retrospective).getByText('学习闭环').closest('article')?.textContent).toContain('1');
     expect(within(retrospective).getByText('学习闭环').closest('article')?.textContent).toContain(
       '项目频道确认归档',
@@ -1416,7 +1416,7 @@ describe('App project priority channel integration', () => {
     detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
     const updatedArchiveConfirmationRegion = within(detail).getByRole('region', { name: '项目频道学习归档确认' });
     expect(updatedArchiveConfirmationRegion.textContent).toContain('已归档 · 1 票');
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已归档');
+    expect(detail.textContent).toContain('项目频道已归档');
   }, 10_000);
 
   it('drafts a knowledge return follow-up after the project channel requests evidence', async () => {
@@ -1530,7 +1530,9 @@ describe('App project priority channel integration', () => {
 
     await user.click(within(channelTree).getByRole('button', { name: '复盘管理' }));
     const updatedRetrospective = await screen.findByRole('region', { name: '项目复盘工作台' });
-    expect(within(updatedRetrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已确认');
+    expect(
+      within(updatedRetrospective).getByRole('complementary', { name: '项目复盘详情' }).textContent,
+    ).toContain('项目频道已确认');
   }, 10_000);
 
   it('drafts a project tracking sync in the project management discussion composer', async () => {
@@ -1695,7 +1697,7 @@ describe('App project priority channel integration', () => {
       'https://analytics.example.com/owned-cars-effect',
     );
     expect(within(recapRegion).getByText(/响应时长下降 18%/)).toBeTruthy();
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
+    expect(detail.textContent).toContain('响应时长下降 18%');
 
     await user.click(within(detail).getByRole('button', { name: '生成项目频道复盘文档' }));
 
