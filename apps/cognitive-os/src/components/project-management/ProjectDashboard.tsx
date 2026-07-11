@@ -40,11 +40,69 @@ function ringBackground(percent: number, tone: ProjectDashboardTone): string {
   return `conic-gradient(${color} 0 ${clamped}%, var(--pmw-border2, #eeeef1) ${clamped}% 100%)`;
 }
 
-function EditToggle({ editing, onToggle, label }: { editing: boolean; onToggle: () => void; label: string }) {
+interface EditableSection<T> {
+  editing: boolean;
+  draft: T;
+  setDraft: (value: T) => void;
+  begin: () => void;
+  save: () => void;
+  cancel: () => void;
+}
+
+/**
+ * 显式保存/撤销的编辑段：进入编辑时拷贝一份 committed 值作草稿，编辑只改草稿，
+ * 「保存」才提交到 store（→ 持久化），「取消」丢弃草稿回到 committed。
+ */
+function useEditableSection<T>(committed: T, commit: (value: T) => void): EditableSection<T> {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<T>(committed);
+
+  return {
+    editing,
+    draft,
+    setDraft,
+    begin: () => {
+      setDraft(committed);
+      setEditing(true);
+    },
+    save: () => {
+      commit(draft);
+      setEditing(false);
+    },
+    cancel: () => setEditing(false),
+  };
+}
+
+function SectionControls({
+  editing,
+  label,
+  onBegin,
+  onSave,
+  onCancel,
+}: {
+  editing: boolean;
+  label: string;
+  onBegin: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  if (!editing) {
+    return (
+      <button className="project-dashboard-edit-toggle" onClick={onBegin} type="button">
+        {label}
+      </button>
+    );
+  }
+
   return (
-    <button className="project-dashboard-edit-toggle" onClick={onToggle} type="button">
-      {editing ? '完成' : label}
-    </button>
+    <span className="project-dashboard-edit-actions">
+      <button className="project-dashboard-btn-cancel" onClick={onCancel} type="button">
+        取消
+      </button>
+      <button className="project-dashboard-btn-save" onClick={onSave} type="button">
+        保存
+      </button>
+    </span>
   );
 }
 
@@ -79,71 +137,104 @@ export function ProjectDashboard({
   onOpenRelation?: (relationKey: string) => void;
 }) {
   const override = useProjectDashboardOverride(model.projectId);
-  const meetings = override?.meetings ?? model.meetings;
-  const members = override?.members ?? model.members;
-  const milestones = override?.milestones ?? model.milestones;
-  const goalStatement = override?.goalStatement ?? model.goalStatement;
-  const goalMetrics = override?.goalMetrics ?? model.goalMetrics;
+  const committedMeetings = override?.meetings ?? model.meetings;
+  const committedMembers = override?.members ?? model.members;
+  const committedMilestones = override?.milestones ?? model.milestones;
+  const committedGoalStatement = override?.goalStatement ?? model.goalStatement;
+  const committedGoalMetrics = override?.goalMetrics ?? model.goalMetrics;
 
-  const [editingMeetings, setEditingMeetings] = useState(false);
-  const [editingMembers, setEditingMembers] = useState(false);
-  const [editingMilestones, setEditingMilestones] = useState(false);
-  const [editingGoal, setEditingGoal] = useState(false);
+  const meetingsSection = useEditableSection(committedMeetings, (value) =>
+    setProjectDashboardMeetings(model.projectId, value),
+  );
+  const membersSection = useEditableSection(committedMembers, (value) =>
+    setProjectDashboardMembers(model.projectId, value),
+  );
+  const milestonesSection = useEditableSection(committedMilestones, (value) =>
+    setProjectDashboardMilestones(model.projectId, value),
+  );
+  const goalSection = useEditableSection(
+    { statement: committedGoalStatement, metrics: committedGoalMetrics },
+    (value) => {
+      setProjectDashboardGoalStatement(model.projectId, value.statement);
+      setProjectDashboardGoalMetrics(model.projectId, value.metrics);
+    },
+  );
+
   const [memberPage, setMemberPage] = useState(0);
+
+  // display values: draft while editing that section, else committed
+  const meetings = meetingsSection.editing ? meetingsSection.draft : committedMeetings;
+  const members = membersSection.editing ? membersSection.draft : committedMembers;
+  const milestones = milestonesSection.editing ? milestonesSection.draft : committedMilestones;
+  const goalStatement = goalSection.editing ? goalSection.draft.statement : committedGoalStatement;
+  const goalMetrics = goalSection.editing ? goalSection.draft.metrics : committedGoalMetrics;
 
   const pageCount = Math.max(1, Math.ceil(members.length / MEMBER_PAGE_SIZE));
   const safePage = Math.min(Math.max(0, memberPage), pageCount - 1);
   const pageStart = safePage * MEMBER_PAGE_SIZE;
   const pagedMembers = members.slice(pageStart, pageStart + MEMBER_PAGE_SIZE);
+  const doneMilestoneCount = milestones.filter((milestone) => milestone.status === 'done').length;
 
-  // meetings
-  const commitMeetings = (next: ProjectDashboardMeeting[]) => setProjectDashboardMeetings(model.projectId, next);
+  // meetings (draft edits)
   const updateMeeting = (index: number, field: keyof ProjectDashboardMeeting, value: string) =>
-    commitMeetings(meetings.map((meeting, idx) => (idx === index ? { ...meeting, [field]: value } : meeting)));
-  const deleteMeeting = (index: number) => commitMeetings(meetings.filter((_, idx) => idx !== index));
-  const addMeeting = () => {
-    commitMeetings([...meetings, createProjectDashboardMeeting()]);
-    setEditingMeetings(true);
-  };
+    meetingsSection.setDraft(
+      meetingsSection.draft.map((meeting, idx) => (idx === index ? { ...meeting, [field]: value } : meeting)),
+    );
+  const deleteMeeting = (index: number) =>
+    meetingsSection.setDraft(meetingsSection.draft.filter((_, idx) => idx !== index));
+  const addMeeting = () => meetingsSection.setDraft([...meetingsSection.draft, createProjectDashboardMeeting()]);
 
-  // members
-  const commitMembers = (next: ProjectDashboardTeamMember[]) => setProjectDashboardMembers(model.projectId, next);
+  // members (draft edits)
   const updateMember = (
     index: number,
     edits: Partial<Pick<ProjectDashboardTeamMember, 'name' | 'roleLabel' | 'allocationLabel'>>,
-  ) => commitMembers(members.map((member, idx) => (idx === index ? withMemberEdits(member, edits) : member)));
+  ) =>
+    membersSection.setDraft(
+      membersSection.draft.map((member, idx) => (idx === index ? withMemberEdits(member, edits) : member)),
+    );
   const deleteMember = (index: number) => {
-    const next = members.filter((_, idx) => idx !== index);
-    commitMembers(next);
+    const next = membersSection.draft.filter((_, idx) => idx !== index);
+    membersSection.setDraft(next);
     const nextPageCount = Math.max(1, Math.ceil(next.length / MEMBER_PAGE_SIZE));
     setMemberPage((page) => Math.min(page, nextPageCount - 1));
   };
   const addMember = () => {
-    const next = [...members, createProjectDashboardMember(members.length)];
-    commitMembers(next);
-    setEditingMembers(true);
+    const next = [...membersSection.draft, createProjectDashboardMember(membersSection.draft.length)];
+    membersSection.setDraft(next);
     setMemberPage(Math.floor((next.length - 1) / MEMBER_PAGE_SIZE));
   };
 
-  // milestones (list control)
-  const commitMilestones = (next: ProjectDashboardMilestone[]) => setProjectDashboardMilestones(model.projectId, next);
+  // milestones (draft edits)
   const updateMilestone = (
     index: number,
     edits: Partial<Pick<ProjectDashboardMilestone, 'title' | 'timeframe' | 'owner' | 'outcome' | 'status'>>,
-  ) => commitMilestones(milestones.map((milestone, idx) => (idx === index ? withMilestoneEdits(milestone, edits) : milestone)));
-  const deleteMilestone = (index: number) => commitMilestones(milestones.filter((_, idx) => idx !== index));
-  const addMilestone = () => {
-    commitMilestones([...milestones, createProjectDashboardMilestone()]);
-    setEditingMilestones(true);
-  };
+  ) =>
+    milestonesSection.setDraft(
+      milestonesSection.draft.map((milestone, idx) => (idx === index ? withMilestoneEdits(milestone, edits) : milestone)),
+    );
+  const deleteMilestone = (index: number) =>
+    milestonesSection.setDraft(milestonesSection.draft.filter((_, idx) => idx !== index));
+  const addMilestone = () =>
+    milestonesSection.setDraft([...milestonesSection.draft, createProjectDashboardMilestone()]);
 
-  // goal
-  const commitGoalMetrics = (next: ProjectDashboardGoalMetric[]) => setProjectDashboardGoalMetrics(model.projectId, next);
+  // goal (draft edits)
+  const updateGoalStatement = (statement: string) =>
+    goalSection.setDraft({ ...goalSection.draft, statement });
   const updateGoalMetric = (index: number, edits: Partial<ProjectDashboardGoalMetric>) =>
-    commitGoalMetrics(goalMetrics.map((metric, idx) => (idx === index ? { ...metric, ...edits } : metric)));
-  const deleteGoalMetric = (index: number) => commitGoalMetrics(goalMetrics.filter((_, idx) => idx !== index));
-  const addGoalMetric = () => commitGoalMetrics([...goalMetrics, createProjectDashboardGoalMetric()]);
-  const doneMilestoneCount = milestones.filter((milestone) => milestone.status === 'done').length;
+    goalSection.setDraft({
+      ...goalSection.draft,
+      metrics: goalSection.draft.metrics.map((metric, idx) => (idx === index ? { ...metric, ...edits } : metric)),
+    });
+  const deleteGoalMetric = (index: number) =>
+    goalSection.setDraft({
+      ...goalSection.draft,
+      metrics: goalSection.draft.metrics.filter((_, idx) => idx !== index),
+    });
+  const addGoalMetric = () =>
+    goalSection.setDraft({
+      ...goalSection.draft,
+      metrics: [...goalSection.draft.metrics, createProjectDashboardGoalMetric()],
+    });
 
   return (
     <section aria-label="项目仪表盘" className="project-dashboard">
@@ -208,24 +299,30 @@ export function ProjectDashboard({
           <article className="project-dashboard-card">
             <h4>
               项目目标
-              <EditToggle editing={editingGoal} label="编辑目标" onToggle={() => setEditingGoal((v) => !v)} />
+              <SectionControls
+                editing={goalSection.editing}
+                label="编辑目标"
+                onBegin={goalSection.begin}
+                onCancel={goalSection.cancel}
+                onSave={goalSection.save}
+              />
             </h4>
             <div className="project-dashboard-card-in">
-              {editingGoal ? (
+              {goalSection.editing ? (
                 <textarea
                   aria-label="业务目标陈述"
                   className="project-dashboard-textarea"
-                  onChange={(event) => setProjectDashboardGoalStatement(model.projectId, event.target.value)}
+                  onChange={(event) => updateGoalStatement(event.target.value)}
                   rows={2}
                   value={goalStatement}
                 />
               ) : (
                 <p className="project-dashboard-goal-statement">{goalStatement}</p>
               )}
-              {goalMetrics.length > 0 || editingGoal ? (
+              {goalMetrics.length > 0 || goalSection.editing ? (
                 <div className="project-dashboard-metrics">
                   {goalMetrics.map((metric, index) =>
-                    editingGoal ? (
+                    goalSection.editing ? (
                       <div className="project-dashboard-metric-edit" key={`metric-${index}`}>
                         <input
                           aria-label="指标名称"
@@ -288,7 +385,7 @@ export function ProjectDashboard({
                       </div>
                     ),
                   )}
-                  {editingGoal ? (
+                  {goalSection.editing ? (
                     <button className="project-dashboard-add" onClick={addGoalMetric} type="button">
                       ＋ 添加指标
                     </button>
@@ -321,10 +418,12 @@ export function ProjectDashboard({
               <span className="c">
                 {milestones.length > 0 ? `${milestones.length} · 已完成 ${doneMilestoneCount}` : '尚未规划'}
               </span>
-              <EditToggle
-                editing={editingMilestones}
+              <SectionControls
+                editing={milestonesSection.editing}
                 label="编辑里程碑"
-                onToggle={() => setEditingMilestones((v) => !v)}
+                onBegin={milestonesSection.begin}
+                onCancel={milestonesSection.cancel}
+                onSave={milestonesSection.save}
               />
             </h4>
             <div className="project-dashboard-card-in">
@@ -334,11 +433,11 @@ export function ProjectDashboard({
                   <span role="columnheader">时间</span>
                   <span role="columnheader">负责人</span>
                   <span role="columnheader">状态</span>
-                  {editingMilestones ? <span role="columnheader" aria-label="操作" /> : null}
+                  {milestonesSection.editing ? <span role="columnheader" aria-label="操作" /> : null}
                 </div>
                 {milestones.length > 0 ? (
                   milestones.map((milestone, index) =>
-                    editingMilestones ? (
+                    milestonesSection.editing ? (
                       <div className="project-dashboard-milestone-row edit" role="row" key={milestone.id}>
                         <input
                           aria-label="里程碑名称"
@@ -398,7 +497,7 @@ export function ProjectDashboard({
                   <p className="project-dashboard-empty">尚未规划里程碑，可从立项包与排期同步。</p>
                 )}
               </div>
-              {editingMilestones ? (
+              {milestonesSection.editing ? (
                 <button className="project-dashboard-add" onClick={addMilestone} type="button">
                   ＋ 添加里程碑
                 </button>
@@ -433,7 +532,13 @@ export function ProjectDashboard({
           <article className="project-dashboard-card">
             <h4>
               项目团队
-              <EditToggle editing={editingMembers} label="编辑成员" onToggle={() => setEditingMembers((v) => !v)} />
+              <SectionControls
+                editing={membersSection.editing}
+                label="编辑成员"
+                onBegin={membersSection.begin}
+                onCancel={membersSection.cancel}
+                onSave={membersSection.save}
+              />
             </h4>
             <div className="project-dashboard-card-in people">
               <span className="project-dashboard-subhead">Owner</span>
@@ -452,7 +557,7 @@ export function ProjectDashboard({
                   pagedMembers.map((member, localIndex) => {
                     const index = pageStart + localIndex;
 
-                    return editingMembers ? (
+                    return membersSection.editing ? (
                       <div className="project-dashboard-member-edit" role="listitem" key={member.id}>
                         <Avatar member={member} />
                         <div className="project-dashboard-member-fields">
@@ -527,7 +632,7 @@ export function ProjectDashboard({
                 ) : (
                   <span />
                 )}
-                {editingMembers ? (
+                {membersSection.editing ? (
                   <button className="project-dashboard-add" onClick={addMember} type="button">
                     ＋ 添加成员
                   </button>
@@ -539,12 +644,18 @@ export function ProjectDashboard({
           <article className="project-dashboard-card">
             <h4>
               例会机制
-              <EditToggle editing={editingMeetings} label="编辑例会" onToggle={() => setEditingMeetings((v) => !v)} />
+              <SectionControls
+                editing={meetingsSection.editing}
+                label="编辑例会"
+                onBegin={meetingsSection.begin}
+                onCancel={meetingsSection.cancel}
+                onSave={meetingsSection.save}
+              />
             </h4>
             <div className="project-dashboard-card-in">
               {meetings.length > 0 ? (
                 meetings.map((meeting, index) =>
-                  editingMeetings ? (
+                  meetingsSection.editing ? (
                     <div className="project-dashboard-meeting-edit" key={meeting.id}>
                       <div className="project-dashboard-meeting-edit-head">
                         <input
@@ -616,7 +727,7 @@ export function ProjectDashboard({
               ) : (
                 <p className="project-dashboard-empty">尚未配置例会机制。</p>
               )}
-              {editingMeetings ? (
+              {meetingsSection.editing ? (
                 <button className="project-dashboard-add" onClick={addMeeting} type="button">
                   ＋ 添加例会
                 </button>
