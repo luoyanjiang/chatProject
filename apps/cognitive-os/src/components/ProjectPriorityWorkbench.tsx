@@ -929,6 +929,8 @@ export function ProjectPriorityWorkbench({
   const [trackingNextActionStatusByProjectId, setTrackingNextActionStatusByProjectId] = useState<Record<string, string>>({});
   const [retrospectiveNextActionStatusByProjectId, setRetrospectiveNextActionStatusByProjectId] =
     useState<Record<string, string>>({});
+  // 复盘「材料明细」抽屉默认折叠：把材料包 / 文档准备 / 学习影响 / 效果回收历史等密集板收进抽屉，四问 + 验收队列常驻。
+  const [isRetrospectiveMaterialExpanded, setIsRetrospectiveMaterialExpanded] = useState(false);
   const [reviewPoolSubmissionById, setReviewPoolSubmissionById] = useState<Record<string, boolean>>({});
   const [localSubmittedInitiations, setLocalSubmittedInitiations] = useState<ProjectInitiationSnapshot[]>([]);
   const [submittedInitiationReviewStatusById, setSubmittedInitiationReviewStatusById] = useState<
@@ -1465,6 +1467,16 @@ export function ProjectPriorityWorkbench({
     () => summarizeWinBattleAchievements(winBattleAchievements),
     [winBattleAchievements],
   );
+  // 复盘「假设验证沉淀」直接读战役达成成效盘的逐条假设结论（验证 / 证伪 / 待验证），把成效盘 → 复盘的口径打通。
+  const winBattleAssumptionsByProjectId = useMemo(() => {
+    const map = new Map<string, WinBattleProjectAchievement['assumptions']>();
+    for (const achievement of winBattleAchievements) {
+      for (const project of achievement.projects) {
+        map.set(project.projectId, project.assumptions);
+      }
+    }
+    return map;
+  }, [winBattleAchievements]);
   const selectedWinBattleContext = useMemo(() => {
     const achievement =
       isAnalysisDetailDismissed || !selectedWinBattleProjectId
@@ -7464,43 +7476,29 @@ export function ProjectPriorityWorkbench({
           </article>
         </div>
         <div className={`project-retrospective-layout${selectedRetrospectiveItem ? ' with-detail' : ''}`}>
-          <section aria-label="项目复盘候选列表" className="project-retrospective-table-section">
-            <table aria-label="项目复盘候选表">
-              <thead>
-                <tr>
-                  <th>项目</th>
-                  <th>预期指标</th>
-                  <th>当前结果</th>
-                  <th>AI判断</th>
-                  <th>学习回流</th>
-                </tr>
-              </thead>
-              <tbody>
-                {retrospectiveItems.map((item) => {
-                  const isSelected = selectedRetrospectiveItem?.id === item.id;
-
-                  return (
-                    <tr className={isSelected ? 'selected' : undefined} key={item.id}>
-                      <td>
-                        <button
-                          aria-label={`查看项目复盘：${item.title}`}
-                          className="project-management-project-link"
-                          onClick={() => selectProject(item.id)}
-                          type="button"
-                        >
-                          <strong>{item.title}</strong>
-                          <span>{item.project.owner}</span>
-                        </button>
-                      </td>
-                      <td>{item.expectedMetric}</td>
-                      <td>{item.currentProjection}</td>
-                      <td>{item.aiJudgement}</td>
-                      <td>{item.learningAction}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <section aria-label="项目复盘候选列表" className="project-retrospective-project-rail">
+            <div className="project-retrospective-project-rail-head">
+              待复盘 <strong>{retrospectiveItems.length}</strong>
+            </div>
+            <div className="project-retrospective-project-list">
+              {retrospectiveItems.map((item) => (
+                <button
+                  aria-label={`查看项目复盘：${item.title}`}
+                  className={
+                    selectedRetrospectiveItem?.id === item.id
+                      ? 'project-retrospective-project selected'
+                      : 'project-retrospective-project'
+                  }
+                  key={item.id}
+                  onClick={() => selectProject(item.id)}
+                  type="button"
+                >
+                  <strong>{item.title}</strong>
+                  <small>{item.project.owner}</small>
+                  <span>{item.aiJudgement}</span>
+                </button>
+              ))}
+            </div>
           </section>
           {selectedRetrospectiveItem ? (
             <ProjectDetailRail
@@ -7569,6 +7567,56 @@ export function ProjectPriorityWorkbench({
               }
               title={selectedRetrospectiveItem.title}
             >
+              <div className="project-retrospective-q4">
+                <section aria-label="结果对比预期" className="project-retrospective-qcard">
+                  <h4>
+                    <span className="project-retrospective-qn">1</span>结果 vs 预期
+                  </h4>
+                  <p className="project-retrospective-qexp">
+                    <b>预期</b>：{selectedRetrospectiveItem.expectedMetric}
+                  </p>
+                  <p className="project-retrospective-qcur">
+                    <b>当前结果</b>：{selectedRetrospectiveItem.currentProjection}
+                  </p>
+                  <small>{selectedRetrospectiveItem.aiJudgement}</small>
+                </section>
+                <section aria-label="假设验证" className="project-retrospective-qcard">
+                  <h4>
+                    <span className="project-retrospective-qn">2</span>假设验证沉淀
+                  </h4>
+                  {(winBattleAssumptionsByProjectId.get(selectedRetrospectiveItem.id) ?? []).length > 0 ? (
+                    <ul className="project-retrospective-assumptions">
+                      {(winBattleAssumptionsByProjectId.get(selectedRetrospectiveItem.id) ?? []).map((assumption) => (
+                        <li className={assumption.outcome} key={assumption.statement}>
+                          <span aria-hidden="true">
+                            {assumption.outcome === 'validated' ? '✓' : assumption.outcome === 'invalidated' ? '✗' : '·'}
+                          </span>
+                          <div>
+                            <strong>{assumption.statement}</strong>
+                            <p>{assumption.note}</p>
+                          </div>
+                          <em>{winBattleAssumptionLabel[assumption.outcome]}</em>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>{selectedRetrospectiveItem.hypothesisSummary}</p>
+                  )}
+                  <small>{selectedRetrospectiveItem.hypothesisSummary}</small>
+                </section>
+                <section aria-label="知识回流建议" className="project-retrospective-qcard">
+                  <h4>
+                    <span className="project-retrospective-qn">3</span>知识回流建议
+                  </h4>
+                  <p>{selectedRetrospectiveItem.knowledgeProposal}</p>
+                </section>
+                <section aria-label="下一轮模型校准" className="project-retrospective-qcard">
+                  <h4>
+                    <span className="project-retrospective-qn">4</span>下一轮模型校准
+                  </h4>
+                  <p>{selectedRetrospectiveItem.modelCalibration}</p>
+                </section>
+              </div>
               <section aria-label="复盘下一步" className="project-retrospective-next-action">
                 <article>
                   <span>当前动作</span>
@@ -7728,6 +7776,19 @@ export function ProjectPriorityWorkbench({
                   </section>
                 );
               })()}
+              <button
+                aria-expanded={isRetrospectiveMaterialExpanded}
+                aria-label="复盘材料明细"
+                className="project-retrospective-material-toggle"
+                onClick={() => setIsRetrospectiveMaterialExpanded((current) => !current)}
+                type="button"
+              >
+                <span aria-hidden="true">{isRetrospectiveMaterialExpanded ? '▾' : '▸'}</span>
+                <strong>复盘材料明细</strong>
+                <small>复盘材料包（20 项）· 项目频道复盘文档准备，按需展开</small>
+              </button>
+              {isRetrospectiveMaterialExpanded ? (
+                <>
               <section aria-label="项目复盘材料包" className="project-retrospective-material-packet">
                 <div className="project-retrospective-material-packet-heading">
                   <div>
@@ -7788,6 +7849,8 @@ export function ProjectPriorityWorkbench({
                   </article>
                 </div>
               </section>
+                </>
+              ) : null}
               <section aria-label="AI 复盘草案">
                 <h4>AI 复盘草案</h4>
                 <p>{selectedRetrospectiveItem.retrospectiveDraft}</p>
@@ -8032,19 +8095,6 @@ export function ProjectPriorityWorkbench({
                   ) : null}
                 </section>
               ) : null}
-              <section aria-label="假设验证">
-                <h4>假设验证</h4>
-                <p>{selectedRetrospectiveItem.hypothesisSummary}</p>
-                <small>{selectedRetrospectiveItem.expectedMetric}</small>
-              </section>
-              <section aria-label="知识回流建议">
-                <h4>知识回流建议</h4>
-                <p>{selectedRetrospectiveItem.knowledgeProposal}</p>
-              </section>
-              <section aria-label="下一轮模型校准">
-                <h4>下一轮模型校准</h4>
-                <p>{selectedRetrospectiveItem.modelCalibration}</p>
-              </section>
             </ProjectDetailRail>
           ) : null}
         </div>

@@ -3789,20 +3789,22 @@ describe('ProjectPriorityWorkbench', () => {
     await user.click(within(workbench).getByRole('tab', { name: '复盘管理' }));
 
     const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
-    const table = within(retrospective).getByRole('table', { name: '项目复盘候选表' });
-    for (const column of ['项目', '预期指标', '当前结果', 'AI判断', '学习回流']) {
-      expect(within(table).getByRole('columnheader', { name: column })).toBeTruthy();
-    }
-    expect(within(table).getByRole('row', { name: /自营收车/ })).toBeTruthy();
+    // RETRO-1：结项复盘候选从表格改为项目列表（左选）。
+    expect(within(retrospective).getByRole('button', { name: '查看项目复盘：自营收车' })).toBeTruthy();
 
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
-    expect(within(detail).getByRole('heading', { name: 'AI 复盘草案' })).toBeTruthy();
+    // 四问常驻：结果对比预期 / 假设验证沉淀 / 知识回流建议 / 下一轮模型校准。
+    expect(within(detail).getByRole('region', { name: '结果对比预期' })).toBeTruthy();
     expect(within(detail).getByRole('region', { name: '假设验证' })).toBeTruthy();
     expect(within(detail).getByRole('region', { name: '知识回流建议' })).toBeTruthy();
     expect(within(detail).getByRole('region', { name: '下一轮模型校准' })).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '生成项目频道复盘文档' })).toBeTruthy();
     expect(within(detail).getByRole('button', { name: '打开项目频道：自营收车' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '项目优先级详情' })).toBeNull();
+
+    // AI 复盘草案与材料包收进「复盘材料明细」抽屉，展开后可见。
+    await user.click(within(detail).getByRole('button', { name: '复盘材料明细' }));
+    expect(within(detail).getByRole('heading', { name: 'AI 复盘草案' })).toBeTruthy();
   });
 
   it('prepares retrospective source material as a project-channel document instead of a management discussion post', async () => {
@@ -3823,6 +3825,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    // 项目频道复盘文档准备收进「复盘材料明细」抽屉，展开后可见。
+    await user.click(within(detail).getByRole('button', { name: '复盘材料明细' }));
     const documentPrep = within(detail).getByRole('region', { name: '项目频道复盘文档准备' });
 
     for (const source of ['BRD 目标', '调研证据', '核心假设', '过程讨论', '已实现需求', '采取策略']) {
@@ -3867,6 +3871,8 @@ describe('ProjectPriorityWorkbench', () => {
 
     const retrospective = within(workbench).getByRole('region', { name: '项目复盘工作台' });
     const detail = within(retrospective).getByRole('complementary', { name: '项目复盘详情' });
+    // 复盘材料包收进「复盘材料明细」抽屉，展开后可见。
+    await user.click(within(detail).getByRole('button', { name: '复盘材料明细' }));
     const materialPacket = within(detail).getByRole('region', { name: '项目复盘材料包' });
 
     for (const group of ['立项与证据', '评审与优先级', '执行与范围', '效果与风险', '复盘会议准备']) {
@@ -4181,7 +4187,8 @@ describe('ProjectPriorityWorkbench', () => {
     const recapRegion = within(detail).getByRole('region', { name: '最近效果回收' });
     expect(recapRegion).toBeTruthy();
     expect(within(recapRegion).getByText(/响应时长下降 18%/)).toBeTruthy();
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('响应时长下降 18%');
+    // RETRO-1：候选改为项目列表，效果回收读数在「最近效果回收」区呈现（上方已断言）。
+    expect(within(retrospective).getByRole('button', { name: '查看项目复盘：自营收车' })).toBeTruthy();
   });
 
   it('surfaces project channel knowledge return confirmation in retrospective management', () => {
@@ -4242,7 +4249,8 @@ describe('ProjectPriorityWorkbench', () => {
     const confirmationRegion = within(detail).getByRole('region', { name: '项目频道知识回流确认' });
     expect(within(confirmationRegion).getByText('确认准确 · 1 票')).toBeTruthy();
     expect(within(confirmationRegion).getByText(/项目 Owner 已确认候选知识/)).toBeTruthy();
-    expect(within(retrospective).getByRole('row', { name: /自营收车/ }).textContent).toContain('项目频道已确认');
+    // RETRO-1：候选改为项目列表，知识回流确认在「项目频道知识回流确认」区呈现（上方已断言）。
+    expect(within(retrospective).getByRole('button', { name: '查看项目复盘：自营收车' })).toBeTruthy();
   });
 
   it('connects confirmed OntoCore learning proposals back to model calibration in retrospective management', () => {

@@ -33073,7 +33073,252 @@ button.project-management-overview-scorecard-dim.actionable:hover {
 }
 
 .project-retrospective-layout.with-detail {
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  /* RETRO-1：左窄项目列表 + 右宽结项复盘主区（四问 + 验收队列）。 */
+  grid-template-columns: 218px minmax(0, 1fr);
+}
+
+/* RETRO-1 · 结项复盘：项目列表（左） */
+.project-retrospective-project-rail {
+  min-width: 0;
+  border: 1px solid var(--pmw-border-slate);
+  border-radius: 8px;
+  background: var(--pmw-surface);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: start;
+}
+
+.project-retrospective-project-rail-head {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--pmw-muted2);
+}
+
+.project-retrospective-project-rail-head strong {
+  color: var(--pmw-text);
+}
+
+.project-retrospective-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.project-retrospective-project {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid var(--pmw-border2);
+  border-radius: 9px;
+  background: var(--pmw-surface);
+  padding: 9px 11px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.project-retrospective-project.selected {
+  border-color: var(--pmw-accent);
+  box-shadow: 0 0 0 1px var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+}
+
+.project-retrospective-project strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.project-retrospective-project small {
+  font-size: 0.66rem;
+  color: var(--pmw-muted3);
+}
+
+.project-retrospective-project span {
+  font-size: 0.66rem;
+  color: var(--pmw-muted2);
+}
+
+/* 右宽主区占满列宽 */
+.project-retrospective-detail {
+  flex: 1 1 auto;
+  max-width: none;
+  width: 100%;
+}
+
+/* 四问网格 */
+.project-retrospective-q4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+}
+
+.project-retrospective-qcard {
+  border: 1px solid var(--pmw-border2);
+  border-radius: 11px;
+  background: var(--pmw-surface);
+  padding: 11px 13px;
+}
+
+.project-retrospective-qcard h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--pmw-muted2);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.project-retrospective-qn {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--pmw-accent);
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.project-retrospective-qcard p {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--pmw-text);
+}
+
+.project-retrospective-qcard p + p {
+  margin-top: 5px;
+}
+
+.project-retrospective-qexp b,
+.project-retrospective-qcur b {
+  color: var(--pmw-muted2);
+  font-weight: 700;
+}
+
+.project-retrospective-qcur {
+  color: var(--pmw-muted2) !important;
+}
+
+.project-retrospective-qcard small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.66rem;
+  color: var(--pmw-muted3);
+}
+
+.project-retrospective-assumptions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.project-retrospective-assumptions li {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.project-retrospective-assumptions li > span {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.58rem;
+  font-weight: 800;
+  flex: none;
+  margin-top: 1px;
+  background: var(--pmw-canvas);
+  color: var(--pmw-muted3);
+  border: 1px solid var(--pmw-border2);
+}
+
+.project-retrospective-assumptions li.validated > span {
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+  border-color: var(--pmw-success-border);
+}
+
+.project-retrospective-assumptions li.invalidated > span {
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+  border-color: var(--pmw-danger-border);
+}
+
+.project-retrospective-assumptions li strong {
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.project-retrospective-assumptions li p {
+  margin: 1px 0 0;
+  font-size: 0.66rem;
+  color: var(--pmw-muted2);
+  line-height: 1.35;
+}
+
+.project-retrospective-assumptions li em {
+  font-style: normal;
+  font-size: 0.6rem;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  height: fit-content;
+  background: var(--pmw-canvas);
+  color: var(--pmw-muted2);
+  border: 1px solid var(--pmw-border2);
+}
+
+.project-retrospective-assumptions li.validated em {
+  background: var(--pmw-success-tint);
+  color: var(--pmw-success-strong);
+  border-color: var(--pmw-success-border);
+}
+
+.project-retrospective-assumptions li.invalidated em {
+  background: var(--pmw-danger-tint4);
+  color: var(--pmw-danger-alt);
+  border-color: var(--pmw-danger-border);
+}
+
+.project-retrospective-material-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px dashed var(--pmw-border2);
+  border-radius: 9px;
+  background: var(--pmw-canvas);
+  padding: 9px 13px;
+  color: var(--pmw-muted2);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.project-retrospective-material-toggle strong {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--pmw-text);
+}
+
+.project-retrospective-material-toggle small {
+  font-size: 0.68rem;
+  color: var(--pmw-muted3);
 }
 
 .project-retrospective-table-section {
