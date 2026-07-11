@@ -8,7 +8,7 @@
 // 项目模型上没有这两类字段，由 winBattleDemoFixture 提供并统一标注 isDemo，绝不冒充真实结论。
 //
 // 本模块只做「分组 + 汇总」：逐项目成效由调用方（组件）从真实数据 + 演示夹具装配好后传入，模型据此
-// 按战役归组、向上汇总达成与假设验证计数。风格对齐 executionMonitorModel / dataAnalysisModel 等既有构建器。
+// 按战役归组、向上汇总达成与假设验证计数。风格对齐 executionMonitorModel / feasibilityAssessmentModel 等既有可判定构建器。
 
 export type WinBattleAssumptionOutcome = 'validated' | 'invalidated' | 'pending';
 

@@ -234,8 +234,7 @@ export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
   { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池', group: 'portfolio' },
   { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写', group: 'execution' },
   { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警', group: 'execution' },
-  { key: 'analysis', label: '数据分析', description: '从执行数据读出效果、偏差与趋势', group: 'execution' },
-  { key: 'iteration', label: '迭代', description: '从数据提炼下一步动作，反哺战略与复盘', group: 'execution' },
+  { key: 'analysis', label: '数据分析', description: '按必赢战役看效果、目标达成与假设验证', group: 'execution' },
   { key: 'learning', label: '复盘管理', description: '沉淀结果和假设', group: 'retrospective' },
 ];
 
