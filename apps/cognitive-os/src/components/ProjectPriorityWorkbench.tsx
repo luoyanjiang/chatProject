@@ -1792,22 +1792,32 @@ export function ProjectPriorityWorkbench({
   // 复用各环节同一套构造器，判据/口径与就地冒头的徽标完全一致，不新增 AI、不重复计算。
   const allProjectAiHints = useMemo<ProjectAiHintDigestEntry[]>(() => {
     const entries: ProjectAiHintDigestEntry[] = [];
-    const push = (id: string, projectTitle: string, environmentLabel: string, hint?: ProjectAiHintView) => {
+    const push = (
+      id: string,
+      projectTitle: string,
+      environmentLabel: string,
+      priority: ProjectAiHintDigestEntry['priority'],
+      hint?: ProjectAiHintView,
+    ) => {
       if (hint) {
-        entries.push({ environmentLabel, hint, id, projectTitle });
+        entries.push({ environmentLabel, hint, id, priority, projectTitle });
       }
     };
     for (const project of overviewItems) {
       const queueHint = agentHintByProjectTitle.get(project.title);
+      const riskStars = resolveOverviewRiskStars(project);
+      // P0/高风险：风险≥4 星 / 风险等级 critical / 队列已判 P0 的跟进风险评审。
+      const isHighRisk = riskStars >= 4 || project.riskLevel === 'critical' || queueHint?.priority === 'P0';
       push(
         `overview-${project.projectChannelId}`,
         project.title,
         '项目总览',
+        isHighRisk ? 'high' : 'normal',
         buildOverviewRiskHint({
           resourcePressure: project.resourcePressure,
           resourcePressureLabel: projectResourcePressureLabelByLevel[project.resourcePressure],
           riskLevel: project.riskLevel,
-          riskStars: resolveOverviewRiskStars(project),
+          riskStars,
           queueRiskReview:
             queueHint?.task === 'tracking_risk_review'
               ? { confirmation: queueHint.expectedHumanConfirmation, reason: queueHint.reason }
@@ -1816,13 +1826,14 @@ export function ProjectPriorityWorkbench({
       );
     }
     for (const item of scenarioModel.intakeQueue) {
-      push(`intake-${item.id}`, item.title, '立项管理', buildIntakeMaterialHint(item));
+      push(`intake-${item.id}`, item.title, '立项管理', 'normal', buildIntakeMaterialHint(item));
     }
     for (const gap of priorityActiveCalibrationGaps) {
       push(
         `priority-${gap.entry.item.id}`,
         gap.entry.item.title,
         '优先级管理',
+        'normal',
         buildPriorityCalibrationHint({
           aiScore: gap.entry.score.score,
           committeeScore: gap.committeeScore,
@@ -1831,10 +1842,11 @@ export function ProjectPriorityWorkbench({
       );
     }
     for (const health of executionHealthList) {
-      push(`monitor-${health.projectId}`, health.title, '执行监控', buildMonitoringAlertHint(health));
+      // 执行告警本身即为需要关注的高风险信号。
+      push(`monitor-${health.projectId}`, health.title, '执行监控', 'high', buildMonitoringAlertHint(health));
     }
     for (const item of retrospectiveItems) {
-      push(`retro-${item.id}`, item.title, '复盘管理', buildRetrospectiveEvidenceHint(item));
+      push(`retro-${item.id}`, item.title, '复盘管理', 'normal', buildRetrospectiveEvidenceHint(item));
     }
     return entries;
   }, [
@@ -1845,8 +1857,9 @@ export function ProjectPriorityWorkbench({
     retrospectiveItems,
     scenarioModel.intakeQueue,
   ]);
-  // 「全部 AI 建议」统一入口默认收起，只显示条数。
+  // 「全部 AI 建议」统一入口默认收起，只显示条数；可切换只看 P0/高风险。
   const [isAllHintsExpanded, setIsAllHintsExpanded] = useState(false);
+  const [isAllHintsHighPriorityOnly, setIsAllHintsHighPriorityOnly] = useState(false);
   const projectManagementActionPackets = useMemo(
     () =>
       buildProjectManagementActionPackets({
@@ -8653,8 +8666,10 @@ export function ProjectPriorityWorkbench({
         <ProjectAiHintDigest
           entries={allProjectAiHints}
           expanded={isAllHintsExpanded}
+          highPriorityOnly={isAllHintsHighPriorityOnly}
           onOpen={(entry) => handleSelectScenario(entry.hint.scenarioKey as ProjectManagementScenarioKey)}
           onToggle={() => setIsAllHintsExpanded((open) => !open)}
+          onToggleHighPriorityOnly={() => setIsAllHintsHighPriorityOnly((only) => !only)}
         />
         <section
           aria-label="AI 项目组合洞察"
