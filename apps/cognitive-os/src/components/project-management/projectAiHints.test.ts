@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildIntakeMaterialHint, buildPriorityCalibrationHint } from './projectAiHints';
+import {
+  buildIntakeMaterialHint,
+  buildMonitoringAlertHint,
+  buildPriorityCalibrationHint,
+  buildRetrospectiveEvidenceHint,
+} from './projectAiHints';
 
 describe('buildIntakeMaterialHint（立项 · 缺材料才冒提示）', () => {
   it('材料齐全（missingFields 为空）时不冒提示', () => {
@@ -44,5 +49,60 @@ describe('buildPriorityCalibrationHint（优先级 · 有分歧才冒提示）',
     // round(768.7) - round(753.6) = 769 - 754 = 15
     expect(hint?.title).toContain('差异 15');
     expect(hint?.title).not.toContain('15.1');
+  });
+});
+
+describe('buildMonitoringAlertHint（执行监控 · 有告警才冒提示）', () => {
+  it('无告警时不冒提示', () => {
+    expect(buildMonitoringAlertHint({ alerts: [] })).toBeUndefined();
+  });
+
+  it('有告警时归因到执行监控环节主理（反方审查员），列出告警条数与内容', () => {
+    const hint = buildMonitoringAlertHint({ alerts: ['进度落后目标 12pts', 'PRD 变更未同步'] });
+    expect(hint).toBeDefined();
+    // monitoring 环节主理为反方审查员。
+    expect(hint?.roleId).toBe('agent-role-devils-advocate');
+    expect(hint?.taskLabel).toBe('告警巡检');
+    expect(hint?.scenarioKey).toBe('monitoring');
+    expect(hint?.title).toContain('2 项告警');
+    expect(hint?.title).toContain('进度落后目标 12pts');
+    expect(hint?.title).toContain('🔒');
+  });
+});
+
+describe('buildRetrospectiveEvidenceHint（复盘 · 缺效果证据才冒提示）', () => {
+  it('效果证据齐全时不冒提示', () => {
+    expect(
+      buildRetrospectiveEvidenceHint({
+        effectRecapSummary: '上线 4 周 GMV +18%',
+        effectRecapConfirmation: { statusLabel: '已确认' },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('无效果读数时归因到复盘环节主理（复盘教练），提示先补效果证据', () => {
+    const hint = buildRetrospectiveEvidenceHint({ effectRecapSummary: undefined });
+    expect(hint).toBeDefined();
+    // learning 环节主理为复盘教练。
+    expect(hint?.roleId).toBe('agent-role-review-coach');
+    expect(hint?.taskLabel).toBe('待补效果证据');
+    expect(hint?.scenarioKey).toBe('learning');
+    expect(hint?.title).toContain('效果证据不足');
+    expect(hint?.title).toContain('🔒');
+  });
+
+  it('有读数但确认状态为「数据需补充 / 需要复盘讨论」时也冒提示', () => {
+    expect(
+      buildRetrospectiveEvidenceHint({
+        effectRecapSummary: '有初步读数',
+        effectRecapConfirmation: { statusLabel: '数据需补充' },
+      }),
+    ).toBeDefined();
+    expect(
+      buildRetrospectiveEvidenceHint({
+        effectRecapSummary: '有初步读数',
+        effectRecapConfirmation: { statusLabel: '需要复盘讨论' },
+      }),
+    ).toBeDefined();
   });
 });

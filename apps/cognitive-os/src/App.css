@@ -27026,6 +27026,13 @@ button:focus-visible {
 .project-intake-ai-hint { margin-top: 6px; }
 .project-priority-calibration-ai-hint { margin-top: 8px; }
 
+/* 复盘候选列表：缺效果证据的项目在卡下冒一条 AI 提示。 */
+.project-retrospective-project-cell { display: flex; flex-direction: column; }
+.project-retrospective-ai-hint { margin: 4px 2px 2px; }
+
+/* 执行监控台账「告警」列：有告警时冒 AI 提示，无告警留白（右对齐同数字列）。 */
+.project-execution-alert-cell { text-align: right; white-space: nowrap; }
+
 .project-management-ai-insights,
 .project-management-ai-focus {
   display: grid;
