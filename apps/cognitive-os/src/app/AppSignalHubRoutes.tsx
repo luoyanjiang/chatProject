@@ -361,8 +361,9 @@ export function AppSignalHubRoutes({
   };
 
   const handleUpdateChannelDefaultTab = (channelId: string, tab: ChannelWorkspaceTabKey) => {
-    // 「日历」是具体项目频道专属的主 tab，不作为任何频道的默认着陆页。
-    if (tab === 'calendar') {
+    // 「日历」「项目仪表盘」是具体项目频道专属的主 tab，不作为任何频道的默认着陆页
+    //（也不在 ChannelDefaultWorkspaceTabKey 内）。挡掉后 tab 恰好收窄为该字段类型。
+    if (tab === 'calendar' || tab === 'dashboard') {
       return;
     }
 
