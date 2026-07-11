@@ -26715,85 +26715,153 @@ button:focus-visible {
 .psab-role-project-translator { --psab-role: var(--psab-translator); }
 .psab-role-review-coach { --psab-role: var(--psab-coach); }
 
-.project-stage-agent-banner {
-  display: flex;
+/* V2 · 内联召唤：本环节 Agent 协作面板 */
+.stage-agent-collab {
   flex-basis: 100%;
-  align-items: flex-start;
-  gap: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 11px 13px;
   margin-bottom: 2px;
   border: 1px solid var(--pmw-border);
   border-radius: 10px;
   background: var(--pmw-canvas);
 }
-.project-stage-agent-avatar {
-  width: 34px;
-  height: 34px;
+.sac-head { display: flex; align-items: center; gap: 8px; }
+.sac-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--pmw-muted2);
+}
+.sac-count {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--pmw-accent);
+  background: var(--pmw-accent-tint);
+  border-radius: 999px;
+  padding: 0 7px;
+  line-height: 1.5;
+}
+.sac-cards { display: flex; flex-direction: column; gap: 8px; }
+.sac-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 11px;
+  align-items: start;
+  padding: 10px 11px;
+  border: 1px solid var(--pmw-border);
   border-radius: 9px;
+  background: var(--pmw-surface);
+}
+.sac-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   flex: none;
   display: grid;
   place-items: center;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: #fff;
   background: var(--psab-role, var(--pmw-accent));
 }
-.project-stage-agent-body { min-width: 0; flex: 1; }
-.project-stage-agent-line1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.project-stage-agent-name {
-  font-size: 0.9rem;
+.sac-body { min-width: 0; }
+.sac-line1 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.sac-name { font-size: 0.85rem; font-weight: 700; color: var(--pmw-text-strong); }
+.sac-mode {
+  font-size: 0.64rem;
   font-weight: 700;
-  color: var(--pmw-text-strong);
-}
-.project-stage-agent-mode {
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--pmw-accent);
   background: var(--pmw-accent-tint);
   border-radius: 5px;
   padding: 1px 6px;
 }
-.project-stage-agent-tag {
-  font-size: 0.7rem;
+.sac-kind {
+  font-size: 0.62rem;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 1px 6px;
+  border: 1px solid var(--pmw-border-strong);
   color: var(--pmw-muted);
 }
-.project-stage-agent-support {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.7rem;
-  color: var(--pmw-muted2);
-}
-.project-stage-agent-support-av {
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
-  display: inline-grid;
-  place-items: center;
-  font-size: 10px;
-  font-weight: 700;
-  color: #fff;
-  background: var(--psab-role, var(--pmw-muted));
-}
-.project-stage-agent-desc {
-  margin: 4px 0 0;
-  font-size: 0.76rem;
-  line-height: 1.4;
-  color: var(--pmw-text);
-}
-.project-stage-agent-boundary {
+.sac-kind-summoned { color: var(--pmw-accent); border-color: var(--pmw-accent); }
+.sac-output { font-size: 0.66rem; color: var(--pmw-muted); }
+.sac-action { margin: 4px 0 0; font-size: 0.76rem; line-height: 1.4; color: var(--pmw-text); }
+.sac-boundary {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 5px 0 0;
-  font-size: 0.68rem;
+  margin: 4px 0 0;
+  font-size: 0.66rem;
   color: var(--pmw-muted);
+}
+.sac-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sac-btn {
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--pmw-accent);
+  background: var(--pmw-accent);
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sac-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: var(--pmw-surface);
+  color: var(--pmw-muted);
+  border-color: var(--pmw-border-strong);
+}
+.sac-dismiss {
+  font-size: 0.9rem;
+  line-height: 1;
+  border: none;
+  background: transparent;
+  color: var(--pmw-muted);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.sac-summon { display: flex; flex-direction: column; gap: 8px; }
+.sac-summon-toggle {
+  align-self: flex-start;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 6px 11px;
+  border: 1px dashed var(--pmw-border-strong);
+  background: transparent;
+  color: var(--pmw-accent);
+  cursor: pointer;
+}
+.sac-summon-toggle:disabled { color: var(--pmw-muted); cursor: not-allowed; }
+.sac-picker { display: flex; flex-wrap: wrap; gap: 7px; }
+.sac-role-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  border-radius: 999px;
+  padding: 3px 11px 3px 4px;
+  border: 1px solid var(--pmw-border);
+  background: var(--pmw-surface);
+  color: var(--pmw-text-strong);
+  cursor: pointer;
+}
+.sac-role-opt:hover { border-color: var(--pmw-accent); }
+.sac-avatar-sm {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--psab-role, var(--pmw-accent));
 }
 
 .project-management-ai-insights,

@@ -48,6 +48,7 @@ import {
 } from '../domain/feasibilityGateModel';
 import { buildProjectManagementActionPackets } from '../domain/projectManagementActionPackets';
 import { resolveProjectStageAgent } from '../domain/projectStageAgents';
+import { StageAgentCollab } from './project-management/StageAgentCollab';
 import {
   persistProjectManagementDarkPreference,
   readProjectManagementDarkPreference,
@@ -376,19 +377,6 @@ type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internal
 type ProjectTrackingTabKey = 'overview' | 'kanban' | 'timeline' | 'resource' | 'list' | 'analysis';
 type ProjectOverviewSavedViewFilter = ProjectManagementSavedView['filterKey'];
 type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
-
-// V1 常驻主理 Agent：AgentHub 角色的单字标识（与三版原型一致：观/研/反/本/主/译/盘）。
-const STAGE_AGENT_MONOGRAM: Record<string, string> = {
-  'agent-role-opportunity-observer': '观',
-  'agent-role-researcher': '研',
-  'agent-role-devils-advocate': '反',
-  'agent-role-ontology-liaison': '本',
-  'agent-role-facilitator': '主',
-  'agent-role-project-translator': '译',
-  'agent-role-review-coach': '盘',
-};
-
-const stageAgentRoleClass = (roleId: string) => `psab-role-${roleId.replace('agent-role-', '')}`;
 
 const projectExecutionSystemMappingValuesByKey: Record<ProjectExecutionSystemKey, Record<string, string | undefined>> = {
   external: {
@@ -8527,40 +8515,7 @@ export function ProjectPriorityWorkbench({
           </div>
         ) : null}
         {renderProjectLifecycleSpine()}
-        {stageAgent ? (
-          <section
-            aria-label={`本环节主理 Agent：${stageAgent.primary.name}`}
-            className="project-stage-agent-banner"
-          >
-            <span
-              aria-hidden="true"
-              className={`project-stage-agent-avatar ${stageAgentRoleClass(stageAgent.primary.id)}`}
-            >
-              {STAGE_AGENT_MONOGRAM[stageAgent.primary.id] ?? 'AI'}
-            </span>
-            <div className="project-stage-agent-body">
-              <div className="project-stage-agent-line1">
-                <span className="project-stage-agent-name">{stageAgent.primary.name}</span>
-                <span className="project-stage-agent-mode">{stageAgent.assignment.participationMode}</span>
-                <span className="project-stage-agent-tag">本环节主理</span>
-                {stageAgent.support ? (
-                  <span className="project-stage-agent-support">
-                    支援
-                    <span
-                      aria-hidden="true"
-                      className={`project-stage-agent-support-av ${stageAgentRoleClass(stageAgent.support.id)}`}
-                    >
-                      {STAGE_AGENT_MONOGRAM[stageAgent.support.id] ?? 'AI'}
-                    </span>
-                    {stageAgent.support.name}
-                  </span>
-                ) : null}
-              </div>
-              <p className="project-stage-agent-desc">{stageAgent.assignment.linkedActionLabel}</p>
-              <p className="project-stage-agent-boundary">🔒 {stageAgent.primary.autonomyBoundary}</p>
-            </div>
-          </section>
-        ) : null}
+        {stageAgent ? <StageAgentCollab askInDiscussion={focusedAiAssist} resolved={stageAgent} /> : null}
         <section
           aria-label="AI 项目组合洞察"
           className={
