@@ -28205,6 +28205,15 @@ button:focus-visible {
   align-content: start;
 }
 
+/* 数据分析整合进项目跟进 tab：去掉内层 scenario-panel 的卡片外壳，避免与跟进外框双重描边。 */
+.project-tracking-analysis-embed > .project-management-scenario-panel {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .project-winbattle-intro {
   display: grid;
   gap: 8px;

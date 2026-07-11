@@ -1278,8 +1278,10 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
 
-    // 数据分析排在执行监控之后、复盘管理之前。
-    await user.click(within(workbench).getByRole('tab', { name: '数据分析' }));
+    // 数据分析（战役达成成效盘）已整合进「项目跟进」，作为其一个视图 tab。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
+    const trackingBoard = within(workbench).getByRole('region', { name: '项目跟进看板' });
+    await user.click(within(trackingBoard).getByRole('tab', { name: '数据分析' }));
     const panel = within(workbench).getByRole('region', { name: '数据分析工作台' });
 
     // 战役达成摘要：必赢战役数 + 假设验证/证伪计数（站在战役达成角度看数据）。
@@ -1301,6 +1303,11 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(rail).getByRole('region', { name: '假设验证台账' })).toBeTruthy();
 
     // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    // 项目跟进为内容优先页，AI 组合洞察默认收成细条——先展开再验证入口。
+    const insightsToggle = within(workbench).queryByRole('button', { name: '展开 AI 组合洞察' });
+    if (insightsToggle) {
+      await user.click(insightsToggle);
+    }
     const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
     const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
     expect(assist.hasAttribute('disabled')).toBe(false);
