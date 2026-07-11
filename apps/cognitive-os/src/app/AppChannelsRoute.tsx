@@ -661,6 +661,11 @@ export function AppChannelsRoute({
       }}
       onOpenProjectChannel={handleOpenProjectChannel}
       onOpenProjectManagementPriority={onOpenProjectManagementPriority}
+      onAppendAuditEvent={(event) =>
+        snapshotState.setAuditEvents((current) =>
+          [event, ...current.filter((candidate) => candidate.id !== event.id)].slice(0, 8),
+        )
+      }
       onCreateProjectRetrospectiveDocument={handleCreateProjectRetrospectiveDocument}
       onPersistProjectKnowledgeReturn={handlePersistProjectKnowledgeReturn}
       onPinMessage={handlePinChannelMessage}

@@ -1603,6 +1603,7 @@ export interface ChannelPermissionMatrixRow {
   canApproveHighRiskActions: boolean;
   canProposeKnowledge: boolean;
   canRecommendCrossChannelContent: boolean;
+  canEditProjectDashboard: boolean;
 }
 
 export interface ChannelKnowledgeRecommendationGovernance {
@@ -2169,6 +2170,7 @@ export interface AuditEvent {
     | 'project.submission_blocked'
     | 'project.approved'
     | 'project.approval_blocked'
+    | 'project_dashboard.override_saved'
     | 'initiation_review.vote_cast'
     | 'handoff.sent'
     | 'handoff.blocked'
@@ -2374,6 +2376,7 @@ export interface AuditEvent {
     | 'channel'
     | 'idea'
     | 'project_package'
+    | 'project_dashboard'
     | 'connector'
     | 'connector_remediation'
     | 'scanner_source'

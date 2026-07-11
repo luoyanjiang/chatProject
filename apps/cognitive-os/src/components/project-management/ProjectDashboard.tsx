@@ -153,7 +153,7 @@ export function ProjectDashboard({
   model: ProjectDashboardModel;
   onOpenRelation?: (relationKey: string) => void;
   permission?: ProjectDashboardEditPermission;
-  onPersistOverride?: () => Promise<boolean>;
+  onPersistOverride?: (changeLabel: string) => Promise<boolean>;
 }) {
   const override = useProjectDashboardOverride(model.projectId);
   const committedMeetings = override?.meetings ?? model.meetings;
@@ -183,22 +183,22 @@ export function ProjectDashboard({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
 
   // 显式保存 → 提交草稿到 store（本地/快照持久化）后，再调用后端 API 落库并回显状态。
-  const persistToBackend = async () => {
+  const persistToBackend = async (changeLabel: string) => {
     if (!onPersistOverride) {
       return;
     }
 
     setSaveStatus('saving');
     try {
-      const ok = await onPersistOverride();
+      const ok = await onPersistOverride(changeLabel);
       setSaveStatus(ok ? 'saved' : 'error');
     } catch {
       setSaveStatus('error');
     }
   };
-  const saveSection = (section: { save: () => void }) => () => {
+  const saveSection = (section: { save: () => void }, changeLabel: string) => () => {
     section.save();
-    void persistToBackend();
+    void persistToBackend(changeLabel);
   };
 
   // display values: draft while editing that section, else committed
@@ -355,7 +355,7 @@ export function ProjectDashboard({
                 label="编辑目标"
                 onBegin={goalSection.begin}
                 onCancel={goalSection.cancel}
-                onSave={saveSection(goalSection)}
+                onSave={saveSection(goalSection, '业务目标')}
               />
             </h4>
             <div className="project-dashboard-card-in">
@@ -475,7 +475,7 @@ export function ProjectDashboard({
                 label="编辑里程碑"
                 onBegin={milestonesSection.begin}
                 onCancel={milestonesSection.cancel}
-                onSave={saveSection(milestonesSection)}
+                onSave={saveSection(milestonesSection, '里程碑')}
               />
             </h4>
             <div className="project-dashboard-card-in">
@@ -590,7 +590,7 @@ export function ProjectDashboard({
                 label="编辑成员"
                 onBegin={membersSection.begin}
                 onCancel={membersSection.cancel}
-                onSave={saveSection(membersSection)}
+                onSave={saveSection(membersSection, '团队成员')}
               />
             </h4>
             <div className="project-dashboard-card-in people">
@@ -703,7 +703,7 @@ export function ProjectDashboard({
                 label="编辑例会"
                 onBegin={meetingsSection.begin}
                 onCancel={meetingsSection.cancel}
-                onSave={saveSection(meetingsSection)}
+                onSave={saveSection(meetingsSection, '例会机制')}
               />
             </h4>
             <div className="project-dashboard-card-in">
