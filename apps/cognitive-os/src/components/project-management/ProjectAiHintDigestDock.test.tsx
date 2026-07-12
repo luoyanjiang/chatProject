@@ -57,4 +57,29 @@ describe('ProjectAiHintDigestDock（跨频道常驻入口）', () => {
     // 收起后列表不再渲染。
     expect(screen.queryByText('自营收车')).toBeNull();
   });
+
+  it('展开后按 Esc 收起（浮层标准手势）', async () => {
+    setProjectAiHints(entries);
+    const user = userEvent.setup();
+    render(<ProjectAiHintDigestDock onOpenEntry={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /全部 AI 建议/ }));
+    expect(screen.getByText('自营收车')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('自营收车')).toBeNull();
+  });
+
+  it('展开后点面板外任意处收起', async () => {
+    setProjectAiHints(entries);
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">面板外的东西</button>
+        <ProjectAiHintDigestDock onOpenEntry={vi.fn()} />
+      </>,
+    );
+    await user.click(screen.getByRole('button', { name: /全部 AI 建议/ }));
+    expect(screen.getByText('自营收车')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '面板外的东西' }));
+    expect(screen.queryByText('自营收车')).toBeNull();
+  });
 });
