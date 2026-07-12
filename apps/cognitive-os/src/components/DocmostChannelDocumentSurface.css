@@ -35,6 +35,11 @@
   color: #4a56c4;
 }
 
+.docmost-doc-surface-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
 .docmost-doc-surface-open {
   font-size: 0.74rem;
   color: #5e6ad2;
@@ -42,6 +47,69 @@
 }
 .docmost-doc-surface-open:hover {
   text-decoration: underline;
+}
+.docmost-doc-outline-toggle {
+  font-size: 0.74rem;
+  border: 1px solid var(--border, #e6e8eb);
+  background: transparent;
+  color: var(--muted, #6b7280);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.docmost-doc-outline-toggle.is-on {
+  background: color-mix(in srgb, #5e6ad2 12%, transparent);
+  border-color: color-mix(in srgb, #5e6ad2 40%, transparent);
+  color: #4a56c4;
+}
+
+/* body = [大纲栏 | iframe] */
+.docmost-doc-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.docmost-doc-outline {
+  flex: 0 0 208px;
+  width: 208px;
+  overflow: auto;
+  border-right: 1px solid var(--border, #e6e8eb);
+  padding: 10px 6px;
+  background: var(--surface2, #fafbfc);
+}
+.docmost-doc-outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.docmost-doc-outline-item button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text, #1a1b1e);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 3px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.docmost-doc-outline-item button:hover {
+  background: color-mix(in srgb, #5e6ad2 10%, transparent);
+  color: #4a56c4;
+}
+.docmost-doc-outline-item.level-2 button { padding-left: 16px; }
+.docmost-doc-outline-item.level-3 button { padding-left: 26px; color: var(--muted, #6b7280); }
+.docmost-doc-outline-item.level-4 button { padding-left: 36px; color: var(--muted, #6b7280); }
+.docmost-doc-outline-empty {
+  color: var(--muted, #9aa0a6);
+  font-size: 0.72rem;
+  line-height: 1.7;
+  padding: 6px;
 }
 
 .docmost-doc-frame {
