@@ -226,6 +226,8 @@ export function DocmostChannelDocumentSurface({
   const [migrated, setMigrated] = useState(false);
   const [backlinksByRef, setBacklinksByRef] = useState<BacklinksByRef>({});
   const [expandedRef, setExpandedRef] = useState<string | null>(null);
+  // 立项就绪 / 证据覆盖 收进右上角 chip，点开才展开详情浮层（不再占两整行）。
+  const [openPanel, setOpenPanel] = useState<'brd' | 'evidence' | null>(null);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -268,6 +270,7 @@ export function DocmostChannelDocumentSurface({
     setMigrated(false);
     setBacklinksByRef({});
     setExpandedRef(null);
+    setOpenPanel(null);
   }, [channelId]);
 
   // C4 历史 canvas → marks 迁移：原生画布块转 Docmost HTML（来源 → sourceRef mark）。
@@ -396,6 +399,28 @@ export function DocmostChannelDocumentSurface({
           <span className="docmost-doc-surface-badge">Docmost 协同编辑器</span>
         </span>
         <span className="docmost-doc-surface-actions">
+          {brd ? (
+            <button
+              className={`docmost-doc-chip status-${brd.readiness.status}${openPanel === 'brd' ? ' is-open' : ''}`}
+              onClick={() => setOpenPanel((p) => (p === 'brd' ? null : 'brd'))}
+              type="button"
+              title="立项就绪度（点击展开详情与操作）"
+            >
+              {brd.readiness.status === 'ready' ? '✅' : brd.readiness.status === 'needs_revision' ? '⚠️' : '⛔'}{' '}
+              立项 {brd.readiness.score}%
+            </button>
+          ) : null}
+          {evidence && evidence.hits.length > 0 ? (
+            <button
+              className={`docmost-doc-chip chip-evidence${openPanel === 'evidence' ? ' is-open' : ''}`}
+              onClick={() => setOpenPanel((p) => (p === 'evidence' ? null : 'evidence'))}
+              type="button"
+              title="证据 / OntoCore 实体 / 反向链接（点击展开）"
+            >
+              证据 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections}
+              {backlinkSummary.refCount > 0 ? ` · 🔗${backlinkSummary.refCount}` : ''}
+            </button>
+          ) : null}
           {access ? (
             <span
               className="docmost-doc-access"
@@ -438,12 +463,20 @@ export function DocmostChannelDocumentSurface({
           </button>
         </div>
       ) : null}
-      {brd ? (
+      {openPanel ? (
         <div
-          className={`docmost-doc-brd status-${brd.readiness.status}`}
+          className="docmost-doc-panel-backdrop"
+          onClick={() => setOpenPanel(null)}
+          aria-hidden
+        />
+      ) : null}
+      {openPanel === 'brd' && brd ? (
+        <div
+          className={`docmost-doc-panel status-${brd.readiness.status}`}
+          role="dialog"
           aria-label="立项就绪度"
         >
-          <div className="docmost-doc-brd-head">
+          <div className="docmost-doc-panel-head">
             <span className="docmost-doc-brd-score">立项就绪 {brd.readiness.score}%</span>
             <span className="docmost-doc-brd-status">
               {brd.readiness.status === 'ready'
@@ -452,6 +485,17 @@ export function DocmostChannelDocumentSurface({
                   ? '⚠️ 建议完善'
                   : `⛔ 阻塞 · ${brd.readiness.findings.length} 项待补`}
             </span>
+          </div>
+          {brd.readiness.findings.length > 0 ? (
+            <ul className="docmost-doc-brd-findings">
+              {brd.readiness.findings.slice(0, 6).map((f) => (
+                <li key={f.sectionKey + f.title} className={`sev-${f.severity}`} title={f.guidance}>
+                  {f.title}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="docmost-doc-panel-actions">
             {brd.missing.length > 0 ? (
               <button
                 className="docmost-doc-brd-draft"
@@ -476,15 +520,6 @@ export function DocmostChannelDocumentSurface({
               提交立项 →
             </button>
           </div>
-          {brd.readiness.findings.length > 0 ? (
-            <ul className="docmost-doc-brd-findings">
-              {brd.readiness.findings.slice(0, 6).map((f) => (
-                <li key={f.sectionKey + f.title} className={`sev-${f.severity}`} title={f.guidance}>
-                  {f.title}
-                </li>
-              ))}
-            </ul>
-          ) : null}
           {submitMsg ? <p className="docmost-doc-brd-msg">{submitMsg}</p> : null}
           <p className="docmost-doc-brd-hint">
             立项固定块（{fixedProjectBrdSections.length} 项）来自 Docmost 文档的标题小节，
@@ -492,17 +527,19 @@ export function DocmostChannelDocumentSurface({
           </p>
         </div>
       ) : null}
-      {evidence && evidence.hits.length > 0 ? (
-        <div className="docmost-doc-evidence" aria-label="证据与实体">
-          <span className="docmost-doc-evidence-cov">
-            证据覆盖 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections} 小节 ·
-            引用 {evidence.hits.length} 处
-            {backlinkSummary.refCount > 0 ? (
-              <span className="docmost-doc-backlink-summary">
-                {' · '}🔗 {backlinkSummary.refCount} 处被 {backlinkSummary.pageCount} 篇文档共享
-              </span>
-            ) : null}
-          </span>
+      {openPanel === 'evidence' && evidence && evidence.hits.length > 0 ? (
+        <div className="docmost-doc-panel" role="dialog" aria-label="证据与实体">
+          <div className="docmost-doc-panel-head">
+            <span className="docmost-doc-evidence-cov">
+              证据覆盖 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections} 小节 ·
+              引用 {evidence.hits.length} 处
+            </span>
+          </div>
+          {backlinkSummary.refCount > 0 ? (
+            <p className="docmost-doc-backlink-summary">
+              🔗 {backlinkSummary.refCount} 处被 {backlinkSummary.pageCount} 篇文档共享
+            </p>
+          ) : null}
           {ontoRefs.length > 0 ? (
             <span className="docmost-doc-evidence-onto">
               OntoCore 实体：
@@ -532,10 +569,6 @@ export function DocmostChannelDocumentSurface({
               })}
             </span>
           ) : null}
-          <span className="docmost-doc-evidence-hint">
-            来源标注为文档内 sourceRef；OntoCore 实体角标可悬停/点击直连数据面解析（CBAC）；
-            🔗 为跨文档反向链接。
-          </span>
           {expandedRef && (backlinksByRef[expandedRef]?.length ?? 0) > 0 ? (
             <ul className="docmost-doc-backlink-list">
               {backlinksByRef[expandedRef].map((it) => (
@@ -552,6 +585,10 @@ export function DocmostChannelDocumentSurface({
               ))}
             </ul>
           ) : null}
+          <span className="docmost-doc-evidence-hint">
+            来源标注为文档内 sourceRef；OntoCore 实体角标可悬停/点击直连数据面解析（CBAC）；
+            🔗 为跨文档反向链接。
+          </span>
         </div>
       ) : null}
       <div className="docmost-doc-body">

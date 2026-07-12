@@ -5,6 +5,7 @@
   height: 100%;
   min-height: 0;
   background: var(--surface, #fff);
+  position: relative; /* anchor for the 立项/证据 popovers */
 }
 
 /* `.channel-main` is a 5-row grid (auto auto auto minmax(0,1fr) auto). In the
@@ -113,20 +114,75 @@
   background: #b45309;
 }
 
-/* 立项就绪度（BRD）strip */
-.docmost-doc-brd {
-  flex: 0 0 auto;
-  border-bottom: 1px solid var(--border, #e6e8eb);
-  padding: 8px 14px;
-  background: var(--surface2, #fafbfc);
-}
-.docmost-doc-brd.status-ready { background: color-mix(in srgb, #16a34a 8%, transparent); }
-.docmost-doc-brd.status-blocked { background: color-mix(in srgb, #dc2626 7%, transparent); }
-.docmost-doc-brd-head {
-  display: flex;
+/* 立项 / 证据 收进右上角 chip；点开才展开浮层，不再占两整行。 */
+.docmost-doc-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border, #e6e8eb);
+  background: var(--surface2, #fafbfc);
+  color: var(--text, #1a1b1e);
+  border-radius: 999px;
+  padding: 2px 9px;
+  cursor: pointer;
+  white-space: nowrap;
 }
+.docmost-doc-chip:hover { border-color: color-mix(in srgb, #5e6ad2 40%, transparent); }
+.docmost-doc-chip.is-open {
+  background: color-mix(in srgb, #5e6ad2 12%, transparent);
+  border-color: color-mix(in srgb, #5e6ad2 45%, transparent);
+  color: #4a56c4;
+}
+.docmost-doc-chip.status-ready { color: #15803d; border-color: color-mix(in srgb, #16a34a 35%, transparent); }
+.docmost-doc-chip.status-blocked { color: #b91c1c; border-color: color-mix(in srgb, #dc2626 35%, transparent); }
+.docmost-doc-chip.status-needs_revision { color: #b45309; border-color: color-mix(in srgb, #d97706 35%, transparent); }
+
+/* 详情浮层：绝对定位覆盖，不占布局；点背景关闭。 */
+.docmost-doc-panel-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+}
+.docmost-doc-panel {
+  position: absolute;
+  top: 42px;
+  right: 12px;
+  z-index: 26;
+  width: 340px;
+  max-width: calc(100% - 24px);
+  max-height: 72%;
+  overflow: auto;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e6e8eb);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+  padding: 12px 14px;
+}
+.docmost-doc-panel.status-ready { border-top: 3px solid #16a34a; }
+.docmost-doc-panel.status-blocked { border-top: 3px solid #dc2626; }
+.docmost-doc-panel.status-needs_revision { border-top: 3px solid #d97706; }
+.docmost-doc-panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.docmost-doc-panel-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.docmost-doc-panel-actions button { margin-left: 0; }
+/* evidence content stacks vertically inside the popover */
+.docmost-doc-panel .docmost-doc-evidence-onto { display: flex; margin-top: 8px; }
+.docmost-doc-panel .docmost-doc-evidence-hint {
+  display: block;
+  margin: 10px 0 0;
+  margin-left: 0;
+}
+.docmost-doc-panel .docmost-doc-backlink-summary { margin: 8px 0 0; }
+.docmost-doc-panel .docmost-doc-backlink-list { margin-top: 8px; }
 .docmost-doc-brd-score {
   font-size: 0.8rem;
   font-weight: 700;
@@ -198,17 +254,7 @@
   line-height: 1.5;
 }
 
-/* 证据 / OntoCore strip */
-.docmost-doc-evidence {
-  flex: 0 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  border-bottom: 1px solid var(--border, #e6e8eb);
-  padding: 7px 14px;
-  background: color-mix(in srgb, #16a34a 5%, transparent);
-}
+/* 证据 / OntoCore（现放在 .docmost-doc-panel 浮层里，容器 strip 已移除）。 */
 .docmost-doc-evidence-cov {
   font-size: 0.76rem;
   font-weight: 700;
