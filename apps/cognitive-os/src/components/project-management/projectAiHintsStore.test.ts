@@ -1,7 +1,17 @@
+/**
+ * @vitest-environment jsdom
+ */
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ProjectAiHintDigestEntry } from './ProjectAiHintDigest';
-import { getProjectAiHints, resetProjectAiHintsForTest, setProjectAiHints } from './projectAiHintsStore';
+import {
+  getProjectAiHints,
+  hydrateProjectAiHints,
+  resetProjectAiHintsForTest,
+  setProjectAiHints,
+} from './projectAiHintsStore';
+
+const STORAGE_KEY = 'signalhub:project-ai-hints';
 
 afterEach(resetProjectAiHintsForTest);
 
@@ -32,5 +42,32 @@ describe('projectAiHintsStore', () => {
     setProjectAiHints([makeEntry('a')]);
     setProjectAiHints([makeEntry('c')]);
     expect(getProjectAiHints().map((entry) => entry.id)).toEqual(['c']);
+  });
+
+  it('发布会回写 localStorage（跨刷新持久化）', () => {
+    setProjectAiHints([makeEntry('a')]);
+    const raw = localStorage.getItem(STORAGE_KEY);
+    expect(raw).toBeTruthy();
+    expect(JSON.parse(raw as string).map((entry: ProjectAiHintDigestEntry) => entry.id)).toEqual(['a']);
+  });
+
+  it('从 localStorage hydrate：模拟刷新后一进来就有上次的建议', () => {
+    // 模拟「上一次会话」写进 localStorage 的值。
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([makeEntry('x'), makeEntry('y')]));
+    hydrateProjectAiHints();
+    expect(getProjectAiHints().map((entry) => entry.id)).toEqual(['x', 'y']);
+  });
+
+  it('localStorage 里是坏数据时安全降级为空', () => {
+    localStorage.setItem(STORAGE_KEY, '{not json');
+    hydrateProjectAiHints();
+    expect(getProjectAiHints()).toEqual([]);
+  });
+
+  it('reset 同时清掉 localStorage', () => {
+    setProjectAiHints([makeEntry('a')]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeTruthy();
+    resetProjectAiHintsForTest();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });
