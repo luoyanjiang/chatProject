@@ -2,19 +2,30 @@
 
 > 目标：打造一个企业级协作系统 —— 覆盖即时沟通、文档协作、项目管理到 AI 原生。
 > 本文是三端(SignalHub / Huly / AgentHub)整合的架构决策与实施方案。
-> 状态：方案定稿(待评审) · 日期：2026-07-12
+> 状态：决策已锁定,进入实施 · 日期：2026-07-12
+
+---
+
+## 决策记录(已拍板)
+
+| # | 决策 | 含义 |
+|---|------|------|
+| D1 | **Huly 后端全套部署** | 30+ 微服务整套起,不精简子集 |
+| D2 | **独立新 git 仓库实现** | 不在 chatProject/AgentHub 等现有仓内;新建产品主仓 |
+| D3 | **前端以 Huly UI 设计为主,整合 SignalHub 全部功能** | React 按 **Huly 设计语言**重做界面;功能 = **Huly ∪ SignalHub 并集**,SignalHub 功能一个不丢 |
+| D4 | **SignalHub PM 治理逻辑先在 Huly 里实现** | 委员会/优先级/治理等以 Huly 模型扩展(mixin/新类)承接,不做旁路服务 |
 
 ---
 
 ## 0. 一页结论
 
-**架构决策：以 Huly 的企业级后端为底座,用 SignalHub 的 React 组件重建前端接其 client API,AI 走 AgentHub。**
+**架构决策：以 Huly 的企业级后端为底座 + Huly 的 UI 设计语言,用 React 重建前端(功能并入 SignalHub 全部特性),接 Huly client API,AI 走 AgentHub。**
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  前端(新建 React)                                             │
-│  复用 SignalHub 的 React 组件(IM / Canvas 文档 / PM / AI UI)  │
-│  数据层从「浏览器 mock domain」改接 → Huly api-client         │
+│  前端(独立新仓 · React)                                       │
+│  UI 设计语言 = Huly;功能 = Huly ∪ SignalHub(不丢任何功能)   │
+│  经 client API 接 Huly 后端;AI 事件接 AgentHub               │
 └───────────────┬──────────────────────────┬──────────────────┘
                 │ @hcengineering/api-client │ AgentHub SDK / webhook
                 │ (WS 实时 live-query / REST)│
@@ -87,30 +98,30 @@ const client = await connect('https://<huly-host>', {
 - **认证**:account 服务签发 token;前端登录后持 token 连 transactor。企业 SSO/JWT 由 account 承接。
 - **协同**:文档实时同编直接接 `collaborator`(Yjs),不用自研 —— 这补上 SignalHub Canvas 的 CRDT 缺口。
 
-### 2.1 核心适配层(本方案最关键的工程量)
+### 2.1 前端构成(D3:Huly 设计语言 + SignalHub 功能并集)
 
-SignalHub 的 React 组件当前绑定的是它自己的**浏览器 mock domain**(`src/domain/*` 的 selectors/状态形状),不是 Huly 的数据模型。因此"复用 SignalHub 组件"= **保留其 UI/交互/视觉,把数据层从 mock domain 换成 Huly api-client**。需要建一层适配:
+前端是**全新 React 应用**,不直接复用 SignalHub 的组件外观(那是 SignalHub 自己的视觉)。构成三层:
 
 ```
-SignalHub React 组件(视图)
-      │  消费视图模型(保持组件不大改)
+① 设计系统(React)  ── 复刻 Huly 设计语言:token/主题取自 Huly packages/theme + packages/ui
+② 功能视图(React)  ── 覆盖 Huly ∪ SignalHub 全部功能;SignalHub 独有特性按①的设计重实现
+③ 数据适配 hooks    ── useHulyChannels() / useHulyIssues() / useHulyDoc() …
+      │  Huly Doc/Class  ⇄  React 视图模型  的双向映射
       ▼
-适配层 hooks(新建)：  useHulyChannels() / useHulyIssues() / useHulyDoc()
-      │  Huly Doc/Class  ⇄  SignalHub 视图模型  的双向映射
-      ▼
-@hcengineering/api-client(TxOperations / live-query)
-      ▼
-Huly transactor / collaborator
+@hcengineering/api-client(TxOperations / live-query) → Huly transactor / collaborator
 ```
 
-- **映射表**:SignalHub 领域类型 ↔ Huly 类(如 SignalHub `Channel` ↔ chunter `Channel`;SignalHub PM 项 ↔ tracker `Issue`/`Project`)。差异项(SignalHub 的委员会/优先级治理字段)在 Huly 侧以自定义 mixin/字段扩展承接,或落到旁路服务(见 §4)。
-- **收益**:组件视觉与交互零重写;只重写"取数/写入"这一层。风险集中、可控。
+- **SignalHub 的价值在这里是"功能规格 + 领域逻辑参考"**,不是像素:它 89k 行 domain(频道/PM 治理/AI 编排的业务规则)是重实现时的功能蓝本,确保"一个功能不丢"。
+- **映射表**:React 视图模型 ↔ Huly 类(如 Channel ↔ chunter `Channel`;PM 项 ↔ tracker `Issue`/`Project`)。SignalHub 独有的委员会/优先级治理字段,按 D4 在 Huly 侧以 mixin/新类承接。
+- **工程量诚实评估**:这是全新前端,不是"改数据源就完事"。收敛点在于——**后端与实时/协同/存储全部复用 Huly,不重写;前端在统一设计系统下逐模块交付。**
 
 ---
 
 ## 3. 模块落地映射
 
-| 目标模块 | 前端来源 | 后端来源 | 说明 |
+> 「前端」一律为 React + Huly 设计系统;「功能规格」列指该模块的业务逻辑蓝本来源。
+
+| 目标模块 | 功能规格来源 | 后端来源 | 说明 |
 |----------|---------|---------|------|
 | **即时沟通** | SignalHub 频道/线程/DM/Huddle 组件 | Huly `chunter` + transactor | 消息建于 activity 之上;通知走 hulypulse |
 | **文档协作** | SignalHub Canvas block 编辑器 | Huly `document` + **collaborator(Yjs)** | Canvas 接 CRDT,补上实时同编;块模型对齐 ProseMirror |
@@ -154,14 +165,12 @@ Huly transactor / collaborator
 | R5 | Huly npm 包需 GitHub token 安装(私有 registry) | 低 | 配置 `.npmrc`;或从源码 workspace 引用 |
 | R6 | Huly 版本演进(数据模型/协议变动) | 中 | 锁定版本;适配层隔离 client API |
 
-**待你决策**:
-1. Huly 后端是整套部署,还是先精简子集(account+transactor+cockroach+collaborator)跑 P0?
-2. 新前端仓库落在哪:chatProject 内新建 app,还是独立新仓?
-3. SignalHub PM 治理逻辑:优先在 Huly 里扩展,还是先做旁路服务?
+**已决(见决策记录)**:D1 全套部署 · D2 独立新仓 · D3 Huly UI 主 + SignalHub 功能并入 · D4 PM 治理在 Huly 内实现。
 
 ---
 
 ## 附:实施起点
 
 - Huly 已浅克隆研究(结构/模型/client API 已摸清)。
-- P0 spike 建议在独立目录起最小 React + `@hcengineering/api-client`,连本地 Huly compose。
+- **P0 起点**:独立新仓中,用官方 docker compose 起 Huly 全套后端;最小 React + `@hcengineering/api-client` 连本地 Huly,`connect()` 读 tracker Issue 列表并验证实时 live-query。
+- 前端设计基线:提取 Huly `packages/theme` + `packages/ui` 的设计 token / 组件规范作为 React 设计系统基础,SignalHub 功能按此设计语言重实现。
