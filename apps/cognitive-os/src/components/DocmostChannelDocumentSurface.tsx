@@ -69,11 +69,18 @@ interface DocmostSection {
  * 从桥上报的 Docmost 小节合成 BRD 就绪度（用真域函数，不新造判定）。
  * 小节标题 → 立项固定块 key（robust 匹配），正文即该块内容。
  */
+interface ReadinessResult {
+  readiness: ProjectBrdReadinessReview;
+  submission: DocmostInitiationSubmission;
+  /** 固定块中当前正文为空的（供 AI 主理起草脚手架）。 */
+  missing: { title: string; prompt: string }[];
+}
+
 function buildReadinessFromSections(
   sections: DocmostSection[],
   channelId: string,
   projectTitle: string,
-): { readiness: ProjectBrdReadinessReview; submission: DocmostInitiationSubmission } {
+): ReadinessResult {
   const sectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {};
   for (const s of sections) {
     const key = resolveBrdSectionKeyForBlockTitle(s.title);
@@ -120,7 +127,15 @@ function buildReadinessFromSections(
     updatedAt: nowIso,
   } as unknown as ChannelCanvas;
 
-  return { readiness, submission: { blocks, canvas, readiness } };
+  const missing = brd.sections
+    .filter((s) => !s.content.trim())
+    .map((s) => ({ title: s.title, prompt: s.prompt }));
+
+  return { readiness, submission: { blocks, canvas, readiness }, missing };
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export interface DocmostChannelDocumentSurfaceProps {
@@ -194,6 +209,24 @@ export function DocmostChannelDocumentSurface({
     if (result) setSubmitMsg(result.statusMessage);
   }
 
+  // AI 主理（起草缺失固定块）：把缺失块的标题 + 官方提示作为脚手架写进 Docmost
+  // 文档（经桥 insertContent）。确定性脚手架，不伪造内容——配 LLM 时可在此增强
+  // （与 M7「复用 OpenAI + 确定性回退」同款）。写入后桥回报新小节，就绪度自动重算。
+  function draftMissingSections() {
+    if (!brd || brd.missing.length === 0) return;
+    const html = brd.missing
+      .map(
+        (s) =>
+          `<h2>${escapeHtml(s.title)}</h2><p>${escapeHtml(s.prompt)}</p>`,
+      )
+      .join('');
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'docmost:insertContent', html, mode: 'append' },
+      EMBED_ORIGIN,
+    );
+    setSubmitMsg(`已把 ${brd.missing.length} 个缺失固定块的脚手架写入文档，请补充具体内容。`);
+  }
+
   return (
     <section aria-label="频道文档（Docmost）" className="docmost-doc-surface">
       <header className="docmost-doc-surface-bar">
@@ -229,6 +262,16 @@ export function DocmostChannelDocumentSurface({
                   ? '⚠️ 建议完善'
                   : `⛔ 阻塞 · ${brd.readiness.findings.length} 项待补`}
             </span>
+            {brd.missing.length > 0 ? (
+              <button
+                className="docmost-doc-brd-draft"
+                onClick={draftMissingSections}
+                type="button"
+                title="AI 主理：把缺失固定块的脚手架写进 Docmost 文档"
+              >
+                AI 起草缺失块（{brd.missing.length}）
+              </button>
+            ) : null}
             <button
               className="docmost-doc-brd-submit"
               disabled={!onSubmitInitiation}
