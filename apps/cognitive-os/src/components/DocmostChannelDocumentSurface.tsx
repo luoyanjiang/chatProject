@@ -12,6 +12,9 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
 } from '../domain/types';
+import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
+import { ChannelCanvasOntoCoreEntityBadge } from './ChannelCanvasOntoCoreEntityBadge';
+import { buildDocmostMigrationHtml } from '../domain/docmostCanvasMigration';
 import './DocmostChannelDocumentSurface.css';
 
 /** DFC 提交请求形状（与 ChannelCanvasSurface 的 onSubmitProjectInitiation 对齐）。 */
@@ -179,6 +182,17 @@ export interface DocmostChannelDocumentSurfaceProps {
    * 在文档内回报「未接入」。
    */
   onAskAgent?: (req: DocAgentAskRequest) => Promise<DocAgentAskResult>;
+  /**
+   * 文档内 OntoCore 引用（sourceRef 里的 ontocore:/ontology:）悬停/点击真解析为实体卡
+   * （直连 OntoCore 数据面 + CBAC）。未提供则纯角标不解析，与 mock 模式一致优雅降级。
+   */
+  onResolveOntoCoreRefs?: (rids: string[]) => Promise<CognitiveOsOntoCoreResolveResult>;
+  /**
+   * 该频道原有的 SignalHub 原生画布块。当 Docmost 文档还是空的、而原生画布有内容时，
+   * 提供「迁移历史内容」把标题/正文 + 来源引用（转 sourceRef mark）搬进 Docmost，
+   * 老文档的证据数据一个不丢。
+   */
+  legacyCanvasBlocks?: ChannelCanvasBlock[];
 }
 
 export function DocmostChannelDocumentSurface({
@@ -188,6 +202,8 @@ export function DocmostChannelDocumentSurface({
   projectTitle,
   onSubmitInitiation,
   onAskAgent,
+  onResolveOntoCoreRefs,
+  legacyCanvasBlocks,
 }: DocmostChannelDocumentSurfaceProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [sections, setSections] = useState<DocmostSection[]>([]);
@@ -199,6 +215,7 @@ export function DocmostChannelDocumentSurface({
   const [showOutline, setShowOutline] = useState(true);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<DocEvidence | null>(null);
+  const [migrated, setMigrated] = useState(false);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -234,7 +251,26 @@ export function DocmostChannelDocumentSurface({
     setSections([]);
     setAccess(null);
     setEvidence(null);
+    setMigrated(false);
   }, [channelId]);
+
+  // C4 历史 canvas → marks 迁移：原生画布块转 Docmost HTML（来源 → sourceRef mark）。
+  const migration = useMemo(
+    () => (legacyCanvasBlocks ? buildDocmostMigrationHtml(legacyCanvasBlocks) : null),
+    [legacyCanvasBlocks],
+  );
+
+  function migrateLegacyCanvas() {
+    if (!migration || migration.blockCount === 0) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'docmost:insertContent', html: migration.html, mode: 'append' },
+      EMBED_ORIGIN,
+    );
+    setMigrated(true);
+    setSubmitMsg(
+      `已迁移 ${migration.blockCount} 个历史块（${migration.sourcedBlockCount} 块带来源、共 ${migration.refCount} 处引用）到 Docmost 文档。`,
+    );
+  }
 
   // 文档内「问 AI 主理」：接 embed 桥的 agentRequest → 路由到真实 Agent（onAskAgent，
   // 不可用则回退）→ 把回答回发给 embed，由桥在文档内落地（agentRef + 证据 sourceRef）。
@@ -273,6 +309,22 @@ export function DocmostChannelDocumentSurface({
       EMBED_ORIGIN,
     );
   }
+
+  // 文档内去重后的 OntoCore 引用（ontocore:<rid>）+ 显示标签，喂给可解析角标。
+  const ontoRefs = useMemo(() => {
+    if (!evidence) return [] as { sourceRef: string; label: string | null }[];
+    const seen = new Set<string>();
+    const out: { sourceRef: string; label: string | null }[] = [];
+    for (const hit of evidence.hits) {
+      for (const ref of hit.refs) {
+        if (ref.startsWith('ontocore:') && !seen.has(ref)) {
+          seen.add(ref);
+          out.push({ sourceRef: ref, label: hit.label });
+        }
+      }
+    }
+    return out;
+  }, [evidence]);
 
   // BRD 立项就绪度（特有功能之一）：从桥小节用真域函数算，喂给 UI + 提交。
   const brd = useMemo(
@@ -337,6 +389,26 @@ export function DocmostChannelDocumentSurface({
           </a>
         </span>
       </header>
+      {migration &&
+      migration.blockCount > 0 &&
+      sections.length === 0 &&
+      !migrated ? (
+        <div className="docmost-doc-migrate" aria-label="迁移历史内容">
+          <span className="docmost-doc-migrate-text">
+            检测到该频道有 {migration.blockCount} 个 SignalHub 原生文档块
+            {migration.refCount > 0 ? `（含 ${migration.refCount} 处来源引用）` : ''}
+            ，当前 Docmost 文档为空。
+          </span>
+          <button
+            className="docmost-doc-migrate-btn"
+            onClick={migrateLegacyCanvas}
+            type="button"
+            title="把标题/正文 + 来源引用（转 sourceRef mark）迁移进 Docmost 文档"
+          >
+            迁移历史内容 →
+          </button>
+        </div>
+      ) : null}
       {brd ? (
         <div
           className={`docmost-doc-brd status-${brd.readiness.status}`}
@@ -397,21 +469,21 @@ export function DocmostChannelDocumentSurface({
             证据覆盖 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections} 小节 ·
             引用 {evidence.hits.length} 处
           </span>
-          {evidence.ontoCoreRids.length > 0 ? (
+          {ontoRefs.length > 0 ? (
             <span className="docmost-doc-evidence-onto">
               OntoCore 实体：
-              {evidence.hits
-                .filter((h) => h.refs.some((r) => r.startsWith('ontocore:')))
-                .slice(0, 6)
-                .map((h, i) => (
-                  <span className="docmost-doc-onto-badge" key={i} title={h.refs.join(' · ')}>
-                    {h.label ?? h.refs.find((r) => r.startsWith('ontocore:'))}
-                  </span>
-                ))}
+              {ontoRefs.slice(0, 8).map((o) => (
+                <ChannelCanvasOntoCoreEntityBadge
+                  key={o.sourceRef}
+                  sourceRef={o.sourceRef}
+                  label={o.label ?? undefined}
+                  onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+                />
+              ))}
             </span>
           ) : null}
           <span className="docmost-doc-evidence-hint">
-            来源标注为文档内 sourceRef（AI 主理起草时自带溯源）；OntoCore 实体解析仍在 SignalHub。
+            来源标注为文档内 sourceRef；OntoCore 实体角标可悬停/点击直连数据面解析（CBAC）。
           </span>
         </div>
       ) : null}

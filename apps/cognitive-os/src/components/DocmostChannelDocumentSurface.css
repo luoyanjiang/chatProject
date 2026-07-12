@@ -71,6 +71,37 @@
   color: #4a56c4;
 }
 
+/* C4 历史内容迁移 banner */
+.docmost-doc-migrate {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border, #e6e8eb);
+  padding: 8px 14px;
+  background: color-mix(in srgb, #d97706 9%, transparent);
+}
+.docmost-doc-migrate-text {
+  font-size: 0.76rem;
+  color: var(--muted2, #4b5563);
+}
+.docmost-doc-migrate-btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, #d97706 45%, transparent);
+  background: #d97706;
+  color: #fff;
+  border-radius: 6px;
+  padding: 3px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.docmost-doc-migrate-btn:hover {
+  background: #b45309;
+}
+
 /* 立项就绪度（BRD）strip */
 .docmost-doc-brd {
   flex: 0 0 auto;

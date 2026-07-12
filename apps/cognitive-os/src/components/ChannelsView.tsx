@@ -3507,6 +3507,8 @@ export function ChannelsView({
             projectTitle={workspace.channel.name}
             onSubmitInitiation={handleSubmitProjectInitiationFromCanvas}
             onAskAgent={handleAskAgentFromDocument}
+            onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+            legacyCanvasBlocks={workspace.canvasBlocks}
           />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
