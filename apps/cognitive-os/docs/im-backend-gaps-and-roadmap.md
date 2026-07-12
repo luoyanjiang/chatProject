@@ -1,0 +1,104 @@
+# SignalHub · IM 能力现状 / 全部后端 GAP / 补齐路线图
+
+> 依据三方（当前系统 · Huly · Mattermost）源码与官方文档实读盘点，2026-07-12。
+> 口径：各系统的**免费 / 自托管构建**。本文档是「按顺序实现」的施工蓝本。
+
+---
+
+## 0. TL;DR
+
+- **IM 现状**：SignalHub 有一套 **Slack 级的消息功能面**（频道/线程/反应/编辑删除/置顶/@提及/斜杠命令，均带审计、可落 Postgres），但**底座三大硬伤**：① **没有任何实时层**（无 WebSocket/SSE/轮询，对端刷新才可见）；② **默认是单机 localStorage demo**（还会伪造 peer 回复）；③ **私信 DM 不落库**（刷新即丢）。→ 是「长得像 IM 的协作 UI」，不是生产级 IM。
+- **最关键三条**（决定能否叫团队协作平台）：**G 双后端收敛 → A 实时层 → B 企业身份接线**。
+- **实现顺序**见 §3（Phase 1…10），每阶段带范围 / 关键文件 / 完成判据（DoD）。
+
+---
+
+## 1. IM 能力现状（源码实证）
+
+### 1.1 已具备（功能面）
+频道（`public|private|restricted|external` + `dm|attention|channel_collection` 类型，`src/domain/types.ts`）、成员与邀请（`appChannelParticipantActions.ts`，`POST …/channels/:id/invitations|ai-roles`）、消息发/编辑/删除（**带审计**，`channelMessages.ts` + `PATCH/DELETE …/messages/:id`）、引用与结构化分享贴、投票、线程（建/关注/已读，`channelThreads.ts` + `…/threads*`）、表情反应、保存/稍后、置顶（`channelPins.ts`）、@提及（`@ai` 触发 Agent）、斜杠工作流命令、入站 webhook（agenthub/github/jira）、通知偏好（`all|mentions|digest|mute`）、未读收件箱（`signalHubInboxModel.ts`）、Huddle 笔记。
+
+### 1.2 底座真相（两模式，均无实时）
+- **默认 `local` 模式**（`resolveCognitiveOsApiMode`，`src/domain/backendApi.ts`）：消息存 `CognitiveOsSnapshot.channelMessages` → `localStorage`（`mockApi.ts`），并**伪造 peer 广播回复**（`appChannelMessageSendActions.ts` 的 `createProjectPriorityBroadcastMessages`）。**单机单用户**。
+- **可选 `backend` 模式**（配 `VITE_COGNITIVE_OS_API_BASE_URL`）：POST 到 SignalHub Node 服务 → 落 Postgres `channel_messages`（`server/resourceRepository.ts`, `postgresResourceRepository.ts`），**真·多用户持久化**，但对端靠**重新拉取快照**（`backendResourceHydration.ts`）才看得到——**拉取投递，无推送**。
+- **实时层：全仓 `websocket/socket.io/EventSource/SSE` 零命中**（消息侧）。`nodeServer.ts` 是纯 `http.createServer` 单分发器（唯一例外是 AI 助理的 SSE 流式，`assistantService.ts`——这恰好是实时层可复用的范式）。Docmost 的 Socket.IO 只跑文档协同，SignalHub 聊天**未接**。
+- **私信 DM**：`SignalHubDirectMessagesView.tsx` 纯组件 `useState`（`createdAt:'刚刚'`），**无表、无端点、刷新即丢**；群 DM 只有形状。
+- **在线状态**：`member.presence` 是**写死示例数据**（`sampleData.ts`）；**无 typing**；读回执仅 pull 事件日志 stub（`readReceiptEvents.ts`，端点 `GET …/read-receipts/events` 自称 "realtime-**ready**"）。
+- **消息通知**：仅站内 inbox，**无 email/移动推送**。
+
+---
+
+## 2. 全部 GAP（分类 · 严重度）
+
+| # | 分类 | 严重度 | 现状 → 要补 |
+|---|---|---|---|
+| A | **IM / 实时** | 🔴 | 无实时投递；默认单机 localStorage（伪造 peer）；DM 不落库；无 presence/typing；读回执仅 pull stub；消息无 email/push；消息无全文搜索索引；富媒体薄（无 unfurl/代码块/音视频） |
+| B | **身份与访问安全** | 🔴 | SSO/SAML/OIDC/LDAP/SCIM/MFA 依赖+迁移已备，但 Docmost `ee/` 空壳未接线；活的仅本地密码+API Key+embed 交换；通用审计写入器 noop |
+| C | **搜索** | 🟠 | 仅 Postgres FTS 生效；Typesense 索引器 + pgvector 向量检索 EE 未接；聊天消息无索引 |
+| D | **通知** | 🟠 | Docmost 邮件仅文档/评论；SignalHub 聊天无 email/push；全系统无移动推送 |
+| E | **扩展性** | 🟠 | 无正式第三方插件系统（靠 Nest 模块+迁移+连接器 DI）；MCP 端点在但 EE/可选未接；无通用第三方 IM 集成生态 |
+| F | **规模化 / HA** | 🟠 | 无公开大规模压测；无 HA 集群参考架构；SignalHub Node 服务扩展性/HA 未验证 |
+| G | **架构 / 交付** | 🔴 | 「双后端」割裂：Docmost NestJS（文档+PMO）+ SignalHub Node（消息+工作流+连接器），两套 Postgres/Redis/鉴权/运维；默认 local 是单机 demo；DM 不落库 |
+| H | **AI** | 🟡 | 后端 AI 仅 PMO 一个只读接地建议端点；广义 AI/embedding/向量 EE 未接；与 Docmost AI 割裂。（无 AI 写路径是刻意人工闸门设计，非缺陷） |
+| I | **合规 / 许可** | 🟡 | Docmost 内核 AGPL-3.0（分发合规注意）；无企业级合规导出/数据保留 |
+| J | **可观测 / 运维** | 🟡 | Docmost 有 pino+terminus+限流；SignalHub Node 观测面待确认；两系统各自监控，无统一 |
+
+---
+
+## 3. 补齐路线图（按依赖顺序实现）
+
+> 每阶段独立可上线、可验证。前置依赖决定顺序：实时层（A）是 presence/typing/receipt 的地基；DM（A）依赖实时层；默认切后端（G）依赖实时层稳定。
+
+### Phase 1 — 消息实时投递（SSE）🔴 · 地基
+- **范围**：SignalHub Node 服务加一条 SSE 广播通道，消息 create/edit/delete/reaction 事件实时扇出到订阅的其他客户端；进程内事件总线（Redis-ready 接口，多实例可换 Redis pub/sub）。前端 `backend` 模式下用 `EventSource` 订阅并合并进 `channelMessages` 状态。
+- **关键文件**：新增 `server/realtimeBus.ts`、`server/realtimeStream.ts`；`server/nodeServer.ts`（SSE 端点，仿 `assistantService` 流式）；`server/backendService.ts`（消息 create 处 `persistChannelMessageResources` 后 publish，`~11726`）；前端 `src/domain/backendApi.ts` / send-actions 订阅合并。
+- **DoD**：两个浏览器（backend 模式）互相**实时**看到对方消息，无需刷新；单测 + 双客户端集成测试通过。
+
+### Phase 2 — 私信 DM 落库 🔴
+- **范围**：DM 会话 + 消息进资源模型 + 端点；`SignalHubDirectMessagesView` 从组件态改接后端；刷新不丢；复用 Phase 1 实时投递。
+- **DoD**：DM 跨刷新持久 + 实时送达。
+
+### Phase 3 — 在线状态 presence + 正在输入 typing 🟠
+- **范围**：presence（在线/离开）与 typing 走 Phase 1 通道；presence 心跳 + 断线回收。
+- **DoD**：成员在线态真实、对端可见 typing。
+
+### Phase 4 — 实时送达 / 已读回执 🟠
+- **范围**：把现有 read-receipt 事件日志接上 Phase 1 实时；送达/已读实时回传。
+- **DoD**：已读状态实时同步多端。
+
+### Phase 5 — 消息推送通知 🟠
+- **范围**：@提及 / DM 触发 email（复用 Docmost 邮件驱动或 SignalHub 侧新增）+ Web Push；移动推送代理留接口。
+- **DoD**：离线用户收到 @ / DM 通知。
+
+### Phase 6 — 默认走后端 + 去伪造 peer + 单一真源 🔴 · 架构收敛①
+- **范围**：backend 模式成为默认；移除伪造 peer 回复；localStorage 降为缓存而非真源。
+- **DoD**：默认多用户真实；无伪造消息。
+
+### Phase 7 — 企业身份接线 🔴
+- **范围**：接 Docmost `ee/`（或自研）OIDC/SAML/LDAP + MFA；SignalHub 与 Docmost 统一会话。
+- **DoD**：企业 SSO 登录 + MFA 生效。
+
+### Phase 8 — 搜索第二引擎 + 消息全文索引 🟠
+- **范围**：接 Typesense 或 ES；消息进索引；跨频道消息搜索。
+- **DoD**：消息全文搜索可用。
+
+### Phase 9 — 双后端收敛 🔴 · 架构收敛②（长期）
+- **范围**：统一鉴权 / 存储 / 可观测；减少 iframe+REST 缝合面。
+
+### Phase 10 — HA / 规模化压测 🟠
+- **范围**：多实例 + Redis 扇出压测；HA 参考架构 + 基准数字。
+
+---
+
+## 4. 状态
+
+- [ ] Phase 1 — 消息实时投递（SSE）  ← 进行中
+- [ ] Phase 2 — 私信 DM 落库
+- [ ] Phase 3 — presence + typing
+- [ ] Phase 4 — 实时读回执
+- [ ] Phase 5 — 消息推送通知
+- [ ] Phase 6 — 默认后端 + 去伪造 peer
+- [ ] Phase 7 — 企业身份接线
+- [ ] Phase 8 — 第二搜索引擎 + 消息索引
+- [ ] Phase 9 — 双后端收敛
+- [ ] Phase 10 — HA / 压测
