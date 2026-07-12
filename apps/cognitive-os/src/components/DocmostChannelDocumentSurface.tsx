@@ -15,6 +15,7 @@ import type {
 import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import { ChannelCanvasOntoCoreEntityBadge } from './ChannelCanvasOntoCoreEntityBadge';
 import { buildDocmostMigrationHtml } from '../domain/docmostCanvasMigration';
+import { flattenDocTree, type DocDirEntry } from '../domain/docmostDocDirectory';
 import './DocmostChannelDocumentSurface.css';
 
 /** DFC 提交请求形状（与 ChannelCanvasSurface 的 onSubmitProjectInitiation 对齐）。 */
@@ -88,6 +89,18 @@ interface BacklinkItem {
   pageSlugId: string;
 }
 type BacklinksByRef = Record<string, BacklinkItem[]>;
+
+/**
+ * 文档目录：频道拥有一棵以「频道主文档」为根的 Docmost 页面树（根=主文档，其余为
+ * 其子文档）。embed 侧把这棵树经桥上报（docmost:tree），这里渲染成真正的多文档目录
+ * （不再只是当前单篇文档的标题大纲）。切换/新建经桥回发给 embed 落地。
+ * DocDirEntry / flattenDocTree 抽到 domain/docmostDocDirectory（纯函数，带单测）。
+ */
+interface DocTree {
+  rootPageId: string;
+  activePageId: string;
+  docs: DocDirEntry[];
+}
 
 /**
  * 从桥上报的 Docmost 小节合成 BRD 就绪度（用真域函数，不新造判定）。
@@ -228,6 +241,8 @@ export function DocmostChannelDocumentSurface({
   const [expandedRef, setExpandedRef] = useState<string | null>(null);
   // 立项就绪 / 证据覆盖 收进右上角 chip，点开才展开详情浮层（不再占两整行）。
   const [openPanel, setOpenPanel] = useState<'brd' | 'evidence' | null>(null);
+  // 文档目录（多文档）：来自 embed 的 docmost:tree。
+  const [docTree, setDocTree] = useState<DocTree | null>(null);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -257,6 +272,14 @@ export function DocmostChannelDocumentSurface({
       if (data && data.type === 'docmost:backlinks' && data.map) {
         setBacklinksByRef(data.map as BacklinksByRef);
       }
+      // 文档目录：embed 上报频道文档树（根 + 子文档）与当前活动文档。
+      if (data && data.type === 'docmost:tree' && Array.isArray(data.docs) && data.rootPageId) {
+        setDocTree({
+          rootPageId: String(data.rootPageId),
+          activePageId: String(data.activePageId ?? data.rootPageId),
+          docs: data.docs as DocDirEntry[],
+        });
+      }
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -271,6 +294,7 @@ export function DocmostChannelDocumentSurface({
     setBacklinksByRef({});
     setExpandedRef(null);
     setOpenPanel(null);
+    setDocTree(null);
   }, [channelId]);
 
   // C4 历史 canvas → marks 迁移：原生画布块转 Docmost HTML（来源 → sourceRef mark）。
@@ -328,6 +352,39 @@ export function DocmostChannelDocumentSurface({
       EMBED_ORIGIN,
     );
   }
+
+  // 文档目录导航：切换到某篇文档（乐观置为活动，embed 会回发 docmost:tree 确认）。
+  // 清掉上一篇的大纲/证据/反向链接，避免切换瞬间串味（新文档的 docmost:doc 会补上）。
+  function openDoc(pageId: string) {
+    if (pageId === activePageId) return;
+    setDocTree((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
+    setSections([]);
+    setEvidence(null);
+    setBacklinksByRef({});
+    setExpandedRef(null);
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'docmost:openPage', pageId },
+      EMBED_ORIGIN,
+    );
+  }
+
+  // 在本频道下新建文档（默认为主文档的子文档）。命名后 embed 建页并切换过去。
+  function createDoc() {
+    const title = window.prompt('新建文档标题', '未命名文档');
+    if (title === null) return; // 取消
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'docmost:createDoc', title: title.trim() || '未命名文档' },
+      EMBED_ORIGIN,
+    );
+  }
+
+  // 目录树扁平化（带层级）+ 当前是否停在主文档（立项 BRD 只对主文档有意义）。
+  const flatDocs = useMemo(
+    () => (docTree ? flattenDocTree(docTree.docs, docTree.rootPageId) : []),
+    [docTree],
+  );
+  const activePageId = docTree?.activePageId ?? null;
+  const isRootActive = !docTree || docTree.activePageId === docTree.rootPageId;
 
   // 文档内去重后的 OntoCore 引用（ontocore:<rid>）+ 显示标签，喂给可解析角标。
   const ontoRefs = useMemo(() => {
@@ -399,7 +456,7 @@ export function DocmostChannelDocumentSurface({
           <span className="docmost-doc-surface-badge">Docmost 协同编辑器</span>
         </span>
         <span className="docmost-doc-surface-actions">
-          {brd ? (
+          {brd && isRootActive ? (
             <button
               className={`docmost-doc-chip status-${brd.readiness.status}${openPanel === 'brd' ? ' is-open' : ''}`}
               onClick={() => setOpenPanel((p) => (p === 'brd' ? null : 'brd'))}
@@ -408,6 +465,15 @@ export function DocmostChannelDocumentSurface({
             >
               {brd.readiness.status === 'ready' ? '✅' : brd.readiness.status === 'needs_revision' ? '⚠️' : '⛔'}{' '}
               立项 {brd.readiness.score}%
+            </button>
+          ) : isProjectChannel && docTree && !isRootActive ? (
+            <button
+              className="docmost-doc-chip"
+              onClick={() => openDoc(docTree.rootPageId)}
+              type="button"
+              title="立项就绪度只针对频道主文档，点此回到主文档"
+            >
+              立项 · 主文档 →
             </button>
           ) : null}
           {evidence && evidence.hits.length > 0 ? (
@@ -434,9 +500,9 @@ export function DocmostChannelDocumentSurface({
             className={`docmost-doc-outline-toggle${showOutline ? ' is-on' : ''}`}
             onClick={() => setShowOutline((v) => !v)}
             type="button"
-            title="大纲（来自 Docmost 文档结构）"
+            title="文档目录 + 当前文档大纲"
           >
-            大纲{sections.length ? ` · ${sections.length}` : ''}
+            目录{docTree ? ` · ${docTree.docs.length}` : sections.length ? ` · ${sections.length}` : ''}
           </button>
           <a className="docmost-doc-surface-open" href={src} rel="noreferrer" target="_blank">
             在新窗口打开 ↗
@@ -446,7 +512,8 @@ export function DocmostChannelDocumentSurface({
       {migration &&
       migration.blockCount > 0 &&
       sections.length === 0 &&
-      !migrated ? (
+      !migrated &&
+      isRootActive ? (
         <div className="docmost-doc-migrate" aria-label="迁移历史内容">
           <span className="docmost-doc-migrate-text">
             检测到该频道有 {migration.blockCount} 个 SignalHub 原生文档块
@@ -593,26 +660,79 @@ export function DocmostChannelDocumentSurface({
       ) : null}
       <div className="docmost-doc-body">
         {showOutline ? (
-          <nav aria-label="文档大纲" className="docmost-doc-outline">
-            {sections.length === 0 ? (
-              <p className="docmost-doc-outline-empty">
-                文档暂无标题小节。<br />在正文用「## 标题」即可生成大纲。
-              </p>
-            ) : (
-              <ul>
-                {sections.map((s) => (
-                  <li
-                    key={s.id}
-                    className={`docmost-doc-outline-item level-${Math.min(s.level, 4)}`}
-                  >
-                    <button onClick={() => scrollTo(s.id)} type="button" title={s.title}>
-                      {s.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </nav>
+          <aside aria-label="文档目录与大纲" className="docmost-doc-sidebar">
+            {/* 文档目录：本频道的多文档树（根=主文档，其余为子文档）。 */}
+            <div className="docmost-doc-dir">
+              <div className="docmost-doc-dir-head">
+                <span className="docmost-doc-dir-title">
+                  文档目录{docTree ? ` · ${docTree.docs.length}` : ''}
+                </span>
+                <button
+                  className="docmost-doc-dir-new"
+                  onClick={createDoc}
+                  type="button"
+                  title="在本频道下新建文档（作为主文档的子文档）"
+                >
+                  ＋ 新建
+                </button>
+              </div>
+              {docTree ? (
+                flatDocs.length > 0 ? (
+                  <ul className="docmost-doc-dir-list">
+                    {flatDocs.map((d) => (
+                      <li
+                        key={d.id}
+                        className={`docmost-doc-dir-item${d.id === activePageId ? ' is-active' : ''}`}
+                        style={{ paddingLeft: 6 + d.depth * 14 }}
+                      >
+                        <button
+                          onClick={() => openDoc(d.id)}
+                          type="button"
+                          title={d.title ?? '未命名文档'}
+                        >
+                          <span className="docmost-doc-dir-icon">{d.icon || '📄'}</span>
+                          <span className="docmost-doc-dir-label">{d.title || '未命名文档'}</span>
+                          {d.id === docTree.rootPageId ? (
+                            <span className="docmost-doc-dir-root" title="频道主文档">
+                              主
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="docmost-doc-dir-empty">暂无文档。</p>
+                )
+              ) : (
+                <p className="docmost-doc-dir-empty">目录加载中…</p>
+              )}
+            </div>
+            {/* 大纲：当前文档的标题结构。 */}
+            <nav aria-label="文档大纲" className="docmost-doc-outline">
+              <div className="docmost-doc-outline-head">
+                大纲{sections.length ? ` · ${sections.length}` : ''}
+              </div>
+              {sections.length === 0 ? (
+                <p className="docmost-doc-outline-empty">
+                  当前文档暂无标题小节。<br />在正文用「## 标题」即可生成大纲。
+                </p>
+              ) : (
+                <ul>
+                  {sections.map((s) => (
+                    <li
+                      key={s.id}
+                      className={`docmost-doc-outline-item level-${Math.min(s.level, 4)}`}
+                    >
+                      <button onClick={() => scrollTo(s.id)} type="button" title={s.title}>
+                        {s.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </nav>
+          </aside>
         ) : null}
         <iframe
           ref={iframeRef}

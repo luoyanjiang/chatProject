@@ -337,13 +337,126 @@
   min-height: 0;
   display: flex;
 }
-.docmost-doc-outline {
-  flex: 0 0 208px;
-  width: 208px;
-  overflow: auto;
+/* 左栏：文档目录（上）+ 当前文档大纲（下）。整体是固定宽的一列，纵向分区。 */
+.docmost-doc-sidebar {
+  flex: 0 0 214px;
+  width: 214px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--border, #e6e8eb);
-  padding: 10px 6px;
   background: var(--surface2, #fafbfc);
+}
+
+/* 文档目录区：多文档树。内容多时自身滚动，最多占左栏约一半高度。 */
+.docmost-doc-dir {
+  flex: 0 1 auto;
+  max-height: 48%;
+  overflow: auto;
+  padding: 8px 6px 6px;
+  border-bottom: 1px solid var(--border, #e6e8eb);
+}
+.docmost-doc-dir-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px 6px;
+}
+.docmost-doc-dir-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted, #6b7280);
+  text-transform: uppercase;
+}
+.docmost-doc-dir-new {
+  flex: 0 0 auto;
+  border: 1px solid var(--border, #e6e8eb);
+  background: var(--surface, #fff);
+  color: var(--text, #1a1b1e);
+  font-size: 0.68rem;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 1px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.docmost-doc-dir-new:hover {
+  border-color: color-mix(in srgb, #5e6ad2 45%, transparent);
+  color: #4a56c4;
+}
+.docmost-doc-dir-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.docmost-doc-dir-item button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text, #1a1b1e);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.docmost-doc-dir-item button:hover {
+  background: color-mix(in srgb, #5e6ad2 10%, transparent);
+}
+.docmost-doc-dir-item.is-active button {
+  background: color-mix(in srgb, #5e6ad2 15%, transparent);
+  color: #4a56c4;
+  font-weight: 600;
+}
+.docmost-doc-dir-icon {
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+  line-height: 1;
+}
+.docmost-doc-dir-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docmost-doc-dir-root {
+  flex: 0 0 auto;
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: #4a56c4;
+  background: color-mix(in srgb, #5e6ad2 15%, transparent);
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+.docmost-doc-dir-empty {
+  color: var(--muted, #9aa0a6);
+  font-size: 0.72rem;
+  line-height: 1.6;
+  padding: 2px 6px 4px;
+}
+
+/* 大纲区：当前文档的标题结构，占左栏剩余高度并自身滚动。 */
+.docmost-doc-outline {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 6px;
+}
+.docmost-doc-outline-head {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--muted, #6b7280);
+  text-transform: uppercase;
+  padding: 0 4px 6px;
 }
 .docmost-doc-outline ul {
   list-style: none;
