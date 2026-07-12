@@ -115,6 +115,7 @@ import type {
   Topic,
   WorkOrderLearningEntry,
 } from './types';
+import type { ProjectInitiationSnapshot } from './projectChannelGovernance';
 
 export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v9';
 
@@ -237,6 +238,9 @@ export interface CognitiveOsSnapshot {
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   connectorWorkerRuns: ConnectorWorkerRun[];
   auditEvents: AuditEvent[];
+  // 立项评审池：从项目频道「提交立项」产生的 BRD 快照。并入快照持久化层后
+  // 刷新/离线不丢（原先是 App.tsx 的裸 useState，提交后刷新即丢）。
+  projectInitiationSnapshots: ProjectInitiationSnapshot[];
 }
 
 export interface SnapshotStorage {
@@ -730,6 +734,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     workflowOutboxWorkerRuns: [],
     connectorWorkerRuns: [],
     auditEvents: [],
+    projectInitiationSnapshots: [],
   };
 }
 
@@ -876,6 +881,10 @@ export function normalizeCognitiveOsSnapshot(
     ),
     connectorWorkerRuns: arrayOr<ConnectorWorkerRun>(input.connectorWorkerRuns, base.connectorWorkerRuns),
     auditEvents: arrayOr<AuditEvent>(input.auditEvents, base.auditEvents),
+    projectInitiationSnapshots: arrayOr<ProjectInitiationSnapshot>(
+      input.projectInitiationSnapshots,
+      base.projectInitiationSnapshots,
+    ),
   };
 }
 
