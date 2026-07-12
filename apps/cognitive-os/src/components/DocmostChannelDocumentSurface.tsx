@@ -1,6 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import {
+  buildDefaultProjectBrdDocument,
+  fixedProjectBrdSections,
+  resolveBrdSectionKeyForBlockTitle,
+  reviewProjectBrdReadiness,
+  type ProjectBrdReadinessReview,
+  type ProjectBrdSectionKey,
+} from '../domain/projectChannelGovernance';
+import type {
+  ChannelCanvas,
+  ChannelCanvasBlock,
+} from '../domain/types';
 import './DocmostChannelDocumentSurface.css';
+
+/** DFC 提交请求形状（与 ChannelCanvasSurface 的 onSubmitProjectInitiation 对齐）。 */
+export interface DocmostInitiationSubmission {
+  blocks: ChannelCanvasBlock[];
+  canvas: ChannelCanvas;
+  readiness: ProjectBrdReadinessReview;
+}
 
 /**
  * SignalHub × Docmost 融合 · DF-B / DFP-4 / DFC。
@@ -46,18 +65,86 @@ interface DocmostSection {
   text: string;
 }
 
+/**
+ * 从桥上报的 Docmost 小节合成 BRD 就绪度（用真域函数，不新造判定）。
+ * 小节标题 → 立项固定块 key（robust 匹配），正文即该块内容。
+ */
+function buildReadinessFromSections(
+  sections: DocmostSection[],
+  channelId: string,
+  projectTitle: string,
+): { readiness: ProjectBrdReadinessReview; submission: DocmostInitiationSubmission } {
+  const sectionContent: Partial<Record<ProjectBrdSectionKey, string>> = {};
+  for (const s of sections) {
+    const key = resolveBrdSectionKeyForBlockTitle(s.title);
+    if (!key) continue;
+    const text = (s.text || '').trim();
+    if (!text) continue;
+    sectionContent[key] = sectionContent[key] ? `${sectionContent[key]}\n\n${text}` : text;
+  }
+  const nowIso = new Date().toISOString();
+  const brd = buildDefaultProjectBrdDocument({
+    channelId,
+    createdAt: nowIso,
+    projectTitle,
+    sectionContent,
+  });
+  const readiness = reviewProjectBrdReadiness(brd);
+
+  // Synthesize the shapes the submit handler reads (it only Picks
+  // body/sourceRefs/title from blocks and channelId/createdAt/id/sourceRefs/
+  // updatedAt from canvas — see handleSubmitProjectInitiationFromCanvas).
+  const canvasId = `docmost:${channelId}`;
+  const blocks = sections.map((s, i) => ({
+    id: s.id,
+    canvasId,
+    channelId,
+    kind: 'note',
+    title: s.title,
+    body: s.text,
+    sourceRefs: [],
+    linkedSignalIds: [],
+    linkedIdeaIds: [],
+    order: i,
+  })) as unknown as ChannelCanvasBlock[];
+  const canvas = {
+    id: canvasId,
+    channelId,
+    title: projectTitle,
+    purpose: '',
+    status: 'draft',
+    sourceRefs: [],
+    createdBy: 'docmost',
+    createdAt: nowIso,
+    updatedBy: 'docmost',
+    updatedAt: nowIso,
+  } as unknown as ChannelCanvas;
+
+  return { readiness, submission: { blocks, canvas, readiness } };
+}
+
 export interface DocmostChannelDocumentSurfaceProps {
   channelId: string;
   channelName: string;
+  /** 项目型频道才显示立项就绪度（BRD）与提交入口。 */
+  isProjectChannel?: boolean;
+  projectTitle?: string;
+  onSubmitInitiation?: (
+    submission: DocmostInitiationSubmission,
+  ) => { statusMessage: string; submitted: boolean } | undefined;
 }
 
 export function DocmostChannelDocumentSurface({
   channelId,
   channelName,
+  isProjectChannel = false,
+  projectTitle,
+  onSubmitInitiation,
 }: DocmostChannelDocumentSurfaceProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [sections, setSections] = useState<DocmostSection[]>([]);
   const [showOutline, setShowOutline] = useState(true);
+  const [submitMsg, setSubmitMsg] = useState<string | null>(null);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -92,6 +179,21 @@ export function DocmostChannelDocumentSurface({
     );
   }
 
+  // BRD 立项就绪度（特有功能之一）：从桥小节用真域函数算，喂给 UI + 提交。
+  const brd = useMemo(
+    () =>
+      isProjectChannel
+        ? buildReadinessFromSections(sections, channelId, projectTitle || channelName)
+        : null,
+    [isProjectChannel, sections, channelId, projectTitle, channelName],
+  );
+
+  function submitInitiation() {
+    if (!brd || !onSubmitInitiation) return;
+    const result = onSubmitInitiation(brd.submission);
+    if (result) setSubmitMsg(result.statusMessage);
+  }
+
   return (
     <section aria-label="频道文档（Docmost）" className="docmost-doc-surface">
       <header className="docmost-doc-surface-bar">
@@ -113,6 +215,50 @@ export function DocmostChannelDocumentSurface({
           </a>
         </span>
       </header>
+      {brd ? (
+        <div
+          className={`docmost-doc-brd status-${brd.readiness.status}`}
+          aria-label="立项就绪度"
+        >
+          <div className="docmost-doc-brd-head">
+            <span className="docmost-doc-brd-score">立项就绪 {brd.readiness.score}%</span>
+            <span className="docmost-doc-brd-status">
+              {brd.readiness.status === 'ready'
+                ? '✅ 可提交立项'
+                : brd.readiness.status === 'needs_revision'
+                  ? '⚠️ 建议完善'
+                  : `⛔ 阻塞 · ${brd.readiness.findings.length} 项待补`}
+            </span>
+            <button
+              className="docmost-doc-brd-submit"
+              disabled={!onSubmitInitiation}
+              onClick={submitInitiation}
+              type="button"
+              title={
+                brd.readiness.readyToSubmit
+                  ? '提交到项目管理频道立项池'
+                  : '未就绪也可提交，评审前建议先补齐固定块'
+              }
+            >
+              提交立项 →
+            </button>
+          </div>
+          {brd.readiness.findings.length > 0 ? (
+            <ul className="docmost-doc-brd-findings">
+              {brd.readiness.findings.slice(0, 6).map((f) => (
+                <li key={f.sectionKey + f.title} className={`sev-${f.severity}`} title={f.guidance}>
+                  {f.title}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {submitMsg ? <p className="docmost-doc-brd-msg">{submitMsg}</p> : null}
+          <p className="docmost-doc-brd-hint">
+            立项固定块（{fixedProjectBrdSections.length} 项）来自 Docmost 文档的标题小节，
+            用真域判定逐块核对——与原生 SignalHub 立项口径一致。
+          </p>
+        </div>
+      ) : null}
       <div className="docmost-doc-body">
         {showOutline ? (
           <nav aria-label="文档大纲" className="docmost-doc-outline">

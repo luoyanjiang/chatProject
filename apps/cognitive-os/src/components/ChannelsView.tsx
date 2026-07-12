@@ -3484,6 +3484,9 @@ export function ChannelsView({
           <DocmostChannelDocumentSurface
             channelId={workspace.channel.id}
             channelName={workspace.channel.name}
+            isProjectChannel={workspace.channel.type === '项目型'}
+            projectTitle={workspace.channel.name}
+            onSubmitInitiation={handleSubmitProjectInitiationFromCanvas}
           />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface

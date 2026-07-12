@@ -63,6 +63,77 @@
   color: #4a56c4;
 }
 
+/* 立项就绪度（BRD）strip */
+.docmost-doc-brd {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border, #e6e8eb);
+  padding: 8px 14px;
+  background: var(--surface2, #fafbfc);
+}
+.docmost-doc-brd.status-ready { background: color-mix(in srgb, #16a34a 8%, transparent); }
+.docmost-doc-brd.status-blocked { background: color-mix(in srgb, #dc2626 7%, transparent); }
+.docmost-doc-brd-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.docmost-doc-brd-score {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text, #1a1b1e);
+}
+.docmost-doc-brd-status {
+  font-size: 0.76rem;
+  color: var(--muted2, #4b5563);
+}
+.docmost-doc-brd-submit {
+  margin-left: auto;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, #5e6ad2 40%, transparent);
+  background: #5e6ad2;
+  color: #fff;
+  border-radius: 6px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+.docmost-doc-brd-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.docmost-doc-brd-findings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.docmost-doc-brd-findings li {
+  font-size: 0.68rem;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.docmost-doc-brd-findings li.sev-error {
+  background: color-mix(in srgb, #dc2626 14%, transparent);
+  color: #b91c1c;
+}
+.docmost-doc-brd-findings li.sev-warning {
+  background: color-mix(in srgb, #d97706 16%, transparent);
+  color: #b45309;
+}
+.docmost-doc-brd-msg {
+  margin: 8px 0 0;
+  font-size: 0.74rem;
+  color: #16a34a;
+}
+.docmost-doc-brd-hint {
+  margin: 6px 0 0;
+  font-size: 0.68rem;
+  color: var(--muted, #9aa0a6);
+  line-height: 1.5;
+}
+
 /* body = [大纲栏 | iframe] */
 .docmost-doc-body {
   flex: 1 1 auto;
