@@ -76,6 +76,10 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ProjectChannelCalendar } from './ProjectChannelCalendar';
 import {
+  DocmostChannelDocumentSurface,
+  isDocmostDocsEnabled,
+} from './DocmostChannelDocumentSurface';
+import {
   ChannelCanvasSurface,
   ChannelListsSurface,
   type ChannelCanvasActionPacketDecisionPayload,
@@ -3474,6 +3478,13 @@ export function ChannelsView({
               }
             />
           </div>
+        ) : activeTab === 'canvas' && isDocmostDocsEnabled() ? (
+          // SignalHub × Docmost 融合 · DF-B：feature flag 打开时，频道文档正文换成
+          // 嵌入的真 Docmost 协同编辑器（外壳/其余 tab 不变）。
+          <DocmostChannelDocumentSurface
+            channelId={workspace.channel.id}
+            channelName={workspace.channel.name}
+          />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             businessContext={documentAgentBusinessContext}

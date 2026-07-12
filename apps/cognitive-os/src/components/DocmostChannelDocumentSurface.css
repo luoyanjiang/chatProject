@@ -1,0 +1,75 @@
+/* SignalHub × Docmost 融合 · DF-B. 频道文档嵌入面：填满 canvas tab 区域。 */
+.docmost-doc-surface {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface, #fff);
+}
+
+.docmost-doc-surface-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border, #e6e8eb);
+  flex: 0 0 auto;
+}
+
+.docmost-doc-surface-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text, #1a1b1e);
+}
+
+.docmost-doc-surface-badge {
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: color-mix(in srgb, #5e6ad2 16%, transparent);
+  color: #4a56c4;
+}
+
+.docmost-doc-surface-open {
+  font-size: 0.74rem;
+  color: #5e6ad2;
+  text-decoration: none;
+}
+.docmost-doc-surface-open:hover {
+  text-decoration: underline;
+}
+
+.docmost-doc-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  display: block;
+}
+
+.docmost-doc-surface-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted, #6b7280);
+  padding: 24px;
+  text-align: center;
+}
+.docmost-doc-surface-hint {
+  font-size: 0.75rem;
+  max-width: 460px;
+  line-height: 1.6;
+}
+.docmost-doc-surface-hint code {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  padding: 0 4px;
+  border-radius: 4px;
+}
