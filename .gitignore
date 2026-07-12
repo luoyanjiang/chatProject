@@ -8,3 +8,6 @@ dist/
 coverage/
 tsconfig.tsbuildinfo
 .claude/settings.local.json
+
+# Redis runtime dump (created when redis-server runs from a repo dir)
+dump.rdb

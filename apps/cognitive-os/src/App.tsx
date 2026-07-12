@@ -82,7 +82,8 @@ function App() {
   const [selectedProjectManagementProjectId, setSelectedProjectManagementProjectId] = useState<string | undefined>(
     undefined,
   );
-  const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<ProjectInitiationSnapshot[]>([]);
+  // 立项评审池快照现在住在快照持久化层（useAppSnapshotState），刷新/离线不丢。
+  const { projectInitiationSnapshots, setProjectInitiationSnapshots } = snapshotState;
   const [pendingChannelComposerDraft, setPendingChannelComposerDraft] =
     useState<ChannelComposerDraftRequest | undefined>();
   const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();

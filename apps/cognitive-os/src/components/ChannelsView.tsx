@@ -76,6 +76,10 @@ import { ChannelWorkbenchOverview } from './ChannelWorkbenchOverview';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ProjectChannelCalendar } from './ProjectChannelCalendar';
 import {
+  DocmostChannelDocumentSurface,
+  isDocmostDocsEnabled,
+} from './DocmostChannelDocumentSurface';
+import {
   ChannelCanvasSurface,
   ChannelListsSurface,
   type ChannelCanvasActionPacketDecisionPayload,
@@ -171,7 +175,8 @@ import { resolveProjectDashboardModel } from '../domain/projectDashboardFixture'
 import { resolveProjectDashboardEditPermissionFromPolicy } from '../domain/projectDashboardPermission';
 import { buildProjectDashboardSaveAuditEvent } from '../domain/projectDashboardAudit';
 import { getAllProjectDashboardOverrides } from '../domain/projectDashboardStore';
-import { cognitiveOsApi } from '../app/appRuntime';
+import { cognitiveOsApi, cognitiveOsApiMode } from '../app/appRuntime';
+import { askDocumentAgent } from '../domain/docAgentClient';
 import { ProjectDashboard } from './project-management/ProjectDashboard';
 import {
   channelRightPanelEntries,
@@ -1878,6 +1883,24 @@ export function ChannelsView({
     },
     [currentActorId, onUpsertProjectInitiationSnapshot, projectInitiationSnapshots, workspace.admins, workspace.channel, workspace.participants],
   );
+  // 文档内「问 AI 主理」：路由到真实 AgentHub 主理 Agent（backend 模式），
+  // 后端不可用则回退确定性草案（docAgentClient 内处理）。base 由 app 层注入。
+  const handleAskAgentFromDocument = useCallback(
+    async (req: { question: string; sectionTitle?: string; sectionText?: string }) => {
+      const base =
+        cognitiveOsApiMode.mode === 'backend'
+          ? cognitiveOsApiMode.backendBaseUrl ?? ''
+          : null;
+      const controller = new AbortController();
+      return askDocumentAgent(
+        base,
+        currentActorId,
+        { ...req, channelName: workspace.channel.name },
+        controller.signal,
+      );
+    },
+    [currentActorId, workspace.channel.name],
+  );
   const handleRecordSubmittedInitiationDecision = useCallback(
     (snapshot: ProjectInitiationSnapshot, decision: 'approved' | 'revision_requested') => {
       const reviewMessage = findProjectInitiationReviewMessage(workspace.messages, snapshot);
@@ -3474,6 +3497,19 @@ export function ChannelsView({
               }
             />
           </div>
+        ) : activeTab === 'canvas' && isDocmostDocsEnabled() ? (
+          // SignalHub × Docmost 融合 · DF-B：feature flag 打开时，频道文档正文换成
+          // 嵌入的真 Docmost 协同编辑器（外壳/其余 tab 不变）。
+          <DocmostChannelDocumentSurface
+            channelId={workspace.channel.id}
+            channelName={workspace.channel.name}
+            isProjectChannel={workspace.channel.type === '项目型'}
+            projectTitle={workspace.channel.name}
+            onSubmitInitiation={handleSubmitProjectInitiationFromCanvas}
+            onAskAgent={handleAskAgentFromDocument}
+            onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+            legacyCanvasBlocks={workspace.canvasBlocks}
+          />
         ) : activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             businessContext={documentAgentBusinessContext}

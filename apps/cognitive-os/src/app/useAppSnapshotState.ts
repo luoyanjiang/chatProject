@@ -308,6 +308,10 @@ export function useAppSnapshotState() {
   );
   const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
+  // 立项评审池快照：并入快照持久化层（刷新/离线不丢）。
+  const [projectInitiationSnapshots, setProjectInitiationSnapshots] = useState<
+    CognitiveOsSnapshot['projectInitiationSnapshots']
+  >(initialSnapshot.projectInitiationSnapshots);
   const [auditExportStatus, setAuditExportStatus] = useState<string>();
   const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
@@ -410,6 +414,7 @@ export function useAppSnapshotState() {
     workflowOutboxWorkerRuns,
     connectorWorkerRuns,
     auditEvents,
+    projectInitiationSnapshots,
   }), [
     actions,
     activeChannelLifecycleStage,
@@ -424,6 +429,7 @@ export function useAppSnapshotState() {
     agentRuntimeRuns,
     agentSkills,
     auditEvents,
+    projectInitiationSnapshots,
     backendResourceMutationReceipts,
     backendWorkerCycles,
     channelCanvasBlocks,
@@ -555,6 +561,7 @@ export function useAppSnapshotState() {
       setConnectorWorkerRuns(snapshot.connectorWorkerRuns);
       setChannelMessageRows(snapshot.channelMessages);
       setAuditEvents(snapshot.auditEvents);
+      setProjectInitiationSnapshots(snapshot.projectInitiationSnapshots);
       setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
       const nextActiveChannelTab =
         snapshot.uiState.activeView === 'channels'
@@ -653,6 +660,8 @@ export function useAppSnapshotState() {
     agentSkills,
     applySnapshotToState,
     auditEvents,
+    projectInitiationSnapshots,
+    setProjectInitiationSnapshots,
     auditExportStatus,
     backendApiContract,
     backendHealth,

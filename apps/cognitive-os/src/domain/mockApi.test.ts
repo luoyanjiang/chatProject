@@ -72,6 +72,27 @@ describe('cognitive os mock api', () => {
     });
   });
 
+  it('persists project-initiation snapshots as durable workspace snapshot data', () => {
+    const initiation = {
+      id: 'initiation-owned-car',
+      projectChannelId: 'channel-owned-car',
+      projectTitle: '自营收车',
+      status: 'submitted',
+      submittedAt: '2026-07-12T09:00:00.000Z',
+      submittedBy: 'member-pmo',
+    };
+    const normalized = normalizeCognitiveOsSnapshot({
+      projectInitiationSnapshots: [initiation],
+    });
+    // Round-trips through normalization (survives a refresh from the mirror).
+    expect(normalized.projectInitiationSnapshots).toEqual([initiation]);
+
+    // Legacy snapshots without the field default to an empty list (no crash).
+    const legacy = normalizeCognitiveOsSnapshot({});
+    expect(legacy.projectInitiationSnapshots).toEqual([]);
+    expect(createInitialCognitiveOsSnapshot('2026-07-12T00:00:00.000Z').projectInitiationSnapshots).toEqual([]);
+  });
+
   it('normalizes saved search subscriptions as durable workspace snapshot data', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       savedSearchSubscriptions: [
