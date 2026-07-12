@@ -7,6 +7,17 @@
   background: var(--surface, #fff);
 }
 
+/* `.channel-main` is a 5-row grid (auto auto auto minmax(0,1fr) auto). In the
+   Docmost-doc path it only has two children — the header + this surface — so the
+   surface lands in the 2nd (auto) row and collapses to its own content height,
+   leaving the document squished at the top and the flexible row empty below.
+   Span it from the 2nd row to the end so it soaks up the 1fr row and fills the
+   whole panel. */
+.channel-main > .docmost-doc-surface {
+  grid-row: 2 / -1;
+  align-self: stretch;
+}
+
 .docmost-doc-surface-bar {
   display: flex;
   align-items: center;
