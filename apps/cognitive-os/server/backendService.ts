@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import type { RealtimeEvent } from './realtimeBus';
+
 import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../src/domain/auditExportFilters';
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
@@ -340,6 +342,11 @@ export interface CognitiveOsBackendServiceOptions {
   secretResolver?: SecretResolver;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
+  /**
+   * Phase 1 消息实时投递：消息持久化成功后经此扇出实时事件（见 realtimeBus.ts）。
+   * 未提供时（如快照模式 / 单测）静默跳过——不影响持久化与响应。
+   */
+  realtimePublish?: (event: RealtimeEvent) => void;
 }
 
 export interface CognitiveOsBackendService {
@@ -11723,6 +11730,14 @@ export function createCognitiveOsBackendService(
             message: result.message,
             repository: resourceRepository,
             workspaceId,
+          });
+          // Phase 1 实时投递：消息落库后扇出，订阅同一 workspace 的其他客户端即时收到。
+          options.realtimePublish?.({
+            type: 'channel-message',
+            workspaceId,
+            channelId,
+            payload: result.message,
+            emittedAt: now(),
           });
           const parsedAgentTrigger = parseSignalHubAgentMessageTrigger(channelId, result.message.content);
           const agentHubTriggerAgentId = resolveSignalHubAgentTriggerAgentId(snapshot, channelId);

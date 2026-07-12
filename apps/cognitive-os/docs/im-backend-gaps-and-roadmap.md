@@ -51,8 +51,11 @@
 
 ### Phase 1 — 消息实时投递（SSE）🔴 · 地基
 - **范围**：SignalHub Node 服务加一条 SSE 广播通道，消息 create/edit/delete/reaction 事件实时扇出到订阅的其他客户端；进程内事件总线（Redis-ready 接口，多实例可换 Redis pub/sub）。前端 `backend` 模式下用 `EventSource` 订阅并合并进 `channelMessages` 状态。
-- **关键文件**：新增 `server/realtimeBus.ts`、`server/realtimeStream.ts`；`server/nodeServer.ts`（SSE 端点，仿 `assistantService` 流式）；`server/backendService.ts`（消息 create 处 `persistChannelMessageResources` 后 publish，`~11726`）；前端 `src/domain/backendApi.ts` / send-actions 订阅合并。
+- **关键文件**：新增 `server/realtimeBus.ts`、`server/realtimeStream.ts`；`server/nodeServer.ts`（SSE 端点，仿 `assistantService` 流式）；`server/backendService.ts`（消息 create 处 `persistChannelMessageResources` 后 publish，`~11728`）；前端 `src/domain/backendApi.ts` / send-actions 订阅合并。
 - **DoD**：两个浏览器（backend 模式）互相**实时**看到对方消息，无需刷新；单测 + 双客户端集成测试通过。
+- **进展**：
+  - ✅ **1a 后端已落地**（本次）：`realtimeBus`（进程内 pub/sub，Redis-ready）+ `realtimeStream`（SSE 写帧/心跳/清理）+ `GET /api/workspaces/:id/realtime/stream` 端点（`nodeServer` 直写原始管道）+ 消息 create 处 `realtimePublish` 扇出。测试 15 项含**真机 SSE 端到端**（起真服务→SSE 订阅→POST 消息→流实时收到 `channel-message`）。
+  - ⬜ **1b 前端订阅合并**（下一步）：`backend` 模式下 `EventSource` 订阅 → 合并进 `channelMessages`（去重 + 不覆盖本地乐观态），断线重连；`edit/delete/reaction` 事件类型扩展 publish（当前仅 create）；含工作流生成消息的统一 publish（收敛到 `persistChannelMessageResources`）。
 
 ### Phase 2 — 私信 DM 落库 🔴
 - **范围**：DM 会话 + 消息进资源模型 + 端点；`SignalHubDirectMessagesView` 从组件态改接后端；刷新不丢；复用 Phase 1 实时投递。

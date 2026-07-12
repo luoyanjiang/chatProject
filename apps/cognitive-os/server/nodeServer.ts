@@ -25,6 +25,8 @@ import {
   MemoryAssistantConversationStore,
   PostgresAssistantConversationStore,
 } from './assistantConversationStore';
+import { createInProcessRealtimeBus, type RealtimeBus } from './realtimeBus';
+import { matchRealtimeStreamWorkspaceId, startRealtimeStream } from './realtimeStream';
 
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
@@ -361,6 +363,11 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
             store,
           })
         : undefined);
+  // Phase 1 消息实时投递：进程内事件总线。消息 create 后经 realtimePublish 扇出，
+  // SSE 通道（/api/workspaces/:id/realtime/stream）推给订阅的其他客户端。
+  // 多实例部署时把此处换成 Redis pub/sub 版即可横向扩展（见 realtimeBus.ts）。
+  const realtimeBus: RealtimeBus = createInProcessRealtimeBus();
+
   const service = createCognitiveOsBackendService({
     agentHub,
     store,
@@ -377,6 +384,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     slackFanout,
     now,
     resourceRepository,
+    realtimePublish: (event) => realtimeBus.publish(event),
   });
 
   const nexaosWebhookConfig: NexaosWebhookConfig = {
@@ -467,6 +475,30 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       } finally {
         incoming.off('close', abortOnClose);
       }
+      return;
+    }
+
+    // Phase 1 实时投递：SSE 长连接必须在 arrayBuffer 缓冲路径之前拦截，直写原始管道。
+    const realtimeWorkspaceId = matchRealtimeStreamWorkspaceId(
+      incoming.method,
+      new URL(request.url).pathname,
+    );
+    if (realtimeWorkspaceId) {
+      const requestOrigin = typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined;
+      // EventSource 跨源需要 CORS：配置了 allowlist 则按其放行，否则回显来源（dev）。
+      if (allowedOrigins?.includes('*')) {
+        outgoing.setHeader('access-control-allow-origin', '*');
+      } else if (requestOrigin && (!allowedOrigins?.length || allowedOrigins.includes(requestOrigin))) {
+        outgoing.setHeader('access-control-allow-origin', requestOrigin);
+        outgoing.setHeader('access-control-allow-credentials', 'true');
+        outgoing.setHeader('vary', appendVaryHeader(outgoing.getHeader('vary') as string | null, 'Origin'));
+      }
+      startRealtimeStream({
+        bus: realtimeBus,
+        workspaceId: realtimeWorkspaceId,
+        outgoing,
+        onClose: (cb) => incoming.on('close', cb),
+      });
       return;
     }
 
