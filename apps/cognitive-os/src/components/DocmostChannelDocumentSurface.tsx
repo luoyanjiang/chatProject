@@ -65,6 +65,19 @@ interface DocmostSection {
   text: string;
 }
 
+interface SourceRefHit {
+  refs: string[];
+  label: string | null;
+  anchorText: string;
+  sectionId: string | null;
+}
+
+interface DocEvidence {
+  hits: SourceRefHit[];
+  ontoCoreRids: string[];
+  coverage: { totalSections: number; sourcedSections: number };
+}
+
 /**
  * 从桥上报的 Docmost 小节合成 BRD 就绪度（用真域函数，不新造判定）。
  * 小节标题 → 立项固定块 key（robust 匹配），正文即该块内容。
@@ -165,6 +178,7 @@ export function DocmostChannelDocumentSurface({
   } | null>(null);
   const [showOutline, setShowOutline] = useState(true);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<DocEvidence | null>(null);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -182,6 +196,13 @@ export function DocmostChannelDocumentSurface({
       if (data && data.type === 'docmost:doc' && Array.isArray(data.sections)) {
         setSections(data.sections as DocmostSection[]);
         if (data.access) setAccess(data.access);
+        if (data.sourceCoverage) {
+          setEvidence({
+            hits: (data.sourceRefs as SourceRefHit[]) ?? [],
+            ontoCoreRids: (data.ontoCoreRids as string[]) ?? [],
+            coverage: data.sourceCoverage,
+          });
+        }
       }
     }
     window.addEventListener('message', onMessage);
@@ -192,6 +213,7 @@ export function DocmostChannelDocumentSurface({
   useEffect(() => {
     setSections([]);
     setAccess(null);
+    setEvidence(null);
   }, [channelId]);
 
   function scrollTo(id: string) {
@@ -316,6 +338,30 @@ export function DocmostChannelDocumentSurface({
             立项固定块（{fixedProjectBrdSections.length} 项）来自 Docmost 文档的标题小节，
             用真域判定逐块核对——与原生 SignalHub 立项口径一致。
           </p>
+        </div>
+      ) : null}
+      {evidence && evidence.hits.length > 0 ? (
+        <div className="docmost-doc-evidence" aria-label="证据与实体">
+          <span className="docmost-doc-evidence-cov">
+            证据覆盖 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections} 小节 ·
+            引用 {evidence.hits.length} 处
+          </span>
+          {evidence.ontoCoreRids.length > 0 ? (
+            <span className="docmost-doc-evidence-onto">
+              OntoCore 实体：
+              {evidence.hits
+                .filter((h) => h.refs.some((r) => r.startsWith('ontocore:')))
+                .slice(0, 6)
+                .map((h, i) => (
+                  <span className="docmost-doc-onto-badge" key={i} title={h.refs.join(' · ')}>
+                    {h.label ?? h.refs.find((r) => r.startsWith('ontocore:'))}
+                  </span>
+                ))}
+            </span>
+          ) : null}
+          <span className="docmost-doc-evidence-hint">
+            来源标注为文档内 sourceRef（AI 主理起草时自带溯源）；OntoCore 实体解析仍在 SignalHub。
+          </span>
         </div>
       ) : null}
       <div className="docmost-doc-body">

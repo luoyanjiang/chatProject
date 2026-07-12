@@ -156,6 +156,44 @@
   line-height: 1.5;
 }
 
+/* 证据 / OntoCore strip */
+.docmost-doc-evidence {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border, #e6e8eb);
+  padding: 7px 14px;
+  background: color-mix(in srgb, #16a34a 5%, transparent);
+}
+.docmost-doc-evidence-cov {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #15803d;
+}
+.docmost-doc-evidence-onto {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--muted2, #4b5563);
+}
+.docmost-doc-onto-badge {
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: color-mix(in srgb, #5e6ad2 14%, transparent);
+  color: #4a56c4;
+}
+.docmost-doc-evidence-hint {
+  font-size: 0.68rem;
+  color: var(--muted, #9aa0a6);
+  margin-left: auto;
+}
+
 /* body = [大纲栏 | iframe] */
 .docmost-doc-body {
   flex: 1 1 auto;
