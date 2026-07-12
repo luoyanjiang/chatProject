@@ -158,6 +158,11 @@ export function DocmostChannelDocumentSurface({
 }: DocmostChannelDocumentSurfaceProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [sections, setSections] = useState<DocmostSection[]>([]);
+  const [access, setAccess] = useState<{
+    spaceName?: string;
+    spaceSlug?: string;
+    canEdit: boolean;
+  } | null>(null);
   const [showOutline, setShowOutline] = useState(true);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
 
@@ -176,15 +181,17 @@ export function DocmostChannelDocumentSurface({
       const data = e.data;
       if (data && data.type === 'docmost:doc' && Array.isArray(data.sections)) {
         setSections(data.sections as DocmostSection[]);
+        if (data.access) setAccess(data.access);
       }
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // 换频道时清空上一篇的大纲，避免串味。
+  // 换频道时清空上一篇的大纲/权限，避免串味。
   useEffect(() => {
     setSections([]);
+    setAccess(null);
   }, [channelId]);
 
   function scrollTo(id: string) {
@@ -235,6 +242,15 @@ export function DocmostChannelDocumentSurface({
           <span className="docmost-doc-surface-badge">Docmost 协同编辑器</span>
         </span>
         <span className="docmost-doc-surface-actions">
+          {access ? (
+            <span
+              className="docmost-doc-access"
+              title={`访问由 Docmost 空间权限治理${access.spaceName ? `（空间：${access.spaceName}）` : ''}`}
+            >
+              {access.canEdit ? '🔓 可编辑' : '🔒 只读'}
+              {access.spaceName ? ` · ${access.spaceName}` : ''}
+            </span>
+          ) : null}
           <button
             className={`docmost-doc-outline-toggle${showOutline ? ' is-on' : ''}`}
             onClick={() => setShowOutline((v) => !v)}

@@ -48,6 +48,14 @@
 .docmost-doc-surface-open:hover {
   text-decoration: underline;
 }
+.docmost-doc-access {
+  font-size: 0.72rem;
+  color: var(--muted2, #4b5563);
+  border: 1px solid var(--border, #e6e8eb);
+  border-radius: 999px;
+  padding: 1px 9px;
+  white-space: nowrap;
+}
 .docmost-doc-outline-toggle {
   font-size: 0.74rem;
   border: 1px solid var(--border, #e6e8eb);
