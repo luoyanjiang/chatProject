@@ -81,6 +81,14 @@ interface DocEvidence {
   coverage: { totalSections: number; sourcedSections: number };
 }
 
+/** 反向链接：ref → 引用该 ref 的其他文档（C2 服务端索引，经桥查询上报）。 */
+interface BacklinkItem {
+  pageId: string;
+  pageTitle: string | null;
+  pageSlugId: string;
+}
+type BacklinksByRef = Record<string, BacklinkItem[]>;
+
 /**
  * 从桥上报的 Docmost 小节合成 BRD 就绪度（用真域函数，不新造判定）。
  * 小节标题 → 立项固定块 key（robust 匹配），正文即该块内容。
@@ -216,6 +224,8 @@ export function DocmostChannelDocumentSurface({
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<DocEvidence | null>(null);
   const [migrated, setMigrated] = useState(false);
+  const [backlinksByRef, setBacklinksByRef] = useState<BacklinksByRef>({});
+  const [expandedRef, setExpandedRef] = useState<string | null>(null);
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -241,6 +251,10 @@ export function DocmostChannelDocumentSurface({
           });
         }
       }
+      // C2 反向链接：桥查询到「本页各 ref 被哪些其他文档引用」后上报。
+      if (data && data.type === 'docmost:backlinks' && data.map) {
+        setBacklinksByRef(data.map as BacklinksByRef);
+      }
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -252,6 +266,8 @@ export function DocmostChannelDocumentSurface({
     setAccess(null);
     setEvidence(null);
     setMigrated(false);
+    setBacklinksByRef({});
+    setExpandedRef(null);
   }, [channelId]);
 
   // C4 历史 canvas → marks 迁移：原生画布块转 Docmost HTML（来源 → sourceRef mark）。
@@ -325,6 +341,19 @@ export function DocmostChannelDocumentSurface({
     }
     return out;
   }, [evidence]);
+
+  // C2 反向链接汇总：本页多少处引用被其他文档共享、涉及多少篇文档。
+  const backlinkSummary = useMemo(() => {
+    const pages = new Set<string>();
+    let refCount = 0;
+    for (const items of Object.values(backlinksByRef)) {
+      if (items.length > 0) {
+        refCount += 1;
+        items.forEach((it) => pages.add(it.pageId));
+      }
+    }
+    return { refCount, pageCount: pages.size };
+  }, [backlinksByRef]);
 
   // BRD 立项就绪度（特有功能之一）：从桥小节用真域函数算，喂给 UI + 提交。
   const brd = useMemo(
@@ -468,23 +497,61 @@ export function DocmostChannelDocumentSurface({
           <span className="docmost-doc-evidence-cov">
             证据覆盖 {evidence.coverage.sourcedSections}/{evidence.coverage.totalSections} 小节 ·
             引用 {evidence.hits.length} 处
+            {backlinkSummary.refCount > 0 ? (
+              <span className="docmost-doc-backlink-summary">
+                {' · '}🔗 {backlinkSummary.refCount} 处被 {backlinkSummary.pageCount} 篇文档共享
+              </span>
+            ) : null}
           </span>
           {ontoRefs.length > 0 ? (
             <span className="docmost-doc-evidence-onto">
               OntoCore 实体：
-              {ontoRefs.slice(0, 8).map((o) => (
-                <ChannelCanvasOntoCoreEntityBadge
-                  key={o.sourceRef}
-                  sourceRef={o.sourceRef}
-                  label={o.label ?? undefined}
-                  onResolveOntoCoreRefs={onResolveOntoCoreRefs}
-                />
-              ))}
+              {ontoRefs.slice(0, 8).map((o) => {
+                const links = backlinksByRef[o.sourceRef] ?? [];
+                return (
+                  <span className="docmost-doc-onto-item" key={o.sourceRef}>
+                    <ChannelCanvasOntoCoreEntityBadge
+                      sourceRef={o.sourceRef}
+                      label={o.label ?? undefined}
+                      onResolveOntoCoreRefs={onResolveOntoCoreRefs}
+                    />
+                    {links.length > 0 ? (
+                      <button
+                        className={`docmost-doc-backlink-chip${expandedRef === o.sourceRef ? ' is-open' : ''}`}
+                        onClick={() =>
+                          setExpandedRef(expandedRef === o.sourceRef ? null : o.sourceRef)
+                        }
+                        type="button"
+                        title={`被 ${links.length} 篇其他文档引用`}
+                      >
+                        🔗 {links.length}
+                      </button>
+                    ) : null}
+                  </span>
+                );
+              })}
             </span>
           ) : null}
           <span className="docmost-doc-evidence-hint">
-            来源标注为文档内 sourceRef；OntoCore 实体角标可悬停/点击直连数据面解析（CBAC）。
+            来源标注为文档内 sourceRef；OntoCore 实体角标可悬停/点击直连数据面解析（CBAC）；
+            🔗 为跨文档反向链接。
           </span>
+          {expandedRef && (backlinksByRef[expandedRef]?.length ?? 0) > 0 ? (
+            <ul className="docmost-doc-backlink-list">
+              {backlinksByRef[expandedRef].map((it) => (
+                <li key={it.pageId}>
+                  <a
+                    href={`${EMBED_ORIGIN}/p/${it.pageSlugId}`}
+                    rel="noreferrer"
+                    target="_blank"
+                    title="在新窗口打开该文档"
+                  >
+                    📄 {it.pageTitle || '未命名文档'}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
       <div className="docmost-doc-body">

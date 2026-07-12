@@ -225,6 +225,55 @@
   margin-left: auto;
 }
 
+/* C2 反向链接 UI */
+.docmost-doc-backlink-summary {
+  font-weight: 600;
+  color: #4a56c4;
+}
+.docmost-doc-onto-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.docmost-doc-backlink-chip {
+  border: 1px solid color-mix(in srgb, #5e6ad2 35%, transparent);
+  background: transparent;
+  color: #4a56c4;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.docmost-doc-backlink-chip:hover,
+.docmost-doc-backlink-chip.is-open {
+  background: color-mix(in srgb, #5e6ad2 14%, transparent);
+}
+.docmost-doc-backlink-list {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e6e8eb);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.docmost-doc-backlink-list li {
+  font-size: 0.72rem;
+}
+.docmost-doc-backlink-list a {
+  color: #4a56c4;
+  text-decoration: none;
+}
+.docmost-doc-backlink-list a:hover {
+  text-decoration: underline;
+}
+
 /* body = [大纲栏 | iframe] */
 .docmost-doc-body {
   flex: 1 1 auto;
