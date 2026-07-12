@@ -151,6 +151,19 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** 文档内「问 AI 主理」的请求（来自 embed 桥）与回答（回发给 embed 插入文档）。 */
+export interface DocAgentAskRequest {
+  question: string;
+  sectionTitle?: string;
+  sectionText?: string;
+}
+export interface DocAgentAskResult {
+  agentId: string;
+  agentName: string;
+  answer: string;
+  fallback: boolean;
+}
+
 export interface DocmostChannelDocumentSurfaceProps {
   channelId: string;
   channelName: string;
@@ -160,6 +173,12 @@ export interface DocmostChannelDocumentSurfaceProps {
   onSubmitInitiation?: (
     submission: DocmostInitiationSubmission,
   ) => { statusMessage: string; submitted: boolean } | undefined;
+  /**
+   * 文档内「问 AI 主理」：把 embed 里发起的提问路由到真实 AgentHub 主理 Agent
+   * （app 层注入 base + actor，见 docAgentClient.askDocumentAgent）。未提供则该功能
+   * 在文档内回报「未接入」。
+   */
+  onAskAgent?: (req: DocAgentAskRequest) => Promise<DocAgentAskResult>;
 }
 
 export function DocmostChannelDocumentSurface({
@@ -168,6 +187,7 @@ export function DocmostChannelDocumentSurface({
   isProjectChannel = false,
   projectTitle,
   onSubmitInitiation,
+  onAskAgent,
 }: DocmostChannelDocumentSurfaceProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [sections, setSections] = useState<DocmostSection[]>([]);
@@ -215,6 +235,37 @@ export function DocmostChannelDocumentSurface({
     setAccess(null);
     setEvidence(null);
   }, [channelId]);
+
+  // 文档内「问 AI 主理」：接 embed 桥的 agentRequest → 路由到真实 Agent（onAskAgent，
+  // 不可用则回退）→ 把回答回发给 embed，由桥在文档内落地（agentRef + 证据 sourceRef）。
+  useEffect(() => {
+    async function onAgentMsg(e: MessageEvent) {
+      if (e.origin !== EMBED_ORIGIN) return;
+      const data = e.data;
+      if (!data || data.type !== 'docmost:agentRequest' || !data.requestId) return;
+      const post = (payload: Record<string, unknown>) =>
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'docmost:agentResult', requestId: data.requestId, ...payload },
+          EMBED_ORIGIN,
+        );
+      if (!onAskAgent) {
+        post({ ok: false, message: 'AI 主理未接入' });
+        return;
+      }
+      try {
+        const res = await onAskAgent({
+          question: String(data.question ?? ''),
+          sectionTitle: data.sectionTitle ? String(data.sectionTitle) : undefined,
+          sectionText: data.sectionText ? String(data.sectionText) : undefined,
+        });
+        post({ ok: true, ...res });
+      } catch (err) {
+        post({ ok: false, message: err instanceof Error ? err.message : 'AI 主理调用失败' });
+      }
+    }
+    window.addEventListener('message', onAgentMsg);
+    return () => window.removeEventListener('message', onAgentMsg);
+  }, [onAskAgent]);
 
   function scrollTo(id: string) {
     iframeRef.current?.contentWindow?.postMessage(
