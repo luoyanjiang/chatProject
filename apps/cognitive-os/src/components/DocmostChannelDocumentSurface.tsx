@@ -15,7 +15,7 @@ import type {
 import type { CognitiveOsOntoCoreResolveResult } from '../domain/backendApi';
 import { ChannelCanvasOntoCoreEntityBadge } from './ChannelCanvasOntoCoreEntityBadge';
 import { buildDocmostMigrationHtml } from '../domain/docmostCanvasMigration';
-import { flattenDocTree, type DocDirEntry } from '../domain/docmostDocDirectory';
+import { flattenDocTree, visibleDocs, type DocDirEntry } from '../domain/docmostDocDirectory';
 import './DocmostChannelDocumentSurface.css';
 
 /** DFC 提交请求形状（与 ChannelCanvasSurface 的 onSubmitProjectInitiation 对齐）。 */
@@ -34,10 +34,10 @@ export interface DocmostInitiationSubmission {
  * DFC「一个不丢」：
  * - 评论：用 Docmost 原生行内评论（在 embed 侧的评论面板里，见 EmbedAside）——比
  *   原来的块级评论更细。
- * - 大纲：**重接到 SignalHub 侧**。embed 内的桥（EmbedBridge）postMessage 上报
- *   Docmost 文档的小节结构，这里渲染 SignalHub 侧大纲栏；点击回发 scrollTo 让
- *   iframe 定位——即原「大纲/定位到区块」的跨 iframe 版。
- * - 同一 `docmost:doc` 桥消息（小节 + 全文）就是 SignalHub 各「特有」rails
+ * - 文档目录：左栏是本频道的多级子文档树（根=主文档，可任意层级嵌套），经桥的
+ *   `docmost:tree` 上报、`docmost:openPage`/`docmost:createDoc` 回发，切换/新建
+ *   都落成真 Docmost 页面（见 domain/docmostDocDirectory）。
+ * - 同一 `docmost:doc` 桥消息（小节 + 全文）是 SignalHub 各「特有」rails
  *   （AI 主理/证据/BRD 就绪/讨论上下文…）的数据源：把小节合成 ChannelCanvasBlock[]
  *   即可原样喂给现有 rails（分阶段接入；flag 关闭时原生 SignalHub 文档全功能不变，
  *   所以任何时候都不丢功能）。
@@ -233,7 +233,7 @@ export function DocmostChannelDocumentSurface({
     spaceSlug?: string;
     canEdit: boolean;
   } | null>(null);
-  const [showOutline, setShowOutline] = useState(true);
+  const [showDirectory, setShowDirectory] = useState(true);
   const [submitMsg, setSubmitMsg] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<DocEvidence | null>(null);
   const [migrated, setMigrated] = useState(false);
@@ -241,8 +241,10 @@ export function DocmostChannelDocumentSurface({
   const [expandedRef, setExpandedRef] = useState<string | null>(null);
   // 立项就绪 / 证据覆盖 收进右上角 chip，点开才展开详情浮层（不再占两整行）。
   const [openPanel, setOpenPanel] = useState<'brd' | 'evidence' | null>(null);
-  // 文档目录（多文档）：来自 embed 的 docmost:tree。
+  // 文档目录（多级子文档树）：来自 embed 的 docmost:tree。
   const [docTree, setDocTree] = useState<DocTree | null>(null);
+  // 目录里被折叠（隐藏其子树）的文档 id 集合。
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
 
   const src = useMemo(() => {
     const params = new URLSearchParams({ name: channelName });
@@ -295,6 +297,7 @@ export function DocmostChannelDocumentSurface({
     setExpandedRef(null);
     setOpenPanel(null);
     setDocTree(null);
+    setCollapsed(new Set());
   }, [channelId]);
 
   // C4 历史 canvas → marks 迁移：原生画布块转 Docmost HTML（来源 → sourceRef mark）。
@@ -346,15 +349,8 @@ export function DocmostChannelDocumentSurface({
     return () => window.removeEventListener('message', onAgentMsg);
   }, [onAskAgent]);
 
-  function scrollTo(id: string) {
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: 'docmost:scrollTo', id },
-      EMBED_ORIGIN,
-    );
-  }
-
   // 文档目录导航：切换到某篇文档（乐观置为活动，embed 会回发 docmost:tree 确认）。
-  // 清掉上一篇的大纲/证据/反向链接，避免切换瞬间串味（新文档的 docmost:doc 会补上）。
+  // 清掉上一篇的证据/反向链接，避免切换瞬间串味（新文档的 docmost:doc 会补上）。
   function openDoc(pageId: string) {
     if (pageId === activePageId) return;
     setDocTree((prev) => (prev ? { ...prev, activePageId: pageId } : prev));
@@ -368,20 +364,46 @@ export function DocmostChannelDocumentSurface({
     );
   }
 
-  // 在本频道下新建文档（默认为主文档的子文档）。命名后 embed 建页并切换过去。
-  function createDoc() {
-    const title = window.prompt('新建文档标题', '未命名文档');
+  // 折叠 / 展开某个文档的子树。
+  function toggleCollapse(pageId: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(pageId)) next.delete(pageId);
+      else next.add(pageId);
+      return next;
+    });
+  }
+
+  // 新建文档：不带 parentPageId 时挂在主文档下；带则挂在指定文档下（多级子文档）。
+  // 命名后经桥让 embed 建页并切换过去；建在折叠节点下时先把它展开，新子文档才可见。
+  function createDoc(parentPageId?: string) {
+    const title = window.prompt(
+      parentPageId ? '新建子文档标题' : '新建文档标题',
+      '未命名文档',
+    );
     if (title === null) return; // 取消
+    if (parentPageId) {
+      setCollapsed((prev) => {
+        if (!prev.has(parentPageId)) return prev;
+        const next = new Set(prev);
+        next.delete(parentPageId);
+        return next;
+      });
+    }
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'docmost:createDoc', title: title.trim() || '未命名文档' },
+      { type: 'docmost:createDoc', title: title.trim() || '未命名文档', parentPageId },
       EMBED_ORIGIN,
     );
   }
 
-  // 目录树扁平化（带层级）+ 当前是否停在主文档（立项 BRD 只对主文档有意义）。
+  // 目录树扁平化（带层级 + hasChildren），再按折叠集裁掉被折叠祖先遮住的行。
   const flatDocs = useMemo(
     () => (docTree ? flattenDocTree(docTree.docs, docTree.rootPageId) : []),
     [docTree],
+  );
+  const visibleFlatDocs = useMemo(
+    () => visibleDocs(flatDocs, collapsed),
+    [flatDocs, collapsed],
   );
   const activePageId = docTree?.activePageId ?? null;
   const isRootActive = !docTree || docTree.activePageId === docTree.rootPageId;
@@ -497,12 +519,12 @@ export function DocmostChannelDocumentSurface({
             </span>
           ) : null}
           <button
-            className={`docmost-doc-outline-toggle${showOutline ? ' is-on' : ''}`}
-            onClick={() => setShowOutline((v) => !v)}
+            className={`docmost-doc-outline-toggle${showDirectory ? ' is-on' : ''}`}
+            onClick={() => setShowDirectory((v) => !v)}
             type="button"
-            title="文档目录 + 当前文档大纲"
+            title="文档目录（本频道多文档树）"
           >
-            目录{docTree ? ` · ${docTree.docs.length}` : sections.length ? ` · ${sections.length}` : ''}
+            目录{docTree ? ` · ${docTree.docs.length}` : ''}
           </button>
           <a className="docmost-doc-surface-open" href={src} rel="noreferrer" target="_blank">
             在新窗口打开 ↗
@@ -659,9 +681,9 @@ export function DocmostChannelDocumentSurface({
         </div>
       ) : null}
       <div className="docmost-doc-body">
-        {showOutline ? (
-          <aside aria-label="文档目录与大纲" className="docmost-doc-sidebar">
-            {/* 文档目录：本频道的多文档树（根=主文档，其余为子文档）。 */}
+        {showDirectory ? (
+          <aside aria-label="文档目录" className="docmost-doc-sidebar">
+            {/* 文档目录：本频道的多级子文档树（根=主文档，可任意层级嵌套）。 */}
             <div className="docmost-doc-dir">
               <div className="docmost-doc-dir-head">
                 <span className="docmost-doc-dir-title">
@@ -669,7 +691,7 @@ export function DocmostChannelDocumentSurface({
                 </span>
                 <button
                   className="docmost-doc-dir-new"
-                  onClick={createDoc}
+                  onClick={() => createDoc()}
                   type="button"
                   title="在本频道下新建文档（作为主文档的子文档）"
                 >
@@ -677,15 +699,29 @@ export function DocmostChannelDocumentSurface({
                 </button>
               </div>
               {docTree ? (
-                flatDocs.length > 0 ? (
+                visibleFlatDocs.length > 0 ? (
                   <ul className="docmost-doc-dir-list">
-                    {flatDocs.map((d) => (
+                    {visibleFlatDocs.map((d) => (
                       <li
                         key={d.id}
                         className={`docmost-doc-dir-item${d.id === activePageId ? ' is-active' : ''}`}
-                        style={{ paddingLeft: 6 + d.depth * 14 }}
+                        style={{ paddingLeft: 4 + d.depth * 14 }}
                       >
+                        {d.hasChildren ? (
+                          <button
+                            className="docmost-doc-dir-caret"
+                            onClick={() => toggleCollapse(d.id)}
+                            type="button"
+                            title={collapsed.has(d.id) ? '展开子文档' : '折叠子文档'}
+                            aria-label={collapsed.has(d.id) ? '展开' : '折叠'}
+                          >
+                            {collapsed.has(d.id) ? '▸' : '▾'}
+                          </button>
+                        ) : (
+                          <span className="docmost-doc-dir-caret is-leaf" aria-hidden />
+                        )}
                         <button
+                          className="docmost-doc-dir-open"
                           onClick={() => openDoc(d.id)}
                           type="button"
                           title={d.title ?? '未命名文档'}
@@ -698,6 +734,15 @@ export function DocmostChannelDocumentSurface({
                             </span>
                           ) : null}
                         </button>
+                        <button
+                          className="docmost-doc-dir-add"
+                          onClick={() => createDoc(d.id)}
+                          type="button"
+                          title="在此文档下新建子文档"
+                          aria-label="新建子文档"
+                        >
+                          ＋
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -708,30 +753,6 @@ export function DocmostChannelDocumentSurface({
                 <p className="docmost-doc-dir-empty">目录加载中…</p>
               )}
             </div>
-            {/* 大纲：当前文档的标题结构。 */}
-            <nav aria-label="文档大纲" className="docmost-doc-outline">
-              <div className="docmost-doc-outline-head">
-                大纲{sections.length ? ` · ${sections.length}` : ''}
-              </div>
-              {sections.length === 0 ? (
-                <p className="docmost-doc-outline-empty">
-                  当前文档暂无标题小节。<br />在正文用「## 标题」即可生成大纲。
-                </p>
-              ) : (
-                <ul>
-                  {sections.map((s) => (
-                    <li
-                      key={s.id}
-                      className={`docmost-doc-outline-item level-${Math.min(s.level, 4)}`}
-                    >
-                      <button onClick={() => scrollTo(s.id)} type="button" title={s.title}>
-                        {s.title}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </nav>
           </aside>
         ) : null}
         <iframe

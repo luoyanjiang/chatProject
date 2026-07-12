@@ -14,15 +14,18 @@ export interface DocDirEntry {
   position: string | null;
 }
 
-/** 扁平化后的一行：文档 + 相对根的层级深度。 */
+/** 扁平化后的一行：文档 + 相对根的层级深度 + 是否有子文档（画三角/连线用）。 */
 export interface FlatDoc extends DocDirEntry {
   depth: number;
+  hasChildren: boolean;
 }
 
 /**
  * 把 parentPageId 图以 root 为根、按 position 稳定排序，深度优先扁平成带 depth 的列表。
+ * 支持任意层级嵌套（子文档下可再有子文档）。
  * - 根节点固定排在最前（depth 0）。
  * - 父不在本树内的「孤儿」按根级（depth 0）追加，绝不丢项。
+ * - 深度优先顺序保证一个子树的所有节点连续排列，便于上层做折叠裁剪。
  */
 export function flattenDocTree(docs: DocDirEntry[], rootPageId: string): FlatDoc[] {
   const ids = new Set(docs.map((d) => d.id));
@@ -58,10 +61,28 @@ export function flattenDocTree(docs: DocDirEntry[], rootPageId: string): FlatDoc
     for (const c of children) {
       if (seen.has(c.id)) continue; // 防御自引用/环
       seen.add(c.id);
-      out.push({ ...c, depth });
+      out.push({ ...c, depth, hasChildren: (byParent.get(c.id)?.length ?? 0) > 0 });
       walk(c.id, depth + 1);
     }
   };
   walk(null, 0);
+  return out;
+}
+
+/**
+ * 折叠裁剪：给定折叠集合（这些文档的后代应隐藏），从扁平树里过滤掉被折叠祖先遮住的行。
+ * 依赖 flattenDocTree 的深度优先顺序（子树连续）。
+ */
+export function visibleDocs(flat: FlatDoc[], collapsed: ReadonlySet<string>): FlatDoc[] {
+  const out: FlatDoc[] = [];
+  let hideBelowDepth = Infinity;
+  for (const d of flat) {
+    if (d.depth > hideBelowDepth) continue; // 落在某折叠祖先的子树里 → 隐藏
+    hideBelowDepth = Infinity; // 回到折叠子树之外，复位
+    out.push(d);
+    if (d.hasChildren && collapsed.has(d.id)) {
+      hideBelowDepth = d.depth; // 比它更深的都藏起来
+    }
+  }
   return out;
 }

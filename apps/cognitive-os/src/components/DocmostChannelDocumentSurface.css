@@ -337,7 +337,7 @@
   min-height: 0;
   display: flex;
 }
-/* 左栏：文档目录（上）+ 当前文档大纲（下）。整体是固定宽的一列，纵向分区。 */
+/* 左栏：文档目录（本频道多级子文档树）。固定宽一列，自身滚动。 */
 .docmost-doc-sidebar {
   flex: 0 0 214px;
   width: 214px;
@@ -347,14 +347,11 @@
   border-right: 1px solid var(--border, #e6e8eb);
   background: var(--surface2, #fafbfc);
 }
-
-/* 文档目录区：多文档树。内容多时自身滚动，最多占左栏约一半高度。 */
 .docmost-doc-dir {
-  flex: 0 1 auto;
-  max-height: 48%;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  padding: 8px 6px 6px;
-  border-bottom: 1px solid var(--border, #e6e8eb);
+  padding: 8px 6px;
 }
 .docmost-doc-dir-head {
   display: flex;
@@ -391,26 +388,51 @@
   margin: 0;
   padding: 0;
 }
-.docmost-doc-dir-item button {
+/* 一行 = 折叠三角 + 文档（图标+标题，可点开）+ 新建子文档（悬停显示）。 */
+.docmost-doc-dir-item {
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+}
+.docmost-doc-dir-item:hover {
+  background: color-mix(in srgb, #5e6ad2 10%, transparent);
+}
+.docmost-doc-dir-item.is-active {
+  background: color-mix(in srgb, #5e6ad2 15%, transparent);
+}
+.docmost-doc-dir-caret {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  font-size: 0.62rem;
+  cursor: pointer;
+  padding: 0;
+}
+.docmost-doc-dir-caret.is-leaf {
+  cursor: default;
+}
+.docmost-doc-dir-open {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 5px;
-  width: 100%;
   text-align: left;
   border: 0;
   background: transparent;
   color: var(--text, #1a1b1e);
   font-size: 0.76rem;
   line-height: 1.4;
-  padding: 4px 6px;
-  border-radius: 5px;
+  padding: 4px 2px;
   cursor: pointer;
 }
-.docmost-doc-dir-item button:hover {
-  background: color-mix(in srgb, #5e6ad2 10%, transparent);
-}
-.docmost-doc-dir-item.is-active button {
-  background: color-mix(in srgb, #5e6ad2 15%, transparent);
+.docmost-doc-dir-item.is-active .docmost-doc-dir-open {
   color: #4a56c4;
   font-weight: 600;
 }
@@ -436,61 +458,34 @@
   padding: 0 4px;
   line-height: 1.5;
 }
+.docmost-doc-dir-add {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  font-size: 0.85rem;
+  cursor: pointer;
+  opacity: 0;
+}
+.docmost-doc-dir-item:hover .docmost-doc-dir-add {
+  opacity: 1;
+}
+.docmost-doc-dir-add:hover {
+  background: color-mix(in srgb, #5e6ad2 18%, transparent);
+  color: #4a56c4;
+}
 .docmost-doc-dir-empty {
   color: var(--muted, #9aa0a6);
   font-size: 0.72rem;
   line-height: 1.6;
   padding: 2px 6px 4px;
-}
-
-/* 大纲区：当前文档的标题结构，占左栏剩余高度并自身滚动。 */
-.docmost-doc-outline {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding: 8px 6px;
-}
-.docmost-doc-outline-head {
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--muted, #6b7280);
-  text-transform: uppercase;
-  padding: 0 4px 6px;
-}
-.docmost-doc-outline ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.docmost-doc-outline-item button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: var(--text, #1a1b1e);
-  font-size: 0.76rem;
-  line-height: 1.4;
-  padding: 3px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.docmost-doc-outline-item button:hover {
-  background: color-mix(in srgb, #5e6ad2 10%, transparent);
-  color: #4a56c4;
-}
-.docmost-doc-outline-item.level-2 button { padding-left: 16px; }
-.docmost-doc-outline-item.level-3 button { padding-left: 26px; color: var(--muted, #6b7280); }
-.docmost-doc-outline-item.level-4 button { padding-left: 36px; color: var(--muted, #6b7280); }
-.docmost-doc-outline-empty {
-  color: var(--muted, #9aa0a6);
-  font-size: 0.72rem;
-  line-height: 1.7;
-  padding: 6px;
 }
 
 .docmost-doc-frame {
