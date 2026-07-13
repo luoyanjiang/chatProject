@@ -93,7 +93,9 @@
   - ✅ **决策 + 意图 + 回执层已在**（现状核查）：`signalHubNotificationDeliveryModel.ts` 按频道偏好（mute/digest/mentions/all）判定 immediate/digest/suppressed，幂等生成 intent + receipt（`buildSignalHubNotificationDeliveryBatch`），已接持久化（`appSignalHubNotificationDeliveryPersistence.ts`）。
   - ✅ **派发层（transport 抽象）已落地**（本次）：`signalHubNotificationDispatch.ts` —— 可注入的 `NotificationTransport` 接口 + `dispatchNotificationIntents`（只发 immediate、按序尝试多通道首个成功即止、全失败记 failed、按幂等键去重）。带 7 项单测。
   - ✅ **不伪造**：默认只提供诚实的 `log` transport —— 如实把通知写进日志通道并标注「未接入真实邮件/推送」，**绝不谎称已发邮件**。
-  - ⬜ **真实外发（需外部基建，未接）**：email 需 SMTP 凭证（或复用 Docmost 邮件驱动）、Web Push 需 VAPID 密钥 + 前端 Service Worker + PushManager 订阅、移动推送需推送代理。各实现一个 `NotificationTransport` 注入 `dispatchNotificationIntents` 即插入，派发逻辑无需改。这些凭证/基建须由部署方提供，本环境无法 provision 也无法诚实验证，故未 stub「已发送」。
+  - ✅ **真实 email transport 已落地（可注入、可测，凭证到位即真发）**（本次）：`signalHubNotificationTransports.ts` —— `createEmailNotificationTransport`（把 intent 经 `buildNotificationEmail` 格式化成邮件，交给注入的 `sendEmail`；解析不到收件人邮箱明确记 failed，**不谎称已送达**）+ `resolveNotificationTransports`（有 email 配置则 email 优先、log 兜底；无则仅诚实 log）。17 项单测含**端到端 dispatch + email**（注入 mock sender 断言真把邮件交出去；无收件人时回退 log 并如实标注未真发）。生产注入一个包住真实 SMTP（或 Docmost 邮件驱动）的 `sendEmail` 适配器即从「仅日志」升级为「真发邮件」。
+  - 🔎 **落地真发还缺两块输入（如实标注）**：① **SMTP 主机/凭证**（经环境变量注入 `sendEmail` 适配器）；② **收件人邮箱映射**（`resolveRecipient`：由 userId/成员 → 邮箱，当前 intent 不含收件人邮箱）。二者由部署方提供，本环境无法 provision 也无法诚实验证，故 email transport 只建到「注入即真发」为止，未 stub 假凭证。
+  - ⬜ **Web Push / 移动推送**（需外部基建）：VAPID 密钥 + 前端 Service Worker + PushManager 订阅（headless 无法真验证）；移动推送需推送代理。同样各实现一个 `NotificationTransport` 注入即插。
 
 ### Phase 6 — 默认走后端 + 去伪造 peer + 单一真源 🔴 · 架构收敛①
 - **范围**：backend 模式成为默认；移除伪造 peer 回复；localStorage 降为缓存而非真源。
@@ -131,7 +133,7 @@
 - [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化 + 2b 实时定向中继已落地（收件人实时收、不外泄）；真·per-user-pair 会话模型待后续
 - [x] Phase 3 — presence + typing  ← 3a 后端 + 3b 前端全部落地（在线圆点 + 「X 正在输入…」）
 - [x] Phase 4 — 实时读回执  ← 4a 后端 + 4b 前端全部落地（线程「N 人已读」实时徽章）
-- [~] Phase 5 — 消息推送通知  ← 决策/意图/回执 + 派发层（transport 抽象 + 诚实 log 通道）已落地；真实 email/WebPush 外发待外部凭证/基建
+- [~] Phase 5 — 消息推送通知  ← 决策/意图/回执 + 派发层 + **真实 email transport（注入即真发）**已落地；仅缺 SMTP 凭证 + 收件人邮箱映射两项外部输入；WebPush/移动推送待外部基建
 - [~] Phase 6 — 默认后端 + 去伪造 peer  ← 「默认走后端」已由 resolver 满足并有测试；local 扇出为署名本人的演示联动（非欺骗性伪造）；生产强制后端 / 零模拟属部署决策，慎动
 - [ ] Phase 7 — 企业身份接线  ← 需接 OIDC/SAML/LDAP + MFA（外部基建）
 - [~] Phase 8 — 第二搜索引擎 + 消息索引  ← 消息/线程/私信全文索引已到位（进程内加权，权限过滤）；专用引擎（Typesense/ES）待规模化
