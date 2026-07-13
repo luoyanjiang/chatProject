@@ -89,6 +89,11 @@
 ### Phase 5 — 消息推送通知 🟠
 - **范围**：@提及 / DM 触发 email（复用 Docmost 邮件驱动或 SignalHub 侧新增）+ Web Push；移动推送代理留接口。
 - **DoD**：离线用户收到 @ / DM 通知。
+- **进展**：
+  - ✅ **决策 + 意图 + 回执层已在**（现状核查）：`signalHubNotificationDeliveryModel.ts` 按频道偏好（mute/digest/mentions/all）判定 immediate/digest/suppressed，幂等生成 intent + receipt（`buildSignalHubNotificationDeliveryBatch`），已接持久化（`appSignalHubNotificationDeliveryPersistence.ts`）。
+  - ✅ **派发层（transport 抽象）已落地**（本次）：`signalHubNotificationDispatch.ts` —— 可注入的 `NotificationTransport` 接口 + `dispatchNotificationIntents`（只发 immediate、按序尝试多通道首个成功即止、全失败记 failed、按幂等键去重）。带 7 项单测。
+  - ✅ **不伪造**：默认只提供诚实的 `log` transport —— 如实把通知写进日志通道并标注「未接入真实邮件/推送」，**绝不谎称已发邮件**。
+  - ⬜ **真实外发（需外部基建，未接）**：email 需 SMTP 凭证（或复用 Docmost 邮件驱动）、Web Push 需 VAPID 密钥 + 前端 Service Worker + PushManager 订阅、移动推送需推送代理。各实现一个 `NotificationTransport` 注入 `dispatchNotificationIntents` 即插入，派发逻辑无需改。这些凭证/基建须由部署方提供，本环境无法 provision 也无法诚实验证，故未 stub「已发送」。
 
 ### Phase 6 — 默认走后端 + 去伪造 peer + 单一真源 🔴 · 架构收敛①
 - **范围**：backend 模式成为默认；移除伪造 peer 回复；localStorage 降为缓存而非真源。
