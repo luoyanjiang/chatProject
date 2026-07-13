@@ -369,6 +369,8 @@ describe('nodeServer realtime SSE endpoint (live)', () => {
         req.on('response', resolve);
         req.on('error', reject);
       });
+      // destroy 后 socket 可能抛 ECONNRESET；吞掉避免未处理 error 事件。
+      req.on('error', () => {});
       expect(streamRes.statusCode).toBe(200);
       expect(String(streamRes.headers['content-type'])).toContain('text/event-stream');
       streamRes.on('data', (chunk: Buffer) => received.push(chunk.toString('utf8')));
@@ -409,6 +411,7 @@ describe('nodeServer realtime SSE endpoint (live)', () => {
         req.on('response', resolve);
         req.on('error', reject);
       });
+      req.on('error', () => {});
       streamRes.on('data', (chunk: Buffer) => received.push(chunk.toString('utf8')));
       await vi_waitFor(() => received.join('').includes(': connected'));
 
@@ -460,6 +463,9 @@ describe('nodeServer realtime SSE endpoint (live)', () => {
           req.on('response', resolve);
           req.on('error', reject);
         });
+      // 销毁连接时对端 socket 可能抛 ECONNRESET；吞掉避免未处理 error 事件干扰其他用例。
+      reqRecipient.on('error', () => {});
+      reqBystander.on('error', () => {});
       (await waitResponse(reqRecipient)).on('data', (c: Buffer) => recvRecipient.push(c.toString('utf8')));
       (await waitResponse(reqBystander)).on('data', (c: Buffer) => recvBystander.push(c.toString('utf8')));
       await vi_waitFor(() => recvRecipient.join('').includes(': connected') && recvBystander.join('').includes(': connected'));
