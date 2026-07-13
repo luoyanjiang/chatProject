@@ -394,7 +394,7 @@ interface ProjectPriorityWorkbenchProps {
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
 // #10：项目跟进的子节点视图——概览(协调) / 看板(阶段) / 时间线 / 资源(团队×项目二维表) / 列表(在管项目)。
-type ProjectTrackingTabKey = 'overview' | 'kanban' | 'timeline' | 'resource' | 'list' | 'analysis';
+type ProjectTrackingTabKey = 'overview' | 'kanban' | 'timeline' | 'resource' | 'list' | 'analysis' | 'monitoring';
 type ProjectOverviewSavedViewFilter = ProjectManagementSavedView['filterKey'];
 type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
 
@@ -6574,6 +6574,7 @@ export function ProjectPriorityWorkbench({
         { key: 'timeline', label: '时间线' },
         { key: 'resource', label: '资源' },
         { key: 'list', label: '列表' },
+        { key: 'monitoring', label: '执行监控' },
         { key: 'analysis', label: '数据分析' },
       ];
 
@@ -6604,6 +6605,9 @@ export function ProjectPriorityWorkbench({
           </div>
           {projectTrackingTab === 'analysis' ? (
             <div className="project-tracking-analysis-embed">{renderDataAnalysisPanel()}</div>
+          ) : null}
+          {projectTrackingTab === 'monitoring' ? (
+            <div className="project-tracking-analysis-embed">{renderExecutionMonitoringPanel()}</div>
           ) : null}
           {projectTrackingTab === 'kanban' ? (
             <section aria-label="项目跟进看板视图" className="project-tracking-kanban">
