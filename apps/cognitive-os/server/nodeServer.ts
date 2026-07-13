@@ -74,6 +74,11 @@ export interface CognitiveOsNodeServerOptions {
   slackBotToken?: string;
   slackChannelId?: string;
   now?: () => string;
+  /**
+   * Phase 10：注入自定义实时总线（如 Redis pub/sub 版）以支持多实例横向扩展。
+   * 缺省用进程内实现（单实例/开发）。见 `redisRealtimeBus.ts` 的 `resolveRealtimeBus`。
+   */
+  realtimeBus?: RealtimeBus;
   store?: WorkspaceStore;
   workerIntervalMs?: number;
   workerTriggeredBy?: string;
@@ -373,7 +378,8 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   // Phase 1 消息实时投递：进程内事件总线。消息 create 后经 realtimePublish 扇出，
   // SSE 通道（/api/workspaces/:id/realtime/stream）推给订阅的其他客户端。
   // 多实例部署时把此处换成 Redis pub/sub 版即可横向扩展（见 realtimeBus.ts）。
-  const realtimeBus: RealtimeBus = createInProcessRealtimeBus();
+  // Phase 10：优先用注入的实时总线（Redis 版可多实例扇出），否则进程内实现。
+  const realtimeBus: RealtimeBus = options.realtimeBus ?? createInProcessRealtimeBus();
   // Phase 3 在线状态：内存 presence 注册表（心跳 + TTL 过期）。多实例换 Redis。
   const presenceRegistry = createInMemoryPresenceRegistry();
   const nowMs = () => (now ? new Date(now()).getTime() : Date.now());
