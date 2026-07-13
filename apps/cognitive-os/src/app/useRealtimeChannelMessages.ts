@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
-import type { ChannelMessage } from '../domain/types';
+import type { ChannelMessage, ChannelThread } from '../domain/types';
 import {
   applyRealtimeMessageEvent,
   type RealtimeMessageEventType,
 } from '../domain/realtimeMessages';
+import { applyRealtimeReadReceiptEvent } from '../domain/realtimeReadReceipts';
 import {
   clearRealtimePresence,
   setRealtimePresenceSnapshot,
@@ -38,6 +39,8 @@ export function useRealtimeChannelMessages(params: {
   backendBaseUrl?: string;
   workspaceId: string;
   setChannelMessages: Dispatch<SetStateAction<ChannelMessage[]>>;
+  /** Phase 4b 已读回执：把他人/多端的已读态合并进线程。缺省则不订阅已读事件。 */
+  setChannelThreads?: Dispatch<SetStateAction<ChannelThread[]>>;
   /** 当前用户 id（Phase 3b 在线心跳 + typing 的发送者）；缺省则不发送，仅接收。 */
   currentUserId?: string;
   /** 当前用户显示名（typing 指示器展示用）。 */
@@ -45,7 +48,7 @@ export function useRealtimeChannelMessages(params: {
   /** 在线心跳间隔（ms）。默认 20s（服务端 TTL 30s）。 */
   heartbeatMs?: number;
 }): void {
-  const { backendBaseUrl, workspaceId, setChannelMessages, currentUserId, currentUserName } = params;
+  const { backendBaseUrl, workspaceId, setChannelMessages, setChannelThreads, currentUserId, currentUserName } = params;
   const heartbeatMs = params.heartbeatMs ?? 20_000;
 
   useEffect(() => {
@@ -100,6 +103,22 @@ export function useRealtimeChannelMessages(params: {
     };
     source.addEventListener('typing', typingListener as EventListener);
 
+    // Phase 4b 已读回执：合并进 channelThreads（他人/多端标已读实时反映）。
+    const readReceiptListener = (rawEvent: MessageEvent) => {
+      if (!setChannelThreads) {
+        return;
+      }
+      try {
+        const parsed = JSON.parse(rawEvent.data) as { payload?: unknown };
+        setChannelThreads((previous) =>
+          applyRealtimeReadReceiptEvent(previous, (parsed.payload ?? {}) as Parameters<typeof applyRealtimeReadReceiptEvent>[1]),
+        );
+      } catch {
+        // 忽略畸形帧。
+      }
+    };
+    source.addEventListener('read-receipt', readReceiptListener as EventListener);
+
     // 周期清扫过期 typing（对端停敲后指示器自动消失）。
     const typingSweepTimer = window.setInterval(() => sweepExpiredTyping(Date.now()), 2_000);
 
@@ -131,6 +150,7 @@ export function useRealtimeChannelMessages(params: {
       );
       source.removeEventListener('presence', presenceListener as EventListener);
       source.removeEventListener('typing', typingListener as EventListener);
+      source.removeEventListener('read-receipt', readReceiptListener as EventListener);
       window.clearInterval(typingSweepTimer);
       if (heartbeatTimer) {
         window.clearInterval(heartbeatTimer);
@@ -140,5 +160,5 @@ export function useRealtimeChannelMessages(params: {
       clearRealtimeTyping();
       resetRealtimeTypingSender();
     };
-  }, [backendBaseUrl, workspaceId, setChannelMessages, currentUserId, currentUserName, heartbeatMs]);
+  }, [backendBaseUrl, workspaceId, setChannelMessages, setChannelThreads, currentUserId, currentUserName, heartbeatMs]);
 }

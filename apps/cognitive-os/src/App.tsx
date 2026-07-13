@@ -139,6 +139,7 @@ function App() {
       cognitiveOsApiMode.mode === 'backend' ? cognitiveOsApiMode.backendBaseUrl : undefined,
     workspaceId: cognitiveOsApiMode.workspaceId,
     setChannelMessages: snapshotState.setChannelMessageRows,
+    setChannelThreads: snapshotState.setChannelThreads,
     currentUserId: models.channelActor?.id,
     currentUserName: models.channelActor?.name,
   });

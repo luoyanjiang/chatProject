@@ -178,6 +178,7 @@ import { getAllProjectDashboardOverrides } from '../domain/projectDashboardStore
 import { cognitiveOsApi, cognitiveOsApiMode } from '../app/appRuntime';
 import { useRealtimeTypingUsers, formatTypingIndicator } from '../app/useRealtimeTyping';
 import { notifyRealtimeTyping } from '../domain/realtimeTypingSender';
+import { selectThreadReadByUserIds } from '../domain/realtimeReadReceipts';
 import { askDocumentAgent } from '../domain/docAgentClient';
 import { ProjectDashboard } from './project-management/ProjectDashboard';
 import {
@@ -3925,6 +3926,9 @@ export function ChannelsView({
               summary={activeThreadSummary}
               thread={activeThread}
               currentActorId={currentActorId}
+              readByLabels={selectThreadReadByUserIds(activeThread, currentActorId).map(
+                (userId) => channelMembersById.get(userId)?.name ?? userId,
+              )}
               onClose={handleCloseThread}
               onGenerateSummary={
                 activeThreadRootMessage ? () => setThreadSummaryRootMessageId(activeThreadRootMessage.id) : undefined
