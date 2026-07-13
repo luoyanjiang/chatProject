@@ -201,18 +201,22 @@ export async function handleAssistantApiRequest(
       return unavailable();
     }
     const raw = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const agentId = typeof raw.agentId === 'string' ? raw.agentId : undefined;
+    const rawAgentId = typeof raw.agentId === 'string' ? raw.agentId.trim() : '';
     const message = typeof raw.message === 'string' ? raw.message : undefined;
-    if (!agentId || typeof message !== 'string' || !message.trim()) {
+    // agentId 现为可选：为空表示「自动」，交由 AgentHub 按意图路由挑最合适的 agent。
+    if (typeof message !== 'string' || !message.trim()) {
       return jsonResponse(400, {
         error: 'invalid_request',
-        message: '缺少必填字段：agentId（对话对象）与 message（消息文本）。',
+        message: '缺少必填字段：message（消息文本）。',
       });
     }
+    const agentId = rawAgentId || undefined;
     const actor = resolveActor(request, raw);
     const conversationId = typeof raw.conversationId === 'string' && raw.conversationId.trim() ? raw.conversationId : `conv:${actor}`;
     const body = {
-      agentId,
+      // 显式选了 agent 就带上；否则请 AgentHub 自动路由（autoRoute 标记 + 省略 agentId）。
+      // 注：自动路由是 AgentHub（上游）的能力，本仓只负责按此形态发起；上游契约以 AgentHub 为准。
+      ...(agentId ? { agentId } : { autoRoute: true }),
       channelId: personalChannelId(actor),
       threadId: conversationId,
       input: {

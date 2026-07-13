@@ -46,12 +46,19 @@ const EMBED_ORIGIN =
   (import.meta.env.VITE_DOCMOST_EMBED_ORIGIN as string | undefined) ?? 'http://localhost:5199';
 
 export function isDocmostDocsEnabled(): boolean {
+  // 显式开关优先（localStorage 单浏览器、VITE_DOCMOST_DOCS 构建级）。
   try {
-    if (localStorage.getItem('signalhub.docmostDocs') === '1') return true;
+    const flag = localStorage.getItem('signalhub.docmostDocs');
+    if (flag === '1') return true;
+    if (flag === '0') return false;
   } catch {
     /* ignore */
   }
-  return import.meta.env.VITE_DOCMOST_DOCS === 'true';
+  if (import.meta.env.VITE_DOCMOST_DOCS === 'true') return true;
+  if (import.meta.env.VITE_DOCMOST_DOCS === 'false') return false;
+  // 缺省：**显式配置了 Docmost 源**（VITE_DOCMOST_EMBED_ORIGIN）即视为启用——部署把源接好
+  // 文档就自动走 Docmost；未配源时回退原生编辑器，绝不空白 iframe。
+  return Boolean((import.meta.env.VITE_DOCMOST_EMBED_ORIGIN as string | undefined)?.trim());
 }
 
 function resolveEmbedToken(): string | null {
