@@ -252,6 +252,41 @@ describe('backend service publishes realtime events on channel message create', 
     expect(deleted.id).toBe(messageId.id);
   });
 
+  it('线程标记已读扇出 read-receipt 事件', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-13T12:00:00.000Z');
+    const actor = snapshot.channelMembers.find(
+      (member) =>
+        member.channelId === 'channel-sales' &&
+        member.invitationStatus !== 'pending' &&
+        member.invitationStatus !== 'rejected',
+    )!;
+    const store = new MemoryWorkspaceStore({ initialSnapshots: { 'ws-rr': snapshot } });
+    const published: RealtimeEvent[] = [];
+    const service = createCognitiveOsBackendService({
+      store,
+      realtimePublish: (event) => published.push(event),
+    });
+    const base = '/api/workspaces/ws-rr/channels/channel-sales';
+
+    await service.handle(jsonRequest(`${base}/messages`, { actorId: actor.id, content: '读回执测试根消息' }));
+    const messageId = (published.find((e) => e.type === 'channel-message')!.payload as { id: string }).id;
+
+    const threadRes = await service.handle(
+      jsonRequest(`${base}/threads`, { actorId: actor.id, rootMessageId: messageId }),
+    );
+    const threadId = ((await threadRes.json()) as { thread: { id: string } }).thread.id;
+    expect(threadId).toBeTruthy();
+
+    const readRes = await service.handle(jsonRequest(`${base}/threads/${threadId}/read`, { actorId: actor.id }));
+    expect(readRes.status).toBeLessThan(300);
+
+    const receipt = published.find((e) => e.type === 'read-receipt');
+    expect(receipt).toBeDefined();
+    expect(receipt!.workspaceId).toBe('ws-rr');
+    expect((receipt!.payload as { threadId: string; userId: string }).threadId).toBe(threadId);
+    expect((receipt!.payload as { userId: string }).userId).toBe(actor.id);
+  });
+
   it('未提供 realtimePublish 时消息创建照常成功（不抛错）', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-07-12T12:00:00.000Z');
     const actor = snapshot.channelMembers.find(

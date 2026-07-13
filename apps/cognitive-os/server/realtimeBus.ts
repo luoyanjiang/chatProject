@@ -8,14 +8,15 @@
 // （每个节点订阅 Redis 频道，publish 时发到 Redis，各节点再扇出给本地 SSE 订阅者），
 // 上层 nodeServer / backendService 不感知实现差异。
 
-/** 实时事件类型（Phase 1 频道消息；Phase 3 presence/typing；后续 receipt）。 */
+/** 实时事件类型（Phase 1 频道消息；Phase 3 presence/typing；Phase 4 read-receipt）。 */
 export type RealtimeEventType =
   | 'channel-message'
   | 'channel-message-updated'
   | 'channel-message-deleted'
   | 'channel-message-reaction'
   | 'presence'
-  | 'typing';
+  | 'typing'
+  | 'read-receipt';
 
 export interface RealtimeEvent {
   type: RealtimeEventType;

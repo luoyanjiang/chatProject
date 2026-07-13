@@ -17178,6 +17178,14 @@ export function createCognitiveOsBackendService(
             thread: readThread,
             workspaceId,
           });
+          // Phase 4 实时读回执：线程已读后扇出，其他设备/成员即时看到已读态。
+          options.realtimePublish?.({
+            type: 'read-receipt',
+            workspaceId,
+            channelId,
+            payload: { threadId: readThread.id, channelId, userId: actor.id, readAt: eventTime },
+            emittedAt: eventTime,
+          });
 
           return jsonResponse({
             auditEvent,

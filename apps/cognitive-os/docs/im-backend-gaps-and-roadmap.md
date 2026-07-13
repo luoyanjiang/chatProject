@@ -76,6 +76,9 @@
 ### Phase 4 — 实时送达 / 已读回执 🟠
 - **范围**：把现有 read-receipt 事件日志接上 Phase 1 实时；送达/已读实时回传。
 - **DoD**：已读状态实时同步多端。
+- **进展**：
+  - ✅ **4a 后端已落地**（本次）：`realtimeBus` 加 `read-receipt` 事件；线程「标记已读」处理器落库后扇出 `read-receipt`（threadId/channelId/userId/readAt），其他设备/成员实时收到已读态。测试含 create→建线程→标已读→断言 read-receipt 扇出。tsc/eslint 干净。
+  - ⬜ **4b 前端**（下一步）：realtime 客户端订阅 read-receipt → 更新本地已读态（多端同步）；与 3b 一并接线渲染。
 
 ### Phase 5 — 消息推送通知 🟠
 - **范围**：@提及 / DM 触发 email（复用 Docmost 邮件驱动或 SignalHub 侧新增）+ Web Push；移动推送代理留接口。
@@ -106,8 +109,8 @@
 - [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
 - [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化已落地（跨刷新不丢）；2b 实时+多用户待后续
 - [x] Phase 3 — presence + typing  ← 3a 后端已落地（心跳/TTL/端点/e2e）；3b 前端渲染待做
-- [ ] Phase 4 — 实时读回执
-- [ ] Phase 5 — 消息推送通知
+- [x] Phase 4 — 实时读回执  ← 4a 后端已落地（线程已读扇出 read-receipt）；4b 前端待做
+- [ ] Phase 5 — 消息推送通知  ← 下一步
 - [ ] Phase 6 — 默认后端 + 去伪造 peer
 - [ ] Phase 7 — 企业身份接线
 - [ ] Phase 8 — 第二搜索引擎 + 消息索引
