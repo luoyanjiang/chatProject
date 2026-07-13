@@ -264,7 +264,10 @@ export function groupProjectManagementScenarioTabs(): GroupedProjectManagementSc
  */
 export function shouldShowProjectLifecycleSpineForScenario(scenario: ProjectManagementScenarioKey): boolean {
   const tab = projectManagementScenarioTabs.find((candidate) => candidate.key === scenario);
-  return tab?.group !== 'strategy';
+  if (tab?.group === 'strategy') return false;
+  // 优先级 / 立项 / 复盘：这条动线在这三处是噪音（选型/立项/复盘各自有更聚焦的头部），去掉。
+  if (scenario === 'priority' || scenario === 'intake' || scenario === 'learning') return false;
+  return true;
 }
 
 export interface ProjectManagementSummary {

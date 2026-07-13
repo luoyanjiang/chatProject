@@ -924,6 +924,10 @@ export function ProjectPriorityWorkbench({
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
   // P2-③：显式 stage-gate——评审人对每个候选记录的人工闸门决策（通过门/暂缓/否决），独立于 AI 建议。
   const [feasibilityGateDecisions, setFeasibilityGateDecisions] = useState<Record<string, FeasibilityGateDecision>>({});
+  // 可行性看板拖拽：人工把候选拖到 go/hold/no_go 列 = 覆盖 AI 建议的归类（人判优先，卡片随之移动）。
+  const [feasibilityRecommendationOverrides, setFeasibilityRecommendationOverrides] = useState<
+    Record<string, FeasibilityRecommendation>
+  >({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -4368,7 +4372,20 @@ export function ProjectPriorityWorkbench({
                       </span>
                       <span className="project-strategy-kanban-count">{column.bets.length}</span>
                     </header>
-                    <div className="project-strategy-kanban-cards">
+                    <div
+                      className="project-strategy-kanban-cards"
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const betId = event.dataTransfer.getData('text/plain');
+                        if (betId) {
+                          setStrategyBetStatusOverrides((current) => ({ ...current, [betId]: column.key }));
+                        }
+                      }}
+                    >
                       {column.bets.length === 0 ? (
                         <p className="project-strategy-kanban-empty">{column.hint}</p>
                       ) : (
@@ -4386,7 +4403,12 @@ export function ProjectPriorityWorkbench({
                               className={`project-strategy-kanban-card${
                                 bet.id === selectedStrategyBetId ? ' selected' : ''
                               }${unbacked ? ' unbacked' : ''}`}
+                              draggable
                               key={bet.id}
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', bet.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                              }}
                             >
                               <button
                                 aria-label={`选择必赢战役：${bet.title}`}
@@ -4853,11 +4875,30 @@ export function ProjectPriorityWorkbench({
               <div className="project-feasibility-board">
                 {feasibilityGateColumns.map((column) => {
                   const columnCandidates = feasibilityCandidates.filter(
-                    (candidate) => candidate.assessment.recommendation === column.key,
+                    (candidate) =>
+                      (feasibilityRecommendationOverrides[candidate.subject.id] ??
+                        candidate.assessment.recommendation) === column.key,
                   );
 
                   return (
-                    <div className={`project-feasibility-col col-${column.key}`} key={column.key}>
+                    <div
+                      className={`project-feasibility-col col-${column.key}`}
+                      key={column.key}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const candidateId = event.dataTransfer.getData('text/plain');
+                        if (candidateId) {
+                          setFeasibilityRecommendationOverrides((current) => ({
+                            ...current,
+                            [candidateId]: column.key,
+                          }));
+                        }
+                      }}
+                    >
                       <div className="project-feasibility-colhd">
                         <span className="project-feasibility-colhd-title">
                           <span aria-hidden="true" className="project-feasibility-coldot" />
@@ -4870,7 +4911,9 @@ export function ProjectPriorityWorkbench({
                       ) : (
                         columnCandidates.map((candidate) => {
                           const { assessment, subject } = candidate;
-                          const { recommendation } = assessment;
+                          // 归类以人工覆盖优先（拖拽结果），无覆盖时用 AI 建议——卡片内配色/提示/BRD 按钮都跟随。
+                          const recommendation =
+                            feasibilityRecommendationOverrides[subject.id] ?? assessment.recommendation;
                           const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
                           const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
 
@@ -4881,7 +4924,12 @@ export function ProjectPriorityWorkbench({
                                   ? 'project-feasibility-card selected'
                                   : 'project-feasibility-card'
                               }
+                              draggable
                               key={subject.id}
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', subject.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                              }}
                             >
                               <button
                                 aria-label={`选择可行性候选：${subject.title}`}
