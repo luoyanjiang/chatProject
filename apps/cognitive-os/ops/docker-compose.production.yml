@@ -6,6 +6,9 @@ x-cognitive-os-image: &cognitive-os-image
     args:
       VITE_COGNITIVE_OS_API_BASE_URL: ${VITE_COGNITIVE_OS_API_BASE_URL:-/}
       VITE_COGNITIVE_OS_WORKSPACE_ID: ${VITE_COGNITIVE_OS_WORKSPACE_ID:-default}
+      # Phase 6 强制后端:生产默认开(true)——前端不再静默降级到 mock,后端不可达即报错。
+      # API_BASE_URL 默认 / (经 web preview 代理到 api:4180),非空 → 与 requireBackend=true 兼容。
+      VITE_COGNITIVE_OS_REQUIRE_BACKEND: ${VITE_COGNITIVE_OS_REQUIRE_BACKEND:-true}
 
 services:
   api:
