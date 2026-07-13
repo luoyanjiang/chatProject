@@ -15,7 +15,8 @@ import type {
 } from '../domain/types';
 import {
   buildDirectMessageConversations,
-  type DirectMessageEntry,
+  selectConversationDirectMessages,
+  type DirectMessageRecord,
 } from '../domain/directMessageConversations';
 
 export interface SignalHubDirectMessagesViewProps {
@@ -23,6 +24,10 @@ export interface SignalHubDirectMessagesViewProps {
   members: ChannelMember[];
   selectedChannelId: string;
   onForwardToChannel: (content: string) => void;
+  /** 已落库的私信消息（Phase 2a，跨刷新持久）。 */
+  directMessages: DirectMessageRecord[];
+  /** 发送私信：落进持久化快照（由 App 层追加到 CognitiveOsSnapshot.directMessages）。 */
+  onSendDirectMessage: (conversationId: string, content: string) => void;
 }
 
 function formatDirectMessageTime(timestamp: string) {
@@ -49,6 +54,8 @@ export function SignalHubDirectMessagesView({
   members,
   selectedChannelId,
   onForwardToChannel,
+  directMessages,
+  onSendDirectMessage,
 }: SignalHubDirectMessagesViewProps) {
   const conversations = useMemo(
     () => buildDirectMessageConversations(members, selectedChannelId),
@@ -57,16 +64,14 @@ export function SignalHubDirectMessagesView({
   const [selectedConversationId, setSelectedConversationId] = useState(conversations[0]?.id ?? '');
   const [draft, setDraft] = useState('');
   const [forwardStatus, setForwardStatus] = useState('');
-  const [localMessagesByConversation, setLocalMessagesByConversation] = useState<Record<string, DirectMessageEntry[]>>(
-    {},
-  );
   const selectedConversation =
     conversations.find((conversation) => conversation.id === selectedConversationId) ?? conversations[0];
   const selectedChannel = channels.find((channel) => channel.id === selectedChannelId) ?? channels[0];
+  // 种子演示消息 + 已落库消息（跨刷新持久）。
   const visibleMessages = selectedConversation
     ? [
         ...selectedConversation.seedMessages,
-        ...(localMessagesByConversation[selectedConversation.id] ?? []),
+        ...selectConversationDirectMessages(directMessages, selectedChannelId, selectedConversation.id),
       ]
     : [];
   const lastMessage = visibleMessages[visibleMessages.length - 1];
@@ -82,19 +87,7 @@ export function SignalHubDirectMessagesView({
       return;
     }
 
-    const message: DirectMessageEntry = {
-      id: `dm-local-${selectedConversation.id}-${Date.now()}`,
-      authorKind: 'human',
-      authorName: '我',
-      authorRole: '当前用户',
-      content,
-      createdAt: '刚刚',
-    };
-
-    setLocalMessagesByConversation((current) => ({
-      ...current,
-      [selectedConversation.id]: [...(current[selectedConversation.id] ?? []), message],
-    }));
+    onSendDirectMessage(selectedConversation.id, content);
     setDraft('');
     setForwardStatus('');
   };
@@ -129,7 +122,11 @@ export function SignalHubDirectMessagesView({
         <aside className="signalhub-dms-list" aria-label="私信会话列表">
           {conversations.map((conversation) => {
             const Icon = conversation.kind === 'group' ? Users : conversation.kind === 'ai' ? Bot : MessageSquareText;
-            const localCount = localMessagesByConversation[conversation.id]?.length ?? 0;
+            const localCount = selectConversationDirectMessages(
+              directMessages,
+              selectedChannelId,
+              conversation.id,
+            ).length;
 
             return (
               <button

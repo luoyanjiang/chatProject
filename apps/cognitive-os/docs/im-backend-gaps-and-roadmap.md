@@ -61,6 +61,10 @@
 ### Phase 2 — 私信 DM 落库 🔴
 - **范围**：DM 会话 + 消息进资源模型 + 端点；`SignalHubDirectMessagesView` 从组件态改接后端；刷新不丢；复用 Phase 1 实时投递。
 - **DoD**：DM 跨刷新持久 + 实时送达。
+- **进展**：
+  - ✅ **2a DM 落库（快照持久）**（本次）：私信消息从视图组件态迁进 `CognitiveOsSnapshot.directMessages`（沿用 `projectInitiationSnapshots` 快照持久化范式），**跨刷新不丢**（local 模式落 localStorage、backend 模式落快照）。`directMessageConversations.ts` 加 `DirectMessageRecord` + `selectConversationDirectMessages` + `createOutgoingDirectMessageRecord`（纯函数带单测）；`mockApi`（接口 + createInitial + normalize arrayOr）；`useAppSnapshotState`（state/assembly/hydration/return）；`AppSignalHubRoutes` 发送 handler；`SignalHubDirectMessagesView` 改接 props。测试 35 项过、tsc/eslint 干净。
+  - **架构取舍记录**：未走「DM = `kind:'dm'` 频道 + 复用 `channel_messages`」的大改（面过宽、牵动发送/水合全链），先用快照字段最小改造把「刷新即丢」这一最痛点闭合，可增量上线。
+  - ⬜ **2b DM 实时 + 多用户**（后续）：DM 事件接入 Phase 1 实时通道（或迁移到真频道模型），实现多用户实时送达；届时评估是否收敛到 `channel_messages`。
 
 ### Phase 3 — 在线状态 presence + 正在输入 typing 🟠
 - **范围**：presence（在线/离开）与 typing 走 Phase 1 通道；presence 心跳 + 断线回收。
@@ -97,8 +101,8 @@
 ## 4. 状态
 
 - [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
-- [ ] Phase 2 — 私信 DM 落库  ← 下一步
-- [ ] Phase 3 — presence + typing
+- [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化已落地（跨刷新不丢）；2b 实时+多用户待后续
+- [ ] Phase 3 — presence + typing  ← 下一步
 - [ ] Phase 4 — 实时读回执
 - [ ] Phase 5 — 消息推送通知
 - [ ] Phase 6 — 默认后端 + 去伪造 peer

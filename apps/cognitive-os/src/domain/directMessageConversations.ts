@@ -19,6 +19,62 @@ export interface DirectMessageConversation {
 }
 
 /**
+ * 已落库的私信消息（Phase 2a）。此前私信是纯组件态、刷新即丢；现改为进 CognitiveOsSnapshot
+ * 持久化（local 模式落 localStorage、backend 模式落 Postgres 快照），跨刷新不丢。
+ * 会话从频道成员派生，故按 (channelId, conversationId) 归属。
+ */
+export interface DirectMessageRecord {
+  id: string;
+  conversationId: string;
+  channelId: string;
+  authorKind: ChannelParticipantKind;
+  authorName: string;
+  authorRole: string;
+  content: string;
+  createdAt: string;
+}
+
+/** 取某频道上下文下某会话的已落库消息，转成视图用的 DirectMessageEntry（按 createdAt 升序）。 */
+export function selectConversationDirectMessages(
+  records: DirectMessageRecord[],
+  channelId: string,
+  conversationId: string,
+): DirectMessageEntry[] {
+  return records
+    .filter((record) => record.channelId === channelId && record.conversationId === conversationId)
+    .slice()
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
+    .map(({ id, authorKind, authorName, authorRole, content, createdAt }) => ({
+      id,
+      authorKind,
+      authorName,
+      authorRole,
+      content,
+      createdAt,
+    }));
+}
+
+/** 构造一条「我」发出的私信记录（当前用户），createdAt/id 由调用方给定以便可测。 */
+export function createOutgoingDirectMessageRecord(params: {
+  channelId: string;
+  conversationId: string;
+  content: string;
+  createdAt: string;
+  id: string;
+}): DirectMessageRecord {
+  return {
+    id: params.id,
+    conversationId: params.conversationId,
+    channelId: params.channelId,
+    authorKind: 'human',
+    authorName: '我',
+    authorRole: '当前用户',
+    content: params.content,
+    createdAt: params.createdAt,
+  };
+}
+
+/**
  * 私信会话演示数据从频道成员派生（迁自 SignalHubDirectMessagesView，供私信视图与侧栏私信区共用）。
  */
 export function buildDirectMessageConversations(

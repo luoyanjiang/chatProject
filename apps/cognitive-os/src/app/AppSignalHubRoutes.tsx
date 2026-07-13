@@ -9,6 +9,7 @@ import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
+import { createOutgoingDirectMessageRecord } from '../domain/directMessageConversations';
 import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
@@ -97,6 +98,8 @@ export function AppSignalHubRoutes({
     setSignalHubInboxFilter,
     signalHubInboxFilter,
     userChannelPreferences,
+    directMessages,
+    setDirectMessages,
   } = snapshotState;
   const {
     channelArchiveCandidates,
@@ -264,6 +267,19 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  // Phase 2a：发送私信 → 追加到持久化快照 directMessages（跨刷新不丢）。
+  const handleSendDirectMessage = (conversationId: string, content: string) => {
+    const createdAt = new Date().toISOString();
+    const record = createOutgoingDirectMessageRecord({
+      channelId: selectedChannelId,
+      conversationId,
+      content,
+      createdAt,
+      id: `dm-${conversationId}-${Date.now()}`,
+    });
+    setDirectMessages((current) => [...current, record]);
+  };
+
   // P2①：把个人助理的结论「引用到频道」——复用 SignalHub 原生 createChannelMessage 写 ai_insight 卡片，
   // 打通「私域探索 → 公域协作」。backend 模式落库；local 模式退化为乐观本地追加。
   const handleForwardAssistantMessageToChannel = async (channelId: string, content: string) => {
@@ -411,6 +427,8 @@ export function AppSignalHubRoutes({
           members={channelMemberRows}
           selectedChannelId={selectedChannelId}
           onForwardToChannel={handleForwardDirectMessageToChannel}
+          directMessages={directMessages}
+          onSendDirectMessage={handleSendDirectMessage}
         />
       )}
       {activeView === 'huddles' && (
