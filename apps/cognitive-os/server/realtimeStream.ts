@@ -42,6 +42,26 @@ export const matchRealtimeTypingWorkspaceId = (
   return match ? decodeURIComponent(match[1]) : null;
 };
 
+/** 匹配 `POST /api/workspaces/:workspaceId/realtime/direct-message`（私信中继），返回 workspaceId。 */
+export const matchRealtimeDirectMessageWorkspaceId = (
+  method: string | undefined,
+  pathname: string,
+): string | null => {
+  if (method !== 'POST') {
+    return null;
+  }
+  const match = pathname.match(/^\/api\/workspaces\/([^/]+)\/realtime\/direct-message$/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
+/** 事件是否应投递给该 viewer：无 targetUserIds（广播）恒真；有则要求命中白名单。 */
+export const shouldDeliverToViewer = (event: RealtimeEvent, viewerUserId?: string): boolean => {
+  if (!event.targetUserIds || event.targetUserIds.length === 0) {
+    return true;
+  }
+  return viewerUserId != null && event.targetUserIds.includes(viewerUserId);
+};
+
 /** SSE 需要的最小可写接口（Node ServerResponse 满足）。 */
 export interface SseWritable {
   statusCode: number;
@@ -65,6 +85,8 @@ export function startRealtimeStream(params: {
   bus: RealtimeBus;
   workspaceId: string;
   outgoing: SseWritable;
+  /** 当前连接所属用户 id（私信定向投递用；缺省则只收广播事件）。 */
+  viewerUserId?: string;
   /** 注册连接关闭回调（如 incoming.on('close', cb)），用于清理。 */
   onClose?: (cb: () => void) => void;
   /** 心跳间隔（ms），默认 25s；<=0 关闭心跳（测试用）。 */
@@ -90,12 +112,18 @@ export function startRealtimeStream(params: {
   outgoing.write('retry: 3000\n\n');
   outgoing.write(': connected\n\n');
   for (const event of params.initialEvents ?? []) {
-    outgoing.write(formatSseEvent(event));
+    if (shouldDeliverToViewer(event, params.viewerUserId)) {
+      outgoing.write(formatSseEvent(event));
+    }
   }
 
   let closed = false;
   const unsubscribe = bus.subscribe(workspaceId, (event) => {
     if (closed) {
+      return;
+    }
+    // 私信等定向事件只发给白名单里的 viewer，避免把 DM 内容扇给整个 workspace。
+    if (!shouldDeliverToViewer(event, params.viewerUserId)) {
       return;
     }
     try {

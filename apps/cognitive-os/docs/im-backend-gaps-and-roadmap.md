@@ -65,7 +65,11 @@
 - **进展**：
   - ✅ **2a DM 落库（快照持久）**（本次）：私信消息从视图组件态迁进 `CognitiveOsSnapshot.directMessages`（沿用 `projectInitiationSnapshots` 快照持久化范式），**跨刷新不丢**（local 模式落 localStorage、backend 模式落快照）。`directMessageConversations.ts` 加 `DirectMessageRecord` + `selectConversationDirectMessages` + `createOutgoingDirectMessageRecord`（纯函数带单测）；`mockApi`（接口 + createInitial + normalize arrayOr）；`useAppSnapshotState`（state/assembly/hydration/return）；`AppSignalHubRoutes` 发送 handler；`SignalHubDirectMessagesView` 改接 props。测试 35 项过、tsc/eslint 干净。
   - **架构取舍记录**：未走「DM = `kind:'dm'` 频道 + 复用 `channel_messages`」的大改（面过宽、牵动发送/水合全链），先用快照字段最小改造把「刷新即丢」这一最痛点闭合，可增量上线。
-  - ⬜ **2b DM 实时 + 多用户**（后续）：DM 事件接入 Phase 1 实时通道（或迁移到真频道模型），实现多用户实时送达；届时评估是否收敛到 `channel_messages`。
+  - ✅ **2b DM 实时中继（定向投递）**（本次）：DM 接入 Phase 1 实时通道并加**定向投递**基座——
+    - 后端：`realtimeBus` 加 `direct-message` 事件 + `targetUserIds` 白名单；`realtimeStream` 从 `?userId=` 取 viewer 身份，`shouldDeliverToViewer` 只把定向事件推给白名单连接（**DM 不外泄给整个工作区**，广播事件 targetUserIds 缺省照旧全发）；`POST …/realtime/direct-message` 端点扇出记录。测试 20 项含**真机 e2e**（收件人 SSE 收到、无关者收不到）。
+    - 前端：`realtimeDirectMessages`（纯 `applyRealtimeDirectMessageEvent` 按 id 幂等 upsert + `coerceDirectMessageRecord` 容错，带单测）；`useRealtimeChannelMessages` 订阅 `direct-message` 写 `setDirectMessages` + stream URL 带 `userId`；`handleSendDirectMessage` backend 模式发「带真实发件人姓名」的同 id 中继记录（本端保留乐观「我」记录，回环幂等不覆盖），`targetUserIds` = 会话人类成员 + 本人。
+    - tsc/eslint/vitest 全绿（realtime 全套 53 项）。
+  - **仍待（后续）**：DM 会话当前是工作区内**共享的角色会话**（`dm-general-ai`/`dm-human-sales`/`dm-group-product`，从成员派生），非真正的按用户对（per-user-pair）私域会话；真正的一对一 DM 需把会话模型改成按用户对建键（评估是否收敛到 `channel_messages`）。本次先把「实时到达 + 定向不外泄」这条链路打通。
 
 ### Phase 3 — 在线状态 presence + 正在输入 typing 🟠
 - **范围**：presence（在线/离开）与 typing 走 Phase 1 通道；presence 心跳 + 断线回收。
@@ -109,7 +113,7 @@
 ## 4. 状态
 
 - [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
-- [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化已落地（跨刷新不丢）；2b 实时+多用户待后续
+- [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化 + 2b 实时定向中继已落地（收件人实时收、不外泄）；真·per-user-pair 会话模型待后续
 - [x] Phase 3 — presence + typing  ← 3a 后端 + 3b 前端全部落地（在线圆点 + 「X 正在输入…」）
 - [x] Phase 4 — 实时读回执  ← 4a 后端 + 4b 前端全部落地（线程「N 人已读」实时徽章）
 - [ ] Phase 5 — 消息推送通知  ← 下一步

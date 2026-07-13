@@ -8,12 +8,16 @@
 // （每个节点订阅 Redis 频道，publish 时发到 Redis，各节点再扇出给本地 SSE 订阅者），
 // 上层 nodeServer / backendService 不感知实现差异。
 
-/** 实时事件类型（Phase 1 频道消息；Phase 3 presence/typing；Phase 4 read-receipt）。 */
+/**
+ * 实时事件类型（Phase 1 频道消息；Phase 2 私信；Phase 3 presence/typing；
+ * Phase 4 read-receipt）。
+ */
 export type RealtimeEventType =
   | 'channel-message'
   | 'channel-message-updated'
   | 'channel-message-deleted'
   | 'channel-message-reaction'
+  | 'direct-message'
   | 'presence'
   | 'typing'
   | 'read-receipt';
@@ -24,6 +28,11 @@ export interface RealtimeEvent {
   workspaceId: string;
   /** 相关频道（客户端可据此只处理当前频道，选填）。 */
   channelId?: string;
+  /**
+   * 定向投递的用户 id 白名单（私信用）：非空时，SSE 流仅转发给 viewerUserId 命中的连接；
+   * 缺省/空则按 workspace 广播（频道消息/presence/typing 等公共事件）。
+   */
+  targetUserIds?: string[];
   /** 事件载荷（如新建的 ChannelMessage）。 */
   payload: unknown;
   /** 服务端事件时间（ISO）。 */

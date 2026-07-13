@@ -2,11 +2,13 @@ import { useEffect } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { ChannelMessage, ChannelThread } from '../domain/types';
+import type { DirectMessageRecord } from '../domain/directMessageConversations';
 import {
   applyRealtimeMessageEvent,
   type RealtimeMessageEventType,
 } from '../domain/realtimeMessages';
 import { applyRealtimeReadReceiptEvent } from '../domain/realtimeReadReceipts';
+import { applyRealtimeDirectMessageEvent } from '../domain/realtimeDirectMessages';
 import {
   clearRealtimePresence,
   setRealtimePresenceSnapshot,
@@ -41,14 +43,24 @@ export function useRealtimeChannelMessages(params: {
   setChannelMessages: Dispatch<SetStateAction<ChannelMessage[]>>;
   /** Phase 4b 已读回执：把他人/多端的已读态合并进线程。缺省则不订阅已读事件。 */
   setChannelThreads?: Dispatch<SetStateAction<ChannelThread[]>>;
-  /** 当前用户 id（Phase 3b 在线心跳 + typing 的发送者）；缺省则不发送，仅接收。 */
+  /** Phase 2b 私信实时：把定向送达的私信记录合并进快照。缺省则不订阅私信事件。 */
+  setDirectMessages?: Dispatch<SetStateAction<DirectMessageRecord[]>>;
+  /** 当前用户 id（Phase 3b 在线心跳 + typing 的发送者；也用于私信定向订阅）。 */
   currentUserId?: string;
   /** 当前用户显示名（typing 指示器展示用）。 */
   currentUserName?: string;
   /** 在线心跳间隔（ms）。默认 20s（服务端 TTL 30s）。 */
   heartbeatMs?: number;
 }): void {
-  const { backendBaseUrl, workspaceId, setChannelMessages, setChannelThreads, currentUserId, currentUserName } = params;
+  const {
+    backendBaseUrl,
+    workspaceId,
+    setChannelMessages,
+    setChannelThreads,
+    setDirectMessages,
+    currentUserId,
+    currentUserName,
+  } = params;
   const heartbeatMs = params.heartbeatMs ?? 20_000;
 
   useEffect(() => {
@@ -56,7 +68,9 @@ export function useRealtimeChannelMessages(params: {
       return;
     }
 
-    const url = `${backendBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/realtime/stream`;
+    // 带上 userId：让服务端把定向事件（私信）只推给本用户所在的连接。
+    const userQuery = currentUserId ? `?userId=${encodeURIComponent(currentUserId)}` : '';
+    const url = `${backendBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/realtime/stream${userQuery}`;
     const source = new EventSource(url, { withCredentials: true });
 
     const listeners = EVENT_TYPES.map((type) => {
@@ -119,6 +133,22 @@ export function useRealtimeChannelMessages(params: {
     };
     source.addEventListener('read-receipt', readReceiptListener as EventListener);
 
+    // Phase 2b 私信实时：定向送达的私信记录幂等合并进快照。
+    const directMessageListener = (rawEvent: MessageEvent) => {
+      if (!setDirectMessages) {
+        return;
+      }
+      try {
+        const parsed = JSON.parse(rawEvent.data) as { payload?: unknown };
+        setDirectMessages((previous) =>
+          applyRealtimeDirectMessageEvent(previous, (parsed.payload ?? {}) as Parameters<typeof applyRealtimeDirectMessageEvent>[1]),
+        );
+      } catch {
+        // 忽略畸形帧。
+      }
+    };
+    source.addEventListener('direct-message', directMessageListener as EventListener);
+
     // 周期清扫过期 typing（对端停敲后指示器自动消失）。
     const typingSweepTimer = window.setInterval(() => sweepExpiredTyping(Date.now()), 2_000);
 
@@ -151,6 +181,7 @@ export function useRealtimeChannelMessages(params: {
       source.removeEventListener('presence', presenceListener as EventListener);
       source.removeEventListener('typing', typingListener as EventListener);
       source.removeEventListener('read-receipt', readReceiptListener as EventListener);
+      source.removeEventListener('direct-message', directMessageListener as EventListener);
       window.clearInterval(typingSweepTimer);
       if (heartbeatTimer) {
         window.clearInterval(heartbeatTimer);
@@ -160,5 +191,14 @@ export function useRealtimeChannelMessages(params: {
       clearRealtimeTyping();
       resetRealtimeTypingSender();
     };
-  }, [backendBaseUrl, workspaceId, setChannelMessages, setChannelThreads, currentUserId, currentUserName, heartbeatMs]);
+  }, [
+    backendBaseUrl,
+    workspaceId,
+    setChannelMessages,
+    setChannelThreads,
+    setDirectMessages,
+    currentUserId,
+    currentUserName,
+    heartbeatMs,
+  ]);
 }

@@ -27,6 +27,7 @@ import {
 } from './assistantConversationStore';
 import { createInProcessRealtimeBus, type RealtimeBus, type RealtimeEvent } from './realtimeBus';
 import {
+  matchRealtimeDirectMessageWorkspaceId,
   matchRealtimePresenceWorkspaceId,
   matchRealtimeStreamWorkspaceId,
   matchRealtimeTypingWorkspaceId,
@@ -508,10 +509,13 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
         outgoing.setHeader('access-control-allow-credentials', 'true');
         outgoing.setHeader('vary', appendVaryHeader(outgoing.getHeader('vary') as string | null, 'Origin'));
       }
+      // 私信定向投递需要知道本连接属于哪个用户：从 ?userId= 取（前端订阅时带上）。
+      const streamViewerUserId = new URL(request.url).searchParams.get('userId') ?? undefined;
       startRealtimeStream({
         bus: realtimeBus,
         workspaceId: realtimeWorkspaceId,
         outgoing,
+        viewerUserId: streamViewerUserId,
         onClose: (cb) => incoming.on('close', cb),
         // 连接即下发当前 presence 快照，新客户端不必等下一次变化。
         initialEvents: [buildPresenceEvent(realtimeWorkspaceId)],
@@ -576,6 +580,45 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
           channelId: parsed.channelId,
           isTyping: parsed.isTyping !== false,
         },
+        emittedAt: now ? now() : new Date().toISOString(),
+      });
+      outgoing.statusCode = 200;
+      responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+      outgoing.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Phase 2b 私信实时中继：把一条私信记录扇给会话对端（targetUserIds 定向，不落库；
+    // 客户端各自持久到快照）。会话为工作区内共享的角色会话，targetUserIds 缺省则广播。
+    const directMessageWorkspaceId = matchRealtimeDirectMessageWorkspaceId(
+      incoming.method,
+      new URL(request.url).pathname,
+    );
+    if (directMessageWorkspaceId) {
+      const parsed = (await request.json().catch(() => null)) as
+        | { record?: { id?: string; conversationId?: string; channelId?: string }; targetUserIds?: string[] }
+        | null;
+      const responseHeaders = new Headers({ 'content-type': 'application/json' });
+      applyConfiguredCorsHeaders(
+        responseHeaders,
+        typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined,
+        allowedOrigins,
+      );
+      if (!parsed?.record?.id || !parsed.record.conversationId) {
+        outgoing.statusCode = 400;
+        responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+        outgoing.end(JSON.stringify({ error: 'record.id and record.conversationId are required' }));
+        return;
+      }
+      realtimeBus.publish({
+        type: 'direct-message',
+        workspaceId: directMessageWorkspaceId,
+        channelId: parsed.record.channelId,
+        targetUserIds:
+          Array.isArray(parsed.targetUserIds) && parsed.targetUserIds.length > 0
+            ? parsed.targetUserIds
+            : undefined,
+        payload: parsed.record,
         emittedAt: now ? now() : new Date().toISOString(),
       });
       outgoing.statusCode = 200;

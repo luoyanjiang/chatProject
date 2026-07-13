@@ -140,6 +140,7 @@ function App() {
     workspaceId: cognitiveOsApiMode.workspaceId,
     setChannelMessages: snapshotState.setChannelMessageRows,
     setChannelThreads: snapshotState.setChannelThreads,
+    setDirectMessages: snapshotState.setDirectMessages,
     currentUserId: models.channelActor?.id,
     currentUserName: models.channelActor?.name,
   });

@@ -8,6 +8,7 @@ import { getRealtimePresenceStatus } from '../domain/realtimePresenceStore';
 import { getRealtimeTypingState, selectTypingUsers } from '../domain/realtimeTypingStore';
 import { notifyRealtimeTyping, resetRealtimeTypingSender } from '../domain/realtimeTypingSender';
 import type { ChannelMessage, ChannelThread } from '../domain/types';
+import type { DirectMessageRecord } from '../domain/directMessageConversations';
 
 // 假 EventSource：捕获 addEventListener 的处理器，测试里手动 emit SSE 帧。
 class FakeEventSource {
@@ -79,11 +80,15 @@ describe('useRealtimeChannelMessages 前端集成', () => {
   it('presence / typing / read-receipt 帧路由进对应 store，并配置心跳与 typing 发送端', () => {
     let messages: ChannelMessage[] = [];
     let threads: ChannelThread[] = [makeThread()];
+    let dms: DirectMessageRecord[] = [];
     const setChannelMessages = (updater: ChannelMessage[] | ((prev: ChannelMessage[]) => ChannelMessage[])) => {
       messages = typeof updater === 'function' ? (updater as (p: ChannelMessage[]) => ChannelMessage[])(messages) : updater;
     };
     const setChannelThreads = (updater: ChannelThread[] | ((prev: ChannelThread[]) => ChannelThread[])) => {
       threads = typeof updater === 'function' ? (updater as (p: ChannelThread[]) => ChannelThread[])(threads) : updater;
+    };
+    const setDirectMessages = (updater: DirectMessageRecord[] | ((prev: DirectMessageRecord[]) => DirectMessageRecord[])) => {
+      dms = typeof updater === 'function' ? (updater as (p: DirectMessageRecord[]) => DirectMessageRecord[])(dms) : updater;
     };
 
     const { unmount } = renderHook(() =>
@@ -92,6 +97,7 @@ describe('useRealtimeChannelMessages 前端集成', () => {
         workspaceId: 'ws-1',
         setChannelMessages: setChannelMessages as never,
         setChannelThreads: setChannelThreads as never,
+        setDirectMessages: setDirectMessages as never,
         currentUserId: 'me',
         currentUserName: '我',
       }),
@@ -100,6 +106,7 @@ describe('useRealtimeChannelMessages 前端集成', () => {
     const source = FakeEventSource.instances[0];
     expect(source).toBeDefined();
     expect(source.url).toContain('/api/workspaces/ws-1/realtime/stream');
+    expect(source.url).toContain('userId=me'); // 私信定向订阅需带 userId
 
     // 首次心跳应已发出（presence POST）。
     expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -121,6 +128,21 @@ describe('useRealtimeChannelMessages 前端集成', () => {
     });
     expect(threads[0].unreadByUserIds).toEqual([]);
     expect(threads[0].readReceiptsByUserId?.u2?.readAt).toBe('2026-01-02T00:00:00.000Z');
+
+    // direct-message 帧 → directMessages 合并。
+    source.emit('direct-message', {
+      payload: {
+        id: 'dm-x-1',
+        conversationId: 'dm-human-sales',
+        channelId: 'channel-sales',
+        authorKind: 'human',
+        authorName: '销售负责人',
+        content: '私聊你一下',
+        createdAt: '2026-01-03T00:00:00.000Z',
+      },
+    });
+    expect(dms).toHaveLength(1);
+    expect(dms[0]).toMatchObject({ id: 'dm-x-1', authorName: '销售负责人', content: '私聊你一下' });
 
     // typing 发送端已按当前用户配置：composer 调 notifyRealtimeTyping 会真正 POST。
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockClear();

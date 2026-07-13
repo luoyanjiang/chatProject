@@ -7,9 +7,11 @@ import { createCognitiveOsBackendService } from './backendService';
 import { startCognitiveOsServer } from './nodeServer';
 import { createInProcessRealtimeBus, type RealtimeEvent } from './realtimeBus';
 import {
+  matchRealtimeDirectMessageWorkspaceId,
   matchRealtimePresenceWorkspaceId,
   matchRealtimeStreamWorkspaceId,
   matchRealtimeTypingWorkspaceId,
+  shouldDeliverToViewer,
   startRealtimeStream,
   type SseWritable,
 } from './realtimeStream';
@@ -61,6 +63,24 @@ describe('presence / typing 路由匹配', () => {
   it('方法/路径不符返回 null', () => {
     expect(matchRealtimePresenceWorkspaceId('GET', '/api/workspaces/ws-1/realtime/presence')).toBeNull();
     expect(matchRealtimeTypingWorkspaceId('POST', '/api/workspaces/ws-1/realtime/stream')).toBeNull();
+  });
+  it('POST direct-message 命中并解码 workspaceId', () => {
+    expect(matchRealtimeDirectMessageWorkspaceId('POST', '/api/workspaces/ws-1/realtime/direct-message')).toBe('ws-1');
+    expect(matchRealtimeDirectMessageWorkspaceId('GET', '/api/workspaces/ws-1/realtime/direct-message')).toBeNull();
+  });
+});
+
+describe('shouldDeliverToViewer', () => {
+  const base: RealtimeEvent = { type: 'direct-message', workspaceId: 'ws', payload: {}, emittedAt: 'x' };
+  it('无 targetUserIds（广播）恒投递', () => {
+    expect(shouldDeliverToViewer(base, undefined)).toBe(true);
+    expect(shouldDeliverToViewer({ ...base, targetUserIds: [] }, 'u1')).toBe(true);
+  });
+  it('有 targetUserIds 时仅投给命中 viewer', () => {
+    const targeted = { ...base, targetUserIds: ['u1', 'u2'] };
+    expect(shouldDeliverToViewer(targeted, 'u2')).toBe(true);
+    expect(shouldDeliverToViewer(targeted, 'u3')).toBe(false);
+    expect(shouldDeliverToViewer(targeted, undefined)).toBe(false);
   });
 });
 
@@ -117,6 +137,26 @@ describe('startRealtimeStream', () => {
     });
 
     expect(sse.chunks.length).toBe(before); // 无新帧
+  });
+
+  it('定向事件只投给白名单 viewer（私信不外泄）', () => {
+    const bus = createInProcessRealtimeBus();
+    const recipient = new FakeSse();
+    const bystander = new FakeSse();
+    startRealtimeStream({ bus, workspaceId: 'ws-1', outgoing: recipient, viewerUserId: 'u2', heartbeatMs: 0 });
+    startRealtimeStream({ bus, workspaceId: 'ws-1', outgoing: bystander, viewerUserId: 'u9', heartbeatMs: 0 });
+
+    bus.publish({
+      type: 'direct-message',
+      workspaceId: 'ws-1',
+      targetUserIds: ['u1', 'u2'],
+      payload: { id: 'dm-1', content: '私密' },
+      emittedAt: 'x',
+    });
+
+    expect(recipient.body()).toContain('event: direct-message');
+    expect(recipient.body()).toContain('私密');
+    expect(bystander.body()).not.toContain('event: direct-message'); // 不在白名单，收不到
   });
 
   it('close 取消订阅、停心跳并结束响应；之后事件不再写入', () => {
@@ -397,6 +437,52 @@ describe('nodeServer realtime SSE endpoint (live)', () => {
       });
 
       req.destroy();
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('私信经 direct-message 端点定向到达收件人 SSE、不到达无关者', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: { 'ws-dm': createInitialCognitiveOsSnapshot('2026-07-13T00:00:00.000Z') },
+    });
+    const runtime = await startCognitiveOsServer({ host: '127.0.0.1', port: 0, store });
+    const base = `http://127.0.0.1:${runtime.port}`;
+
+    try {
+      // 收件人 u2 与无关者 u9 各开一条带 userId 的 SSE。
+      const recvRecipient: string[] = [];
+      const recvBystander: string[] = [];
+      const reqRecipient = get(`${base}/api/workspaces/ws-dm/realtime/stream?userId=u2`);
+      const reqBystander = get(`${base}/api/workspaces/ws-dm/realtime/stream?userId=u9`);
+      const waitResponse = (req: ReturnType<typeof get>) =>
+        new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+          req.on('response', resolve);
+          req.on('error', reject);
+        });
+      (await waitResponse(reqRecipient)).on('data', (c: Buffer) => recvRecipient.push(c.toString('utf8')));
+      (await waitResponse(reqBystander)).on('data', (c: Buffer) => recvBystander.push(c.toString('utf8')));
+      await vi_waitFor(() => recvRecipient.join('').includes(': connected') && recvBystander.join('').includes(': connected'));
+
+      const dmRes = await fetch(`${base}/api/workspaces/ws-dm/realtime/direct-message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          record: { id: 'dm-live-1', conversationId: 'dm-human-sales', channelId: 'channel-sales', content: '仅收件人可见' },
+          targetUserIds: ['u1', 'u2'],
+        }),
+      });
+      expect(dmRes.status).toBe(200);
+
+      // 收件人实时收到；无关者收不到。
+      await vi_waitFor(() => {
+        const body = recvRecipient.join('');
+        return body.includes('event: direct-message') && body.includes('dm-live-1');
+      });
+      expect(recvBystander.join('')).not.toContain('dm-live-1');
+
+      reqRecipient.destroy();
+      reqBystander.destroy();
     } finally {
       await runtime.close();
     }
