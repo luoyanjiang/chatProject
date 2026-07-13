@@ -71,7 +71,8 @@
 - **DoD**：成员在线态真实、对端可见 typing。
 - **进展**：
   - ✅ **3a 后端已落地**（本次）：`realtimeBus` 加 `presence`/`typing` 事件类型；`presenceRegistry`（内存心跳 + TTL 过期 + 清扫，纯逻辑带单测，Redis-ready）；`POST …/realtime/presence`（心跳→变化时广播最新快照）+ `POST …/realtime/typing`（广播易逝 typing）；SSE 连接即下发当前 presence 快照（`initialEvents`）；周期清扫过期 presence 并广播离线扩散。测试 20 项含**真机 presence/typing e2e**（起服务→SSE 订阅→POST 心跳/typing→流实时收到）。
-  - ⬜ **3b 前端**（下一步）：realtime 客户端 hook 订阅 presence/typing → 暴露在线态 map + 每频道 typing 集合（带本地超时自动清）；发送 presence 心跳 + 输入时发 typing；成员列表渲染在线圆点、频道渲染「X 正在输入…」（替换 `member.presence` 写死示例数据）。
+  - 🟡 **3b 前端 · presence 已落地**（本次）：`realtimePresenceStore`（模块级 `userId→status` store + 纯 `reducePresenceSnapshot` + 订阅者，带单测）；`useRealtimePresence`（`useSyncExternalStore` 暴露在线态 map / 单用户查询）；`useRealtimeChannelMessages` 扩展为订阅 `presence` 事件写 store + 按当前用户身份每 20s 发心跳（服务端 TTL 30s）+ 卸载清理；`ChannelParticipantsCard` 成员徽章改用实时在线态（`presenceMap[member.id] ?? member.presence`，替换写死示例数据的回落）。tsc/eslint/vitest 干净。
+  - ⬜ **3b 前端 · typing 待做**（下一步）：realtime 客户端订阅 `typing` → 每频道 typing 集合（带本地超时自动清）；输入时发 typing 心跳；频道渲染「X 正在输入…」。
 
 ### Phase 4 — 实时送达 / 已读回执 🟠
 - **范围**：把现有 read-receipt 事件日志接上 Phase 1 实时；送达/已读实时回传。

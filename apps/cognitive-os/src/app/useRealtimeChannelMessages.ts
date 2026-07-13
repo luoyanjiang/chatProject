@@ -6,6 +6,10 @@ import {
   applyRealtimeMessageEvent,
   type RealtimeMessageEventType,
 } from '../domain/realtimeMessages';
+import {
+  clearRealtimePresence,
+  setRealtimePresenceSnapshot,
+} from '../domain/realtimePresenceStore';
 
 // SignalHub · Phase 1b 消息实时投递（前端订阅）。
 //
@@ -25,8 +29,13 @@ export function useRealtimeChannelMessages(params: {
   backendBaseUrl?: string;
   workspaceId: string;
   setChannelMessages: Dispatch<SetStateAction<ChannelMessage[]>>;
+  /** 当前用户 id（Phase 3b 在线心跳的发送者）；缺省则不发心跳，仅接收他人在线态。 */
+  currentUserId?: string;
+  /** 在线心跳间隔（ms）。默认 20s（服务端 TTL 30s）。 */
+  heartbeatMs?: number;
 }): void {
-  const { backendBaseUrl, workspaceId, setChannelMessages } = params;
+  const { backendBaseUrl, workspaceId, setChannelMessages, currentUserId } = params;
+  const heartbeatMs = params.heartbeatMs ?? 20_000;
 
   useEffect(() => {
     if (!backendBaseUrl || typeof EventSource === 'undefined') {
@@ -54,11 +63,45 @@ export function useRealtimeChannelMessages(params: {
       return { type, listener };
     });
 
+    // Phase 3b 在线状态：presence 事件携带全量快照 → 写进模块 store，成员列表等订阅渲染。
+    const presenceListener = (rawEvent: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(rawEvent.data) as { payload?: { presence?: unknown } };
+        const snapshot = Array.isArray(parsed.payload?.presence) ? parsed.payload!.presence : [];
+        setRealtimePresenceSnapshot(snapshot as Array<{ userId?: unknown; status?: unknown }>);
+      } catch {
+        // 忽略畸形帧。
+      }
+    };
+    source.addEventListener('presence', presenceListener as EventListener);
+
+    // 周期性在线心跳（best-effort），让其他客户端看到本用户在线。
+    const sendHeartbeat = () => {
+      if (!currentUserId) {
+        return;
+      }
+      fetch(`${backendBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/realtime/presence`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: currentUserId, status: 'online' }),
+      }).catch(() => {
+        /* 心跳 best-effort，失败忽略 */
+      });
+    };
+    sendHeartbeat();
+    const heartbeatTimer = currentUserId ? window.setInterval(sendHeartbeat, heartbeatMs) : undefined;
+
     return () => {
       listeners.forEach(({ type, listener }) =>
         source.removeEventListener(type, listener as EventListener),
       );
+      source.removeEventListener('presence', presenceListener as EventListener);
+      if (heartbeatTimer) {
+        window.clearInterval(heartbeatTimer);
+      }
       source.close();
+      clearRealtimePresence();
     };
-  }, [backendBaseUrl, workspaceId, setChannelMessages]);
+  }, [backendBaseUrl, workspaceId, setChannelMessages, currentUserId, heartbeatMs]);
 }
