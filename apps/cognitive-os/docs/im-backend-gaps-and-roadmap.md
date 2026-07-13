@@ -69,6 +69,9 @@
 ### Phase 3 — 在线状态 presence + 正在输入 typing 🟠
 - **范围**：presence（在线/离开）与 typing 走 Phase 1 通道；presence 心跳 + 断线回收。
 - **DoD**：成员在线态真实、对端可见 typing。
+- **进展**：
+  - ✅ **3a 后端已落地**（本次）：`realtimeBus` 加 `presence`/`typing` 事件类型；`presenceRegistry`（内存心跳 + TTL 过期 + 清扫，纯逻辑带单测，Redis-ready）；`POST …/realtime/presence`（心跳→变化时广播最新快照）+ `POST …/realtime/typing`（广播易逝 typing）；SSE 连接即下发当前 presence 快照（`initialEvents`）；周期清扫过期 presence 并广播离线扩散。测试 20 项含**真机 presence/typing e2e**（起服务→SSE 订阅→POST 心跳/typing→流实时收到）。
+  - ⬜ **3b 前端**（下一步）：realtime 客户端 hook 订阅 presence/typing → 暴露在线态 map + 每频道 typing 集合（带本地超时自动清）；发送 presence 心跳 + 输入时发 typing；成员列表渲染在线圆点、频道渲染「X 正在输入…」（替换 `member.presence` 写死示例数据）。
 
 ### Phase 4 — 实时送达 / 已读回执 🟠
 - **范围**：把现有 read-receipt 事件日志接上 Phase 1 实时；送达/已读实时回传。
@@ -102,7 +105,7 @@
 
 - [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
 - [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化已落地（跨刷新不丢）；2b 实时+多用户待后续
-- [ ] Phase 3 — presence + typing  ← 下一步
+- [x] Phase 3 — presence + typing  ← 3a 后端已落地（心跳/TTL/端点/e2e）；3b 前端渲染待做
 - [ ] Phase 4 — 实时读回执
 - [ ] Phase 5 — 消息推送通知
 - [ ] Phase 6 — 默认后端 + 去伪造 peer

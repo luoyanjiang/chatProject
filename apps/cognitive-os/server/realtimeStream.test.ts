@@ -6,7 +6,13 @@ import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
 import { createCognitiveOsBackendService } from './backendService';
 import { startCognitiveOsServer } from './nodeServer';
 import { createInProcessRealtimeBus, type RealtimeEvent } from './realtimeBus';
-import { matchRealtimeStreamWorkspaceId, startRealtimeStream, type SseWritable } from './realtimeStream';
+import {
+  matchRealtimePresenceWorkspaceId,
+  matchRealtimeStreamWorkspaceId,
+  matchRealtimeTypingWorkspaceId,
+  startRealtimeStream,
+  type SseWritable,
+} from './realtimeStream';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const jsonRequest = (path: string, body?: unknown) =>
@@ -47,6 +53,17 @@ describe('matchRealtimeStreamWorkspaceId', () => {
   });
 });
 
+describe('presence / typing 路由匹配', () => {
+  it('POST presence / typing 命中并解码 workspaceId', () => {
+    expect(matchRealtimePresenceWorkspaceId('POST', '/api/workspaces/ws-1/realtime/presence')).toBe('ws-1');
+    expect(matchRealtimeTypingWorkspaceId('POST', '/api/workspaces/ws-1/realtime/typing')).toBe('ws-1');
+  });
+  it('方法/路径不符返回 null', () => {
+    expect(matchRealtimePresenceWorkspaceId('GET', '/api/workspaces/ws-1/realtime/presence')).toBeNull();
+    expect(matchRealtimeTypingWorkspaceId('POST', '/api/workspaces/ws-1/realtime/stream')).toBeNull();
+  });
+});
+
 describe('startRealtimeStream', () => {
   it('写 SSE 头 + 初始帧，并把订阅事件写成 SSE 帧', () => {
     const bus = createInProcessRealtimeBus();
@@ -69,6 +86,21 @@ describe('startRealtimeStream', () => {
     const body = sse.body();
     expect(body).toContain('event: channel-message\n');
     expect(body).toContain(`data: ${JSON.stringify(event)}\n\n`);
+  });
+
+  it('连接建立后立即下发 initialEvents（如 presence 快照）', () => {
+    const bus = createInProcessRealtimeBus();
+    const sse = new FakeSse();
+    const initial: RealtimeEvent = {
+      type: 'presence',
+      workspaceId: 'ws-1',
+      payload: { presence: [{ userId: 'u1', status: 'online' }] },
+      emittedAt: '2026-07-13T00:00:00.000Z',
+    };
+    startRealtimeStream({ bus, workspaceId: 'ws-1', outgoing: sse, heartbeatMs: 0, initialEvents: [initial] });
+    const body = sse.body();
+    expect(body.indexOf('event: presence')).toBeGreaterThan(body.indexOf(': connected'));
+    expect(body).toContain('"userId":"u1"');
   });
 
   it('只投递本 workspace 的事件', () => {
@@ -280,6 +312,53 @@ describe('nodeServer realtime SSE endpoint (live)', () => {
       await vi_waitFor(() => {
         const body = received.join('');
         return body.includes('event: channel-message') && body.includes('SSE 实时到达');
+      });
+
+      req.destroy();
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('presence 心跳与 typing 经 POST 端点实时到达 SSE 订阅者', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: { 'ws-pt': createInitialCognitiveOsSnapshot('2026-07-13T00:00:00.000Z') },
+    });
+    const runtime = await startCognitiveOsServer({ host: '127.0.0.1', port: 0, store });
+    const base = `http://127.0.0.1:${runtime.port}`;
+
+    try {
+      const received: string[] = [];
+      const req = get(`${base}/api/workspaces/ws-pt/realtime/stream`);
+      const streamRes = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+        req.on('response', resolve);
+        req.on('error', reject);
+      });
+      streamRes.on('data', (chunk: Buffer) => received.push(chunk.toString('utf8')));
+      await vi_waitFor(() => received.join('').includes(': connected'));
+
+      // 在线心跳 → 广播 presence 快照含该用户。
+      const presenceRes = await fetch(`${base}/api/workspaces/ws-pt/realtime/presence`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: 'member-sales-owner', status: 'online' }),
+      });
+      expect(presenceRes.status).toBe(200);
+      await vi_waitFor(() => {
+        const body = received.join('');
+        return body.includes('event: presence') && body.includes('member-sales-owner');
+      });
+
+      // 正在输入 → 广播 typing 事件。
+      const typingRes = await fetch(`${base}/api/workspaces/ws-pt/realtime/typing`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: 'member-sales-owner', channelId: 'channel-sales', isTyping: true }),
+      });
+      expect(typingRes.status).toBe(200);
+      await vi_waitFor(() => {
+        const body = received.join('');
+        return body.includes('event: typing') && body.includes('channel-sales');
       });
 
       req.destroy();

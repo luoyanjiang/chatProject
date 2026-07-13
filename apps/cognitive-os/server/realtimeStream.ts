@@ -18,6 +18,30 @@ export const matchRealtimeStreamWorkspaceId = (
   return match ? decodeURIComponent(match[1]) : null;
 };
 
+/** 匹配 `POST /api/workspaces/:workspaceId/realtime/presence`（在线心跳），返回 workspaceId。 */
+export const matchRealtimePresenceWorkspaceId = (
+  method: string | undefined,
+  pathname: string,
+): string | null => {
+  if (method !== 'POST') {
+    return null;
+  }
+  const match = pathname.match(/^\/api\/workspaces\/([^/]+)\/realtime\/presence$/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
+/** 匹配 `POST /api/workspaces/:workspaceId/realtime/typing`（正在输入），返回 workspaceId。 */
+export const matchRealtimeTypingWorkspaceId = (
+  method: string | undefined,
+  pathname: string,
+): string | null => {
+  if (method !== 'POST') {
+    return null;
+  }
+  const match = pathname.match(/^\/api\/workspaces\/([^/]+)\/realtime\/typing$/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
 /** SSE 需要的最小可写接口（Node ServerResponse 满足）。 */
 export interface SseWritable {
   statusCode: number;
@@ -45,6 +69,8 @@ export function startRealtimeStream(params: {
   onClose?: (cb: () => void) => void;
   /** 心跳间隔（ms），默认 25s；<=0 关闭心跳（测试用）。 */
   heartbeatMs?: number;
+  /** 连接建立后立即下发的事件（如当前 presence 快照），让新客户端不必等下一次变化。 */
+  initialEvents?: RealtimeEvent[];
   setInterval?: (cb: () => void, ms: number) => ReturnType<typeof setInterval>;
   clearInterval?: (handle: ReturnType<typeof setInterval>) => void;
 }): RealtimeStreamHandle {
@@ -63,6 +89,9 @@ export function startRealtimeStream(params: {
   // 客户端 EventSource 断线重连间隔 + 一个注释帧把响应头立即冲刷出去。
   outgoing.write('retry: 3000\n\n');
   outgoing.write(': connected\n\n');
+  for (const event of params.initialEvents ?? []) {
+    outgoing.write(formatSseEvent(event));
+  }
 
   let closed = false;
   const unsubscribe = bus.subscribe(workspaceId, (event) => {
