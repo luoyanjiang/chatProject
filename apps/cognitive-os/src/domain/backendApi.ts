@@ -1532,6 +1532,12 @@ export type CognitiveOsApiMode =
 export function resolveCognitiveOsApiMode(options: {
   backendBaseUrl?: string;
   workspaceId?: string;
+  /**
+   * Phase 6「强制后端」开关：为 true 且未提供 backendBaseUrl 时，**快速失败**（抛错）
+   * 而非静默回落 local demo。默认 false —— 保持「有后端地址即走后端、否则回落 local」，
+   * 不打断无后端演示。部署方在生产环境把它置 true（配合真实后端地址）即杜绝单机降级。
+   */
+  requireBackend?: boolean;
 }): CognitiveOsApiMode {
   const workspaceId = options.workspaceId || defaultWorkspaceId;
   const backendBaseUrl = options.backendBaseUrl?.trim();
@@ -1542,6 +1548,13 @@ export function resolveCognitiveOsApiMode(options: {
       backendBaseUrl: trimTrailingSlash(backendBaseUrl),
       workspaceId,
     };
+  }
+
+  if (options.requireBackend) {
+    throw new Error(
+      'Cognitive OS 已配置为强制后端模式（requireBackend=true），但未提供 backendBaseUrl。' +
+        '请设置 VITE_COGNITIVE_OS_API_BASE_URL 指向真实后端，或关闭强制后端（不设 VITE_COGNITIVE_OS_REQUIRE_BACKEND）。',
+    );
   }
 
   return {

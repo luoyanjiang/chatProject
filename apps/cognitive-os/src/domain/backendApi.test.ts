@@ -147,6 +147,25 @@ describe('cognitive os backend api client', () => {
     expect((await localApi.loadSnapshot()).persistedAt).toBe('2026-05-21T12:00:00.000Z');
   });
 
+  it('requireBackend 强制后端：有地址仍走后端，无地址则报错而非回落 local（Phase 6）', () => {
+    // 有后端地址：requireBackend 不改变结果，仍走 backend。
+    expect(
+      resolveCognitiveOsApiMode({ backendBaseUrl: 'http://127.0.0.1:4180', requireBackend: true }),
+    ).toEqual({ mode: 'backend', backendBaseUrl: 'http://127.0.0.1:4180', workspaceId: 'default' });
+
+    // 强制后端 + 无地址：快速失败（抛错），不静默降级单机 demo。
+    expect(() => resolveCognitiveOsApiMode({ backendBaseUrl: '', requireBackend: true })).toThrow(
+      /强制后端/,
+    );
+
+    // 默认（requireBackend 省略/false）+ 无地址：保持回落 local，不打断无后端演示。
+    expect(resolveCognitiveOsApiMode({ backendBaseUrl: '' })).toEqual({ mode: 'local', workspaceId: 'default' });
+    expect(resolveCognitiveOsApiMode({ backendBaseUrl: '', requireBackend: false })).toEqual({
+      mode: 'local',
+      workspaceId: 'default',
+    });
+  });
+
   it('runs workflow commands through backend command endpoints and normalizes returned snapshots', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
