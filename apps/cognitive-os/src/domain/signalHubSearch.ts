@@ -760,6 +760,29 @@ export function buildSignalHubSearchIndex(
     }
   }
 
+  // Phase 8 消息全文索引：私信也进搜索（跨会话可搜到 DM 内容）。DM 归属于打开会话时
+  // 的频道上下文（record.channelId），沿用同一频道可见性过滤，不越权。
+  for (const directMessage of snapshot.directMessages ?? []) {
+    if (!isChannelVisible(directMessage.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: directMessage.channelId,
+        channelName: channelNameById.get(directMessage.channelId),
+        id: directMessage.id,
+        kind: 'message',
+        searchableText: compactText('私信', directMessage.conversationId, directMessage.authorRole),
+        sourceRef: `direct-message:${directMessage.id}`,
+        summary: directMessage.content,
+        title: compactText('私信', directMessage.authorName, summarize(directMessage.content, 40)),
+        updatedAt: directMessage.createdAt,
+        ...channelSearchMetadata(directMessage.channelId),
+      }),
+    );
+  }
+
   for (const thread of snapshot.channelThreads) {
     if (!isChannelVisible(thread.channelId, visibleChannelIds)) {
       continue;

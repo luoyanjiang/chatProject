@@ -101,6 +101,10 @@
 ### Phase 8 — 搜索第二引擎 + 消息全文索引 🟠
 - **范围**：接 Typesense 或 ES；消息进索引；跨频道消息搜索。
 - **DoD**：消息全文搜索可用。
+- **进展**：
+  - ✅ **消息全文索引已到位**（现状核查）：`buildSignalHubSearchIndex`（`signalHubSearch.ts`）已把**频道消息 + 线程回复**（回复即带 `threadId` 的 `channelMessages`，同源被索引）+ 附件 + 线程摘要纳入索引，`searchSignalHub` 支持 title/summary 加权评分与权限（可见频道）过滤，跨频道消息搜索可用。
+  - ✅ **私信进索引**（本次）：`buildSignalHubSearchIndex` 增加 `snapshot.directMessages` 索引循环（`kind: message`、`sourceRef: direct-message:<id>`、标题带「私信」前缀、`searchableText` 含会话/作者/私信标记），沿用同频道可见性过滤**不越权**；单测断言可见频道 DM 可搜到、不可见频道 DM 被过滤。tsc/eslint/vitest 干净。
+  - ⬜ **第二引擎（Typesense/ES）**（后续，需外部基建）：当前是**进程内倒排/加权**实现，规模化再接专用搜索引擎；in-process 版对当前数据量足够，且无需额外运维。
 
 ### Phase 9 — 双后端收敛 🔴 · 架构收敛②（长期）
 - **范围**：统一鉴权 / 存储 / 可观测；减少 iframe+REST 缝合面。
@@ -119,6 +123,6 @@
 - [ ] Phase 5 — 消息推送通知  ← 下一步
 - [ ] Phase 6 — 默认后端 + 去伪造 peer
 - [ ] Phase 7 — 企业身份接线
-- [ ] Phase 8 — 第二搜索引擎 + 消息索引
+- [~] Phase 8 — 第二搜索引擎 + 消息索引  ← 消息/线程/私信全文索引已到位（进程内加权，权限过滤）；专用引擎（Typesense/ES）待规模化
 - [ ] Phase 9 — 双后端收敛
 - [ ] Phase 10 — HA / 压测
