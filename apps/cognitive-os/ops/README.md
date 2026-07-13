@@ -46,3 +46,17 @@ REGISTRY=registry.lan:8088 TAG=$(git rev-parse --short HEAD) \
 ```
 
 运行时环境变量（`ONTOCORE_*` / `AGENTHUB_*` / `POSTGRES_*` / Slack / OpenAI 等）见 `apps/cognitive-os/.env.production.example`。
+
+## 构建期参数（VITE_*，编译进静态包，改了必须重新 bake）
+
+| Build arg | 默认 | 说明 |
+|---|---|---|
+| `VITE_COGNITIVE_OS_API_BASE_URL` | `/` | 前端调后端的基址；`/` 经 `web`(preview) 代理到 `api:4180`。 |
+| `VITE_COGNITIVE_OS_WORKSPACE_ID` | `default` | 默认工作区。 |
+| `VITE_COGNITIVE_OS_REQUIRE_BACKEND` | `true` | **Phase 6 强制后端**：前端拒绝静默降级到 mock，后端不可达即报错。生产默认开;需 `API_BASE_URL` 非空(默认 `/` 满足)。设为空则关闭(回到可 mock 降级)。 |
+
+> 这些是 VITE 编译期变量,写死在构建产物里。改任一项都要**重新构建镜像**(compose `build.args` / `docker buildx bake`),运行时改 env 无效。
+
+## 横向扩展（多实例）注意事项
+
+`server/redisRealtimeBus.ts`（Phase 10）提供跨实例的 Redis pub/sub 实时总线,但 `nodeServer` **默认用进程内实现**(`resolveRealtimeBus` 仅在传入 `redis` 选项时启用)。单实例部署无需改动;若要跑多个 `api` 副本做横向扩展,需把 realtimeBus 切到 Redis 实现(共享同一 `REDIS_URL`),否则 A 实例发布的实时事件不会扇给连在 B 实例上的 SSE 连接。
