@@ -98,6 +98,10 @@
 ### Phase 6 — 默认走后端 + 去伪造 peer + 单一真源 🔴 · 架构收敛①
 - **范围**：backend 模式成为默认；移除伪造 peer 回复；localStorage 降为缓存而非真源。
 - **DoD**：默认多用户真实；无伪造消息。
+- **进展 / 现状核查（本次）**：
+  - ✅ **「默认走后端」已由 resolver 满足并有测试**：`resolveCognitiveOsApiMode`（`backendApi.ts`）**只要配置了 `VITE_COGNITIVE_OS_API_BASE_URL` 就走 backend**，未配置才回落 local（已被 `backendApi.test.ts` 的「selects backend mode only when a backend base url is configured」用例锁定）。即部署方给了后端地址即自动多用户真实，无需再改代码。
+  - 🔎 **「伪造 peer」定性修正**：`appChannelMessageSendActions.ts` 里 `createProject*BroadcastMessages`（共 10+ 个）**只在 local 组合路径触发**（backend 路径走 `commandApi` 提前返回，不生成），且所生成的跨频道同步消息**由当前用户 `humanActor` 署名**——是「PMO 公告向下游项目频道扇出」的**演示联动**，并非伪装「别人回复了你」的欺骗性 peer 回复。
+  - ⬜ **仍待（属部署/产品决策，非代码缺陷，慎动）**：① 生产强制后端（无 URL 即报错而非回落 local）会**打断无后端演示**，须部署就绪后再切；② 若要「零模拟」纯真源，需为 local 增加显式「演示模拟」开关并把上述扇出联动收敛到后端逻辑——影响面覆盖 10+ 生成器与大量既有测试，须先定产品口径。故本阶段不做破坏性 flip，改为如实记录：默认后端已达成，local 联动为署名本人的演示联动、非欺骗性伪造。
 
 ### Phase 7 — 企业身份接线 🔴
 - **范围**：接 Docmost `ee/`（或自研）OIDC/SAML/LDAP + MFA；SignalHub 与 Docmost 统一会话。
@@ -113,9 +117,11 @@
 
 ### Phase 9 — 双后端收敛 🔴 · 架构收敛②（长期）
 - **范围**：统一鉴权 / 存储 / 可观测；减少 iframe+REST 缝合面。
+- **性质**：跨 Docmost（NestJS）与 SignalHub（Node）两套后端的**多周期架构收敛**，牵动鉴权/存储/运维统一，属长期路线，非单次代码增量；需先定收敛目标态（谁并入谁 / 保留 iframe 边界与否）再拆阶段。
 
 ### Phase 10 — HA / 规模化压测 🟠
 - **范围**：多实例 + Redis 扇出压测；HA 参考架构 + 基准数字。
+- **基座已就绪**：`realtimeBus` 刻意做成接口 + 进程内默认实现，注释即写明「多实例换 Redis pub/sub 版即可横向扩展」；`presenceRegistry` 同为可换 Redis 的内存实现。**落地需外部基建**（多实例部署 + Redis + 压测环境 + 基准采集），本环境无法 provision，属部署/压测工程，非纯代码增量。
 
 ---
 
@@ -125,9 +131,9 @@
 - [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化 + 2b 实时定向中继已落地（收件人实时收、不外泄）；真·per-user-pair 会话模型待后续
 - [x] Phase 3 — presence + typing  ← 3a 后端 + 3b 前端全部落地（在线圆点 + 「X 正在输入…」）
 - [x] Phase 4 — 实时读回执  ← 4a 后端 + 4b 前端全部落地（线程「N 人已读」实时徽章）
-- [ ] Phase 5 — 消息推送通知  ← 下一步
-- [ ] Phase 6 — 默认后端 + 去伪造 peer
-- [ ] Phase 7 — 企业身份接线
+- [~] Phase 5 — 消息推送通知  ← 决策/意图/回执 + 派发层（transport 抽象 + 诚实 log 通道）已落地；真实 email/WebPush 外发待外部凭证/基建
+- [~] Phase 6 — 默认后端 + 去伪造 peer  ← 「默认走后端」已由 resolver 满足并有测试；local 扇出为署名本人的演示联动（非欺骗性伪造）；生产强制后端 / 零模拟属部署决策，慎动
+- [ ] Phase 7 — 企业身份接线  ← 需接 OIDC/SAML/LDAP + MFA（外部基建）
 - [~] Phase 8 — 第二搜索引擎 + 消息索引  ← 消息/线程/私信全文索引已到位（进程内加权，权限过滤）；专用引擎（Typesense/ES）待规模化
-- [ ] Phase 9 — 双后端收敛
-- [ ] Phase 10 — HA / 压测
+- [ ] Phase 9 — 双后端收敛  ← 长期架构收敛，需先定收敛目标态
+- [ ] Phase 10 — HA / 压测  ← realtimeBus/presenceRegistry 已留 Redis 可换基座；落地需多实例 + Redis + 压测环境
