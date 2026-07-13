@@ -36,6 +36,42 @@ describe('SignalHub global search', () => {
     );
   });
 
+  it('indexes visible direct messages so DM content is searchable (Phase 8)', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    snapshot.directMessages = [
+      {
+        id: 'dm-search-1',
+        conversationId: 'dm-human-sales',
+        channelId: 'channel-sales',
+        authorKind: 'human',
+        authorName: '销售负责人',
+        authorRole: '频道成员',
+        content: '预算委员会关注 XYZ 独特关键词',
+        createdAt: '2026-05-24T09:00:00.000Z',
+      },
+      {
+        id: 'dm-hidden-1',
+        conversationId: 'dm-human-sales',
+        channelId: 'channel-not-visible',
+        authorKind: 'human',
+        authorName: '外部成员',
+        authorRole: '频道成员',
+        content: 'XYZ 独特关键词但在不可见频道',
+        createdAt: '2026-05-24T09:05:00.000Z',
+      },
+    ];
+
+    const index = buildSignalHubSearchIndex(snapshot, { visibleChannelIds: ['channel-sales'] });
+    const results = searchSignalHub(index, 'XYZ');
+
+    // 可见频道的私信被检索到；不可见频道的私信被权限过滤掉。
+    expect(results.some((result) => result.sourceRef === 'direct-message:dm-search-1')).toBe(true);
+    expect(results.some((result) => result.sourceRef === 'direct-message:dm-hidden-1')).toBe(false);
+    const dmResult = results.find((result) => result.sourceRef === 'direct-message:dm-search-1');
+    expect(dmResult?.kind).toBe('message');
+    expect(dmResult?.title).toContain('私信');
+  });
+
   it('indexes visible document images and attachments as file records', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const canvas = snapshot.channelCanvases.find((item) => item.channelId === 'channel-sales');

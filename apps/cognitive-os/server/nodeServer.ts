@@ -25,6 +25,15 @@ import {
   MemoryAssistantConversationStore,
   PostgresAssistantConversationStore,
 } from './assistantConversationStore';
+import { createInProcessRealtimeBus, type RealtimeBus, type RealtimeEvent } from './realtimeBus';
+import {
+  matchRealtimeDirectMessageWorkspaceId,
+  matchRealtimePresenceWorkspaceId,
+  matchRealtimeStreamWorkspaceId,
+  matchRealtimeTypingWorkspaceId,
+  startRealtimeStream,
+} from './realtimeStream';
+import { createInMemoryPresenceRegistry, type PresenceStatus } from './presenceRegistry';
 
 export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
@@ -361,6 +370,20 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
             store,
           })
         : undefined);
+  // Phase 1 消息实时投递：进程内事件总线。消息 create 后经 realtimePublish 扇出，
+  // SSE 通道（/api/workspaces/:id/realtime/stream）推给订阅的其他客户端。
+  // 多实例部署时把此处换成 Redis pub/sub 版即可横向扩展（见 realtimeBus.ts）。
+  const realtimeBus: RealtimeBus = createInProcessRealtimeBus();
+  // Phase 3 在线状态：内存 presence 注册表（心跳 + TTL 过期）。多实例换 Redis。
+  const presenceRegistry = createInMemoryPresenceRegistry();
+  const nowMs = () => (now ? new Date(now()).getTime() : Date.now());
+  const buildPresenceEvent = (workspaceId: string): RealtimeEvent => ({
+    type: 'presence',
+    workspaceId,
+    payload: { presence: presenceRegistry.snapshot(workspaceId, nowMs()) },
+    emittedAt: now ? now() : new Date().toISOString(),
+  });
+
   const service = createCognitiveOsBackendService({
     agentHub,
     store,
@@ -377,6 +400,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     slackFanout,
     now,
     resourceRepository,
+    realtimePublish: (event) => realtimeBus.publish(event),
   });
 
   const nexaosWebhookConfig: NexaosWebhookConfig = {
@@ -470,6 +494,139 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       return;
     }
 
+    // Phase 1 实时投递：SSE 长连接必须在 arrayBuffer 缓冲路径之前拦截，直写原始管道。
+    const realtimeWorkspaceId = matchRealtimeStreamWorkspaceId(
+      incoming.method,
+      new URL(request.url).pathname,
+    );
+    if (realtimeWorkspaceId) {
+      const requestOrigin = typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined;
+      // EventSource 跨源需要 CORS：配置了 allowlist 则按其放行，否则回显来源（dev）。
+      if (allowedOrigins?.includes('*')) {
+        outgoing.setHeader('access-control-allow-origin', '*');
+      } else if (requestOrigin && (!allowedOrigins?.length || allowedOrigins.includes(requestOrigin))) {
+        outgoing.setHeader('access-control-allow-origin', requestOrigin);
+        outgoing.setHeader('access-control-allow-credentials', 'true');
+        outgoing.setHeader('vary', appendVaryHeader(outgoing.getHeader('vary') as string | null, 'Origin'));
+      }
+      // 私信定向投递需要知道本连接属于哪个用户：从 ?userId= 取（前端订阅时带上）。
+      const streamViewerUserId = new URL(request.url).searchParams.get('userId') ?? undefined;
+      startRealtimeStream({
+        bus: realtimeBus,
+        workspaceId: realtimeWorkspaceId,
+        outgoing,
+        viewerUserId: streamViewerUserId,
+        onClose: (cb) => incoming.on('close', cb),
+        // 连接即下发当前 presence 快照，新客户端不必等下一次变化。
+        initialEvents: [buildPresenceEvent(realtimeWorkspaceId)],
+      });
+      return;
+    }
+
+    // Phase 3 在线状态心跳：记录心跳，在场状态变化时广播最新 presence 快照。
+    const presenceWorkspaceId = matchRealtimePresenceWorkspaceId(incoming.method, new URL(request.url).pathname);
+    if (presenceWorkspaceId) {
+      const parsed = (await request.json().catch(() => null)) as
+        | { userId?: string; status?: PresenceStatus }
+        | null;
+      const responseHeaders = new Headers({ 'content-type': 'application/json' });
+      applyConfiguredCorsHeaders(
+        responseHeaders,
+        typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined,
+        allowedOrigins,
+      );
+      if (!parsed?.userId) {
+        outgoing.statusCode = 400;
+        responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+        outgoing.end(JSON.stringify({ error: 'userId is required' }));
+        return;
+      }
+      const status: PresenceStatus = parsed.status === 'away' ? 'away' : 'online';
+      const { changed } = presenceRegistry.heartbeat(presenceWorkspaceId, parsed.userId, status, nowMs());
+      if (changed) {
+        realtimeBus.publish(buildPresenceEvent(presenceWorkspaceId));
+      }
+      outgoing.statusCode = 200;
+      responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+      outgoing.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Phase 3 正在输入：把 typing 事件广播给同 workspace 的其他客户端（不落库、易逝）。
+    const typingWorkspaceId = matchRealtimeTypingWorkspaceId(incoming.method, new URL(request.url).pathname);
+    if (typingWorkspaceId) {
+      const parsed = (await request.json().catch(() => null)) as
+        | { userId?: string; userName?: string; channelId?: string; isTyping?: boolean }
+        | null;
+      const responseHeaders = new Headers({ 'content-type': 'application/json' });
+      applyConfiguredCorsHeaders(
+        responseHeaders,
+        typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined,
+        allowedOrigins,
+      );
+      if (!parsed?.userId || !parsed.channelId) {
+        outgoing.statusCode = 400;
+        responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+        outgoing.end(JSON.stringify({ error: 'userId and channelId are required' }));
+        return;
+      }
+      realtimeBus.publish({
+        type: 'typing',
+        workspaceId: typingWorkspaceId,
+        channelId: parsed.channelId,
+        payload: {
+          userId: parsed.userId,
+          userName: parsed.userName,
+          channelId: parsed.channelId,
+          isTyping: parsed.isTyping !== false,
+        },
+        emittedAt: now ? now() : new Date().toISOString(),
+      });
+      outgoing.statusCode = 200;
+      responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+      outgoing.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Phase 2b 私信实时中继：把一条私信记录扇给会话对端（targetUserIds 定向，不落库；
+    // 客户端各自持久到快照）。会话为工作区内共享的角色会话，targetUserIds 缺省则广播。
+    const directMessageWorkspaceId = matchRealtimeDirectMessageWorkspaceId(
+      incoming.method,
+      new URL(request.url).pathname,
+    );
+    if (directMessageWorkspaceId) {
+      const parsed = (await request.json().catch(() => null)) as
+        | { record?: { id?: string; conversationId?: string; channelId?: string }; targetUserIds?: string[] }
+        | null;
+      const responseHeaders = new Headers({ 'content-type': 'application/json' });
+      applyConfiguredCorsHeaders(
+        responseHeaders,
+        typeof incoming.headers.origin === 'string' ? incoming.headers.origin : undefined,
+        allowedOrigins,
+      );
+      if (!parsed?.record?.id || !parsed.record.conversationId) {
+        outgoing.statusCode = 400;
+        responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+        outgoing.end(JSON.stringify({ error: 'record.id and record.conversationId are required' }));
+        return;
+      }
+      realtimeBus.publish({
+        type: 'direct-message',
+        workspaceId: directMessageWorkspaceId,
+        channelId: parsed.record.channelId,
+        targetUserIds:
+          Array.isArray(parsed.targetUserIds) && parsed.targetUserIds.length > 0
+            ? parsed.targetUserIds
+            : undefined,
+        payload: parsed.record,
+        emittedAt: now ? now() : new Date().toISOString(),
+      });
+      outgoing.statusCode = 200;
+      responseHeaders.forEach((value, key) => outgoing.setHeader(key, value));
+      outgoing.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
     const webhookResponse = await handleNexaosWebhookRequest(request.clone(), nexaosWebhookConfig);
     if (webhookResponse) {
       outgoing.statusCode = webhookResponse.status;
@@ -510,6 +667,16 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workerTimer.unref?.();
   }
 
+  // Phase 3 在线状态：周期性清理过期 presence，并给受影响工作区广播最新快照（离线扩散）。
+  const presenceSweepTimer = setInterval(() => {
+    const expired = presenceRegistry.sweepExpired(nowMs());
+    const affectedWorkspaces = new Set(expired.map((item) => item.workspaceId));
+    for (const workspaceId of affectedWorkspaces) {
+      realtimeBus.publish(buildPresenceEvent(workspaceId));
+    }
+  }, 15_000);
+  presenceSweepTimer.unref?.();
+
   return {
     host,
     port: listeningPort,
@@ -518,6 +685,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       if (workerTimer) {
         clearInterval(workerTimer);
       }
+      clearInterval(presenceSweepTimer);
 
       await workerCyclePromise?.catch(() => undefined);
 

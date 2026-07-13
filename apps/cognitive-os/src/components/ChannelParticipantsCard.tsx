@@ -18,6 +18,7 @@ import {
 
 import { Badge } from './commonUi';
 import { MemberGovernanceProfileCard } from './MemberGovernanceProfileCard';
+import { useRealtimePresenceMap } from '../app/useRealtimePresence';
 import {
   buildChannelAiRoleEditorModel,
   buildChannelMemberGovernanceProfile,
@@ -109,6 +110,8 @@ export function ChannelParticipantsCard({
   const [memberActionMenuMemberId, setMemberActionMenuMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
+  // Phase 3b：实时在线态（backend 模式）。有值则覆盖静态 member.presence。
+  const presenceMap = useRealtimePresenceMap();
   const memberRosterSummary = summarizeChannelMemberRoster(participants);
   const visibleParticipants = filterChannelMembersForPanel(participants, memberFilter, memberSearchQuery);
   const externalOrgRefs = uniqueExternalOrgRefs(participants);
@@ -335,6 +338,12 @@ export function ChannelParticipantsCard({
           const roleEditorModel = buildChannelMemberRoleEditorModel(member);
           const isRoleEditorOpen = roleEditorMemberId === member.id;
           const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
+          // 实时在线态优先于静态示例态；未收到实时数据（local 模式）则回落。
+          const effectivePresence = presenceMap[member.id] ?? member.presence;
+          const presenceLabel =
+            effectivePresence === 'online' ? '在线' : effectivePresence === 'away' ? '离开' : effectivePresence;
+          const presenceTone =
+            effectivePresence === 'online' ? 'positive' : effectivePresence === 'away' ? 'warn' : 'neutral';
 
           return (
             <div className="member-row" key={member.id}>
@@ -354,12 +363,8 @@ export function ChannelParticipantsCard({
                 </div>
                 <div className="member-row-badges">
                   {member.externalOrgRef && <Badge tone="warn">外部 Guest</Badge>}
-                  <Badge
-                    tone={
-                      member.invitationStatus === 'pending' ? 'warn' : member.presence === 'online' ? 'positive' : 'neutral'
-                    }
-                  >
-                    {member.invitationStatus === 'pending' ? '待确认' : member.presence}
+                  <Badge tone={member.invitationStatus === 'pending' ? 'warn' : presenceTone}>
+                    {member.invitationStatus === 'pending' ? '待确认' : presenceLabel}
                   </Badge>
                   <span className="member-row-disclosure">{isExpanded ? '收起' : '查看'}</span>
                 </div>

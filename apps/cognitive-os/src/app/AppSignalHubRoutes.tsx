@@ -9,6 +9,10 @@ import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
+import {
+  buildDirectMessageConversations,
+  createOutgoingDirectMessageRecord,
+} from '../domain/directMessageConversations';
 import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubContextHubView } from '../components/SignalHubContextHubView';
 import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
@@ -97,6 +101,8 @@ export function AppSignalHubRoutes({
     setSignalHubInboxFilter,
     signalHubInboxFilter,
     userChannelPreferences,
+    directMessages,
+    setDirectMessages,
   } = snapshotState;
   const {
     channelArchiveCandidates,
@@ -264,6 +270,60 @@ export function AppSignalHubRoutes({
     setAuditEvents((current) => [auditEvent, ...current]);
   };
 
+  // Phase 2a：发送私信 → 追加到持久化快照 directMessages（跨刷新不丢）。
+  // Phase 2b：backend 模式再把一条「带真实发件人姓名」的同 id 记录经实时中继定向送给
+  // 会话对端，对端即时可见；本端保持乐观的「我」记录（同 id 幂等，回环不覆盖）。
+  const handleSendDirectMessage = (conversationId: string, content: string) => {
+    const createdAt = new Date().toISOString();
+    const id = `dm-${conversationId}-${Date.now()}`;
+    const record = createOutgoingDirectMessageRecord({
+      channelId: selectedChannelId,
+      conversationId,
+      content,
+      createdAt,
+      id,
+    });
+    setDirectMessages((current) => [...current, record]);
+
+    if (cognitiveOsApiMode.mode !== 'backend') {
+      return;
+    }
+    // 会话对端（人类成员）+ 本人：定向投递，DM 不外泄给整个工作区。
+    const conversation = buildDirectMessageConversations(channelMemberRows, selectedChannelId).find(
+      (item) => item.id === conversationId,
+    );
+    const senderId = models.channelActor?.id;
+    const targetUserIds = Array.from(
+      new Set(
+        [
+          senderId,
+          ...(conversation?.participants ?? [])
+            .filter((participant) => participant.kind === 'human')
+            .map((participant) => participant.id),
+        ].filter((value): value is string => Boolean(value)),
+      ),
+    );
+    // 中继记录带真实发件人姓名（对端展示用），id 与本端一致以保幂等。
+    const relayRecord = {
+      ...record,
+      authorName: models.channelActor?.name ?? '成员',
+      authorRole: models.channelActor?.role ?? '频道成员',
+    };
+    void fetch(
+      `${cognitiveOsApiMode.backendBaseUrl}/api/workspaces/${encodeURIComponent(
+        cognitiveOsApiMode.workspaceId,
+      )}/realtime/direct-message`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ record: relayRecord, targetUserIds }),
+      },
+    ).catch(() => {
+      /* 中继 best-effort，失败不影响本端已落库的私信 */
+    });
+  };
+
   // P2①：把个人助理的结论「引用到频道」——复用 SignalHub 原生 createChannelMessage 写 ai_insight 卡片，
   // 打通「私域探索 → 公域协作」。backend 模式落库；local 模式退化为乐观本地追加。
   const handleForwardAssistantMessageToChannel = async (channelId: string, content: string) => {
@@ -411,6 +471,8 @@ export function AppSignalHubRoutes({
           members={channelMemberRows}
           selectedChannelId={selectedChannelId}
           onForwardToChannel={handleForwardDirectMessageToChannel}
+          directMessages={directMessages}
+          onSendDirectMessage={handleSendDirectMessage}
         />
       )}
       {activeView === 'huddles' && (

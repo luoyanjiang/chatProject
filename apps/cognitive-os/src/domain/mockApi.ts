@@ -116,6 +116,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 import type { ProjectInitiationSnapshot } from './projectChannelGovernance';
+import type { DirectMessageRecord } from './directMessageConversations';
 
 export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v9';
 
@@ -241,6 +242,9 @@ export interface CognitiveOsSnapshot {
   // 立项评审池：从项目频道「提交立项」产生的 BRD 快照。并入快照持久化层后
   // 刷新/离线不丢（原先是 App.tsx 的裸 useState，提交后刷新即丢）。
   projectInitiationSnapshots: ProjectInitiationSnapshot[];
+  // 私信消息（Phase 2a）。并入快照持久化层后跨刷新不丢（原先是私信视图的裸
+  // useState，刷新即丢）。会话从频道成员派生，记录按 (channelId, conversationId) 归属。
+  directMessages: DirectMessageRecord[];
 }
 
 export interface SnapshotStorage {
@@ -735,6 +739,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorWorkerRuns: [],
     auditEvents: [],
     projectInitiationSnapshots: [],
+    directMessages: [],
   };
 }
 
@@ -885,6 +890,7 @@ export function normalizeCognitiveOsSnapshot(
       input.projectInitiationSnapshots,
       base.projectInitiationSnapshots,
     ),
+    directMessages: arrayOr<DirectMessageRecord>(input.directMessages, base.directMessages),
   };
 }
 

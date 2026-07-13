@@ -15702,6 +15702,61 @@ button.slack-canvas-source-summary-card:focus-visible {
   background: #f8fafc;
 }
 
+.composer-typing-indicator {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 2px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted, #64748b);
+}
+
+.composer-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.composer-typing-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: composer-typing-bounce 1.2s infinite ease-in-out;
+}
+
+.composer-typing-dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.composer-typing-dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes composer-typing-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 0.85;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-typing-dots i {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
 .composer-reply-preview {
   grid-column: 1 / -1;
   display: flex;
@@ -21004,6 +21059,19 @@ button.slack-canvas-source-summary-card:focus-visible {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.channel-thread-read-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .channel-thread-follow-action {

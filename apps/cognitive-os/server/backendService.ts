@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import type { RealtimeEvent } from './realtimeBus';
+
 import { isNexaosIntegrationAuditEvent, type AuditExportIntegrationFilter } from '../src/domain/auditExportFilters';
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
@@ -340,6 +342,11 @@ export interface CognitiveOsBackendServiceOptions {
   secretResolver?: SecretResolver;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
+  /**
+   * Phase 1 消息实时投递：消息持久化成功后经此扇出实时事件（见 realtimeBus.ts）。
+   * 未提供时（如快照模式 / 单测）静默跳过——不影响持久化与响应。
+   */
+  realtimePublish?: (event: RealtimeEvent) => void;
 }
 
 export interface CognitiveOsBackendService {
@@ -11724,6 +11731,14 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
+          // Phase 1 实时投递：消息落库后扇出，订阅同一 workspace 的其他客户端即时收到。
+          options.realtimePublish?.({
+            type: 'channel-message',
+            workspaceId,
+            channelId,
+            payload: result.message,
+            emittedAt: now(),
+          });
           const parsedAgentTrigger = parseSignalHubAgentMessageTrigger(channelId, result.message.content);
           const agentHubTriggerAgentId = resolveSignalHubAgentTriggerAgentId(snapshot, channelId);
           const agentFollowUpTrigger = parsedAgentTrigger
@@ -12068,6 +12083,14 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
+          // Phase 1 实时投递：编辑后扇出更新事件。
+          options.realtimePublish?.({
+            type: 'channel-message-updated',
+            workspaceId,
+            channelId,
+            payload: editedMessage,
+            emittedAt: eventTime,
+          });
 
           return jsonResponse({
             auditEvent,
@@ -12184,6 +12207,14 @@ export function createCognitiveOsBackendService(
             message: deletedMessage,
             repository: resourceRepository,
             workspaceId,
+          });
+          // Phase 1 实时投递：删除后扇出删除事件（载荷只需 id + channelId）。
+          options.realtimePublish?.({
+            type: 'channel-message-deleted',
+            workspaceId,
+            channelId,
+            payload: { id: deletedMessage.id, channelId },
+            emittedAt: eventTime,
           });
 
           return jsonResponse({
@@ -12313,6 +12344,14 @@ export function createCognitiveOsBackendService(
             message: toggled.message,
             repository: resourceRepository,
             workspaceId,
+          });
+          // Phase 1 实时投递：反应变化后扇出带最新 reactionSummary 的消息。
+          options.realtimePublish?.({
+            type: 'channel-message-reaction',
+            workspaceId,
+            channelId,
+            payload: toggled.message,
+            emittedAt: eventTime,
           });
           const snapshotAfterReaction = await store.getSnapshot(workspaceId);
           const reactionEventSnapshot = {
@@ -17138,6 +17177,14 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             thread: readThread,
             workspaceId,
+          });
+          // Phase 4 实时读回执：线程已读后扇出，其他设备/成员即时看到已读态。
+          options.realtimePublish?.({
+            type: 'read-receipt',
+            workspaceId,
+            channelId,
+            payload: { threadId: readThread.id, channelId, userId: actor.id, readAt: eventTime },
+            emittedAt: eventTime,
           });
 
           return jsonResponse({

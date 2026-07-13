@@ -18,6 +18,8 @@ import { useAppProjectDeliveryActions } from './app/useAppProjectDeliveryActions
 import { useAppSignalHubActions } from './app/useAppSignalHubActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
+import { cognitiveOsApiMode } from './app/appRuntime';
+import { useRealtimeChannelMessages } from './app/useRealtimeChannelMessages';
 import { AiEventLayer } from './components/AiEventLayer';
 import { Header } from './components/AppHeader';
 import { AppSidebar, type SidebarInboxQuickFilter } from './components/AppSidebar';
@@ -130,6 +132,18 @@ function App() {
     shouldShowAiEventToast,
     shouldShowOpportunityLifecycleSpine,
   } = models;
+  // Phase 1b/3b 实时投递：backend 模式订阅 SSE，把他人的频道消息合并进快照，并按
+  // 当前用户身份发送在线心跳、接收全量在线态快照（local 模式静默不启用）。
+  useRealtimeChannelMessages({
+    backendBaseUrl:
+      cognitiveOsApiMode.mode === 'backend' ? cognitiveOsApiMode.backendBaseUrl : undefined,
+    workspaceId: cognitiveOsApiMode.workspaceId,
+    setChannelMessages: snapshotState.setChannelMessageRows,
+    setChannelThreads: snapshotState.setChannelThreads,
+    setDirectMessages: snapshotState.setDirectMessages,
+    currentUserId: models.channelActor?.id,
+    currentUserName: models.channelActor?.name,
+  });
   const activeWorkspaceHistoryEntry = useMemo<SlackWorkspaceHistoryEntry>(() => {
     const primaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
     const label =

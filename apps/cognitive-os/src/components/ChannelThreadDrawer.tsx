@@ -81,6 +81,7 @@ export function ChannelThreadDrawer({
   replyDraft,
   replies,
   relatedArtifacts = [],
+  readByLabels = [],
   rootMessage,
   summary,
   thread,
@@ -100,6 +101,8 @@ export function ChannelThreadDrawer({
   replyDraft: string;
   replies: ChannelMessage[];
   relatedArtifacts?: ChannelThreadRelatedArtifact[];
+  /** Phase 4b：已读该线程的其他成员显示名（实时回执驱动）。 */
+  readByLabels?: string[];
   rootMessage: ChannelMessage | undefined;
   summary?: ChannelThreadSummary;
   thread: ChannelThread | undefined;
@@ -164,6 +167,12 @@ export function ChannelThreadDrawer({
         <span>{`${thread?.replyCount ?? replies.length} 条回复`}</span>
         <span>{`${thread?.followerIds.length ?? 1} 人关注`}</span>
         {thread && thread.unreadByUserIds.includes(currentActorId) && <span>未读</span>}
+        {readByLabels.length > 0 && (
+          <span
+            className="channel-thread-read-by"
+            title={`已读：${readByLabels.join('、')}`}
+          >{`${readByLabels.length} 人已读 · ${readByLabels.slice(0, 2).join('、')}${readByLabels.length > 2 ? ' 等' : ''}`}</span>
+        )}
         {onToggleFollow && (
           <button className="channel-thread-follow-action" onClick={onToggleFollow} type="button">
             {isFollowed ? '取消关注线程' : '关注线程'}
