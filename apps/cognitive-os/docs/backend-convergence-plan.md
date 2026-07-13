@@ -60,18 +60,23 @@ Docmost `core/pmo/` 已并入完整一套：`pmo.controller`（portfolio 读模�
 | 通知派发（Phase 5） | `core/notification` + `integrations/mail`（真发邮件） |
 | 企业鉴权审计 | Docmost `integrations/audit` + EE 鉴权 |
 
-## 5. 分阶段增量迁移（strangler-fig 绞杀者，全程保持可用）
+## 5. 落地策略：**新仓库并行搭建 + 一次性切换**（不碰现有可用系统）
 
-不大爆炸。一族能力一族地搬进 Docmost，SignalHub Node 当代理兜底，最后才退役。每阶段可独立上线、可回滚。
+> 用户口径：「在一个新仓库来做，避免把现有可用的弄坏了」。
+> 故不用「在 Docmost 上原地绞杀」，改为**在新仓库并行搭一个统一后端，达到 parity 前两套现网（chatProject 的 SignalHub Node + fuse 的 Docmost）零改动、照常可用**，就绪后再把前端切过去、退役旧的。
 
-- **9.1 数据面收敛**：SignalHub 核心资源（`channel_messages`/`channel_threads`/canvas/lists…）建 Kysely 迁移 + repos 到 Docmost；确定一套 Redis 实例服务两边。
-- **9.2 统一鉴权会话**：SignalHub 前端改用 Docmost session（同源），**去掉 embed-token 交换**——解耦第一刀，立即减一套鉴权。
-- **9.3 逐族搬命令/资源 API**：channels/messages 先行（对齐我本轮的 IM 实时）→ 逐族；SignalHub Node 对未迁族做**反向代理**兜底，直到每族迁完。
-- **9.4 实时收敛**：SSE → Socket.IO 事件。前端 realtime hook 把传输从 `EventSource` 换成 `socket.io-client`；**我做的 store/reducer（`realtimeMessages`/`realtimePresenceStore`/`realtimeTypingStore`/`realtimeReadReceipts`/`realtimeDirectMessages`）几乎可全复用，只换传输层**。DM 定向用 `user-<id>` room。
-- **9.5 搬 workers** 到 BullMQ。
-- **9.6 搬集成 + webhooks**。
-- **9.7 前端切同源单后端**；拆 iframe + REST + embed-token 桥。
-- **9.8 退役 SignalHub Node** + 其 PG/Redis；单基建、单运维。
+新仓库 = **统一后端**，以 Docmost（成熟框架 + 已并入的 PMO）为基座，把 SignalHub 能力逐族搬进来。前端（chatProject 的 React）先不动，最后阶段再指向新后端。
+
+- **9.0 建新仓库 + 种子基座**：新建私有仓（建议 `signalhub-unified-backend`），以 fuse（Docmost + 已并入 PMO）为**种子**导入，作为统一后端起点。现网两仓不动。
+- **9.1 数据面**：把 SignalHub 核心资源（`channel_messages`/`channel_threads`/canvas/lists…）建 Kysely 迁移 + repos 到新仓（沿用 Docmost 迁移体系）。
+- **9.2 鉴权归一**：新后端统一走 Docmost session JWT；前端接入新后端时用同源会话，**天生就没有 embed-token 交换**（新仓无 iframe 缝合面这个历史包袱）。
+- **9.3 逐族搬命令/资源 API**：channels/messages 先行（对齐本轮 IM 实时）→ workflows → connectors → agent-runtime → governance… 每族一个可独立 review/回滚的 PR（在新仓内）。
+- **9.4 实时收敛**：新后端实时走 Docmost **Socket.IO `WsGateway`**（room `workspace-<id>` 广播、`user-<id>` 定向 DM，天然对齐我做的 `targetUserIds`）+ redis-adapter 横扩。前端 realtime hook 把传输从 `EventSource` 换 `socket.io-client`——**我做的 store/reducer（`realtimeMessages`/`realtimePresenceStore`/`realtimeTypingStore`/`realtimeReadReceipts`/`realtimeDirectMessages`）几乎可全复用，只换传输层**。
+- **9.5 搬 workers**（BullMQ）、**9.6 搬集成 + webhooks**。
+- **9.7 达 parity + 一次性切换**：新后端对齐现网能力后，做**影子/灰度**验证（双读比对），再把前端切到新后端。
+- **9.8 退役**：切换稳定后，退役 chatProject 的 SignalHub Node + fuse 的旧后端 + 双 PG/Redis；单仓、单后端、单基建。
+
+**回滚点**：切换前现网零改动，随时可放弃新仓不影响生产；切换用灰度，异常即切回。
 
 ## 6. 风险 / 取舍
 
@@ -80,8 +85,17 @@ Docmost `core/pmo/` 已并入完整一套：`pmo.controller`（portfolio 读模�
 - **EE 子模块缺失**：本 checkout `apps/server/src/ee` 为空（submodule 未初始化），SSO/MFA impl 不在（schema 在 core）；Phase 7 真落地仍需初始化 ee 子模块 + 真 IdP 配置。
 - **迁移期一致性**：过渡期用「代理兜底 + 单写」，避免双后端双写。
 
-## 7. 建议的第一刀
+## 7. 建议的第一刀（9.0 建新仓 + 种子基座）
 
-两个候选起点，建议 **先 9.2（统一会话，去 embed-token）**：它是纯解耦、独立可上线、立刻减一套鉴权与 iframe 缝合，且不牵动 24k 行 service；做完再进 9.1/9.3 搬数据与 API。
+1. **新建私有仓**（建议名 `signalhub-unified-backend`；私有，与 fuse 一致）。
+2. **种子**：以 fuse（Docmost + 已并入 PMO）为基座导入新仓——直接拿到成熟框架 + 协同/鉴权/EE/Socket.IO 横扩实时 + BullMQ + 已验证的 pmo 收敛模式。
+3. 新仓 README + 收敛 backlog（本文 §5 的 9.1–9.8）落地为 issue/看板。
+4. 现网两仓（chatProject、fuse）**不动**，照常可用。
 
-> **待确认**：本方向（Docmost 吃掉 SignalHub、strangler 分阶段）认可后，我从 9.2 起逐阶段落地——每阶段一个可独立 review/回滚的 PR。跨 fuse（Docmost，私有）与 chatProject 两仓，需要 Docmost 仓在会话内可写。
+> **待确认才动手**：① 大方向（Docmost 为基座、新仓并行搭建、parity 后切换）；② 新仓名与可见性；③ 新仓在本会话内可写（或你建好后 `add_repo` 进来）。三者齐我即从 9.0 起。
+
+## 8. 现网零风险保证
+
+- 收敛全程在**新仓**进行，chatProject 的 SignalHub Node + fuse 的 Docmost **零改动**、照常服务。
+- 只有到 9.7 灰度验证通过、9.8 明确退役时才触碰现网；此前任何时刻放弃新仓都不影响生产。
+- 本轮已落地的 IM 能力（实时/私信/通知/搜索，PR #59/#60）在切换时**随前端一起过去**：store/reducer 复用、传输换 socket.io、通知派发注入 Docmost mail transport。
