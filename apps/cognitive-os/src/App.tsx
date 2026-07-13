@@ -18,6 +18,8 @@ import { useAppProjectDeliveryActions } from './app/useAppProjectDeliveryActions
 import { useAppSignalHubActions } from './app/useAppSignalHubActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
+import { cognitiveOsApiMode } from './app/appRuntime';
+import { useRealtimeChannelMessages } from './app/useRealtimeChannelMessages';
 import { AiEventLayer } from './components/AiEventLayer';
 import { Header } from './components/AppHeader';
 import { AppSidebar, type SidebarInboxQuickFilter } from './components/AppSidebar';
@@ -50,6 +52,13 @@ import { resolvePrimaryWorkspaceFromView } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
+  // Phase 1b 消息实时投递：backend 模式下订阅 SSE，把他人发/改/删/回应的频道消息
+  // 实时合并进本地状态（local 模式无 backendBaseUrl，静默不启用）。
+  useRealtimeChannelMessages({
+    backendBaseUrl: cognitiveOsApiMode.mode === 'backend' ? cognitiveOsApiMode.backendBaseUrl : undefined,
+    workspaceId: cognitiveOsApiMode.workspaceId,
+    setChannelMessages: snapshotState.setChannelMessageRows,
+  });
   // 项目仪表盘编辑覆盖层 ↔ localStorage 快照层双向桥：加载后 hydrate 到模块 store，
   // 之后每次编辑回写 CognitiveOsSnapshot.projectDashboardOverrides（既有持久化 effect 落 localStorage），
   // 因此仪表盘的例会/成员/里程碑/目标编辑跨刷新保留。

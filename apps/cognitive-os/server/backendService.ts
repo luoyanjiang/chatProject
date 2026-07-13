@@ -12083,6 +12083,14 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
+          // Phase 1 实时投递：编辑后扇出更新事件。
+          options.realtimePublish?.({
+            type: 'channel-message-updated',
+            workspaceId,
+            channelId,
+            payload: editedMessage,
+            emittedAt: eventTime,
+          });
 
           return jsonResponse({
             auditEvent,
@@ -12199,6 +12207,14 @@ export function createCognitiveOsBackendService(
             message: deletedMessage,
             repository: resourceRepository,
             workspaceId,
+          });
+          // Phase 1 实时投递：删除后扇出删除事件（载荷只需 id + channelId）。
+          options.realtimePublish?.({
+            type: 'channel-message-deleted',
+            workspaceId,
+            channelId,
+            payload: { id: deletedMessage.id, channelId },
+            emittedAt: eventTime,
           });
 
           return jsonResponse({
@@ -12328,6 +12344,14 @@ export function createCognitiveOsBackendService(
             message: toggled.message,
             repository: resourceRepository,
             workspaceId,
+          });
+          // Phase 1 实时投递：反应变化后扇出带最新 reactionSummary 的消息。
+          options.realtimePublish?.({
+            type: 'channel-message-reaction',
+            workspaceId,
+            channelId,
+            payload: toggled.message,
+            emittedAt: eventTime,
           });
           const snapshotAfterReaction = await store.getSnapshot(workspaceId);
           const reactionEventSnapshot = {

@@ -55,7 +55,8 @@
 - **DoD**：两个浏览器（backend 模式）互相**实时**看到对方消息，无需刷新；单测 + 双客户端集成测试通过。
 - **进展**：
   - ✅ **1a 后端已落地**（本次）：`realtimeBus`（进程内 pub/sub，Redis-ready）+ `realtimeStream`（SSE 写帧/心跳/清理）+ `GET /api/workspaces/:id/realtime/stream` 端点（`nodeServer` 直写原始管道）+ 消息 create 处 `realtimePublish` 扇出。测试 15 项含**真机 SSE 端到端**（起真服务→SSE 订阅→POST 消息→流实时收到 `channel-message`）。
-  - ⬜ **1b 前端订阅合并**（下一步）：`backend` 模式下 `EventSource` 订阅 → 合并进 `channelMessages`（去重 + 不覆盖本地乐观态），断线重连；`edit/delete/reaction` 事件类型扩展 publish（当前仅 create）；含工作流生成消息的统一 publish（收敛到 `persistChannelMessageResources`）。
+  - ✅ **1b 前端订阅合并 + 全事件扩展**（本次）：后端 `edit/delete/reaction` 各扇出对应事件（`channel-message-updated/-deleted/-reaction`）；前端 `src/domain/realtimeMessages.ts` 纯合并（按 id upsert/删除，幂等去重不覆盖本地乐观态，带单测）+ `src/app/useRealtimeChannelMessages.ts`（`backend` 模式 `EventSource` 订阅，`EventSource` 自动重连，卸载清理）+ `App.tsx` 接线。测试共 23 项过、tsc/eslint 干净。
+  - ⬜ **1c 收尾**（后续）：含工作流生成消息的统一 publish（收敛到 `persistChannelMessageResources`）；真机双浏览器 DoD 验证需以 backend 模式部署（`VITE_COGNITIVE_OS_API_BASE_URL` + Node 服务 memory/postgres 仓）。
 
 ### Phase 2 — 私信 DM 落库 🔴
 - **范围**：DM 会话 + 消息进资源模型 + 端点；`SignalHubDirectMessagesView` 从组件态改接后端；刷新不丢；复用 Phase 1 实时投递。
@@ -95,8 +96,8 @@
 
 ## 4. 状态
 
-- [ ] Phase 1 — 消息实时投递（SSE）  ← 进行中
-- [ ] Phase 2 — 私信 DM 落库
+- [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
+- [ ] Phase 2 — 私信 DM 落库  ← 下一步
 - [ ] Phase 3 — presence + typing
 - [ ] Phase 4 — 实时读回执
 - [ ] Phase 5 — 消息推送通知

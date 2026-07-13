@@ -167,6 +167,59 @@ describe('backend service publishes realtime events on channel message create', 
     expect((event.payload as { id?: string }).id).toBeTruthy();
   });
 
+  it('编辑/反应/删除也各自扇出对应实时事件', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-07-12T12:00:00.000Z');
+    const actor = snapshot.channelMembers.find(
+      (member) =>
+        member.channelId === 'channel-sales' &&
+        member.invitationStatus !== 'pending' &&
+        member.invitationStatus !== 'rejected',
+    )!;
+    const store = new MemoryWorkspaceStore({ initialSnapshots: { 'ws-life': snapshot } });
+    const published: RealtimeEvent[] = [];
+    const service = createCognitiveOsBackendService({
+      store,
+      realtimePublish: (event) => published.push(event),
+    });
+    const base = '/api/workspaces/ws-life/channels/channel-sales';
+
+    const created = await service.handle(
+      jsonRequest(`${base}/messages`, { actorId: actor.id, content: '生命周期消息' }),
+    );
+    expect(created.status).toBeLessThan(300);
+    const messageId = published.find((e) => e.type === 'channel-message')!.payload as { id: string };
+    expect(messageId.id).toBeTruthy();
+
+    await service.handle(
+      new Request(`http://localhost${base}/messages/${messageId.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ actorId: actor.id, content: '编辑后的内容' }),
+      }),
+    );
+    await service.handle(
+      jsonRequest(`${base}/messages/${messageId.id}/reactions`, {
+        actorId: actor.id,
+        reactionKey: 'thumbsup',
+        label: '👍',
+      }),
+    );
+    await service.handle(
+      new Request(`http://localhost${base}/messages/${messageId.id}`, {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ actorId: actor.id }),
+      }),
+    );
+
+    const types = published.map((e) => e.type);
+    expect(types).toContain('channel-message-updated');
+    expect(types).toContain('channel-message-reaction');
+    expect(types).toContain('channel-message-deleted');
+    const deleted = published.find((e) => e.type === 'channel-message-deleted')!.payload as { id: string };
+    expect(deleted.id).toBe(messageId.id);
+  });
+
   it('未提供 realtimePublish 时消息创建照常成功（不抛错）', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-07-12T12:00:00.000Z');
     const actor = snapshot.channelMembers.find(
