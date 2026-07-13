@@ -10,6 +10,15 @@ import {
   clearRealtimePresence,
   setRealtimePresenceSnapshot,
 } from '../domain/realtimePresenceStore';
+import {
+  applyRealtimeTypingEvent,
+  clearRealtimeTyping,
+  sweepExpiredTyping,
+} from '../domain/realtimeTypingStore';
+import {
+  configureRealtimeTypingSender,
+  resetRealtimeTypingSender,
+} from '../domain/realtimeTypingSender';
 
 // SignalHub · Phase 1b 消息实时投递（前端订阅）。
 //
@@ -29,12 +38,14 @@ export function useRealtimeChannelMessages(params: {
   backendBaseUrl?: string;
   workspaceId: string;
   setChannelMessages: Dispatch<SetStateAction<ChannelMessage[]>>;
-  /** 当前用户 id（Phase 3b 在线心跳的发送者）；缺省则不发心跳，仅接收他人在线态。 */
+  /** 当前用户 id（Phase 3b 在线心跳 + typing 的发送者）；缺省则不发送，仅接收。 */
   currentUserId?: string;
+  /** 当前用户显示名（typing 指示器展示用）。 */
+  currentUserName?: string;
   /** 在线心跳间隔（ms）。默认 20s（服务端 TTL 30s）。 */
   heartbeatMs?: number;
 }): void {
-  const { backendBaseUrl, workspaceId, setChannelMessages, currentUserId } = params;
+  const { backendBaseUrl, workspaceId, setChannelMessages, currentUserId, currentUserName } = params;
   const heartbeatMs = params.heartbeatMs ?? 20_000;
 
   useEffect(() => {
@@ -75,6 +86,28 @@ export function useRealtimeChannelMessages(params: {
     };
     source.addEventListener('presence', presenceListener as EventListener);
 
+    // Phase 3b 正在输入：typing 事件写进 typing store（频道视图订阅渲染「X 正在输入…」）。
+    const typingListener = (rawEvent: MessageEvent) => {
+      try {
+        const parsed = JSON.parse(rawEvent.data) as {
+          channelId?: unknown;
+          payload?: { userId?: unknown; userName?: unknown; isTyping?: unknown };
+        };
+        applyRealtimeTypingEvent(parsed, Date.now());
+      } catch {
+        // 忽略畸形帧。
+      }
+    };
+    source.addEventListener('typing', typingListener as EventListener);
+
+    // 周期清扫过期 typing（对端停敲后指示器自动消失）。
+    const typingSweepTimer = window.setInterval(() => sweepExpiredTyping(Date.now()), 2_000);
+
+    // 配置 typing 发送端身份（输入框 onInput → notifyRealtimeTyping 会用到）。
+    if (currentUserId) {
+      configureRealtimeTypingSender({ backendBaseUrl, workspaceId, userId: currentUserId, userName: currentUserName });
+    }
+
     // 周期性在线心跳（best-effort），让其他客户端看到本用户在线。
     const sendHeartbeat = () => {
       if (!currentUserId) {
@@ -97,11 +130,15 @@ export function useRealtimeChannelMessages(params: {
         source.removeEventListener(type, listener as EventListener),
       );
       source.removeEventListener('presence', presenceListener as EventListener);
+      source.removeEventListener('typing', typingListener as EventListener);
+      window.clearInterval(typingSweepTimer);
       if (heartbeatTimer) {
         window.clearInterval(heartbeatTimer);
       }
       source.close();
       clearRealtimePresence();
+      clearRealtimeTyping();
+      resetRealtimeTypingSender();
     };
-  }, [backendBaseUrl, workspaceId, setChannelMessages, currentUserId, heartbeatMs]);
+  }, [backendBaseUrl, workspaceId, setChannelMessages, currentUserId, currentUserName, heartbeatMs]);
 }

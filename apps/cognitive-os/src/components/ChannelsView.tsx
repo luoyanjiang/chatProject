@@ -176,6 +176,8 @@ import { resolveProjectDashboardEditPermissionFromPolicy } from '../domain/proje
 import { buildProjectDashboardSaveAuditEvent } from '../domain/projectDashboardAudit';
 import { getAllProjectDashboardOverrides } from '../domain/projectDashboardStore';
 import { cognitiveOsApi, cognitiveOsApiMode } from '../app/appRuntime';
+import { useRealtimeTypingUsers, formatTypingIndicator } from '../app/useRealtimeTyping';
+import { notifyRealtimeTyping } from '../domain/realtimeTypingSender';
 import { askDocumentAgent } from '../domain/docAgentClient';
 import { ProjectDashboard } from './project-management/ProjectDashboard';
 import {
@@ -1694,6 +1696,9 @@ export function ChannelsView({
   const isChannelDarkActive = isProjectDarkEligibleChannel && isChannelDark;
   const channelHeaderDisplayName = isProjectPriorityView ? '项目优先级' : channelDisplayName;
   const currentActorLabel = channelMembersById.get(currentActorId)?.name ?? '你';
+  // Phase 3b：订阅本频道其他人的「正在输入」（排除自己），渲染在输入框上方。
+  const typingUsers = useRealtimeTypingUsers(workspace.channel.id, currentActorId);
+  const typingIndicatorText = formatTypingIndicator(typingUsers);
   const activeSlackFolderRecord =
     effectiveSelectedSlackFolderId === 'all'
       ? undefined
@@ -2473,6 +2478,8 @@ export function ChannelsView({
 
   const handleComposerInput = () => {
     handleDraftMessageChange(composerInputRef.current?.innerHTML ?? '');
+    // Phase 3b：广播「正在输入」（backend 模式；节流在 sender 内做，local 模式静默丢弃）。
+    notifyRealtimeTyping(workspace.channel.id);
   };
 
   const handleSelectComposerShortcut = (shortcutId: ComposerShortcutId) => {
@@ -3984,6 +3991,16 @@ export function ChannelsView({
                 handleSubmit();
               }}
             >
+              {typingIndicatorText && (
+                <div className="composer-typing-indicator" role="status" aria-live="polite">
+                  <span className="composer-typing-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  {typingIndicatorText}
+                </div>
+              )}
               {replyToMessage && (
                 <div
                   className={`composer-reply-preview${isAgentHubFollowUpReply ? ' agenthub-followup' : ''}`}

@@ -140,6 +140,7 @@ function App() {
     workspaceId: cognitiveOsApiMode.workspaceId,
     setChannelMessages: snapshotState.setChannelMessageRows,
     currentUserId: models.channelActor?.id,
+    currentUserName: models.channelActor?.name,
   });
   const activeWorkspaceHistoryEntry = useMemo<SlackWorkspaceHistoryEntry>(() => {
     const primaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);

@@ -72,7 +72,7 @@
 - **进展**：
   - ✅ **3a 后端已落地**（本次）：`realtimeBus` 加 `presence`/`typing` 事件类型；`presenceRegistry`（内存心跳 + TTL 过期 + 清扫，纯逻辑带单测，Redis-ready）；`POST …/realtime/presence`（心跳→变化时广播最新快照）+ `POST …/realtime/typing`（广播易逝 typing）；SSE 连接即下发当前 presence 快照（`initialEvents`）；周期清扫过期 presence 并广播离线扩散。测试 20 项含**真机 presence/typing e2e**（起服务→SSE 订阅→POST 心跳/typing→流实时收到）。
   - 🟡 **3b 前端 · presence 已落地**（本次）：`realtimePresenceStore`（模块级 `userId→status` store + 纯 `reducePresenceSnapshot` + 订阅者，带单测）；`useRealtimePresence`（`useSyncExternalStore` 暴露在线态 map / 单用户查询）；`useRealtimeChannelMessages` 扩展为订阅 `presence` 事件写 store + 按当前用户身份每 20s 发心跳（服务端 TTL 30s）+ 卸载清理；`ChannelParticipantsCard` 成员徽章改用实时在线态（`presenceMap[member.id] ?? member.presence`，替换写死示例数据的回落）。tsc/eslint/vitest 干净。
-  - ⬜ **3b 前端 · typing 待做**（下一步）：realtime 客户端订阅 `typing` → 每频道 typing 集合（带本地超时自动清）；输入时发 typing 心跳；频道渲染「X 正在输入…」。
+  - ✅ **3b 前端 · typing 已落地**（本次）：`realtimeTypingStore`（每频道 `userId→{userName,expiresAt}` + 纯 `applyRealtimeTypingEvent`/`sweepExpiredTyping`/`selectTypingUsers`，带本地 6s TTL，带单测）；`realtimeTypingSender`（输入时 POST typing，2.5s 节流，带单测）；`useRealtimeTyping`（`useSyncExternalStore` + `formatTypingIndicator` 折叠计数）；`useRealtimeChannelMessages` 订阅 `typing` 事件写 store + 每 2s 清扫过期 + 注入发送端身份；`ChannelsView` 输入框 `onInput→notifyRealtimeTyping`，composer 顶部渲染带动画圆点的「X 正在输入…」（排除自己，`prefers-reduced-motion` 降级）。tsc/eslint/vitest 干净（typing store+sender 8 项单测）。至此 Phase 3 **前端全部完成**。
 
 ### Phase 4 — 实时送达 / 已读回执 🟠
 - **范围**：把现有 read-receipt 事件日志接上 Phase 1 实时；送达/已读实时回传。
@@ -109,7 +109,7 @@
 
 - [x] Phase 1 — 消息实时投递（SSE）  ← 1a 后端 + 1b 前端合并/全事件已落地（1c 收尾 + 真机双浏览器验证待 backend 部署）
 - [x] Phase 2 — 私信 DM 落库  ← 2a 快照持久化已落地（跨刷新不丢）；2b 实时+多用户待后续
-- [x] Phase 3 — presence + typing  ← 3a 后端已落地（心跳/TTL/端点/e2e）；3b 前端渲染待做
+- [x] Phase 3 — presence + typing  ← 3a 后端 + 3b 前端全部落地（在线圆点 + 「X 正在输入…」）
 - [x] Phase 4 — 实时读回执  ← 4a 后端已落地（线程已读扇出 read-receipt）；4b 前端待做
 - [ ] Phase 5 — 消息推送通知  ← 下一步
 - [ ] Phase 6 — 默认后端 + 去伪造 peer
