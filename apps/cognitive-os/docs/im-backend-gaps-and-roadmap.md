@@ -103,7 +103,8 @@
 - **进展 / 现状核查（本次）**：
   - ✅ **「默认走后端」已由 resolver 满足并有测试**：`resolveCognitiveOsApiMode`（`backendApi.ts`）**只要配置了 `VITE_COGNITIVE_OS_API_BASE_URL` 就走 backend**，未配置才回落 local（已被 `backendApi.test.ts` 的「selects backend mode only when a backend base url is configured」用例锁定）。即部署方给了后端地址即自动多用户真实，无需再改代码。
   - 🔎 **「伪造 peer」定性修正**：`appChannelMessageSendActions.ts` 里 `createProject*BroadcastMessages`（共 10+ 个）**只在 local 组合路径触发**（backend 路径走 `commandApi` 提前返回，不生成），且所生成的跨频道同步消息**由当前用户 `humanActor` 署名**——是「PMO 公告向下游项目频道扇出」的**演示联动**，并非伪装「别人回复了你」的欺骗性 peer 回复。
-  - ⬜ **仍待（属部署/产品决策，非代码缺陷，慎动）**：① 生产强制后端（无 URL 即报错而非回落 local）会**打断无后端演示**，须部署就绪后再切；② 若要「零模拟」纯真源，需为 local 增加显式「演示模拟」开关并把上述扇出联动收敛到后端逻辑——影响面覆盖 10+ 生成器与大量既有测试，须先定产品口径。故本阶段不做破坏性 flip，改为如实记录：默认后端已达成，local 联动为署名本人的演示联动、非欺骗性伪造。
+  - ✅ **可开关的强制后端已落地**（本次）：`resolveCognitiveOsApiMode` 加 `requireBackend` 选项——为 true 且无 `backendBaseUrl` 时**快速失败抛错**（不静默降级单机 demo），默认 false 保持「有地址走后端、否则回落 local」不打断无后端演示；`appRuntime` 从 `VITE_COGNITIVE_OS_REQUIRE_BACKEND==='true'` 注入。单测覆盖三分支（有地址仍 backend / 强制+无地址报错 / 默认回落 local）。**部署方生产设该 env=true + 真实后端地址即杜绝降级**，开发/演示不设则照旧。
+  - ⬜ **仍待（属部署/产品决策，慎动）**：「零模拟」纯真源需为 local 增加显式「演示模拟」开关并把扇出联动收敛到后端逻辑——影响 10+ 生成器与大量测试，须先定产品口径。经核查 local 联动为署名本人的演示联动、非欺骗性伪造，故不做破坏性 rip。
 
 ### Phase 7 — 企业身份接线 🔴
 - **范围**：接 Docmost `ee/`（或自研）OIDC/SAML/LDAP + MFA；SignalHub 与 Docmost 统一会话。
@@ -123,7 +124,9 @@
 
 ### Phase 10 — HA / 规模化压测 🟠
 - **范围**：多实例 + Redis 扇出压测；HA 参考架构 + 基准数字。
-- **基座已就绪**：`realtimeBus` 刻意做成接口 + 进程内默认实现，注释即写明「多实例换 Redis pub/sub 版即可横向扩展」；`presenceRegistry` 同为可换 Redis 的内存实现。**落地需外部基建**（多实例部署 + Redis + 压测环境 + 基准采集），本环境无法 provision，属部署/压测工程，非纯代码增量。
+- **进展**：
+  - ✅ **Redis 版 realtimeBus 已落地（多实例横向扩展）**（本次）：`server/redisRealtimeBus.ts` —— `createRedisRealtimeBus`（实现 `RealtimeBus` 接口，Redis pub/sub 跨实例扇出：publish→`${prefix}:${workspaceId}` 频道；每实例订阅其「有本地订阅者」的 workspace 频道，收到即扇给本地；单一投递路径经 Redis 回环，跨实例语义一致）+ `resolveRealtimeBus` 工厂（注入 redis 客户端走 Redis，否则回落进程内）。Redis 客户端经接口注入（node-redis/ioredis 各写薄适配器），用**假 broker 模拟双实例**的 8 项单测：跨实例扇出 / workspace 频道隔离 / 本实例自投 / 首个订阅者订频道·末位退订 / 畸形消息 onError / 自定义前缀。`nodeServer` 加可选 `realtimeBus` 注入点（默认进程内，非破坏）。
+  - ⬜ **真实压测（需外部基建）**：把注入的 Redis 客户端换成连真 Redis 的 node-redis（publish 连接 + 独立 subscribe 连接），起 ≥2 实例共享 Redis，跑并发 SSE + 消息压测采 P50/P99/丢帧率。见 `docs/im-deploy-verification-prompts.md` §3。本环境无多实例 + Redis + 压测环境，属部署/压测工程。
 
 ---
 
@@ -134,8 +137,8 @@
 - [x] Phase 3 — presence + typing  ← 3a 后端 + 3b 前端全部落地（在线圆点 + 「X 正在输入…」）
 - [x] Phase 4 — 实时读回执  ← 4a 后端 + 4b 前端全部落地（线程「N 人已读」实时徽章）
 - [~] Phase 5 — 消息推送通知  ← 决策/意图/回执 + 派发层 + **真实 email transport（注入即真发）**已落地；仅缺 SMTP 凭证 + 收件人邮箱映射两项外部输入；WebPush/移动推送待外部基建
-- [~] Phase 6 — 默认后端 + 去伪造 peer  ← 「默认走后端」已由 resolver 满足并有测试；local 扇出为署名本人的演示联动（非欺骗性伪造）；生产强制后端 / 零模拟属部署决策，慎动
+- [~] Phase 6 — 默认后端 + 去伪造 peer  ← 「默认走后端」已达成 + **可开关的强制后端**（requireBackend/VITE_COGNITIVE_OS_REQUIRE_BACKEND，生产置 true 杜绝降级）已落地；「零模拟」纯真源属部署决策，慎动
 - [ ] Phase 7 — 企业身份接线  ← 需接 OIDC/SAML/LDAP + MFA（外部基建）
 - [~] Phase 8 — 第二搜索引擎 + 消息索引  ← 消息/线程/私信全文索引已到位（进程内加权，权限过滤）；专用引擎（Typesense/ES）待规模化
 - [ ] Phase 9 — 双后端收敛  ← 长期架构收敛，需先定收敛目标态
-- [ ] Phase 10 — HA / 压测  ← realtimeBus/presenceRegistry 已留 Redis 可换基座；落地需多实例 + Redis + 压测环境
+- [~] Phase 10 — HA / 压测  ← **Redis 版 realtimeBus（跨实例扇出，8 项单测）+ nodeServer 注入点**已落地；真实压测需多实例 + Redis + 压测环境
