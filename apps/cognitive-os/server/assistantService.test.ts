@@ -131,16 +131,33 @@ describe('assistantService — POST /executions', () => {
     expect(sent.threadId).toBe('conv:anonymous');
   });
 
-  it('缺 agentId / message 返回 400，不发起上游调用', async () => {
+  it('缺 message 返回 400，不发起上游调用', async () => {
     const fetchFn = mockFetch(async () => jsonUpstream({}));
+    const req = new Request('http://localhost/api/assistant/executions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ agentId: 'a' }),
+    });
+    const res = await handleAssistantApiRequest(req, config(fetchFn));
+    expect(res?.status).toBe(400);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('缺 agentId（仅 message）走自动意图路由：带 autoRoute、不带 agentId 发起上游（UI-11）', async () => {
+    const fetchFn = mockFetch(async () => jsonUpstream({ executionId: 'auto-1' }));
     const req = new Request('http://localhost/api/assistant/executions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: '只有消息' }),
     });
     const res = await handleAssistantApiRequest(req, config(fetchFn));
-    expect(res?.status).toBe(400);
-    expect(fetchFn).not.toHaveBeenCalled();
+    expect(res?.status).toBe(200);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(fetchFn.mock.calls[0][1]?.body as string);
+    // agentId 省略，交由 AgentHub 意图路由；本仓只按该形态发起（autoRoute 标记）。
+    expect(sent.autoRoute).toBe(true);
+    expect(sent.agentId).toBeUndefined();
+    expect(sent.input.message).toBe('只有消息');
   });
 });
 

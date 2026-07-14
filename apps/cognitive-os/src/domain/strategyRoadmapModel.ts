@@ -20,8 +20,12 @@ import type {
 // 高覆盖地基战役）。完全等地基的战役（仅 betId 不同）不构造任意依赖，可并行推进。由于依赖始终指向排序序号
 // 更小的战役，而周期序号随排序序号单调不减，被依赖战役的周期序号必然 ≤ 依赖战役——依赖者绝不排在被依赖者之前。
 
-// 默认有界周期泳道（小而有界）：本季度 → 下季度 → 后续。
-export const DEFAULT_ROADMAP_PERIODS: readonly RoadmapPeriod[] = ['本季度', '下季度', '后续'];
+// 默认排期泳道：当年的四个季度（UI-1）。战役自动前载分入这四个季度。
+export const DEFAULT_ROADMAP_PERIODS: readonly RoadmapPeriod[] = ['一季度', '二季度', '三季度', '四季度'];
+
+// 「待排列」暂存桶：不参与自动排布，只承接被人工拖入的战役（可从任意季度拖回、也可拖到任意季度）。
+// 它是一个恒合法的改期目标，但排序序号在四个季度之外——不折算进甘特时间轴、也不参与排期顺序风险判定。
+export const ROADMAP_STAGING_PERIOD: RoadmapPeriod = '待排列';
 
 export interface DeriveRoadmapInput {
   bets: StrategyBet[];
@@ -29,9 +33,12 @@ export interface DeriveRoadmapInput {
   periods?: readonly RoadmapPeriod[];
   /**
    * ②：人工改期覆盖（betId → 目标周期）。有覆盖的战役直接落到目标周期；未覆盖的战役保持自动前载排布
-   * （不重排以填补空位——「拖走一张卡，其它卡不动」）。指向非法周期串的覆盖一律忽略、回退自动。
+   * （不重排以填补空位——「拖走一张卡，其它卡不动」）。目标可以是任一季度或「待排列」暂存桶；
+   * 指向其它非法周期串的覆盖一律忽略、回退自动。
    */
   periodOverrides?: Record<string, RoadmapPeriod>;
+  /** 暂存桶周期串，缺省 ROADMAP_STAGING_PERIOD；恒为合法改期目标但不参与自动排布/风险判定。 */
+  stagingPeriod?: RoadmapPeriod;
 }
 
 const statusWeight: Record<StrategyBetStatus, number> = {
@@ -91,12 +98,18 @@ const buildRationale = (
   }
 
   return `${basis}；属地基级战役，排入${period}可最先启动。`;
-};
+}
+
+const buildStagingRationale = (bet: StrategyBet, stagingPeriod: RoadmapPeriod): string => {
+  const basis = `排序依据：战略对齐 ${bet.alignmentScore}、覆盖机会 ${bet.linkedOpportunityIds.length} 条、状态${statusLabel[bet.status]}`;
+  return `${basis}；已被移入「${stagingPeriod}」暂存，未落入任一季度——拖入季度即完成排期。`;
+};;
 
 export function deriveRoadmap({
   bets,
   periods = DEFAULT_ROADMAP_PERIODS,
   periodOverrides,
+  stagingPeriod = ROADMAP_STAGING_PERIOD,
 }: DeriveRoadmapInput): RoadmapItem[] {
   if (bets.length === 0) {
     return [];
@@ -121,32 +134,45 @@ export function deriveRoadmap({
     remainingInPeriod -= 1;
   }
 
-  // 人工改期覆盖 → 合法周期序号；非法周期串忽略，回退自动排布。
-  const resolveOverrideIndex = (betId: string): number | undefined => {
+  // 人工改期覆盖：可落到任一季度序号，或「待排列」暂存桶（staging=true，无季度序号）；
+  // 其它非法周期串忽略，回退自动排布。
+  const resolveOverride = (betId: string): { staging: boolean; index?: number } | undefined => {
     const overridePeriod = periodOverrides?.[betId];
     if (overridePeriod === undefined) {
       return undefined;
     }
+    if (overridePeriod === stagingPeriod) {
+      return { staging: true };
+    }
     const index = periods.indexOf(overridePeriod);
-    return index >= 0 ? index : undefined;
+    return index >= 0 ? { staging: false, index } : undefined;
   };
 
+  // 季度序号（仅已排期战役有值）+ 是否落在暂存桶。
   const finalPeriodIndexByBetId = new Map<string, number>();
+  const stagingByBetId = new Map<string, boolean>();
   const isManualByBetId = new Map<string, boolean>();
   ordered.forEach((bet, order) => {
-    const overrideIndex = resolveOverrideIndex(bet.id);
-    finalPeriodIndexByBetId.set(bet.id, overrideIndex ?? autoPeriodIndexByOrder[order]);
-    isManualByBetId.set(bet.id, overrideIndex !== undefined);
+    const override = resolveOverride(bet.id);
+    if (override?.staging) {
+      stagingByBetId.set(bet.id, true);
+    } else {
+      stagingByBetId.set(bet.id, false);
+      finalPeriodIndexByBetId.set(bet.id, override?.index ?? autoPeriodIndexByOrder[order]);
+    }
+    isManualByBetId.set(bet.id, override !== undefined);
   });
 
-  // 周期内 laneOrder：按 ordered（地基）顺序在每个最终周期内递增，保证可判定。
-  const laneCursorByPeriodIndex = new Map<number, number>();
+  // 桶内 laneOrder：按 ordered（地基）顺序在每个最终桶（季度或暂存）内递增，保证可判定。
+  const laneCursorByBucket = new Map<string, number>();
   const laneOrderByBetId = new Map<string, number>();
   for (const bet of ordered) {
-    const finalIndex = finalPeriodIndexByBetId.get(bet.id) ?? 0;
-    const cursor = laneCursorByPeriodIndex.get(finalIndex) ?? 0;
+    const bucketKey = stagingByBetId.get(bet.id)
+      ? 'staging'
+      : String(finalPeriodIndexByBetId.get(bet.id) ?? 0);
+    const cursor = laneCursorByBucket.get(bucketKey) ?? 0;
     laneOrderByBetId.set(bet.id, cursor);
-    laneCursorByPeriodIndex.set(finalIndex, cursor + 1);
+    laneCursorByBucket.set(bucketKey, cursor + 1);
   }
 
   return ordered.map((bet, order) => {
@@ -159,15 +185,24 @@ export function deriveRoadmap({
       }
     }
 
-    const finalIndex = finalPeriodIndexByBetId.get(bet.id) ?? 0;
-    const period = periods[finalIndex] ?? periods[periodCount - 1];
+    const staging = stagingByBetId.get(bet.id) ?? false;
+    const finalIndex = finalPeriodIndexByBetId.get(bet.id);
+    const period = staging ? stagingPeriod : periods[finalIndex ?? 0] ?? periods[periodCount - 1];
     const dependencyBetIds = dependency ? [dependency.id] : [];
-    // 依赖顺序健康：任一被依赖（更地基）战役被排到更晚周期 → 排期顺序破坏（红）。
-    const scheduleStatus: RoadmapScheduleStatus = dependencyBetIds.some(
-      (dependencyBetId) => (finalPeriodIndexByBetId.get(dependencyBetId) ?? 0) > finalIndex,
-    )
-      ? 'at_risk'
-      : 'ok';
+    // 依赖顺序健康：仅在「本战役与被依赖战役都已排入季度」时判风险——被依赖（更地基）战役
+    // 若排到更晚季度即破坏顺序（红）。暂存桶中的战役（任一侧）不参与风险判定。
+    const scheduleStatus: RoadmapScheduleStatus =
+      !staging &&
+      finalIndex !== undefined &&
+      dependencyBetIds.some((dependencyBetId) => {
+        if (stagingByBetId.get(dependencyBetId)) {
+          return false;
+        }
+        const dependencyIndex = finalPeriodIndexByBetId.get(dependencyBetId);
+        return dependencyIndex !== undefined && dependencyIndex > finalIndex;
+      })
+        ? 'at_risk'
+        : 'ok';
 
     return {
       id: `roadmap-${bet.id}`,
@@ -176,7 +211,7 @@ export function deriveRoadmap({
       period,
       laneOrder: laneOrderByBetId.get(bet.id) ?? 0,
       dependencyBetIds,
-      rationale: buildRationale(bet, period, dependency),
+      rationale: staging ? buildStagingRationale(bet, stagingPeriod) : buildRationale(bet, period, dependency),
       scheduleStatus,
       isManuallyScheduled: isManualByBetId.get(bet.id) ?? false,
     };
@@ -186,15 +221,18 @@ export function deriveRoadmap({
 export function summarizeRoadmap(
   items: RoadmapItem[],
   periods: readonly RoadmapPeriod[] = DEFAULT_ROADMAP_PERIODS,
+  stagingPeriod: RoadmapPeriod = ROADMAP_STAGING_PERIOD,
 ): RoadmapSummary {
-  const countByPeriod = new Map<RoadmapPeriod, number>(periods.map((period) => [period, 0]));
+  // 「待排列」暂存桶置于最左（第一列）；其余为季度泳道。
+  const allPeriods: RoadmapPeriod[] = [stagingPeriod, ...periods];
+  const countByPeriod = new Map<RoadmapPeriod, number>(allPeriods.map((period) => [period, 0]));
 
   for (const item of items) {
     countByPeriod.set(item.period, (countByPeriod.get(item.period) ?? 0) + 1);
   }
 
   return {
-    periods: periods.map((period) => ({ period, count: countByPeriod.get(period) ?? 0 })),
+    periods: allPeriods.map((period) => ({ period, count: countByPeriod.get(period) ?? 0 })),
     totalItems: items.length,
     totalDependencyEdges: items.reduce((total, item) => total + item.dependencyBetIds.length, 0),
     scheduleRiskCount: items.filter((item) => item.scheduleStatus === 'at_risk').length,

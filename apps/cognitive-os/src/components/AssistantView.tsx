@@ -114,7 +114,9 @@ export function AssistantView({
           return;
         }
         setAgents(items);
-        setAgentId((current) => current || items[0]?.id || '');
+        // 默认「自动」（空 = 由 AgentHub 意图路由）；若已选的 agent 已被删除/不在列表，回退到自动，
+        // 与 AgentHub 保持一致（不再强制默认选中第一个）。
+        setAgentId((current) => (current && items.some((agent) => agent.id === current) ? current : ''));
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -228,7 +230,8 @@ export function AssistantView({
 
   const send = async () => {
     const text = input.trim();
-    if (!text || busy || !agentId || base === null || !activeConversationId) {
+    // agentId 允许为空——空 = 自动，交由 AgentHub 意图路由选择 agent（不再强制必须选中一个）。
+    if (!text || busy || base === null || !activeConversationId) {
       return;
     }
     setInput('');
@@ -429,13 +432,12 @@ export function AssistantView({
               <select
                 value={agentId}
                 onChange={(event) => setAgentId(event.target.value)}
-                disabled={agentsLoading || agents.length === 0}
+                disabled={agentsLoading}
               >
-                {agents.length === 0 && (
-                  <option value="" disabled>
-                    {agentsLoading ? '加载中…' : '暂无可用助手'}
-                  </option>
-                )}
+                {/* 默认「自动」：不指定 agent，由 AgentHub 按意图路由挑最合适的。 */}
+                <option value="">
+                  {agentsLoading ? '加载中…' : '自动（AgentHub 按意图选择）'}
+                </option>
                 {agents.map((agent) => (
                   <option key={agent.id} value={agent.id}>
                     {agent.name}
@@ -575,7 +577,7 @@ export function AssistantView({
             }}
             placeholder={busy ? '生成中…' : '给助手发消息（Enter 发送 · Shift+Enter 换行）'}
             rows={1}
-            disabled={busy || !agentId}
+            disabled={busy}
             aria-label="给 AI 助理发消息"
           />
           {busy ? (
@@ -587,7 +589,7 @@ export function AssistantView({
               type="button"
               className="assistant-view-send"
               onClick={() => void send()}
-              disabled={!input.trim() || !agentId}
+              disabled={!input.trim()}
               title="发送"
             >
               发送

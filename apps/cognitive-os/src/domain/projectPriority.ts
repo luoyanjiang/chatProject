@@ -232,8 +232,7 @@ export const projectManagementScenarioTabs: ProjectManagementScenarioTab[] = [
   { key: 'overview', label: '项目总览', description: '状态、进展和资源风险', group: 'portfolio' },
   { key: 'priority', label: '优先级管理', description: '排序、矩阵和组合判断', group: 'portfolio' },
   { key: 'intake', label: '立项管理', description: '补齐材料并进入评审池', group: 'portfolio' },
-  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写（含数据分析）', group: 'execution' },
-  { key: 'monitoring', label: '执行监控', description: '看在执行项目的健康、偏差与告警', group: 'execution' },
+  { key: 'handoff', label: '项目跟进', description: '进展、风险和交接回写（含数据分析、执行监控）', group: 'execution' },
   { key: 'learning', label: '复盘管理', description: '沉淀结果和假设', group: 'retrospective' },
 ];
 
@@ -264,7 +263,10 @@ export function groupProjectManagementScenarioTabs(): GroupedProjectManagementSc
  */
 export function shouldShowProjectLifecycleSpineForScenario(scenario: ProjectManagementScenarioKey): boolean {
   const tab = projectManagementScenarioTabs.find((candidate) => candidate.key === scenario);
-  return tab?.group !== 'strategy';
+  if (tab?.group === 'strategy') return false;
+  // 优先级 / 立项 / 复盘：这条动线在这三处是噪音（选型/立项/复盘各自有更聚焦的头部），去掉。
+  if (scenario === 'priority' || scenario === 'intake' || scenario === 'learning') return false;
+  return true;
 }
 
 export interface ProjectManagementSummary {

@@ -403,7 +403,7 @@ describe('ProjectPriorityWorkbench', () => {
     expect(new Set(projectNames())).toEqual(new Set(rankNames));
   });
 
-  it('filters the priority ranking table by clicked spine stage and toggles the filter off', async () => {
+  it('hides the project lifecycle spine in the priority scenario and keeps the ranking table (UI-5 去生命周期动线)', async () => {
     const user = userEvent.setup();
 
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
@@ -411,34 +411,12 @@ describe('ProjectPriorityWorkbench', () => {
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     await user.click(within(workbench).getByRole('tab', { name: '优先级管理' }));
 
-    const lifecycle = within(workbench).getByRole('navigation', { name: '项目生命周期动线' });
-    const priorityReleaseNode = within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：优先级发布' });
-    await user.click(priorityReleaseNode);
+    // UI-5：优先级场景去掉了「项目生命周期动线」及其阶段过滤（无用内容），不再渲染 spine。
+    expect(within(workbench).queryByRole('navigation', { name: '项目生命周期动线' })).toBeNull();
+    expect(within(workbench).queryByRole('button', { name: /^按生命周期阶段过滤：/ })).toBeNull();
 
+    // 排序表仍在，全部项目可见（无阶段过滤）。
     const table = within(workbench).getByRole('table', { name: '项目优先级表' });
-    expect(priorityReleaseNode.getAttribute('aria-pressed')).toBe('true');
-    expect(within(workbench).getByText('过滤中：优先级发布 · 3 个项目')).toBeTruthy();
-    expect(within(table).getByRole('button', { name: '选择项目：品类动效' })).toBeTruthy();
-    expect(within(table).getByRole('button', { name: '选择项目：DCN' })).toBeTruthy();
-    expect(within(table).getByRole('button', { name: '选择项目：加盟商专项' })).toBeTruthy();
-    expect(within(table).queryByRole('button', { name: '选择项目：自营收车' })).toBeNull();
-    expect(within(table).queryByRole('button', { name: '选择项目：门店销售' })).toBeNull();
-
-    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：效果回收' }));
-
-    expect(within(table).getByRole('button', { name: '选择项目：自营收车' })).toBeTruthy();
-    expect(within(table).queryByRole('button', { name: '选择项目：品类动效' })).toBeNull();
-
-    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }));
-
-    expect(within(table).getByText('当前阶段没有匹配的项目，清除过滤后可查看全部排序。')).toBeTruthy();
-
-    await user.click(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }));
-
-    expect(within(lifecycle).getByRole('button', { name: '按生命周期阶段过滤：申请立项' }).getAttribute('aria-pressed')).toBe(
-      'false',
-    );
-    expect(within(workbench).queryByRole('button', { name: '清除生命周期阶段过滤' })).toBeNull();
     expect(within(table).getByRole('button', { name: '选择项目：自营收车' })).toBeTruthy();
     expect(within(table).getByRole('button', { name: '选择项目：品类动效' })).toBeTruthy();
   });
@@ -722,6 +700,7 @@ describe('ProjectPriorityWorkbench', () => {
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
     // #10：执行系统配置/映射已从项目跟进迁到执行监控（折叠在「租户执行系统配置与映射」里）。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     await user.click(within(workbench).getByText('租户执行系统配置与映射'));
 
@@ -741,6 +720,7 @@ describe('ProjectPriorityWorkbench', () => {
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     await user.click(within(workbench).getByText('租户执行系统配置与映射'));
 
@@ -1057,9 +1037,11 @@ describe('ProjectPriorityWorkbench', () => {
 
     // 季度/周期泳道：每期一条泳道，同源于战略拆解派生的必赢战役。
     const lanes = within(panel).getByRole('region', { name: '季度泳道' });
-    expect(within(lanes).getByRole('region', { name: '本季度泳道' })).toBeTruthy();
-    expect(within(lanes).getByRole('region', { name: '下季度泳道' })).toBeTruthy();
-    expect(within(lanes).getByRole('region', { name: '后续泳道' })).toBeTruthy();
+    // UI-1：当年四季度泳道 + 最左「待排列」暂存桶。
+    expect(within(lanes).getByRole('region', { name: '待排列泳道' })).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '一季度泳道' })).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '二季度泳道' })).toBeTruthy();
+    expect(within(lanes).getByRole('region', { name: '四季度泳道' })).toBeTruthy();
     const betCards = within(lanes).getAllByRole('button', { name: /^选择路线图战役：/ });
     expect(betCards.length).toBeGreaterThanOrEqual(3);
 
@@ -1094,10 +1076,10 @@ describe('ProjectPriorityWorkbench', () => {
     // 自动排布下依赖顺序天然成立：无排期风险横幅。
     expect(within(panel).queryByRole('status', { name: '路线图排期风险' })).toBeNull();
 
-    // 把泳道最靠前的地基战役改到「后续」→ 依赖它的下游战役排期顺序被破坏。
+    // 把泳道最靠前的地基战役改到「四季度」（最晚季度）→ 依赖它的下游战役排期顺序被破坏。
     const reschedulers = within(panel).getAllByRole('combobox', { name: /^改期：/ });
     expect(reschedulers.length).toBeGreaterThanOrEqual(3);
-    await user.selectOptions(reschedulers[0], '后续');
+    await user.selectOptions(reschedulers[0], '四季度');
 
     // 排期风险横幅出现，且至少一支战役被标为排期风险（红）。
     expect(within(panel).getByRole('status', { name: '路线图排期风险' })).toBeTruthy();
@@ -1202,6 +1184,7 @@ describe('ProjectPriorityWorkbench', () => {
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
 
     // 执行监控排在项目跟进之后、复盘管理之前。
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
 
@@ -1225,6 +1208,8 @@ describe('ProjectPriorityWorkbench', () => {
     expect(within(panel).getByText(/目标 60%/)).toBeTruthy();
 
     // F6：同一「在讨论区追问 AI」入口 → 真实的项目跟进同步草稿下游（不伪造 AI）。
+    // 项目跟进（handoff）默认把 AI 组合洞察收成细条，先展开再取统一入口。
+    await user.click(within(workbench).getByRole('button', { name: '展开 AI 组合洞察' }));
     const insights = within(workbench).getByRole('region', { name: 'AI 项目组合洞察' });
     const assist = within(insights).getByRole('button', { name: '在讨论区追问 AI' });
     expect(assist.hasAttribute('disabled')).toBe(false);
@@ -1239,6 +1224,7 @@ describe('ProjectPriorityWorkbench', () => {
     render(<ProjectPriorityWorkbench channelId="channel-project-management" channelName="项目管理" selectedModelId="rice" />);
 
     const workbench = screen.getByRole('region', { name: '项目优先级工作台' });
+    await user.click(within(workbench).getByRole('tab', { name: '项目跟进' }));
     await user.click(within(workbench).getByRole('tab', { name: '执行监控' }));
     const panel = within(workbench).getByRole('region', { name: '执行监控工作台' });
 

@@ -341,6 +341,7 @@ describe('project management scenario grouping', () => {
       expect(groupKeys.has(tab.group)).toBe(true);
     }
 
+    // UI-8：执行监控已并入项目跟进（handoff），execution 组只剩一个 tab。
     expect(projectManagementScenarioTabs.map((tab) => tab.group)).toEqual([
       'strategy',
       'strategy',
@@ -349,24 +350,26 @@ describe('project management scenario grouping', () => {
       'portfolio',
       'portfolio',
       'execution',
-      'execution',
       'retrospective',
     ]);
   });
 
-  it('hides the project lifecycle spine on strategy scenarios and shows it elsewhere', () => {
-    // 战略层三页（战略拆解/路线图/可行性）谈的是「战略→战役→可行性」，还没有具体项目，
-    // 「讨论·BRD / 申请立项 …」这条项目生命周期动线在这里没有对象，属于噪音，应被 gate 掉。
+  it('shows the project lifecycle spine only on portfolio-overview and execution-handoff scenarios', () => {
+    // 战略三页无具体项目；优先级/立项/复盘各有更聚焦的头部（UI-5/6/9 去动线）——
+    // 这条动线在这些页是噪音，被 gate 掉；只有项目总览与项目跟进真正需要生命周期动线。
+    const spineScenarios = new Set(['overview', 'handoff']);
     for (const tab of projectManagementScenarioTabs) {
-      expect(shouldShowProjectLifecycleSpineForScenario(tab.key)).toBe(tab.group !== 'strategy');
+      expect(shouldShowProjectLifecycleSpineForScenario(tab.key)).toBe(spineScenarios.has(tab.key));
     }
 
     expect(shouldShowProjectLifecycleSpineForScenario('strategy')).toBe(false);
     expect(shouldShowProjectLifecycleSpineForScenario('roadmap')).toBe(false);
     expect(shouldShowProjectLifecycleSpineForScenario('feasibility')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('priority')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('intake')).toBe(false);
+    expect(shouldShowProjectLifecycleSpineForScenario('learning')).toBe(false);
     expect(shouldShowProjectLifecycleSpineForScenario('overview')).toBe(true);
     expect(shouldShowProjectLifecycleSpineForScenario('handoff')).toBe(true);
-    expect(shouldShowProjectLifecycleSpineForScenario('learning')).toBe(true);
   });
 
   it('groups the scenario tabs into ordered sections that preserve within-group order', () => {
@@ -377,7 +380,7 @@ describe('project management scenario grouping', () => {
     expect(grouped.map((group) => group.tabs.map((tab) => tab.key))).toEqual([
       ['strategy', 'roadmap', 'feasibility'],
       ['overview', 'priority', 'intake'],
-      ['handoff', 'monitoring'],
+      ['handoff'],
       ['learning'],
     ]);
 

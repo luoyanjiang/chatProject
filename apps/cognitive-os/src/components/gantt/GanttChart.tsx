@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GanttChartProps, GanttDependency, GanttRow } from './GanttChart.types';
 
 /**
@@ -33,9 +33,13 @@ export function GanttChart({
   gutterWidth = 210,
   rowHeight = 38,
   emptyHint = '暂无可排期的条目。',
+  minWeekPx = 0,
+  centerOnWeek,
 }: GanttChartProps) {
   const laneRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [laneWidth, setLaneWidth] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(0);
 
   useLayoutEffect(() => {
     const node = laneRef.current;
@@ -55,9 +59,51 @@ export function GanttChart({
     return () => observer.disconnect();
   }, [weekCount, rows.length]);
 
+  // 视口宽度（滚动容器 clientWidth）——用于把周轴按 minWeekPx 铺开成可滚动的整宽时间轴。
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (!node) {
+      return;
+    }
+    const measure = () => setViewportWidth(node.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const safeWeekCount = Math.max(weekCount, 1);
+  // 时间轴总宽：minWeekPx 生效时按 max(minWeekPx, 视口可用宽/周数) 铺开——周数少铺满视口、周数多可滚动。
+  const availableTrackWidth = Math.max(viewportWidth - gutterWidth, 0);
+  const effectiveWeekPx =
+    minWeekPx > 0 && availableTrackWidth > 0
+      ? Math.max(minWeekPx, availableTrackWidth / safeWeekCount)
+      : 0;
+  const trackWidth = effectiveWeekPx > 0 ? effectiveWeekPx * safeWeekCount : 0;
+  const trackColumn = trackWidth > 0 ? `${trackWidth}px` : '1fr';
+  const gridTemplate = `${gutterWidth}px ${trackColumn}`;
   const weekPx = laneWidth / safeWeekCount;
   const rowIndexById = new Map(rows.map((row, index) => [row.id, index]));
+
+  // 首次布局把 centerOnWeek（如「今天」周）滚动到视口中央；仅在轴宽/居中周变化时重置一次，
+  // 之后不与用户手动滚动争抢。
+  const centeredRef = useRef<string>('');
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node || trackWidth <= 0 || typeof centerOnWeek !== 'number' || viewportWidth <= 0) {
+      return;
+    }
+    const key = `${trackWidth.toFixed(1)}:${centerOnWeek}`;
+    if (centeredRef.current === key) {
+      return;
+    }
+    centeredRef.current = key;
+    const target = gutterWidth + centerOnWeek * effectiveWeekPx - viewportWidth / 2;
+    node.scrollLeft = Math.max(0, target);
+  }, [trackWidth, centerOnWeek, viewportWidth, gutterWidth, effectiveWeekPx]);
 
   const connectorPaths =
     laneWidth > 0
@@ -91,8 +137,8 @@ export function GanttChart({
 
   return (
     <div aria-label={ariaLabel} className="gantt-chart" role="group">
-      <div className="gantt-chart-scroll">
-        <div className="gantt-chart-header" style={{ gridTemplateColumns: `${gutterWidth}px 1fr` }}>
+      <div className="gantt-chart-scroll" ref={scrollRef}>
+        <div className="gantt-chart-header" style={{ gridTemplateColumns: gridTemplate }}>
           <div className="gantt-chart-corner">战役</div>
           <div className="gantt-chart-header-track">
             {months && months.length > 0 ? (
@@ -123,7 +169,7 @@ export function GanttChart({
         {rows.length === 0 ? (
           <p className="gantt-chart-empty">{emptyHint}</p>
         ) : (
-          <div className="gantt-chart-body" style={{ gridTemplateColumns: `${gutterWidth}px 1fr` }}>
+          <div className="gantt-chart-body" style={{ gridTemplateColumns: gridTemplate }}>
             <div className="gantt-chart-names">
               {rows.map((row) => (
                 <div className="gantt-chart-name" key={row.id} style={{ height: rowHeight }}>

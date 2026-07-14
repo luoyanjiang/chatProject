@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ROADMAP_PERIODS, deriveRoadmap, summarizeRoadmap } from './strategyRoadmapModel';
+import {
+  DEFAULT_ROADMAP_PERIODS,
+  ROADMAP_STAGING_PERIOD,
+  deriveRoadmap,
+  summarizeRoadmap,
+} from './strategyRoadmapModel';
 import type { StrategyBet } from './types';
 
 const NOW = '2026-07-05T00:00:00.000Z';
@@ -15,7 +20,7 @@ const makeBet = (overrides: Partial<StrategyBet> & Pick<StrategyBet, 'id' | 'tit
   ...overrides,
 });
 
-// 对齐分严格递减的 5 支战役 → 默认 3 个周期，每期规模 [2,2,1]（前载）。
+// 对齐分严格递减的 5 支战役 → 默认四季度，每期规模 [2,1,1,1]（前载）。
 const descendingBets: StrategyBet[] = [
   makeBet({ id: 'bet-a', title: '战役 A', alignmentScore: 90, linkedOpportunityIds: ['opp-1', 'opp-2'] }),
   makeBet({ id: 'bet-b', title: '战役 B', alignmentScore: 70, linkedOpportunityIds: ['opp-3'] }),
@@ -27,24 +32,28 @@ const descendingBets: StrategyBet[] = [
 const periodIndexOf = (period: string): number => DEFAULT_ROADMAP_PERIODS.indexOf(period);
 
 describe('strategy roadmap model', () => {
-  it('sequences higher-alignment bets into earlier periods and lower ones into later periods', () => {
+  it('defaults to the four quarters of the year', () => {
+    expect(DEFAULT_ROADMAP_PERIODS).toEqual(['一季度', '二季度', '三季度', '四季度']);
+  });
+
+  it('sequences higher-alignment bets into earlier quarters and lower ones into later quarters', () => {
     const items = deriveRoadmap({ bets: descendingBets, now: NOW });
 
     // 每支战役都进入排期，顺序即「地基优先」（对齐分降序）。
     expect(items.map((item) => item.betId)).toEqual(['bet-a', 'bet-b', 'bet-c', 'bet-d', 'bet-e']);
-    // 默认 3 期、5 支 → [本季度×2, 下季度×2, 后续×1]。
-    expect(items.map((item) => item.period)).toEqual(['本季度', '本季度', '下季度', '下季度', '后续']);
-    // 最高对齐分排入最早周期，最低排入最后周期。
-    expect(items[0].period).toBe('本季度');
-    expect(items[items.length - 1].period).toBe('后续');
-    // 周期序号随对齐分下降单调不减。
+    // 默认四季度、5 支 → [一季度×2, 二季度×1, 三季度×1, 四季度×1]。
+    expect(items.map((item) => item.period)).toEqual(['一季度', '一季度', '二季度', '三季度', '四季度']);
+    // 最高对齐分排入最早季度，最低排入最后季度。
+    expect(items[0].period).toBe('一季度');
+    expect(items[items.length - 1].period).toBe('四季度');
+    // 季度序号随对齐分下降单调不减。
     for (let index = 1; index < items.length; index += 1) {
       expect(periodIndexOf(items[index].period)).toBeGreaterThanOrEqual(periodIndexOf(items[index - 1].period));
     }
-    // laneOrder 是同周期内从 0 起的次序。
-    expect(items.filter((item) => item.period === '本季度').map((item) => item.laneOrder)).toEqual([0, 1]);
-    expect(items.filter((item) => item.period === '下季度').map((item) => item.laneOrder)).toEqual([0, 1]);
-    expect(items.filter((item) => item.period === '后续').map((item) => item.laneOrder)).toEqual([0]);
+    // laneOrder 是同季度内从 0 起的次序。
+    expect(items.filter((item) => item.period === '一季度').map((item) => item.laneOrder)).toEqual([0, 1]);
+    expect(items.filter((item) => item.period === '二季度').map((item) => item.laneOrder)).toEqual([0]);
+    expect(items.filter((item) => item.period === '四季度').map((item) => item.laneOrder)).toEqual([0]);
   });
 
   it('derives dependency edges to strictly-more-foundational bets and never schedules a dependent earlier than its dependency', () => {
@@ -58,7 +67,7 @@ describe('strategy roadmap model', () => {
     expect(byBetId.get('bet-d')?.dependencyBetIds).toEqual(['bet-c']);
     expect(byBetId.get('bet-e')?.dependencyBetIds).toEqual(['bet-d']);
 
-    // 依赖必须指向更靠前（更小周期序号）的战役——被依赖者绝不晚于依赖者。
+    // 依赖必须指向更靠前（更小季度序号）的战役——被依赖者绝不晚于依赖者。
     for (const item of items) {
       for (const dependencyBetId of item.dependencyBetIds) {
         const dependency = byBetId.get(dependencyBetId);
@@ -138,7 +147,7 @@ describe('strategy roadmap model', () => {
     expect(items.map((item) => item.period)).toEqual(['Q3', 'Q3', 'Q3', 'Q4', 'Q4']);
   });
 
-  it('summarizes per-period counts and the total dependency edge count as a sequencing health signal', () => {
+  it('summarizes per-period counts (with the 待排列 staging bucket first) and the total dependency edge count', () => {
     const items = deriveRoadmap({ bets: descendingBets, now: NOW });
     const summary = summarizeRoadmap(items);
 
@@ -146,13 +155,15 @@ describe('strategy roadmap model', () => {
     // B/C/D/E 各 1 条依赖 = 4 条边。
     expect(summary.totalDependencyEdges).toBe(4);
     expect(summary.periods).toEqual([
-      { period: '本季度', count: 2 },
-      { period: '下季度', count: 2 },
-      { period: '后续', count: 1 },
+      { period: '待排列', count: 0 },
+      { period: '一季度', count: 2 },
+      { period: '二季度', count: 1 },
+      { period: '三季度', count: 1 },
+      { period: '四季度', count: 1 },
     ]);
   });
 
-  it('returns no roadmap items for empty bets and reports every default period as empty', () => {
+  it('returns no roadmap items for empty bets and reports every period (staging + quarters) as empty', () => {
     const items = deriveRoadmap({ bets: [], now: NOW });
     expect(items).toEqual([]);
 
@@ -161,9 +172,11 @@ describe('strategy roadmap model', () => {
     expect(summary.totalDependencyEdges).toBe(0);
     expect(summary.scheduleRiskCount).toBe(0);
     expect(summary.periods).toEqual([
-      { period: '本季度', count: 0 },
-      { period: '下季度', count: 0 },
-      { period: '后续', count: 0 },
+      { period: '待排列', count: 0 },
+      { period: '一季度', count: 0 },
+      { period: '二季度', count: 0 },
+      { period: '三季度', count: 0 },
+      { period: '四季度', count: 0 },
     ]);
   });
 });
@@ -177,33 +190,33 @@ describe('② roadmap manual reschedule and dependency schedule health', () => {
     expect(summarizeRoadmap(items).scheduleRiskCount).toBe(0);
   });
 
-  it('reschedules a bet to the overridden period, flags it manual, and leaves others in place', () => {
-    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '本季度' } });
+  it('reschedules a bet to the overridden quarter, flags it manual, and leaves others in place', () => {
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '一季度' } });
     const byBetId = new Map(items.map((item) => [item.betId, item]));
 
-    expect(byBetId.get('bet-e')?.period).toBe('本季度');
+    expect(byBetId.get('bet-e')?.period).toBe('一季度');
     expect(byBetId.get('bet-e')?.isManuallyScheduled).toBe(true);
     // 未改期的战役不动、不重排填补空位。
-    expect(byBetId.get('bet-a')?.period).toBe('本季度');
+    expect(byBetId.get('bet-a')?.period).toBe('一季度');
     expect(byBetId.get('bet-a')?.isManuallyScheduled).toBe(false);
-    expect(byBetId.get('bet-c')?.period).toBe('下季度');
+    expect(byBetId.get('bet-c')?.period).toBe('二季度');
   });
 
   it('flags a moved dependent at_risk when pulled earlier than its dependency', () => {
-    // bet-e 依赖 bet-d（下季度）；把 bet-e 拉到本季度 → 自身早于依赖，排期顺序破坏。
-    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '本季度' } });
+    // bet-e 依赖 bet-d（三季度）；把 bet-e 拉到一季度 → 自身早于依赖，排期顺序破坏。
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-e': '一季度' } });
     const byBetId = new Map(items.map((item) => [item.betId, item]));
 
     expect(byBetId.get('bet-e')?.scheduleStatus).toBe('at_risk');
     expect(summarizeRoadmap(items).scheduleRiskCount).toBeGreaterThanOrEqual(1);
   });
 
-  it('propagates at_risk to a downstream bet when a foundation is dragged into a later period', () => {
-    // 把地基战役 bet-b 拖到「后续」→ 依赖它的 bet-c（下季度）顺序被破坏、转红。
-    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-b': '后续' } });
+  it('propagates at_risk to a downstream bet when a foundation is dragged into a later quarter', () => {
+    // 把地基战役 bet-b 拖到「四季度」→ 依赖它的 bet-c（二季度）顺序被破坏、转红。
+    const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-b': '四季度' } });
     const byBetId = new Map(items.map((item) => [item.betId, item]));
 
-    expect(byBetId.get('bet-b')?.period).toBe('后续');
+    expect(byBetId.get('bet-b')?.period).toBe('四季度');
     expect(byBetId.get('bet-c')?.scheduleStatus).toBe('at_risk');
     // bet-b 自身仍成立（其依赖 bet-a 更早），bet-d 与 bet-c 同期不破坏。
     expect(byBetId.get('bet-b')?.scheduleStatus).toBe('ok');
@@ -214,8 +227,54 @@ describe('② roadmap manual reschedule and dependency schedule health', () => {
     const items = deriveRoadmap({ bets: descendingBets, now: NOW, periodOverrides: { 'bet-a': '不存在的周期' } });
     const byBetId = new Map(items.map((item) => [item.betId, item]));
 
-    expect(byBetId.get('bet-a')?.period).toBe('本季度');
+    expect(byBetId.get('bet-a')?.period).toBe('一季度');
     expect(byBetId.get('bet-a')?.isManuallyScheduled).toBe(false);
     expect(byBetId.get('bet-a')?.scheduleStatus).toBe('ok');
+  });
+});
+
+describe('UI-1 待排列 staging bucket', () => {
+  it('moves an overridden bet into the 待排列 staging bucket without a quarter and without schedule risk', () => {
+    const items = deriveRoadmap({
+      bets: descendingBets,
+      now: NOW,
+      periodOverrides: { 'bet-e': ROADMAP_STAGING_PERIOD },
+    });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-e')?.period).toBe(ROADMAP_STAGING_PERIOD);
+    expect(byBetId.get('bet-e')?.isManuallyScheduled).toBe(true);
+    // 暂存桶中的战役不参与排期顺序风险（无季度即无早/晚之分）。
+    expect(byBetId.get('bet-e')?.scheduleStatus).toBe('ok');
+    expect(byBetId.get('bet-e')?.rationale).toContain('待排列');
+    // 其余战役仍按自动排布落在季度里。
+    expect(byBetId.get('bet-a')?.period).toBe('一季度');
+  });
+
+  it('does not flag a scheduled dependent at_risk merely because its dependency was moved to 待排列', () => {
+    // bet-c 依赖 bet-b；把 bet-b 移入待排列（无排期）→ 不因此把 bet-c 判红。
+    const items = deriveRoadmap({
+      bets: descendingBets,
+      now: NOW,
+      periodOverrides: { 'bet-b': ROADMAP_STAGING_PERIOD },
+    });
+    const byBetId = new Map(items.map((item) => [item.betId, item]));
+
+    expect(byBetId.get('bet-b')?.period).toBe(ROADMAP_STAGING_PERIOD);
+    expect(byBetId.get('bet-c')?.scheduleStatus).toBe('ok');
+  });
+
+  it('counts staged bets under the 待排列 bucket in the summary', () => {
+    const items = deriveRoadmap({
+      bets: descendingBets,
+      now: NOW,
+      periodOverrides: { 'bet-e': ROADMAP_STAGING_PERIOD },
+    });
+    const summary = summarizeRoadmap(items);
+
+    const staging = summary.periods.find((entry) => entry.period === ROADMAP_STAGING_PERIOD);
+    expect(staging?.count).toBe(1);
+    // 待排列占据第一列。
+    expect(summary.periods[0].period).toBe(ROADMAP_STAGING_PERIOD);
   });
 });

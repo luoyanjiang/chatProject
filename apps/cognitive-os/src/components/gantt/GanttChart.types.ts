@@ -55,4 +55,12 @@ export interface GanttChartProps {
   gutterWidth?: number;
   rowHeight?: number;
   emptyHint?: string;
+  /**
+   * 每周最小像素宽。设定后时间轴按 max(minWeekPx, 视口可用宽/周数) 铺开：
+   * 周数少 → 铺满视口（与视图同宽、不显短）；周数多 → 超出视口可左右滚动（无限拖拽）。
+   * 缺省 0 = 旧行为（时间轴恒等于视口宽、不滚动）。
+   */
+  minWeekPx?: number;
+  /** 设定后，首次布局把该周位置滚动到视口中央（如「今天」周）。 */
+  centerOnWeek?: number;
 }

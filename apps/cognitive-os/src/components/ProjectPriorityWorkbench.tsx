@@ -107,7 +107,12 @@ import {
   summarizeStrategyCoverage,
 } from '../domain/strategyDecompositionModel';
 import { projectSnapshotOpportunitiesForStrategy } from '../domain/strategyDecompositionSelectors';
-import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
+import {
+  DEFAULT_ROADMAP_PERIODS,
+  ROADMAP_STAGING_PERIOD,
+  deriveRoadmap,
+  summarizeRoadmap,
+} from '../domain/strategyRoadmapModel';
 import {
   deriveExecutionMonitor,
   EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT,
@@ -394,7 +399,7 @@ interface ProjectPriorityWorkbenchProps {
 
 type ProjectTrackingViewFilter = 'all' | 'externalJira' | 'highRisk' | 'internalList' | 'needsEffect';
 // #10：项目跟进的子节点视图——概览(协调) / 看板(阶段) / 时间线 / 资源(团队×项目二维表) / 列表(在管项目)。
-type ProjectTrackingTabKey = 'overview' | 'kanban' | 'timeline' | 'resource' | 'list' | 'analysis';
+type ProjectTrackingTabKey = 'overview' | 'kanban' | 'timeline' | 'resource' | 'list' | 'analysis' | 'monitoring';
 type ProjectOverviewSavedViewFilter = ProjectManagementSavedView['filterKey'];
 type ProjectExecutionSystemKey = 'external' | 'internalList' | 'jira';
 
@@ -924,6 +929,10 @@ export function ProjectPriorityWorkbench({
   const [feasibilityBrdDraftStatusById, setFeasibilityBrdDraftStatusById] = useState<Record<string, string>>({});
   // P2-③：显式 stage-gate——评审人对每个候选记录的人工闸门决策（通过门/暂缓/否决），独立于 AI 建议。
   const [feasibilityGateDecisions, setFeasibilityGateDecisions] = useState<Record<string, FeasibilityGateDecision>>({});
+  // 可行性看板拖拽：人工把候选拖到 go/hold/no_go 列 = 覆盖 AI 建议的归类（人判优先，卡片随之移动）。
+  const [feasibilityRecommendationOverrides, setFeasibilityRecommendationOverrides] = useState<
+    Record<string, FeasibilityRecommendation>
+  >({});
   const [activeBriefSection, setActiveBriefSection] = useState<ProjectInitiationBriefSectionKey>('marketOpportunity');
   const [isBusinessPlanWindowOpen, setIsBusinessPlanWindowOpen] = useState(false);
   const [activeBusinessPlanExtraBlockId, setActiveBusinessPlanExtraBlockId] = useState<string | undefined>();
@@ -1330,34 +1339,40 @@ export function ProjectPriorityWorkbench({
   const projectTeamAllocations = useMemo((): ProjectTeamAllocation[] => {
     const periods = ['2026-W28', '2026-W29', '2026-W30'];
 
-    return projectTrackingItems.flatMap((project, index) =>
-      periods.flatMap((period, weekOffset) => {
-        const isProtected = index === 0;
-        const highRisk = project.riskStars >= 4;
-        const early = project.requirementProgress < 60;
-        const nearDone = project.requirementProgress >= 80;
-        // 交付推进中研发/测试此消彼长，产品前重后轻，运营在上线观察期升温——示例排期，仅供资源协调参考。
+    // UI-7 资源矩阵按「全组合项目 × 团队」展开成真正的二维矩阵（此前仅取在跟进项目，
+    // 组合里只有 1 个已批准 → 退化成单行、不成矩阵）。跨项目投入相加后团队列合计即可超阈标超载，
+    // 让「哪个团队被摊太满」一眼可见。示例排期（按各项目进度/风险/资源压力确定性派生），仅供资源协调参考。
+    return overviewItems.flatMap((project, index) => {
+      const projectId = project.projectChannelId || project.title;
+      const highRisk = project.riskLevel === 'critical';
+      const highPressure = project.resourcePressure === 'high';
+      const early = project.progressPercent < 60;
+      const nearDone = project.progressPercent >= 80;
+
+      return periods.flatMap((period, weekOffset) => {
+        // 交付推进中研发/测试此消彼长，产品前重后轻，运营在上线观察期升温——数值按组合规模收敛，
+        // 使各团队列合计落在可信区间（部分团队跨项目累计后过 90% → 超载）。
         const teamCells = [
-          { teamId: 'team-dev', teamName: '研发', allocationPercent: Math.max(0, (isProtected ? 55 : highRisk ? 48 : 40) - weekOffset * 6) },
-          { teamId: 'team-product', teamName: '产品', allocationPercent: Math.max(0, (early ? 30 : 18) - weekOffset * 4) },
-          { teamId: 'team-qa', teamName: '测试', allocationPercent: Math.min(60, (nearDone ? 28 : early ? 8 : 16) + weekOffset * 6) },
-          { teamId: 'team-design', teamName: '设计', allocationPercent: index % 2 === 0 ? Math.max(0, 14 - weekOffset * 4) : Math.max(0, 8 - weekOffset * 3) },
-          { teamId: 'team-ops', teamName: '运营', allocationPercent: Math.min(50, (nearDone ? 22 : 6) + weekOffset * 5) },
+          { teamId: 'team-dev', teamName: '研发', allocationPercent: Math.max(0, (highRisk ? 26 : highPressure ? 22 : 16) - weekOffset * 3) },
+          { teamId: 'team-product', teamName: '产品', allocationPercent: Math.max(0, (early ? 16 : 9) - weekOffset * 2) },
+          { teamId: 'team-qa', teamName: '测试', allocationPercent: Math.min(40, (nearDone ? 18 : early ? 5 : 11) + weekOffset * 3) },
+          { teamId: 'team-design', teamName: '设计', allocationPercent: index % 2 === 0 ? Math.max(0, 10 - weekOffset * 2) : Math.max(0, 5 - weekOffset * 2) },
+          { teamId: 'team-ops', teamName: '运营', allocationPercent: Math.min(30, (nearDone ? 14 : 4) + weekOffset * 3) },
         ];
 
         return teamCells
           .filter((cell) => cell.allocationPercent > 0)
           .map((cell) => ({
             period,
-            projectId: project.id,
+            projectId,
             projectTitle: project.title,
             teamId: cell.teamId,
             teamName: cell.teamName,
             allocationPercent: cell.allocationPercent,
           }));
-      }),
-    );
-  }, [projectTrackingItems]);
+      });
+    });
+  }, [overviewItems]);
   const projectTeamResourcePeriods = useMemo(
     () => Array.from(new Set(projectTeamAllocations.map((allocation) => allocation.period))).sort(),
     [projectTeamAllocations],
@@ -2895,6 +2910,8 @@ export function ProjectPriorityWorkbench({
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
     selectProject(projectId);
+    // UI-5：点项目即展开右侧详情栏（去掉了单独的「展开详情栏」按钮）。
+    setIsInspectorExpanded(true);
   };
 
   const togglePriorityMeetingGroup = (groupKey: ProjectPriorityMeetingGroupKey) => {
@@ -4368,7 +4385,20 @@ export function ProjectPriorityWorkbench({
                       </span>
                       <span className="project-strategy-kanban-count">{column.bets.length}</span>
                     </header>
-                    <div className="project-strategy-kanban-cards">
+                    <div
+                      className="project-strategy-kanban-cards"
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const betId = event.dataTransfer.getData('text/plain');
+                        if (betId) {
+                          setStrategyBetStatusOverrides((current) => ({ ...current, [betId]: column.key }));
+                        }
+                      }}
+                    >
                       {column.bets.length === 0 ? (
                         <p className="project-strategy-kanban-empty">{column.hint}</p>
                       ) : (
@@ -4386,7 +4416,12 @@ export function ProjectPriorityWorkbench({
                               className={`project-strategy-kanban-card${
                                 bet.id === selectedStrategyBetId ? ' selected' : ''
                               }${unbacked ? ' unbacked' : ''}`}
+                              draggable
                               key={bet.id}
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', bet.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                              }}
                             >
                               <button
                                 aria-label={`选择必赢战役：${bet.title}`}
@@ -4636,9 +4671,9 @@ export function ProjectPriorityWorkbench({
       ),
       nowIso: projectManagementLifecycleProjectionNow,
       onSelectBet: setSelectedRoadmapBetId,
-      periods: roadmapSummary.periods.map((entry) => entry.period),
+      // 只把四个季度传给甘特（排除「待排列」暂存桶——它不落时间轴）。
+      periods: DEFAULT_ROADMAP_PERIODS,
       selectedBetId: selectedRoadmapBetId,
-      statementPeriod: strategyStatement.period,
     });
 
     return (
@@ -4648,7 +4683,8 @@ export function ProjectPriorityWorkbench({
             <div className="project-strategy-input-heading">
               <h3>这些战役怎么排期、依赖是什么？</h3>
               <p>
-                把战略拆解派生的必赢战役按战略对齐与依赖排布：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+                把战略拆解派生的必赢战役按战略对齐与依赖排入当年四个季度：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+                拖动卡片可改期到任一季度，或拖回最左的「{ROADMAP_STAGING_PERIOD}」暂存。
               </p>
             </div>
             <div aria-label="路线图视图" className="project-roadmap-viewswitch" role="tablist">
@@ -4707,7 +4743,9 @@ export function ProjectPriorityWorkbench({
             <section aria-label="路线图甘特" className="project-roadmap-gantt-view">
               <GanttChart
                 ariaLabel="路线图甘特"
+                centerOnWeek={roadmapGantt.todayWeek}
                 legend={ROADMAP_GANTT_LEGEND}
+                minWeekPx={30}
                 months={roadmapGantt.months}
                 rows={roadmapGantt.rows}
                 toneColors={ROADMAP_GANTT_TONE_COLORS}
@@ -4853,11 +4891,30 @@ export function ProjectPriorityWorkbench({
               <div className="project-feasibility-board">
                 {feasibilityGateColumns.map((column) => {
                   const columnCandidates = feasibilityCandidates.filter(
-                    (candidate) => candidate.assessment.recommendation === column.key,
+                    (candidate) =>
+                      (feasibilityRecommendationOverrides[candidate.subject.id] ??
+                        candidate.assessment.recommendation) === column.key,
                   );
 
                   return (
-                    <div className={`project-feasibility-col col-${column.key}`} key={column.key}>
+                    <div
+                      className={`project-feasibility-col col-${column.key}`}
+                      key={column.key}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const candidateId = event.dataTransfer.getData('text/plain');
+                        if (candidateId) {
+                          setFeasibilityRecommendationOverrides((current) => ({
+                            ...current,
+                            [candidateId]: column.key,
+                          }));
+                        }
+                      }}
+                    >
                       <div className="project-feasibility-colhd">
                         <span className="project-feasibility-colhd-title">
                           <span aria-hidden="true" className="project-feasibility-coldot" />
@@ -4870,7 +4927,9 @@ export function ProjectPriorityWorkbench({
                       ) : (
                         columnCandidates.map((candidate) => {
                           const { assessment, subject } = candidate;
-                          const { recommendation } = assessment;
+                          // 归类以人工覆盖优先（拖拽结果），无覆盖时用 AI 建议——卡片内配色/提示/BRD 按钮都跟随。
+                          const recommendation =
+                            feasibilityRecommendationOverrides[subject.id] ?? assessment.recommendation;
                           const draftedSnapshotId = feasibilityBrdDraftStatusById[subject.id];
                           const gateStatus = resolveFeasibilityGateStatus(feasibilityGateDecisions[subject.id]);
 
@@ -4881,7 +4940,12 @@ export function ProjectPriorityWorkbench({
                                   ? 'project-feasibility-card selected'
                                   : 'project-feasibility-card'
                               }
+                              draggable
                               key={subject.id}
+                              onDragStart={(event) => {
+                                event.dataTransfer.setData('text/plain', subject.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                              }}
                             >
                               <button
                                 aria-label={`选择可行性候选：${subject.title}`}
@@ -5692,12 +5756,9 @@ export function ProjectPriorityWorkbench({
 
       return (
         <section aria-label="立项审核池" className="project-management-scenario-panel">
-          <div className="project-strategy-input-heading">
+          {/* UI-6：头部同 UI-5 精简——去掉冗长副标题，只留标题。 */}
+          <div className="project-strategy-input-heading project-initiation-heading-compact">
             <h3>立项管理 · 就绪度闸门 + 证据清单</h3>
-            <p>
-              一屏答：过没过预审门（就绪分 + 一键提交）→ 八项立项证据逐项核对（差什么、怎么补）→ 过程目标 / 里程碑 / BRD
-              收进抽屉。
-            </p>
           </div>
           {renderSubmittedInitiationSnapshots()}
           <section aria-label="AI 立项协作台" className="project-initiation-copilot">
@@ -6526,6 +6587,7 @@ export function ProjectPriorityWorkbench({
         { key: 'timeline', label: '时间线' },
         { key: 'resource', label: '资源' },
         { key: 'list', label: '列表' },
+        { key: 'monitoring', label: '执行监控' },
         { key: 'analysis', label: '数据分析' },
       ];
 
@@ -6556,6 +6618,9 @@ export function ProjectPriorityWorkbench({
           </div>
           {projectTrackingTab === 'analysis' ? (
             <div className="project-tracking-analysis-embed">{renderDataAnalysisPanel()}</div>
+          ) : null}
+          {projectTrackingTab === 'monitoring' ? (
+            <div className="project-tracking-analysis-embed">{renderExecutionMonitoringPanel()}</div>
           ) : null}
           {projectTrackingTab === 'kanban' ? (
             <section aria-label="项目跟进看板视图" className="project-tracking-kanban">
@@ -7609,28 +7674,25 @@ export function ProjectPriorityWorkbench({
         aria-label="项目复盘工作台"
         className="project-management-scenario-panel project-retrospective-workbench"
       >
-        <div className="project-priority-section-heading">
+        {/* UI-9：头部同 UI-5/6 精简——去掉副标题，三个指标卡收进右侧一行紧凑区（风格统一）。 */}
+        <div className="project-priority-section-heading project-retrospective-heading-compact">
           <div>
             <h3>复盘管理</h3>
-            <p>围绕上线结果、假设验证、知识回流和下一轮优先级模型校准组织结项复盘。</p>
           </div>
-        </div>
-        <div className="project-tracking-summary-strip">
-          <article>
-            <span>复盘验收</span>
-            <strong>{retrospectiveItems.length}</strong>
-            <small>只验收项目频道复盘文档、证据和结论。</small>
-          </article>
-          <article>
-            <span>经验教训</span>
-            <strong>{readyKnowledgeProposalCount}</strong>
-            <small>从已验收复盘中收集可复用经验。</small>
-          </article>
-          <article>
-            <span>学习闭环</span>
-            <strong>{confirmedLearningArchiveCount}</strong>
-            <small>项目频道确认归档，可进入后续项目上下文。</small>
-          </article>
+          <div className="project-tracking-summary-strip project-retrospective-summary-compact">
+            <article title="只验收项目频道复盘文档、证据和结论。">
+              <span>复盘验收</span>
+              <strong>{retrospectiveItems.length}</strong>
+            </article>
+            <article title="从已验收复盘中收集可复用经验。">
+              <span>经验教训</span>
+              <strong>{readyKnowledgeProposalCount}</strong>
+            </article>
+            <article title="项目频道确认归档，可进入后续项目上下文。">
+              <span>学习闭环</span>
+              <strong>{confirmedLearningArchiveCount}</strong>
+            </article>
+          </div>
         </div>
         <div className={`project-retrospective-layout${selectedRetrospectiveItem ? ' with-detail' : ''}`}>
           <section aria-label="项目复盘候选列表" className="project-retrospective-project-rail">
@@ -8736,31 +8798,14 @@ export function ProjectPriorityWorkbench({
           {activeScenario === 'priority' ? (
             <section aria-label="优先级评审会议工作台" className="project-priority-meeting-workspace">
               <section className="project-priority-panel project-priority-table-panel">
-                <div className="project-priority-section-heading">
+                {/* UI-5：头部极致压缩——标题在左，评分框架 + 排序视图收进右侧一行控件区；
+                    去掉「展开详情栏」（点项目行即展开详情），发布排序移到面板右下角。 */}
+                <div className="project-priority-section-heading project-priority-heading-compact">
                   <div>
                     <h3>优先级排序</h3>
-                    <p>委员会确认参数后发布排序，其他频道从讨论区接收最新优先级和资源取舍。</p>
                   </div>
-                  <div className="project-priority-section-heading-actions">
-                    {isPriorityInspectorCollapsed ? (
-                      <button
-                        className="secondary-action compact"
-                        onClick={() => setIsInspectorExpanded(true)}
-                        type="button"
-                      >
-                        展开详情栏
-                      </button>
-                    ) : null}
-                    <button
-                      className="primary-action compact"
-                      onClick={handlePublishProjectPriorityAnnouncement}
-                      type="button"
-                    >
-                      发布排序
-                    </button>
-                  </div>
-                </div>
-                <div className="project-priority-framework-bar" aria-label="评分框架">
+                  <div className="project-priority-heading-controls">
+                    <div className="project-priority-framework-bar" aria-label="评分框架">
                   <label className="project-priority-framework-select">
                     <span>评分框架</span>
                     <select
@@ -8827,6 +8872,8 @@ export function ProjectPriorityWorkbench({
                       {focus ? 'Focus · 现在最该动手' : '排名 · 委员会名次'}
                     </button>
                   ))}
+                    </div>
+                  </div>
                 </div>
                 {priorityActiveCalibrationGaps.length > 0 ? (
                   <div aria-label="待校准提示" className="project-priority-calibration-callout" role="note">
@@ -9106,6 +9153,17 @@ export function ProjectPriorityWorkbench({
                       })}
                     </tbody>
                   </table>
+                </div>
+                {/* UI-5：发布排序 / 发布到频道 收到面板右下角。 */}
+                <div className="project-priority-panel-footer">
+                  <button
+                    aria-label="发布排序到频道"
+                    className="primary-action compact"
+                    onClick={handlePublishProjectPriorityAnnouncement}
+                    type="button"
+                  >
+                    发布排序到频道
+                  </button>
                 </div>
                 {renderPriorityMeetingGroup({
                   content: (
