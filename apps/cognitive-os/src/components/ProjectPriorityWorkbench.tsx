@@ -9157,7 +9157,7 @@ export function ProjectPriorityWorkbench({
                 {/* UI-5：发布排序 / 发布到频道 收到面板右下角。 */}
                 <div className="project-priority-panel-footer">
                   <button
-                    aria-label="发布项目优先级排序并同步到频道"
+                    aria-label="发布排序到频道"
                     className="primary-action compact"
                     onClick={handlePublishProjectPriorityAnnouncement}
                     type="button"
