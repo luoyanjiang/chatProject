@@ -2910,6 +2910,8 @@ export function ProjectPriorityWorkbench({
   const togglePriorityPacket = (projectId: string) => {
     setExpandedPriorityPacketProjectId((current) => (current === projectId ? undefined : projectId));
     selectProject(projectId);
+    // UI-5：点项目即展开右侧详情栏（去掉了单独的「展开详情栏」按钮）。
+    setIsInspectorExpanded(true);
   };
 
   const togglePriorityMeetingGroup = (groupKey: ProjectPriorityMeetingGroupKey) => {
@@ -8802,31 +8804,14 @@ export function ProjectPriorityWorkbench({
           {activeScenario === 'priority' ? (
             <section aria-label="优先级评审会议工作台" className="project-priority-meeting-workspace">
               <section className="project-priority-panel project-priority-table-panel">
-                <div className="project-priority-section-heading">
+                {/* UI-5：头部极致压缩——标题在左，评分框架 + 排序视图收进右侧一行控件区；
+                    去掉「展开详情栏」（点项目行即展开详情），发布排序移到面板右下角。 */}
+                <div className="project-priority-section-heading project-priority-heading-compact">
                   <div>
                     <h3>优先级排序</h3>
-                    <p>委员会确认参数后发布排序，其他频道从讨论区接收最新优先级和资源取舍。</p>
                   </div>
-                  <div className="project-priority-section-heading-actions">
-                    {isPriorityInspectorCollapsed ? (
-                      <button
-                        className="secondary-action compact"
-                        onClick={() => setIsInspectorExpanded(true)}
-                        type="button"
-                      >
-                        展开详情栏
-                      </button>
-                    ) : null}
-                    <button
-                      className="primary-action compact"
-                      onClick={handlePublishProjectPriorityAnnouncement}
-                      type="button"
-                    >
-                      发布排序
-                    </button>
-                  </div>
-                </div>
-                <div className="project-priority-framework-bar" aria-label="评分框架">
+                  <div className="project-priority-heading-controls">
+                    <div className="project-priority-framework-bar" aria-label="评分框架">
                   <label className="project-priority-framework-select">
                     <span>评分框架</span>
                     <select
@@ -8893,6 +8878,8 @@ export function ProjectPriorityWorkbench({
                       {focus ? 'Focus · 现在最该动手' : '排名 · 委员会名次'}
                     </button>
                   ))}
+                    </div>
+                  </div>
                 </div>
                 {priorityActiveCalibrationGaps.length > 0 ? (
                   <div aria-label="待校准提示" className="project-priority-calibration-callout" role="note">
@@ -9172,6 +9159,17 @@ export function ProjectPriorityWorkbench({
                       })}
                     </tbody>
                   </table>
+                </div>
+                {/* UI-5：发布排序 / 发布到频道 收到面板右下角。 */}
+                <div className="project-priority-panel-footer">
+                  <button
+                    aria-label="发布项目优先级排序并同步到频道"
+                    className="primary-action compact"
+                    onClick={handlePublishProjectPriorityAnnouncement}
+                    type="button"
+                  >
+                    发布排序到频道
+                  </button>
                 </div>
                 {renderPriorityMeetingGroup({
                   content: (

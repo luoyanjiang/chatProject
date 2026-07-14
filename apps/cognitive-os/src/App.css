@@ -36600,6 +36600,43 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   margin-bottom: 10px;
 }
 
+/* UI-5：头部极致压缩——标题在左，评分框架 + 排序视图收进右侧一行控件区（超宽时换行）。 */
+.project-priority-heading-compact {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.project-priority-heading-compact > div:first-child {
+  min-width: 0;
+}
+
+.project-priority-heading-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 收进控件区后去掉各自的下外边距，并把评分框架条压薄。 */
+.project-priority-heading-controls .project-priority-framework-bar,
+.project-priority-heading-controls .project-priority-sort-switch {
+  margin-bottom: 0;
+}
+
+.project-priority-heading-controls .project-priority-framework-bar {
+  padding: 4px 10px;
+  gap: 6px 12px;
+}
+
+/* UI-5：发布排序 / 发布到频道 —— 面板右下角。 */
+.project-priority-panel-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
 /* ④⑤⑧ 优先级排序视图切换：排名（委员会名次）↔ Focus（现在最该动手）。 */
 .project-priority-sort-switch {
   display: inline-flex;
