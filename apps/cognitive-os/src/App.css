@@ -31612,6 +31612,88 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   text-align: right;
 }
 
+/* ============================================================
+   UI-4：项目总览「三行」（组合健康记分卡 + 需关注 banner + 战役覆盖）
+   与「项目状态分布」区块大幅压缩——去掉又大又乱的留白，把纵向占用压到最小。
+   ============================================================ */
+.project-priority-workbench .project-management-overview {
+  gap: 10px;
+}
+
+/* ① 组合健康记分卡：数字更小、内边距更薄、维度块更紧 */
+.project-management-overview .project-management-overview-scorecard {
+  gap: 12px;
+  padding: 8px 12px;
+}
+.project-management-overview .project-management-overview-scorecard-verdict {
+  padding-right: 12px;
+  column-gap: 10px;
+  row-gap: 3px;
+}
+.project-management-overview .project-management-overview-scorecard-verdict > strong {
+  font-size: 1.5rem;
+}
+.project-management-overview .project-management-overview-scorecard-headline {
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+.project-management-overview .project-management-overview-scorecard-dims {
+  gap: 5px;
+}
+.project-management-overview .project-management-overview-scorecard-dim {
+  padding: 4px 6px;
+  font-size: 0.72rem;
+}
+
+/* ② 需关注 banner：更薄一行 */
+.project-management-overview .project-management-overview-attention-banner {
+  padding: 6px 12px;
+}
+
+/* ③ 必赢战役覆盖：卡片更窄更矮、标题单行省略 */
+.project-management-overview .project-management-overview-bet-rollup {
+  gap: 6px;
+}
+.project-management-overview .project-management-overview-bet-rollup-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 6px;
+}
+.project-management-overview .project-management-overview-bet-card {
+  padding: 6px 10px;
+  gap: 2px;
+}
+.project-management-overview .project-management-overview-bet-card strong {
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-management-overview .project-management-overview-bet-meta {
+  font-size: 0.68rem;
+}
+
+/* ④ 项目状态分布：缩小甜甜圈 + 图例双列，纵向大幅收缩 */
+.project-management-overview .project-management-overview-chart {
+  padding: 8px 12px;
+}
+.project-management-overview .project-management-distribution {
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 14px;
+}
+.project-management-overview .project-management-distribution-visual {
+  width: 88px;
+}
+.project-management-overview .project-management-distribution-visual span {
+  font-size: 1rem;
+}
+.project-management-overview .project-management-distribution-legend {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+}
+.project-management-overview .project-management-distribution-legend div {
+  font-size: 0.74rem;
+}
+
 .project-management-overview-list {
   display: grid;
   gap: 8px;
