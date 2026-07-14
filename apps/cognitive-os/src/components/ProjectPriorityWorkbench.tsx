@@ -7674,28 +7674,25 @@ export function ProjectPriorityWorkbench({
         aria-label="项目复盘工作台"
         className="project-management-scenario-panel project-retrospective-workbench"
       >
-        <div className="project-priority-section-heading">
+        {/* UI-9：头部同 UI-5/6 精简——去掉副标题，三个指标卡收进右侧一行紧凑区（风格统一）。 */}
+        <div className="project-priority-section-heading project-retrospective-heading-compact">
           <div>
             <h3>复盘管理</h3>
-            <p>围绕上线结果、假设验证、知识回流和下一轮优先级模型校准组织结项复盘。</p>
           </div>
-        </div>
-        <div className="project-tracking-summary-strip">
-          <article>
-            <span>复盘验收</span>
-            <strong>{retrospectiveItems.length}</strong>
-            <small>只验收项目频道复盘文档、证据和结论。</small>
-          </article>
-          <article>
-            <span>经验教训</span>
-            <strong>{readyKnowledgeProposalCount}</strong>
-            <small>从已验收复盘中收集可复用经验。</small>
-          </article>
-          <article>
-            <span>学习闭环</span>
-            <strong>{confirmedLearningArchiveCount}</strong>
-            <small>项目频道确认归档，可进入后续项目上下文。</small>
-          </article>
+          <div className="project-tracking-summary-strip project-retrospective-summary-compact">
+            <article title="只验收项目频道复盘文档、证据和结论。">
+              <span>复盘验收</span>
+              <strong>{retrospectiveItems.length}</strong>
+            </article>
+            <article title="从已验收复盘中收集可复用经验。">
+              <span>经验教训</span>
+              <strong>{readyKnowledgeProposalCount}</strong>
+            </article>
+            <article title="项目频道确认归档，可进入后续项目上下文。">
+              <span>学习闭环</span>
+              <strong>{confirmedLearningArchiveCount}</strong>
+            </article>
+          </div>
         </div>
         <div className={`project-retrospective-layout${selectedRetrospectiveItem ? ' with-detail' : ''}`}>
           <section aria-label="项目复盘候选列表" className="project-retrospective-project-rail">

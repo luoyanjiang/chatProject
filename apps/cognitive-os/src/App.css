@@ -36652,6 +36652,38 @@ button.project-management-overview-scorecard-dim.actionable:hover {
   margin-top: 12px;
 }
 
+/* UI-9：复盘管理头部精简——标题在左，三个验收/教训/闭环指标收进右侧一行紧凑区（风格同 UI-5）。 */
+.project-retrospective-heading-compact {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.project-priority-workbench .project-retrospective-summary-compact {
+  display: flex;
+  flex-wrap: wrap;
+  grid-template-columns: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.project-priority-workbench .project-retrospective-summary-compact article {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 0;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+
+.project-priority-workbench .project-retrospective-summary-compact article span {
+  font-size: 0.72rem;
+  color: var(--pmw-muted2);
+}
+
+.project-priority-workbench .project-retrospective-summary-compact article strong {
+  font-size: 1rem;
+}
+
 /* ④⑤⑧ 优先级排序视图切换：排名（委员会名次）↔ Focus（现在最该动手）。 */
 .project-priority-sort-switch {
   display: inline-flex;
