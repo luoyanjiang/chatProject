@@ -1271,7 +1271,8 @@ describe('App project priority channel integration', () => {
     expect(archiveConfirmationRegion.textContent).toContain('项目频道已确认学习归档进入后续项目上下文');
     expect(detail.textContent).toContain('项目频道已归档');
     expect(within(retrospective).getByText('学习闭环').closest('article')?.textContent).toContain('1');
-    expect(within(retrospective).getByText('学习闭环').closest('article')?.textContent).toContain(
+    // UI-9：复盘头部指标卡精简后，说明文字收进 title 提示（不再是可见正文）。
+    expect(within(retrospective).getByText('学习闭环').closest('article')?.getAttribute('title')).toContain(
       '项目频道确认归档',
     );
     expect(within(detail).getByText('已完成学习闭环')).toBeTruthy();
@@ -1878,7 +1879,7 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
 
-    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序到频道' }));
 
     const composer = await screen.findByRole('textbox', { name: '频道消息输入' });
     expect(composer.textContent).toContain('项目优先级发布');
@@ -1912,7 +1913,7 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
 
-    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序到频道' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
@@ -1951,7 +1952,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
-    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序到频道' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
@@ -1993,7 +1994,7 @@ describe('App project priority channel integration', () => {
 
     await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
-    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序到频道' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
@@ -2059,7 +2060,7 @@ describe('App project priority channel integration', () => {
     await user.click(await screen.findByRole('button', { name: '优先级管理' }));
     const priorityMeeting = await screen.findByRole('region', { name: '优先级评审会议工作台' });
 
-    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序' }));
+    await user.click(within(priorityMeeting).getByRole('button', { name: '发布排序到频道' }));
     await user.click(await screen.findByRole('button', { name: '发送' }));
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
