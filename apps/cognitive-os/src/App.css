@@ -27378,6 +27378,9 @@ button:focus-visible {
   display: grid;
   gap: 10px;
   min-height: 520px;
+  /* 作为 grid 项固定在轨道宽度内（默认 min-width:auto 会被超宽内容——如整年甘特——撑破，
+     导致场景面板横向溢出而不是让甘特自身内部滚动）。 */
+  min-width: 0;
   border: 1px solid var(--pmw-border2);
   border-radius: 8px;
   background: var(--pmw-surface);
@@ -27641,6 +27644,8 @@ button:focus-visible {
   display: flex;
   gap: 10px;
   align-items: flex-start;
+  /* 作为场景面板 grid 项固定在轨道内，让整年甘特在 .gantt-chart-scroll 内部滚动，而非撑破面板。 */
+  min-width: 0;
 }
 
 .project-roadmap-lanes {
@@ -27663,6 +27668,14 @@ button:focus-visible {
   border-radius: 8px;
   background: var(--pmw-canvas);
   padding: 8px;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+/* UI-1：拖拽落点高亮（把战役卡拖到某季度/待排列泳道上方时） */
+.project-roadmap-lane.drag-over {
+  border-color: var(--pmw-accent);
+  background: var(--pmw-accent-soft, rgba(94, 106, 210, 0.1));
+  box-shadow: inset 0 0 0 1px var(--pmw-accent);
 }
 
 .project-roadmap-lane-heading {
@@ -40303,16 +40316,17 @@ button.gantt-chart-bar {
   min-width: 0;
 }
 
-/* 路线图季度泳道（紧凑卡 + 依赖连线覆盖层） */
+/* 路线图季度泳道（紧凑卡 + 依赖连线覆盖层）；5 列（待排列 + 四季度），容器超宽时横向滚动。 */
 .project-roadmap-lanes-wrap {
   position: relative;
   min-width: 0;
+  overflow-x: auto;
 }
 
 .project-roadmap-lanes-grid {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(190px, 1fr);
+  grid-auto-columns: minmax(158px, 1fr);
   gap: 10px;
 }
 
@@ -40327,6 +40341,11 @@ button.gantt-chart-bar {
   border-radius: 9px;
   background: var(--pmw-surface);
   padding: 10px 11px;
+  cursor: grab;
+}
+
+.project-roadmap-card:active {
+  cursor: grabbing;
 }
 
 .project-roadmap-card.selected {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type DragEvent, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * 路线图「季度泳道」视图（可编辑）：紧凑战役卡分列到季度泳道，
@@ -50,6 +50,17 @@ export function RoadmapLanes({ lanes, periods, selectedBetId, onSelect, onResche
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const [connectors, setConnectors] = useState<ConnectorPath[]>([]);
+  // 原生 HTML5 拖拽：把战役卡拖到任一泳道（含「待排列」）改期。dragOverPeriod 高亮落点列。
+  const [dragOverPeriod, setDragOverPeriod] = useState<string | null>(null);
+
+  const handleLaneDrop = (period: string) => (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragOverPeriod(null);
+    const betId = event.dataTransfer.getData('text/plain');
+    if (betId) {
+      onReschedule(betId, period);
+    }
+  };
 
   const cards = lanes.flatMap((lane) => lane.cards);
 
@@ -120,7 +131,25 @@ export function RoadmapLanes({ lanes, periods, selectedBetId, onSelect, onResche
     <section aria-label="季度泳道" className="project-roadmap-lanes-wrap" ref={containerRef}>
       <div className="project-roadmap-lanes-grid">
         {lanes.map((lane) => (
-          <section aria-label={`${lane.period}泳道`} className="project-roadmap-lane" key={lane.period}>
+          <section
+            aria-label={`${lane.period}泳道`}
+            className={`project-roadmap-lane${dragOverPeriod === lane.period ? ' drag-over' : ''}`}
+            key={lane.period}
+            onDragLeave={(event) => {
+              // 只有真正离开泳道（而非进入子元素）时才取消高亮。
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setDragOverPeriod((current) => (current === lane.period ? null : current));
+              }
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              if (dragOverPeriod !== lane.period) {
+                setDragOverPeriod(lane.period);
+              }
+            }}
+            onDrop={handleLaneDrop(lane.period)}
+          >
             <header className="project-roadmap-lane-heading">
               <strong>{lane.period}</strong>
               <span>{lane.count} 支战役</span>
@@ -138,7 +167,13 @@ export function RoadmapLanes({ lanes, periods, selectedBetId, onSelect, onResche
                     ]
                       .filter(Boolean)
                       .join(' ')}
+                    draggable
                     key={card.betId}
+                    onDragEnd={() => setDragOverPeriod(null)}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('text/plain', card.betId);
+                      event.dataTransfer.effectAllowed = 'move';
+                    }}
                     ref={registerCard(card.betId)}
                   >
                     <button

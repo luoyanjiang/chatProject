@@ -107,7 +107,12 @@ import {
   summarizeStrategyCoverage,
 } from '../domain/strategyDecompositionModel';
 import { projectSnapshotOpportunitiesForStrategy } from '../domain/strategyDecompositionSelectors';
-import { deriveRoadmap, summarizeRoadmap } from '../domain/strategyRoadmapModel';
+import {
+  DEFAULT_ROADMAP_PERIODS,
+  ROADMAP_STAGING_PERIOD,
+  deriveRoadmap,
+  summarizeRoadmap,
+} from '../domain/strategyRoadmapModel';
 import {
   deriveExecutionMonitor,
   EXECUTION_MONITOR_TARGET_PROGRESS_PERCENT,
@@ -4658,9 +4663,9 @@ export function ProjectPriorityWorkbench({
       ),
       nowIso: projectManagementLifecycleProjectionNow,
       onSelectBet: setSelectedRoadmapBetId,
-      periods: roadmapSummary.periods.map((entry) => entry.period),
+      // 只把四个季度传给甘特（排除「待排列」暂存桶——它不落时间轴）。
+      periods: DEFAULT_ROADMAP_PERIODS,
       selectedBetId: selectedRoadmapBetId,
-      statementPeriod: strategyStatement.period,
     });
 
     return (
@@ -4670,7 +4675,8 @@ export function ProjectPriorityWorkbench({
             <div className="project-strategy-input-heading">
               <h3>这些战役怎么排期、依赖是什么？</h3>
               <p>
-                把战略拆解派生的必赢战役按战略对齐与依赖排布：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+                把战略拆解派生的必赢战役按战略对齐与依赖排入当年四个季度：对齐更高、更地基的战役更靠前，依赖只指向更靠前的战役（被依赖者绝不晚于依赖者）。
+                拖动卡片可改期到任一季度，或拖回最左的「{ROADMAP_STAGING_PERIOD}」暂存。
               </p>
             </div>
             <div aria-label="路线图视图" className="project-roadmap-viewswitch" role="tablist">
@@ -4729,7 +4735,9 @@ export function ProjectPriorityWorkbench({
             <section aria-label="路线图甘特" className="project-roadmap-gantt-view">
               <GanttChart
                 ariaLabel="路线图甘特"
+                centerOnWeek={roadmapGantt.todayWeek}
                 legend={ROADMAP_GANTT_LEGEND}
+                minWeekPx={30}
                 months={roadmapGantt.months}
                 rows={roadmapGantt.rows}
                 toneColors={ROADMAP_GANTT_TONE_COLORS}
