@@ -5756,12 +5756,9 @@ export function ProjectPriorityWorkbench({
 
       return (
         <section aria-label="立项审核池" className="project-management-scenario-panel">
-          <div className="project-strategy-input-heading">
+          {/* UI-6：头部同 UI-5 精简——去掉冗长副标题，只留标题。 */}
+          <div className="project-strategy-input-heading project-initiation-heading-compact">
             <h3>立项管理 · 就绪度闸门 + 证据清单</h3>
-            <p>
-              一屏答：过没过预审门（就绪分 + 一键提交）→ 八项立项证据逐项核对（差什么、怎么补）→ 过程目标 / 里程碑 / BRD
-              收进抽屉。
-            </p>
           </div>
           {renderSubmittedInitiationSnapshots()}
           <section aria-label="AI 立项协作台" className="project-initiation-copilot">
