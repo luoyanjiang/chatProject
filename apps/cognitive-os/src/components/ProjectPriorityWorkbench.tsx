@@ -1339,34 +1339,40 @@ export function ProjectPriorityWorkbench({
   const projectTeamAllocations = useMemo((): ProjectTeamAllocation[] => {
     const periods = ['2026-W28', '2026-W29', '2026-W30'];
 
-    return projectTrackingItems.flatMap((project, index) =>
-      periods.flatMap((period, weekOffset) => {
-        const isProtected = index === 0;
-        const highRisk = project.riskStars >= 4;
-        const early = project.requirementProgress < 60;
-        const nearDone = project.requirementProgress >= 80;
-        // 交付推进中研发/测试此消彼长，产品前重后轻，运营在上线观察期升温——示例排期，仅供资源协调参考。
+    // UI-7 资源矩阵按「全组合项目 × 团队」展开成真正的二维矩阵（此前仅取在跟进项目，
+    // 组合里只有 1 个已批准 → 退化成单行、不成矩阵）。跨项目投入相加后团队列合计即可超阈标超载，
+    // 让「哪个团队被摊太满」一眼可见。示例排期（按各项目进度/风险/资源压力确定性派生），仅供资源协调参考。
+    return overviewItems.flatMap((project, index) => {
+      const projectId = project.projectChannelId || project.title;
+      const highRisk = project.riskLevel === 'critical';
+      const highPressure = project.resourcePressure === 'high';
+      const early = project.progressPercent < 60;
+      const nearDone = project.progressPercent >= 80;
+
+      return periods.flatMap((period, weekOffset) => {
+        // 交付推进中研发/测试此消彼长，产品前重后轻，运营在上线观察期升温——数值按组合规模收敛，
+        // 使各团队列合计落在可信区间（部分团队跨项目累计后过 90% → 超载）。
         const teamCells = [
-          { teamId: 'team-dev', teamName: '研发', allocationPercent: Math.max(0, (isProtected ? 55 : highRisk ? 48 : 40) - weekOffset * 6) },
-          { teamId: 'team-product', teamName: '产品', allocationPercent: Math.max(0, (early ? 30 : 18) - weekOffset * 4) },
-          { teamId: 'team-qa', teamName: '测试', allocationPercent: Math.min(60, (nearDone ? 28 : early ? 8 : 16) + weekOffset * 6) },
-          { teamId: 'team-design', teamName: '设计', allocationPercent: index % 2 === 0 ? Math.max(0, 14 - weekOffset * 4) : Math.max(0, 8 - weekOffset * 3) },
-          { teamId: 'team-ops', teamName: '运营', allocationPercent: Math.min(50, (nearDone ? 22 : 6) + weekOffset * 5) },
+          { teamId: 'team-dev', teamName: '研发', allocationPercent: Math.max(0, (highRisk ? 26 : highPressure ? 22 : 16) - weekOffset * 3) },
+          { teamId: 'team-product', teamName: '产品', allocationPercent: Math.max(0, (early ? 16 : 9) - weekOffset * 2) },
+          { teamId: 'team-qa', teamName: '测试', allocationPercent: Math.min(40, (nearDone ? 18 : early ? 5 : 11) + weekOffset * 3) },
+          { teamId: 'team-design', teamName: '设计', allocationPercent: index % 2 === 0 ? Math.max(0, 10 - weekOffset * 2) : Math.max(0, 5 - weekOffset * 2) },
+          { teamId: 'team-ops', teamName: '运营', allocationPercent: Math.min(30, (nearDone ? 14 : 4) + weekOffset * 3) },
         ];
 
         return teamCells
           .filter((cell) => cell.allocationPercent > 0)
           .map((cell) => ({
             period,
-            projectId: project.id,
+            projectId,
             projectTitle: project.title,
             teamId: cell.teamId,
             teamName: cell.teamName,
             allocationPercent: cell.allocationPercent,
           }));
-      }),
-    );
-  }, [projectTrackingItems]);
+      });
+    });
+  }, [overviewItems]);
   const projectTeamResourcePeriods = useMemo(
     () => Array.from(new Set(projectTeamAllocations.map((allocation) => allocation.period))).sort(),
     [projectTeamAllocations],
