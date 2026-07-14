@@ -173,6 +173,7 @@ describe('channel navigation grouping', () => {
     expect(c2bNode?.children?.map((node) => node.label)).toEqual(['经销模式专项', 'C2C专项']);
     expect(domainTopLevelLabels).toEqual(['B2C业务', '自营业务', 'C2B业务', '品类动效', 'DCN']);
     expect(ownedNode?.unreadBadgeCount).toBeUndefined();
+    // UI-8：执行监控已并入项目跟进（handoff），不再是独立的项目频道导航节点。
     expect(projectNodeLabels).toEqual([
       '战略拆解',
       '路线图',
@@ -181,11 +182,9 @@ describe('channel navigation grouping', () => {
       '优先级管理',
       '立项管理',
       '项目跟进',
-      '执行监控',
       '复盘管理',
     ]);
     expect(tree.project.map((node) => node.channelId)).toEqual([
-      'channel-project-management',
       'channel-project-management',
       'channel-project-management',
       'channel-project-management',
@@ -203,7 +202,6 @@ describe('channel navigation grouping', () => {
       'priority',
       'intake',
       'handoff',
-      'monitoring',
       'learning',
     ]);
     expect(tree.project.map((node) => node.projectManagementScenarioGroup)).toEqual([
@@ -213,7 +211,6 @@ describe('channel navigation grouping', () => {
       'portfolio',
       'portfolio',
       'portfolio',
-      'execution',
       'execution',
       'retrospective',
     ]);
