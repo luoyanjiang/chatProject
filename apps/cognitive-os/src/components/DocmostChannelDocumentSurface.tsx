@@ -42,11 +42,36 @@ export interface DocmostInitiationSubmission {
  *   即可原样喂给现有 rails（分阶段接入；flag 关闭时原生 SignalHub 文档全功能不变，
  *   所以任何时候都不丢功能）。
  */
-const EMBED_ORIGIN =
-  (import.meta.env.VITE_DOCMOST_EMBED_ORIGIN as string | undefined) ?? 'http://localhost:5199';
+/**
+ * Docmost 嵌入源在**运行时**解析,不再把绝对 IP 烤进构建(抗换 IP;VITE_ 是编译期变量,
+ * 一旦 build 就写死,机器换 IP 后无法在配置中心/运行时修改)。优先级:
+ *  1. 运行时覆盖 `window.__SIGNALHUB_DOCMOST__.origin` —— 部署侧 nginx 按 env 生成 /config.js 注入,
+ *     用于 Docmost 部署在别处/换端口的场景,改它只需改 env + 重启 nginx,无需重新 build;
+ *  2. **同机自动推导**:浏览器当前 host + Docmost 端口(默认 3100,可经运行时 `.port` 覆盖)。
+ *     Docmost 与 SignalHub 同机发布 → 无论用哪个 IP 打开 SignalHub,嵌入都跟随同一 host,换 IP 不断;
+ *  3. 编译期 `VITE_DOCMOST_EMBED_ORIGIN`(本地开发/历史构建的回退);
+ *  4. 兜底 localhost。
+ */
+interface DocmostRuntimeConfig { origin?: string; port?: string; enabled?: boolean }
+function docmostRuntimeConfig(): DocmostRuntimeConfig {
+  return (globalThis as unknown as { __SIGNALHUB_DOCMOST__?: DocmostRuntimeConfig }).__SIGNALHUB_DOCMOST__ ?? {};
+}
+
+function resolveEmbedOrigin(): string {
+  const cfg = docmostRuntimeConfig();
+  if (cfg.origin?.trim()) return cfg.origin.trim();
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const port = cfg.port?.trim() || '3100';
+    return `${window.location.protocol}//${window.location.hostname}:${port}`;
+  }
+  const built = (import.meta.env.VITE_DOCMOST_EMBED_ORIGIN as string | undefined)?.trim();
+  return built || 'http://localhost:5199';
+}
+
+const EMBED_ORIGIN = resolveEmbedOrigin();
 
 export function isDocmostDocsEnabled(): boolean {
-  // 显式开关优先（localStorage 单浏览器、VITE_DOCMOST_DOCS 构建级）。
+  // 显式开关优先（localStorage 单浏览器）。
   try {
     const flag = localStorage.getItem('signalhub.docmostDocs');
     if (flag === '1') return true;
@@ -54,10 +79,14 @@ export function isDocmostDocsEnabled(): boolean {
   } catch {
     /* ignore */
   }
+  // 部署侧运行时配置显式声明启用/停用（nginx 生成的 /config.js）——保持"显式开启"语义,
+  // 不因自动推导而在没有 Docmost 的部署里误开空白 iframe。
+  const cfg = docmostRuntimeConfig();
+  if (typeof cfg.enabled === 'boolean') return cfg.enabled;
   if (import.meta.env.VITE_DOCMOST_DOCS === 'true') return true;
   if (import.meta.env.VITE_DOCMOST_DOCS === 'false') return false;
-  // 缺省：**显式配置了 Docmost 源**（VITE_DOCMOST_EMBED_ORIGIN）即视为启用——部署把源接好
-  // 文档就自动走 Docmost；未配源时回退原生编辑器，绝不空白 iframe。
+  // 缺省：配了运行时源或编译期源即视为启用；否则回退原生编辑器，绝不空白 iframe。
+  if (cfg.origin?.trim()) return true;
   return Boolean((import.meta.env.VITE_DOCMOST_EMBED_ORIGIN as string | undefined)?.trim());
 }
 
